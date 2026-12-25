@@ -58,11 +58,11 @@ import type { RaceDirectorProps } from "@/components/hud/RaceDirectorDialog";
 import { pageBuild } from "@/lib/build-id";
 import { PHYSICS_VERSION } from "@/lib/sim/lap-types";
 import { GhostPlayer } from "@/lib/sim/lap-recorder";
-import { currentBoardBase, lapBoardClass, lapConditionsNow, isLapOfCurrentPhysics, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { currentBoardBase, lapBoardClass, lapConditionsNow, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import { WALL_HIT_OFF_BOARDS, SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { exportLapFile, importLapFile, listBestLaps, loadBestLap, loadLatestLap, saveBestLapIfFaster, saveLatestLap } from "@/lib/sim/ghost-store";
 import { recordDrivingTime, recordLapDistance } from "@/lib/sim/driver-stats";
-import { sectorSplitsFromSamples, selectCarBestLap, type SessionLapEntry } from "@/lib/sim/lap-analysis";
+import { sectorSplitsFromSamples, type SessionLapEntry } from "@/lib/sim/lap-analysis";
 import {
   boardKeyOf,
   boardStatusOf,
@@ -71,7 +71,7 @@ import {
   lapToEntry,
   loadBoardBest,
   loadChallengeBest,
-  localLeaderboard,
+  loadCircuitBests,
   lookupDriverByKey,
   renameOnBoard,
   saveBoardMiss,
@@ -1809,15 +1809,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     const vehicleNow = vehicleModelRef.current;
     // A mod car's bests are its own, never its vehicle model's own car's (nor the other way round)
     const modCarNow = lapModCarOf(carIdRef.current);
-    const [local, all] = await Promise.all([
-      localLeaderboard(trackId, vehicleNow, modCarNow).catch((): LeaderboardEntry[] => []),
-      listBestLaps().catch((): LapRecording[] => []),
-    ]);
+    const { local, best } = await loadCircuitBests(trackId, vehicleNow, modCarNow).catch(() => ({ local: [] as LeaderboardEntry[], best: null }));
     if (req !== leaderboardReqRef.current) return;
     setLocalLaps(local);
     setBoardVersion((v) => v + 1);
-    // (compared against this session's laps: today's physics only)
-    setAllTimeBestLap(selectCarBestLap(all.filter(isLapOfCurrentPhysics), trackId, vehicleNow, modCarNow));
+    setAllTimeBestLap(best);
   }, [trackId]);
 
   /** Races the personal best of this car as the ghost, replacing whichever lap was chosen */
@@ -3437,9 +3433,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const pbOwner = lapModCarOf(carId) ?? vehicleModel;
   useEffect(() => {
     void loadPbGhost();
-    void refreshLeaderboard();
     wheelFfb.resetMeter();
-  }, [pbOwner, loadPbGhost, refreshLeaderboard]);
+  }, [pbOwner, loadPbGhost]);
+  // Apart from the ghost: `loadPbGhost` is new again once the session exists, which would read the laps a second time
+  useEffect(() => {
+    void refreshLeaderboard();
+  }, [pbOwner, refreshLeaderboard]);
 
   // The force meter only with a force-feedback wheel in use: the browser's WebHID driver ready, or the bridge driving a
   // wheel (as the force feedback settings read it). Without one the layout puts something else in its place (Blade: the
