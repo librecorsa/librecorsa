@@ -1,0 +1,5 @@
+# The Rust code and the launcher are the same bytes on every system, whatever git is set to there. Some of these files
+# are built into the desktop app or summed by a test, and a checkout with CRLF line ends (git's default on Windows)
+# changes both. Binary files stay as they are.
+crates/** text=auto eol=lf
+launcher/** text=auto eol=lf
