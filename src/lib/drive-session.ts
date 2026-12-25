@@ -196,7 +196,7 @@ import {
 } from "@/lib/sim/replay-buffer";
 import { GHOST_CAR_COLOR, steerAngleOf, steerNormOf, wheelRpmAtSpeed } from "@/lib/sim/car-pose";
 import { nearestCarId, ReplayFramePool, ReplayMomentWatch } from "@/lib/sim/replay-record";
-import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, type ReplayCarView } from "@/lib/sim/replay-view";
+import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, sameReplayUi, type ReplayCarView } from "@/lib/sim/replay-view";
 import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE, nextReelIndex, type ReplayHighlight } from "@/lib/sim/replay-highlights";
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
@@ -6392,9 +6392,10 @@ export class DriveSession {
       const traceCount = rp.buffer.inputTrace(rp.focusedCarId, rp.timeS, REPLAY_TRACE_S, replayTrace);
       return replayCarView(frame, rp.focusedCarId, replayTrace, traceCount);
     };
-    const publishReplayUi = () => {
+    /** `ifMoved` (the HUD's tick): only when it would draw something else, so a stopped replay renders nothing */
+    const publishReplayUi = (ifMoved = false) => {
       const rp = replay;
-      setReplayUi({
+      const next: ReplayUi = {
         active: rp.active,
         timeS: rp.timeS,
         startS: rp.buffer.startS,
@@ -6412,7 +6413,9 @@ export class DriveSession {
         view: replayViewNow(),
         highlights: rp.highlights,
         reel: replayReel ? { index: replayReel.index, count: replayReel.windows.length } : null,
-      });
+      };
+      if (ifMoved && sameReplayUi(this.snapshot.replay, next)) return;
+      setReplayUi(next);
     };
     /**
      * Plays highlight `index` of the reel (its car followed, from a few seconds before), or the next one the last didn't
@@ -12957,7 +12960,7 @@ export class DriveSession {
         physics.telemetry.steerLockDeg = steerLockDeg;
         setTelemetry(hudTelemetryCommit(drivenTel(), { steerInput, steerLockDeg }));
         if (replaying) {
-          publishReplayUi();
+          publishReplayUi(true);
         }
         if (watching || this.snapshot.watch) {
           const fp = watching ? (drawnPeers.find((p) => p.peerId === watchFollowing) ?? null) : null;
