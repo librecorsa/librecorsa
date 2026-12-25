@@ -302,6 +302,7 @@
   "loading.lights": "Screen-reader name of the start lights (a progress indicator). {lit}: lights on; {total}: 5.",
   "loading.drawing": "Screen-reader name of the circuit map that draws itself while loading. {circuit}: circuit name.",
   "loading.trackLine": "Under the circuit name. {place}: layout and city, may be empty. {length}: e.g. '5.34 km'. {turns}: number of corners.",
+  "loading.trackHeight": "After the circuit line, behind a middle dot. {height}: from the circuit's lowest point to its highest, e.g. '78 m'.",
   "raceRules.aggressionClean": "Hint for the AI aggression choice 'Clean'.",
   "raceRules.aggressionNormal": "Hint for the AI aggression choice 'Normal'.",
   "raceRules.aggressionHard": "Hint for the AI aggression choice 'Hard'. Dives = late overtaking moves.",

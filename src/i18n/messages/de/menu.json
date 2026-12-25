@@ -617,6 +617,7 @@
     "contentLocked": "Diese Kopie von LibreCorsa kann die auf librecorsa.org gehosteten Autos und Strecken nicht öffnen, daher werden Platzhalter angezeigt. Spiele sie auf librecorsa.org oder in der Desktop-App.",
     "drawing": "{circuit} zeichnet sich beim Laden selbst",
     "trackLine": "{place} · {length} · {turns, plural, one {# Kurve} other {# Kurven}}",
+    "trackHeight": "{height} Höhenunterschied",
     "slowShaders": "Dieser Browser bereitet die Grafik Stück für Stück vor. In Chrome oder Edge lädt das Spiel schneller."
   },
   "raceRules": {
