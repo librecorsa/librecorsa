@@ -263,6 +263,12 @@ export interface V4PlayOptions {
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
   /**
+   * The circuit as V4's AI track (`aiTrackJson`, v4-field-link.ts) for a car whose rules go by its place on the lap
+   * (flaps, a lap's energy): V4 has no other place for it, so without this no DRS or Straight Mode zone ever opens and
+   * a lap's energy is never reset. Null: a car with no such rules
+   */
+  lapTrack?: () => string | null;
+  /**
    * What the session has told the game's car (v4-session-inputs.ts), read each frame and sent to the sim when it
    * changes: the TS car's `v4SessionState`, the circuit it was built with (`v4CircuitRules`, once per circuit) and the
    * circuit's air (`v4AirDensity27`). Absent: V4 runs on its own defaults
@@ -381,6 +387,8 @@ export class V4PlaySession {
   private spawnedVehicle: VehicleModelId | null = null;
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
+  /** The AI track has been given to the sim (`lapTrack`): the world keeps it for the cars after */
+  private lapTrackSent = false;
   private respawnWanted = false;
   /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
   private trackLoad: Promise<void> | null = null;
@@ -1284,6 +1292,20 @@ export class V4PlaySession {
     }
   }
 
+  /** The car's place on the lap for V4 (`lapTrack`), once; a sim that won't take it drives the car without */
+  private async sendLapTrack(): Promise<void> {
+    if (this.lapTrackSent) return;
+    try {
+      const json = this.opts.lapTrack?.() ?? null;
+      if (json === null) return;
+      this.lapTrackSent = true;
+      const sent = await this.drive.fieldCall("load_ai_track_json", [json]);
+      if (!sent.applied) this.log.warn("[sim] V4: this sim takes no AI track; DRS and Straight Mode stay shut");
+    } catch (err) {
+      this.log.warn("[sim] V4: the circuit's AI track was not taken; DRS and Straight Mode stay shut:", err);
+    }
+  }
+
   private async configureNow(): Promise<void> {
     const drive = this.drive;
     // The track first, once (`preload()` may have sent it already)
@@ -1299,6 +1321,8 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
+    // Before the spawn, and before any field's lines go in (`load_ai_track_json` forgets them)
+    await this.sendLapTrack();
     if (vehicle !== this.spawnedVehicle || this.visual.driveline === null) {
       const config = CAR_CONFIGS[vehicle];
       this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
