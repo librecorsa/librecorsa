@@ -8,7 +8,7 @@ import { SpotterEngine } from "@/lib/sim/spotter";
 import { FlagCues } from "@/lib/sim/flag-cues";
 import { text as tx } from "@/lib/text";
 import { perLanguage } from "@/lib/per-language";
-import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackSource, getTracksideTvCameras, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
+import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackMetadata, getActiveTrackSource, getTracksideTvCameras, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
@@ -432,6 +432,9 @@ import { buildReportClip, type ReportClip } from "@/lib/net/report-clip";
 import { planCoverage, shotOnAir, type DirectorShot } from "@/lib/broadcast/director";
 import type { ReplayBroadcastSource } from "@/lib/broadcast/replay-source";
 import { ReplayTiming } from "@/lib/broadcast/replay-timing";
+import { passNearest, type DeskHost } from "@/lib/replay/camera-desk";
+import { keepCameraSet, keptCameraSet } from "@/lib/replay/camera-sets";
+import { fromLook, lookVector, rollFromUp } from "@/lib/replay/camtool/angles";
 import type {
   AeroSetupPreset,
   CameraMode,
@@ -1421,6 +1424,8 @@ export class DriveSession {
   readonly clipSoundRate: () => number | null;
   /** The open replay for the broadcast's graphics (components/hud/broadcast), at its moment now; null with none open */
   readonly replayBroadcast: () => ReplayBroadcastSource | null;
+  /** The camera desk's side of the session (replay/camera-desk.ts); null while no replay is open, or in one with no trackside cameras */
+  readonly cameraDesk: () => DeskHost | null;
   /** Sets or clears a transient camera override (e.g. Free camera) without persisting to settings */
   readonly setCameraOverride: (mode: CameraMode | null) => void;
   /** Toggles Free camera on/off without altering the player's saved driving view */
@@ -7122,6 +7127,52 @@ export class DriveSession {
       directing = on;
       publishReplayUi();
     };
+    const deskLook = new THREE.Vector3();
+    const deskUp = new THREE.Vector3();
+    /** Where the circuit is in the simulator it was converted from: what CamTool's camera files are written in */
+    const modelOffset = (getActiveTrackMetadata() as { modelOffset?: readonly number[] }).modelOffset ?? [0, 0, 0];
+    const deskHost: DeskHost = {
+      get document() {
+        return cameraRig.circuitTv?.document ?? null;
+      },
+      get own() {
+        return cameraRig.circuitTv?.own ?? false;
+      },
+      offset: { x: -modelOffset[0], y: -modelOffset[2], z: -modelOffset[1] },
+      play: (doc) => {
+        cameraRig.circuitTv?.setOwn(doc);
+        // (the director cuts where the cameras do)
+        coverage = null;
+        keepCameraSet(trackId, doc);
+      },
+      now: () => {
+        const car = replayFrameNow?.cars.find((c) => c.id === replay.focusedCarId);
+        if (!replay.active || !car) return null;
+        camera.getWorldDirection(deskLook);
+        deskUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        const { heading, pitch } = fromLook(deskLook.x, deskLook.y, deskLook.z);
+        const roll = rollFromUp(deskLook.x, deskLook.y, deskLook.z, deskUp.x, deskUp.y, deskUp.z);
+        const lapNow = track.projectWorldToTrack(car.x, car.z, car.s).s / track.totalLengthM;
+        return {
+          timeS: replay.timeS,
+          lap: ((lapNow % 1) + 1) % 1,
+          view: { x: camera.position.x, y: camera.position.z, z: camera.position.y, heading, pitch, roll: Math.abs(roll) < 1e-4 ? 0 : roll, fovDeg: camera.fov },
+          onAir: cameraOverride === "free" ? null : (cameraRig.tvShot?.cameraId ?? null),
+        };
+      },
+      seekLap: (lap) => {
+        const at = passNearest(replay.buffer, replay.focusedCarId, lap * track.totalLengthM, track.totalLengthM, replay.timeS);
+        if (at !== null) this.replaySeek(at);
+      },
+      flyFrom: (view) => {
+        const from = new THREE.Vector3(view.x, view.z, view.y);
+        const look = lookVector(view.heading, view.pitch);
+        this.setCameraOverride("free");
+        cameraRig.freeCamera.place(from, new THREE.Vector3(look.x, look.y, look.z).add(from), view.fovDeg);
+      },
+      watch: () => this.setCameraOverride("tv_side"),
+    };
+    this.cameraDesk = () => (!disposed && replay.active && cameraRig.circuitTv ? deskHost : null);
     this.replayPlayHighlights = () => {
       if (clipRun || !replay.active || replay.highlights.length === 0) return;
       replayReel = { windows: highlightWindows(replay.highlights, replay.buffer.startS, replay.buffer.endS), index: 0 };
@@ -7257,6 +7308,7 @@ export class DriveSession {
     // The view camera: every view's placement, the menus' orbit and the driver's neck; told to start over when the
     // run does and when the replay moves the drawn car
     const cameraRig = new CameraRig(camera, track, getTracksideTvCameras());
+    cameraRig.circuitTv?.setOwn(keptCameraSet(trackId));
     if (profiling) Object.assign(window, { __lcCameraRig: cameraRig });
     // The title screen left alone this long tours the circuit from the air (menu-aerial.ts); reduced motion holds one frame
     const menuIdle = new MenuIdleWatch(window);
@@ -11620,7 +11672,8 @@ export class DriveSession {
       if (cutMode !== musicCutShown || cutShot !== musicShotShown) {
         musicCutShown = cutMode;
         musicShotShown = cutShot;
-        cameraRig.reset();
+        // (the free camera flies on from where it was put)
+        if (cameraOverride !== "free") cameraRig.reset();
       }
       const mode: CameraMode =
         inVr ? "cockpit" : (inMenu && !settling) || podium.playing || preRaceShow.playing || startShot.active || resultsOrbit ? "chase" : (cutMode ?? clipRun?.cameraMode ?? cameraOverride ?? settings.camera ?? DEFAULT_DRIVING_CAMERA);
@@ -12180,6 +12233,7 @@ export class DriveSession {
           shot: cutShot,
           replayS: replaying ? rp.timeS : null,
           beside: directed?.withId ? besideNow(directed.withId) : null,
+          inPit: replaying && replayFocusCarFrame?.pit === true,
           feel: camFeel,
           menu: inMenu && !settling
             ? {

@@ -1051,7 +1051,9 @@
       "offTrack": "{car} pist dışına çıktı",
       "slide": "{car} kaydı",
       "fastestLap": "En hızlı tur: {car}"
-    }
+    },
+    "cameraDesk": "Kamera masası",
+    "cameraDeskTitle": "Bu piste kendi pist kenarı kameralarını yerleştir"
   },
   "replayGraphics": {
     "label": "TV grafikleri",
@@ -2269,5 +2271,45 @@
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",
     "mapMove": "Seçmek için bir işaretin üstüne gel"
+  },
+  "cameraDesk": {
+    "title": "Kamera masası",
+    "yours": "Seninkiler",
+    "close": "Kamera masasını kapat",
+    "lap": "Turun kameraları",
+    "keyframe": "Anahtar kare {number}",
+    "newCamera": "Yeni kamera",
+    "newCameraTitle": "Bu görüntünün çekildiği yere bir kamera koyar; aracın şu an olduğu yerden itibaren yayında",
+    "fly": "Buradan uç",
+    "flyTitle": "Daha iyi bir yer bulmak için bu görüntüyü serbest kamerayla taşır",
+    "undo": "Geri al",
+    "redo": "Yinele",
+    "name": "Ad",
+    "deleteCamera": "Kamerayı sil",
+    "pin": "Bu görüntüyü sabitle",
+    "pinTitle": "Seçili kamera turun bu noktasında bu yeri, açıyı ve lensi alır",
+    "deleteKeyframe": "Anahtar kareyi sil",
+    "lens": "Lens",
+    "follow": "Aracı izle",
+    "lead": "Önünü hedefle",
+    "shake": "Titreme",
+    "drift": "Kadraj kayması",
+    "pitOnly": "Yalnızca pit yolundaki araçlar için",
+    "path": "Güzergâh",
+    "stopPath": "Durdur ({points, plural, one {# nokta} other {# nokta}})",
+    "recordPath": "Güzergâh kaydet",
+    "recordPathTitle": "Tekrar oynarken serbest kamerayla uç: kamera her turda aynı yolu izler",
+    "removePath": "Güzergâhı kaldır",
+    "pathStrength": "Güzergâh gücü",
+    "pathSpeed": "Güzergâh hızı",
+    "empty": "Turdaki bir kamerayı seç ya da görüntüden yeni bir kamera yap.",
+    "open": "Dosya aç",
+    "openTitle": "Bu pist için burada ya da CamTool 2 veya 3’te kaydedilmiş kameraları açar",
+    "save": "Dosyaya kaydet",
+    "saveTitle": "Kameraları CamTool 3’ün de açtığı bir dosyaya kaydeder",
+    "reset": "Pistin kameraları",
+    "resetTitle": "Pistin kameralarına dönülsün mü?",
+    "resetText": "Bu pist için yaptığın kameralar silinir. Saklamak istersen önce dosyaya kaydet.",
+    "openFailed": "Bu dosyada bu pistin kullanabileceği kamera yok."
   }
 }

@@ -109,6 +109,8 @@ export interface ReplayBarProps {
   graphics?: { choice: BroadcastChoice; onChoose: (choice: BroadcastChoice) => void; shown: boolean };
   /** How much of the window's bottom the controls take (px), each time it changes: what else is on screen keeps clear */
   onControls?: (px: number) => void;
+  /** The camera desk (CameraDeskPanel.tsx): its button shows, but not on a phone, which has no room for it */
+  desk?: { open: boolean; onToggle: () => void };
 }
 
 /**
@@ -192,6 +194,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   onStopHighlights,
   graphics,
   onControls,
+  desk,
 }) => {
   // The clip dialog is open: the bar's keys (play, seek, step, car) stand aside, the replay waits under it
   const [clipOpen, setClipOpen] = React.useState(false);
@@ -391,8 +394,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   return (
     <>
       {/* Cinema letterbox while the replay runs (hidden on short phone screens so the viewport stays clear). The
-          television graphics have the whole picture instead */}
-      {onAir ? null : (
+          television graphics have the whole picture instead, and the camera desk needs it */}
+      {onAir || desk?.open ? null : (
         <>
           <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 top-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
           <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 bottom-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
@@ -547,6 +550,18 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
               } ${phone ? "size-7" : "size-9"}`}
             >
               <Icon name="music" size={phone ? "xs" : "sm"} />
+            </button>
+          ) : null}
+          {desk && !phone ? (
+            <button
+              type="button"
+              onClick={desk.onToggle}
+              aria-pressed={desk.open}
+              aria-label={tx("cameraDesk")}
+              title={tx("cameraDeskTitle")}
+              className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lc-row border border-lc-line bg-lc-void ${HUD_CONTROL} ${desk.open ? HUD_CHOSEN : HUD_IDLE}`}
+            >
+              <Icon name="camera" size="sm" />
             </button>
           ) : null}
           {onToggleHud ? (

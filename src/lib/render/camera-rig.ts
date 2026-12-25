@@ -792,6 +792,8 @@ export interface CameraRigFrame {
   replayS?: number | null;
   /** A car the followed one is racing, which the trackside TV cameras keep in the picture too */
   beside?: THREE.Vector3 | null;
+  /** The followed car is in the pit lane, which may have cameras of its own */
+  inPit?: boolean;
 }
 
 export interface CameraRigHelmetCam {
@@ -957,11 +959,12 @@ export class CameraRig {
     this.heliSnap = true;
   }
 
-  private tvCarNow(position: THREE.Vector3, velocity: THREE.Vector3, s: number, beside: THREE.Vector3 | null): TvCar {
+  private tvCarNow(position: THREE.Vector3, velocity: THREE.Vector3, s: number, beside: THREE.Vector3 | null, inPit: boolean): TvCar {
     this.tvCar.position = position;
     this.tvCar.velocity = velocity;
     this.tvCar.s = s;
     this.tvCar.beside = beside;
+    this.tvCar.inPit = inPit;
     this.tvCar.aspect = this.camera.aspect;
     return this.tvCar;
   }
@@ -1194,7 +1197,7 @@ export class CameraRig {
         ? track.projectWorldToTrackInto(renderCarPos.x, renderCarPos.z, this.drawnOnLap, physics.sMeters).s
         : track.projectWorldToTrack(renderCarPos.x, renderCarPos.z, physics.sMeters).s;
       // The circuit's own cameras. Music replay's shots pick among the automatic stations' placements instead
-      const shot = f.shot == null && this.circuitTv ? this.circuitTv.update(dtSeconds, this.tvCarNow(renderCarPos, f.carVelocity, drawnS, f.beside ?? null), f.replayS ?? null) : null;
+      const shot = f.shot == null && this.circuitTv ? this.circuitTv.update(dtSeconds, this.tvCarNow(renderCarPos, f.carVelocity, drawnS, f.beside ?? null, f.inPit ?? false), f.replayS ?? null) : null;
       if (shot) {
         this.tvShot = shot;
         camera.position.copy(shot.position);

@@ -46,6 +46,7 @@ export interface TvCar {
   s: number;
   /** A car it is racing: kept in the picture with it while the two are close */
   beside?: THREE.Vector3 | null;
+  inPit?: boolean;
   /** The picture's width over its height */
   aspect?: number;
 }
@@ -71,12 +72,17 @@ export class CircuitTv {
   private readonly seen = new Map<TvSource, Int8Array>();
   private readonly playback = new CamToolPlayback();
   private doc: CamToolDocument | null = null;
+  /** The player's own cameras for this circuit, which play in the place of the plan's */
+  private ownDoc: CamToolDocument | null = null;
   private readonly lengthM: number;
   private readonly lastCar = new THREE.Vector3();
   private primed = false;
   private onAir = -1;
   private lastReplayS: number | null = null;
   private clock = 0;
+  private mode: CamToolDocument["interpolation_mode"] = "fixed";
+  /** The cameras changed under a paused picture: it is taken again */
+  private stale = false;
   private readonly car: CamToolVec3 = { x: 0, y: 0, z: 0 };
   private readonly out: TvShot = {
     position: new THREE.Vector3(),
@@ -99,9 +105,25 @@ export class CircuitTv {
     this.playback.setMode("fixed");
   }
 
-  /** The cameras as they stand; null on a lap nobody can film */
+  /** The cameras playing; null on a lap nobody can film */
   get document(): CamToolDocument | null {
-    return this.doc;
+    return this.ownDoc ?? this.doc;
+  }
+
+  get own(): boolean {
+    return this.ownDoc !== null;
+  }
+
+  /** Plays the player's own set of cameras (replay/camera-desk.ts), or the circuit's again. It may change as it plays */
+  setOwn(doc: CamToolDocument | null): void {
+    const mode = doc?.interpolation_mode ?? "fixed";
+    if (doc !== this.ownDoc || mode !== this.mode) {
+      this.mode = mode;
+      this.playback.setMode(mode);
+      this.reset();
+    }
+    this.ownDoc = doc && doc.pos.length > 0 ? doc : null;
+    this.stale = true;
   }
 
   /** The game's own stations, for the stretches the circuit's cameras leave */
@@ -190,14 +212,15 @@ export class CircuitTv {
 
   /** The camera on air this frame; null when there is none. `replayS`: the replay's own clock, null while live */
   update(dt: number, car: TvCar, replayS: number | null): TvShot | null {
-    const { doc, out, playback } = this;
+    const { out, playback } = this;
+    const doc = this.document;
     if (!doc) return null;
     // The time the car has moved over, not the screen's: a paused replay holds the shot, slow motion keeps its framing
     const moved = replayS === null ? dt : this.lastReplayS === null ? 0 : Math.abs(replayS - this.lastReplayS);
     this.lastReplayS = replayS;
     this.clock = replayS ?? this.clock + dt;
     // Paused: the picture as it was, to the last tremble
-    if (this.primed && this.onAir >= 0 && replayS !== null && moved === 0 && this.lastCar.distanceToSquared(car.position) < 1e-6) {
+    if (!this.stale && this.primed && this.onAir >= 0 && replayS !== null && moved === 0 && this.lastCar.distanceToSquared(car.position) < 1e-6) {
       out.cut = false;
       return out;
     }
@@ -206,6 +229,7 @@ export class CircuitTv {
       this.onAir = -1;
       this.primed = true;
     }
+    this.stale = false;
     this.lastCar.copy(car.position);
     out.car.copy(car.position);
     out.velocity.copy(car.velocity);
@@ -223,6 +247,7 @@ export class CircuitTv {
     const frame = playback.frame(doc, {
       trackPos: (((car.s / this.lengthM) % 1) + 1) % 1,
       car: this.car,
+      inPitLane: car.inPit ?? false,
       replayRate: dt > 0 ? Math.min(4, moved / dt) : 0,
       dt: moved,
       clock: this.clock,

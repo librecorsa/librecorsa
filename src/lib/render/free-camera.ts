@@ -5,7 +5,9 @@ const PITCH_LIMIT_RAD = 85 * DEG2RAD;
 const MIN_SPEED_MS = 2;
 const MAX_SPEED_MS = 140;
 const DEFAULT_SPEED_MS = 18;
-const MIN_FOV_DEG = 18;
+const MIN_FOV_DEG = 3;
+/** Narrower than this the lens turns and zooms by as much less, so a long shot can still be aimed (degrees) */
+const FINE_BELOW_FOV_DEG = 18;
 const MAX_FOV_DEG = 95;
 const DEFAULT_FOV_DEG = 55;
 /** Smooth damping time constant for fly velocity (s) */
@@ -105,9 +107,10 @@ export class FreeCameraController {
     this._initialised = true;
   }
 
-  /** Puts the camera at `pos` looking at `target` (`?profile` screenshots of a chosen spot) */
-  place(pos: THREE.Vector3, target: THREE.Vector3): void {
+  /** Puts the camera at `pos` looking at `target`: a chosen spot (`?profile` screenshots), or where another view was */
+  place(pos: THREE.Vector3, target: THREE.Vector3, fovDeg?: number): void {
     this.position.copy(pos);
+    if (fovDeg !== undefined) this.fovDeg = THREE.MathUtils.clamp(fovDeg, MIN_FOV_DEG, MAX_FOV_DEG);
     this.velocity.set(0, 0, 0);
     this.lookDir.subVectors(target, pos);
     const len = this.lookDir.length();
@@ -120,11 +123,15 @@ export class FreeCameraController {
     this._initialised = true;
   }
 
+  private get fineness(): number {
+    return Math.min(1, this.fovDeg / FINE_BELOW_FOV_DEG);
+  }
+
   /** Applies mouse drag deltas in radians (`dYawRad` + = turn left, `dPitchRad` + = look up) */
   lookDelta(dYawRad: number, dPitchRad: number): void {
     if (!Number.isFinite(dYawRad) || !Number.isFinite(dPitchRad)) return;
-    this.yawRad += dYawRad;
-    this.pitchRad = THREE.MathUtils.clamp(this.pitchRad + dPitchRad, -PITCH_LIMIT_RAD, PITCH_LIMIT_RAD);
+    this.yawRad += dYawRad * this.fineness;
+    this.pitchRad = THREE.MathUtils.clamp(this.pitchRad + dPitchRad * this.fineness, -PITCH_LIMIT_RAD, PITCH_LIMIT_RAD);
     this.syncQuaternion();
   }
 
@@ -137,7 +144,7 @@ export class FreeCameraController {
   /** Adjusts vertical FOV in degrees */
   adjustFov(deltaDeg: number): void {
     if (!Number.isFinite(deltaDeg)) return;
-    this.fovDeg = THREE.MathUtils.clamp(this.fovDeg + deltaDeg, MIN_FOV_DEG, MAX_FOV_DEG);
+    this.fovDeg = THREE.MathUtils.clamp(this.fovDeg + deltaDeg * this.fineness, MIN_FOV_DEG, MAX_FOV_DEG);
   }
 
   update(dt: number, input?: FreeCameraInput, minY?: number): FreeCameraOutput {

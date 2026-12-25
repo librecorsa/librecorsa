@@ -1051,7 +1051,9 @@
       "offTrack": "{car} 트랙 이탈",
       "slide": "{car} 슬라이드",
       "fastestLap": "패스티스트 랩: {car}"
-    }
+    },
+    "cameraDesk": "카메라 데스크",
+    "cameraDeskTitle": "이 서킷에 나만의 트랙사이드 카메라를 배치합니다"
   },
   "replayGraphics": {
     "label": "TV 그래픽",
@@ -2269,5 +2271,45 @@
     "zoomIn": "확대",
     "zoomOut": "축소",
     "mapMove": "표시 위로 옮겨 선택하세요"
+  },
+  "cameraDesk": {
+    "title": "카메라 데스크",
+    "yours": "내 카메라",
+    "close": "카메라 데스크 닫기",
+    "lap": "랩의 카메라",
+    "keyframe": "키프레임 {number}",
+    "newCamera": "새 카메라",
+    "newCameraTitle": "이 화면을 찍는 위치에 카메라를 두고, 차가 지금 있는 지점부터 방송에 내보냅니다",
+    "fly": "여기서 비행",
+    "flyTitle": "자유 카메라로 이 화면을 움직여 더 좋은 자리를 찾습니다",
+    "undo": "실행 취소",
+    "redo": "다시 실행",
+    "name": "이름",
+    "deleteCamera": "카메라 삭제",
+    "pin": "이 시점 고정",
+    "pinTitle": "선택한 카메라가 랩의 이 지점에서 이 위치, 각도, 렌즈를 사용합니다",
+    "deleteKeyframe": "키프레임 삭제",
+    "lens": "렌즈",
+    "follow": "차량 따라가기",
+    "lead": "앞쪽 겨냥",
+    "shake": "흔들림",
+    "drift": "구도 흔들림",
+    "pitOnly": "피트 레인의 차량 전용",
+    "path": "경로",
+    "stopPath": "정지({points, plural, other {#개 지점}})",
+    "recordPath": "경로 녹화",
+    "recordPathTitle": "리플레이가 재생되는 동안 자유 카메라로 비행하면 카메라가 매 랩 같은 길을 따라갑니다",
+    "removePath": "경로 제거",
+    "pathStrength": "경로 강도",
+    "pathSpeed": "경로 속도",
+    "empty": "랩의 카메라를 선택하거나 이 화면으로 새 카메라를 만드세요.",
+    "open": "파일 열기",
+    "openTitle": "여기 또는 CamTool 2나 3에서 이 서킷용으로 저장한 카메라를 엽니다",
+    "save": "파일로 저장",
+    "saveTitle": "CamTool 3에서도 열리는 파일로 카메라를 저장합니다",
+    "reset": "서킷 카메라",
+    "resetTitle": "서킷 카메라로 돌아갈까요?",
+    "resetText": "이 서킷용으로 만든 카메라가 삭제됩니다. 보관하려면 먼저 파일로 저장하세요.",
+    "openFailed": "그 파일에는 이 서킷에서 쓸 수 있는 카메라가 없습니다."
   }
 }

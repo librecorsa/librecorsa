@@ -1051,7 +1051,9 @@
       "offTrack": "{car} sai da pista",
       "slide": "{car} derrapa",
       "fastestLap": "Volta mais rápida: {car}"
-    }
+    },
+    "cameraDesk": "Mesa de câmeras",
+    "cameraDeskTitle": "Posicione suas próprias câmeras de pista neste circuito"
   },
   "replayGraphics": {
     "label": "Gráficos de TV",
@@ -2269,5 +2271,45 @@
     "zoomIn": "Aproximar",
     "zoomOut": "Afastar",
     "mapMove": "Mova até uma marca para escolhê-la"
+  },
+  "cameraDesk": {
+    "title": "Mesa de câmeras",
+    "yours": "Suas",
+    "close": "Fechar a mesa de câmeras",
+    "lap": "As câmeras da volta",
+    "keyframe": "Quadro-chave {number}",
+    "newCamera": "Nova câmera",
+    "newCameraTitle": "Uma câmera onde esta imagem é feita, no ar a partir de onde o carro está agora",
+    "fly": "Voar daqui",
+    "flyTitle": "Move esta imagem com a câmera livre para achar um lugar melhor",
+    "undo": "Desfazer",
+    "redo": "Refazer",
+    "name": "Nome",
+    "deleteCamera": "Excluir a câmera",
+    "pin": "Fixar esta vista",
+    "pinTitle": "A câmera escolhida assume este lugar, ângulo e lente neste ponto da volta",
+    "deleteKeyframe": "Excluir quadro-chave",
+    "lens": "Lente",
+    "follow": "Seguir o carro",
+    "lead": "Mirar à frente",
+    "shake": "Tremor",
+    "drift": "Deriva do quadro",
+    "pitOnly": "Só para carros no pit lane",
+    "path": "Trajeto",
+    "stopPath": "Parar ({points, plural, one {# ponto} other {# pontos}})",
+    "recordPath": "Gravar um trajeto",
+    "recordPathTitle": "Voe com a câmera livre enquanto o replay roda: a câmera faz o mesmo caminho a cada volta",
+    "removePath": "Remover o trajeto",
+    "pathStrength": "Força do trajeto",
+    "pathSpeed": "Velocidade do trajeto",
+    "empty": "Escolha uma câmera da volta ou crie uma nova a partir da imagem.",
+    "open": "Abrir arquivo",
+    "openTitle": "Abre câmeras salvas aqui ou no CamTool 2 ou 3 para este circuito",
+    "save": "Salvar arquivo",
+    "saveTitle": "Salva as câmeras em um arquivo que o CamTool 3 também abre",
+    "reset": "Câmeras do circuito",
+    "resetTitle": "Voltar às câmeras do circuito?",
+    "resetText": "Suas câmeras deste circuito serão excluídas. Salve-as antes em um arquivo para guardá-las.",
+    "openFailed": "Esse arquivo não tem câmeras que sirvam para este circuito."
   }
 }

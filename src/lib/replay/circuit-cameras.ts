@@ -266,7 +266,8 @@ export class CircuitCameraPlan {
 
     return {
       id: source.id,
-      name: source.name,
+      // (one that is only numbered goes by its place in the list)
+      ...(/^(TV )?\d+$/.test(source.name) ? {} : { name: source.name }),
       camera_in: runCount > 1 ? first / this.cells : 0,
       camera_use_tracking_point: 1,
       tracking_strength_heading: 1,

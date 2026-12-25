@@ -1051,7 +1051,9 @@
       "offTrack": "{car} 冲出赛道",
       "slide": "{car} 打滑",
       "fastestLap": "最快单圈：{car}"
-    }
+    },
+    "cameraDesk": "机位台",
+    "cameraDeskTitle": "为此赛道布置你自己的赛道边机位"
   },
   "replayGraphics": {
     "label": "电视字幕",
@@ -2269,5 +2271,45 @@
     "zoomIn": "放大",
     "zoomOut": "缩小",
     "mapMove": "移到标记上即可选中"
+  },
+  "cameraDesk": {
+    "title": "机位台",
+    "yours": "自己的",
+    "close": "关闭机位台",
+    "lap": "本圈的机位",
+    "keyframe": "关键帧 {number}",
+    "newCamera": "新建机位",
+    "newCameraTitle": "在当前画面的拍摄位置放一台摄像机，从赛车当前所在处开始播出",
+    "fly": "从这里飞行",
+    "flyTitle": "用自由视角移动当前画面，寻找更好的位置",
+    "undo": "撤销",
+    "redo": "重做",
+    "name": "名称",
+    "deleteCamera": "删除机位",
+    "pin": "固定此画面",
+    "pinTitle": "所选机位在圈中此处采用当前的位置、角度和镜头",
+    "deleteKeyframe": "删除关键帧",
+    "lens": "镜头",
+    "follow": "跟随赛车",
+    "lead": "提前量",
+    "shake": "抖动",
+    "drift": "构图漂移",
+    "pitOnly": "仅用于维修区通道内的赛车",
+    "path": "轨迹",
+    "stopPath": "停止（{points, plural, other {# 个点}}）",
+    "recordPath": "录制轨迹",
+    "recordPathTitle": "重播播放时用自由视角飞行，摄像机每圈都会走同样的路线",
+    "removePath": "移除轨迹",
+    "pathStrength": "轨迹强度",
+    "pathSpeed": "沿轨迹速度",
+    "empty": "选择圈中的一个机位，或用当前画面新建一个。",
+    "open": "打开文件",
+    "openTitle": "打开在这里或用 CamTool 2、3 为此赛道保存的机位",
+    "save": "保存文件",
+    "saveTitle": "将机位保存为 CamTool 3 也能打开的文件",
+    "reset": "赛道自带机位",
+    "resetTitle": "恢复赛道自带的机位？",
+    "resetText": "你为此赛道制作的机位将被删除。如需保留，请先保存为文件。",
+    "openFailed": "该文件中没有此赛道可用的机位。"
   }
 }

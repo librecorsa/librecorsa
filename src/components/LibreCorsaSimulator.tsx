@@ -4500,6 +4500,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
                   graphics: session ? { read: session.replayBroadcast, choice: settings.hud.broadcastGraphics, onChoose: handleBroadcastGraphics } : undefined,
+                  cameraDesk: session?.cameraDesk() ? { host: session.cameraDesk, trackName: ACTIVE_TRACK_ID } : undefined,
                   musicReplay: settings.hud.musicReplay,
                   onToggleMusicReplay: handleToggleMusicReplay,
                   musicSilent: settings.audio.muted || settings.audio.musicMuted || settings.audio.volume === 0 || settings.audio.replayMusic === 0,
