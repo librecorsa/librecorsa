@@ -108,7 +108,7 @@ import { PlainMirrorGlass, WING_MIRROR_FAR_M, WING_MIRROR_HALF_FAR_M, WingMirror
 import { portedMirrorMeshes } from "@/lib/render/mirror-reflection";
 import { VIRTUAL_MIRROR_FAR_M, VIRTUAL_MIRROR_HALF_FAR_M, VirtualMirror } from "@/lib/render/virtual-mirror";
 import { virtualMirrorWanted } from "@/lib/render/virtual-mirror-auto";
-import { mouseSteerFromPointer } from "@/lib/input/mouse-steer";
+import { mousePointerShare, mouseSteer, v4MouseSteer } from "@/lib/input/mouse-steer";
 import { TripleViewRig } from "@/lib/render/triple-views";
 import { physicalVerticalFovDeg, screenRig, tripleFits, tripleRects, type ScreenRect } from "@/lib/display/screen-layout";
 import { MIRROR_EVERY_FRAME_BELOW_42FPS, MirrorClock } from "@/lib/render/mirror-clock";
@@ -1743,6 +1743,8 @@ export class DriveSession {
     const kbPedalAssist = new KeyboardPedalAssist();
     /** The mouse's steering, -1..1, while mouse steering is on */
     let mouseSteerValue = 0;
+    /** Where the pointer is in the mouse's travel, -1..1; null: not moved since the keys last steered, or not at all */
+    let mouseShare: number | null = null;
     /** The mouse's throttle and brake while mouse steering and its pedals are on, and where the pointer last was */
     const mousePedals = new MousePedals();
     let mouseClientY = Number.NaN;
@@ -5379,7 +5381,10 @@ export class DriveSession {
       physics.restInNeutral = restsInNeutral(next);
       builtCircuit.racingLineMesh.visible = lineShown(next.racingLine, lineReplayWas);
       if (next.racingLineStyle !== prev.racingLineStyle) styleLines(next.racingLineStyle);
-      if (prev.mouseSteer && !next.mouseSteer) mouseSteerValue = 0;
+      if (prev.mouseSteer && !next.mouseSteer) {
+        mouseSteerValue = 0;
+        mouseShare = null;
+      }
       // Switched on with the pointer anywhere, the mouse pedals wait for it to come back to the middle
       if (next.mouseSteer !== prev.mouseSteer || next.mousePedals.mode !== prev.mousePedals.mode) mousePedals.release();
       const customChanged =
@@ -5708,7 +5713,7 @@ export class DriveSession {
       mouseClientY = e.clientY;
       if (!settings.mouseSteer) return;
       // Full lock at the player's travel from the middle of the window (65 % unless set: mouse-steer.ts)
-      mouseSteerValue = mouseSteerFromPointer(e.clientX, window.innerWidth, settings.mouseSteerTravel);
+      mouseShare = mousePointerShare(e.clientX, window.innerWidth, settings.mouseSteerTravel);
     };
 
     // The pointer gone off the page: the game no longer sees where it is, so the mouse pedals lift until it is back
@@ -9678,6 +9683,11 @@ export class DriveSession {
       }
       if (mouseBtn.shiftUp) runAction("shiftUp");
       if (mouseBtn.shiftDown) runAction("shiftDown");
+      if (mouseShare !== null) {
+        mouseSteerValue = v4Reads()
+          ? v4MouseSteer(mouseShare, drivenSpeedMs(), physics.maxSteerAngleRad * (180 / Math.PI))
+          : mouseSteer(mouseShare);
+      }
       // Wheel, mouse and touch steer the rack directly; the car's steering assist picks between them, the keys and the
       // stick (steering-assist.ts: a pressed key takes over, and hands back once its ramp is at centre)
       const directSteer = freeCamControl
@@ -11631,6 +11641,7 @@ export class DriveSession {
       // where the steering is instead of where the mouse was
       if (settings.mouseSteer && physics.steeringAssist.source === "keyboard") {
         mouseSteerValue = v4Reads() ? v4CarTel!.steering : physics.steerAngleNorm;
+        mouseShare = null;
       }
 
       // The latched boost lets go once the battery is empty (where the cars stop deploying it), and on the brake or a
