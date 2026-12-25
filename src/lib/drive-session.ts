@@ -132,7 +132,7 @@ import { AiOpponentField, raceDriversFor, remoteContactBox, remoteContactMass, t
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
-import { V4FieldLink } from "@/lib/v4-field-link";
+import { aiTrackJson, V4FieldLink } from "@/lib/v4-field-link";
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
 import { raceOpponentCap, rulesForSetup, startAiRace, type RaceSetup } from "@/lib/sim/race-setup";
 import { raceSetupFor } from "@/lib/sim/session-race-setup";
@@ -389,7 +389,7 @@ import { effectiveChassisSetup, serializeDriverAidsJson, serializeLiveControlsJs
 import { v4BodyLength, v4RigConfig } from "@/lib/sim/v4-wheelbase";
 import { activeGridCap, realismInForce, v4FieldRequested, v4LapMark, v4PhysicsRequested, v4ReportedGridCap } from "@/lib/sim/v4-realism";
 import { v4LapS } from "@/lib/sim/v4-lap-times";
-import { V4StartWait, type PhysicsLostKind } from "@/lib/sim/v4-start-wait";
+import { V4StartWait, type PhysicsLostKind, type PhysicsWait } from "@/lib/sim/v4-start-wait";
 import { testHooksOn } from "@/lib/sim/test-hooks";
 import { PILOT_STUCK_S, PilotRescue } from "@/lib/sim/pilot-rescue";
 import { aiLineOffsetM } from "@/lib/sim/speed-profile";
@@ -673,9 +673,11 @@ const WARMUP_RUN_MS = 50;
 const WARMUP_UPLOAD_BYTES_WEBGPU = 96 * 1024 * 1024;
 /**
  * WebGPU: how long after the warm-up the loading screen waits for the first frame to be drawn before going anyway (a
- * hidden tab draws none); once drawn, it waits for the GPU to finish that frame however long it takes
+ * hidden tab draws none); once drawn, it waits for the GPU to finish that frame, up to READY_GPU_WAIT_MS: long past any
+ * pipeline still being built, for a queue that never answers
  */
 const READY_FRAME_WAIT_MS = 4000;
+const READY_GPU_WAIT_MS = 60_000;
 /**
  * WebGL: how many of the drive's own frames the loading screen stays up for after the warm-up. The first ones still bring
  * a few first draws the warm-up's frame has not (the crowd's seats, a caster of the sun's slower cascades, the marks'
@@ -862,6 +864,8 @@ export interface DriveSnapshot {
   weather: WeatherHudState | null;
   /** Track, car and shaders are loaded (or given up on): the loading screen offers to continue */
   assetsReady: boolean;
+  /** All of that is in and the drive waits only for the physics to start (its loading screen says so); null when not */
+  physicsWait: PhysicsWait | null;
   /**
    * The car is in and its garage compiled: the menus may show (in the garage) while the circuit still loads. Driving
    * waits for `assetsReady`, whose circuit warm-up runs only behind the loading screen
@@ -962,6 +966,7 @@ export function idleDriveSnapshot(track: BuiltTrackData): DriveSnapshot {
     virtualMirror: false,
     weather: null,
     assetsReady: false,
+    physicsWait: null,
     menuReady: false,
     circuitWarming: false,
     preparingLights: false,
@@ -1465,6 +1470,7 @@ export class DriveSession {
     /** The drive waits until V4 runs and has the circuit; a V4 that can't is told to the page once (v4-start-wait.ts) */
     const v4Wait = new V4StartWait({
       ready: () => setAssetsReady(true),
+      waiting: (physicsWait) => this.publish({ physicsWait }),
       lost: (kind, why) => {
         console.warn("[sim] V4 can't drive here:", why);
         host.onV4Unavailable?.({ kind, threaded: v4Play?.backend === "wasm-mt" });
@@ -2353,6 +2359,7 @@ export class DriveSession {
       virtualMirror: false,
       weather: null,
       assetsReady: false,
+      physicsWait: null,
       menuReady: false,
       circuitWarming: false,
       preparingLights: false,
@@ -2801,6 +2808,9 @@ export class DriveSession {
             },
             // The road's temperature the TS track evolution starts from (the session's weather)
             baseTrackTempC: () => getTrackEnv().trackEvolution.baseTrackTempC,
+            // A car with flaps (they are the cars with a lap's energy too) is placed on the lap; no other is, so its
+            // physics stays as it is
+            lapTrack: () => (physics.overtakingRules === undefined ? null : aiTrackJson(track)),
             // What the session tells the TS car (weather, tyres, aero, race, fuel use), the circuit it is built with and
             // the page's damage level, for V4
             session: {
@@ -2828,6 +2838,9 @@ export class DriveSession {
             },
             onSabHud: tellV4Hud,
             onUnavailable: (kind, why) => v4Wait.lost(kind, why),
+            onStart: (note) => v4Wait.heard(note),
+            abandoned: () => disposed,
+            lineBusy: () => assetProgress.arriving(),
           })
         )
         .then(
@@ -7429,9 +7442,9 @@ export class DriveSession {
     };
     const readyOnFrameDone = () => {
       if (readyFramesLeft === 0 || --readyFramesLeft > 0) return;
-      // Drawn: the wait is the GPU's now, however long its pipelines take
+      // Drawn: the wait is the GPU's now, whose pipelines may take a while
       if (readyFrameTimer !== undefined) window.clearTimeout(readyFrameTimer);
-      readyFrameTimer = undefined;
+      readyFrameTimer = window.setTimeout(publishReady, READY_GPU_WAIT_MS);
       void gpuLayer.finished().then(publishReady, publishReady);
     };
     let loggedFirstFrame = false;

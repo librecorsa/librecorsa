@@ -3,6 +3,7 @@
     "date": "2026-12-25",
     "title": "New physics for every car, lap times start again, a city to roam freely, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
     "items": [
+      "Update, 25 December, afternoon: fixed force feedback in AI races, DRS and Straight Mode, and loading that stopped at 99%. The details are at the end of this list.",
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
@@ -63,10 +64,21 @@
       "I fixed long freezes in Chrome and Edge on Windows on the title screen and when you change cars.",
       "Added fifteen classical pieces to the music (Chopin, Bach, Liszt, Offenbach, Vivaldi and marches). Music now starts again after a call or another app stopped it, shows in your system's media controls, and its shuffle carries on from your last visit. Phones and slow connections download lighter copies.",
       "Added Music replay: a switch on the replay bar that changes the camera in time with the music. Exported clips can carry the music too.",
-      "Trees no longer change their detail all at once as you get closer, and their shadows no longer pop in. The grid boxes in Las Vegas are white and yellow again."
+      "Trees no longer change their detail all at once as you get closer, and their shadows no longer pop in. The grid boxes in Las Vegas are white and yellow again.",
+      "Fixed DRS on the LC25 and Straight Mode on the LC26, which only ever opened in AI races. They work in practice, qualifying, time trial and online again, and their energy limit per lap resets there too.",
+      "Fixed force feedback doing nothing in AI races on a wheel connected straight to the browser (Chrome and Edge).",
+      "Fixed loading that could stop at 99%: if a file for the physics doesn't arrive, the game asks for it again by itself, and the loading screen says so and has a reload button.",
+      "On a phone or tablet driven with a controller, the Menu button is a small icon in the corner instead of a button in the middle of the screen.",
+      "Added a Discord tile to the home page, and a Discord link to the footer on wide screens.",
+      "Fixed RISE Motordrome's trees, the Nordschleife's scenery or the free roam city sometimes missing when you drive straight from the home page, mostly on a second visit.",
+      "Exhaust smoke is soft puffs now instead of flat discs, and the exhaust of the MX-5 Cup and parts of the Aston Martin Vantage GTE no longer jump about by a metre or two.",
+      "Fixed boards and drain covers hanging in front of the camera on Ultra, and the last white grains on car paint, up close and on WebGPU.",
+      "Fixed the tyre temperatures on the steering wheel screens in the cockpit, some of which didn't show the car you were driving.",
+      "A connection drop of a second or two no longer puts you out of a scheduled race.",
+      "Donate opens the Buy Me a Coffee popup over the page again."
     ],
-    "commits": 1456,
-    "lastSha": "bc9e69ab79057af7a9842a7f67309b42abf6eb60"
+    "commits": 1493,
+    "lastSha": "deb51279dd951354c57cbeab3e3e0a238012cfb7"
   },
   {
     "date": "2026-12-14",

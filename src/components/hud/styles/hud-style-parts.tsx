@@ -140,6 +140,11 @@ export interface HudDesignProps {
    * out of those three places.
    */
   touch?: boolean;
+  /**
+   * A touch screen's menu button holds the top-right corner: its width and gap (px; 0 without it). A layout's group
+   * there carries `data-hud-top-right` and starts under it (globals.css); one drawn on a canvas reads this
+   */
+  menuRoom?: number;
   /** Where a layout's top-centre group starts (px from the top) while the virtual mirror takes the top centre */
   topInset?: number;
   /** The running lap was cut (`useLapInvalid`, the one reading every style shows): its clock stays red until the next lap */
@@ -251,6 +256,13 @@ export const anchor = (scale: number | undefined, origin: string, partId?: HudPa
     ...(move || s !== 1 ? { transform: `${move}scale(${s})` } : null),
     ...(hidden ? (activeHudEditMode ? { opacity: 0.28 } : { display: "none" }) : null),
   };
+};
+
+/** Whether the player has moved a corner group (HUD editor): one placed by hand keeps its place */
+export const hudPartMoved = (origin: string): boolean => {
+  const id = hudPartOfOrigin(origin);
+  const part = id ? activeHudParts[id] : undefined;
+  return Boolean(part && (part.x !== 0 || part.y !== 0));
 };
 
 /**

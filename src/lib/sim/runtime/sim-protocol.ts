@@ -179,6 +179,11 @@ export type FfbCommand =
    * (s, as the page's own client counts it). `active`: the frame drives with the wheel (its force is played)
    */
   | { type: "ffb"; op: "frame"; active: boolean; rimDeg: number | null; dtS: number; v4?: V4FfbFrame }
+  /**
+   * The page stepped the last `frame`'s car itself (an AI race: V4's field is the page's) and the worker holds the
+   * WebHID wheel: play that frame's force, as for a car stepped here
+   */
+  | { type: "ffb"; op: "pageStep" }
   /** Zero the wheel now and forget the driving state (a pause, a hidden tab, a reset) */
   | { type: "ffb"; op: "stop" }
   /** Page unload / emergency kill: send immediate zero force + Stop All / disable motors on the worker's WebHID wheel */

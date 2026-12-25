@@ -2,7 +2,7 @@
  * Mobile instruments and the area the touch layout leaves for them. Dimensions are in CSS pixels inside the safe
  * frame. Keep live messages out of the layout calculation so a call never moves the controls under a driver's thumbs.
  */
-export function phoneHudLayout(width: number, height: number, scale: number, touch: boolean, safeHeight = height) {
+export function phoneHudLayout(width: number, height: number, scale: number, touch: boolean, safeHeight = height, menu = false) {
   const w = Math.min(width, height * 2.4);
   const columns = w < 520;
   const inset = 16;
@@ -18,7 +18,10 @@ export function phoneHudLayout(width: number, height: number, scale: number, tou
     ? Math.max(0.75, Math.min((safeHeight - accessoryRow - 18 - 4) / (58 + 62), (w - 2 * (inset + 8)) / (300 + 252)))
     : Infinity;
   const k = Math.max(0.7, Math.min(fit, callFit, scale * (tablet ? 1.18 : 1)));
-  const leftTop = touch ? 64 : 12;
+  // Under the touch pause and camera buttons, or under the menu button of a touch screen without them
+  const leftTop = touch || menu ? 64 : 12;
+  // What the menu button alone moved them down: a box the player has placed is measured from where it was without it
+  const menuStep = menu && !touch ? leftTop - 12 : 0;
   // Leave the area over a steering wheel clear for downshifts. A narrow view needs two rows on the left.
   const sideBySide = !columns && w >= 2 * (inset + 132 * k * 2 + 5 + 8) + 210;
   const wheelAndShift = 16 + 128 + 16 + 48 + 8;
@@ -33,7 +36,7 @@ export function phoneHudLayout(width: number, height: number, scale: number, tou
   const noticeHeight = (columns ? 84 : tablet ? 54 : 44) * noticeScale;
   const margin = Math.max(tyreLeft + 132 * leftScale, inset + 150 * k) + 8;
   const noticeWidth = columns ? w - 24 : Math.min(w - 2 * margin, 480 * noticeScale);
-  return { columns, inset, k, leftTop, leftScale, tyreLeft, tyreTop, dashTop, noticeTop, noticeScale, noticeWidth, noticeHeight };
+  return { columns, inset, k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, dashTop, noticeTop, noticeScale, noticeWidth, noticeHeight };
 }
 
 export type PhoneHudLayout = ReturnType<typeof phoneHudLayout>;

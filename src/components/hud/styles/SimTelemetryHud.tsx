@@ -52,7 +52,7 @@ function useSimTelemetryWords(): SimTelemetryWords {
   }, [tx]);
 }
 
-export const SimTelemetryHud: React.FC<HudDesignProps> = ({ t, mfd, channels, leftExtra, scale, liveTelemetry, sabHud }) => {
+export const SimTelemetryHud: React.FC<HudDesignProps> = ({ t, mfd, channels, leftExtra, scale, liveTelemetry, sabHud, menuRoom = 0 }) => {
   const words = useSimTelemetryWords();
   // The newest rendered telemetry, for a page with no live store (read in the frame loop, never rendered from)
   const latest = useRef<CarTelemetry>(t);
@@ -61,7 +61,7 @@ export const SimTelemetryHud: React.FC<HudDesignProps> = ({ t, mfd, channels, le
   read.current = liveTelemetry ?? (() => latest.current);
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
-      <TelemetryCanvas sab={sabHud ?? null} read={read} words={words} />
+      <TelemetryCanvas sab={sabHud ?? null} read={read} words={words} menuRoom={menuRoom} />
       {/* Top centre, under the rev lights: only what the shared layer hands over */}
       {leftExtra ? (
         <div className={`absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 ${HARD}`} style={{ top: "6%", ...anchor(scale, "top center") }}>
@@ -80,7 +80,7 @@ export const SimTelemetryHud: React.FC<HudDesignProps> = ({ t, mfd, channels, le
 };
 
 /** The canvas and its frame loop: mounted once per source (a V4 runtime or the TS store) and language */
-function TelemetryCanvas({ sab, read, words }: { sab: SabHudRuntime | null; read: React.RefObject<() => CarTelemetry>; words: SimTelemetryWords }) {
+function TelemetryCanvas({ sab, read, words, menuRoom }: { sab: SabHudRuntime | null; read: React.RefObject<() => CarTelemetry>; words: SimTelemetryWords; menuRoom: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -116,7 +116,7 @@ function TelemetryCanvas({ sab, read, words }: { sab: SabHudRuntime | null; read
         canvas.height = ph;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      painter = new SimTelemetryPainter(ctx, sab ?? tsSource!, w, h, sab !== null, words, !onFreeRoamMap());
+      painter = new SimTelemetryPainter(ctx, sab ?? tsSource!, w, h, sab !== null, words, !onFreeRoamMap(), menuRoom);
       paint(true);
     };
 
@@ -137,6 +137,6 @@ function TelemetryCanvas({ sab, read, words }: { sab: SabHudRuntime | null; read
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       painter = null;
     };
-  }, [sab, read, words]);
+  }, [sab, read, words, menuRoom]);
   return <canvas ref={canvasRef} aria-hidden="true" data-sim-telemetry="" className="pointer-events-none fixed inset-0 h-full w-full" />;
 }

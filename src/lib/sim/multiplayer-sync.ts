@@ -3584,20 +3584,28 @@ export class MultiplayerSyncManager {
   }
 
   /**
-   * Opens the socket to a race ("next", or the number of the one to get back into). `welcomeRetries`: sockets already
-   * opened again for this entry after one got no welcome
+   * Opens the socket to a race ("next", or the number of the one to get back into). `attempt`: 0 on the way in, else
+   * which try of RACE_RECONNECT_MS this is to get back into the race. `welcomeRetries`: sockets already opened again
+   * after one got no welcome
    */
   private openRaceServer(which: 'next' | number, attempt: number, welcomeRetries = 0): void {
     // The entry this is for: one joined again meanwhile has a secret of its own, and its own read
     const token = this.raceToken;
     /** Still waiting on this entry: not left, failed, or replaced by another race or room meanwhile */
     const current = () => this.raceToken === token && this.raceStatus.state !== 'idle' && this.raceStatus.state !== 'error';
+    /** The entry ends here. A race the player was in (a welcome, or a try to get back) is noted as left too */
+    const fail = (text: string, wasIn = attempt > 0) => {
+      this.failRace(text);
+      if (wasIn) this.noteLeft({ why: 'lost_host' });
+    };
+    /** As `fail`, for a server that can't be heard: the race is lost, or was never reached */
+    const lost = (wasIn = attempt > 0) => fail(tx(wasIn ? 'game.connection.raceLost' : 'game.connection.raceServerUnreachable'), wasIn);
     // Asked again now when the last read got no answer, which is said as such, not as races being off
     void readOnlineConfig({ fresh: true }).then(({ config, reach }) => {
       // Left, or another race or room chosen, while the config was read
       if (!current() || this.raceWs) return;
       if (reach === 'unreachable' && !config.races) {
-        this.failRace(tx('game.connection.raceServerUnreachable'));
+        lost();
         return;
       }
       const url = config.races
@@ -3605,14 +3613,14 @@ export class MultiplayerSyncManager {
           onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`)
         : null;
       if (!url) {
-        this.failRace(tx('game.connection.racesOff'));
+        fail(tx('game.connection.racesOff'));
         return;
       }
       let ws: WebSocket;
       try {
         ws = new WebSocket(url);
       } catch {
-        this.failRace(tx('game.connection.raceServerUnreachable'));
+        lost();
         return;
       }
       this.raceWs = ws;
@@ -3642,7 +3650,7 @@ export class MultiplayerSyncManager {
           // Ignore close error
         }
         if (welcomeRetries < RACE_WELCOME_RETRIES) this.openRaceServer(which, attempt, welcomeRetries + 1);
-        else this.failRace(tx('game.connection.raceServerUnreachable'));
+        else lost();
       }, this.raceWelcomeTimeoutMs);
 
       ws.onmessage = (ev) => {
@@ -3685,9 +3693,11 @@ export class MultiplayerSyncManager {
             const s = sanitizeLobbySettings({ carClass: data.requiredClass, vehicle: data.requiredVehicle });
             this.onRoomCarRule?.({ carClass: s.carClass, vehicle: s.vehicle }, this.lobby?.settings.trackId);
           } else if (data.t !== 'welcome') {
+            // Turned away for its version: said with what to do about it. Refused on the way back: the race is left
+            const back = attempt > 0;
             this.failRace(raceRefusal(String(data.t)));
-            // Turned away for its version: said with what to do about it
             if (data.t === 'update') this.noteLeft({ why: 'version' });
+            else if (back) this.noteLeft({ why: 'lost_host' });
           }
           return;
         }
@@ -3699,23 +3709,23 @@ export class MultiplayerSyncManager {
         if (this.raceWs !== ws) return; // Closed on purpose
         this.raceWs = null;
         this.clearRaceWelcomeTimer();
-        // Lost during the race (or its lobby): get back in, a few times. Never got in at all: say so
+        // Lost during the race (or its lobby), or a try to get back that didn't open: the next try, while there is one.
+        // Never got in at all: say so
+        const wasIn = welcomed || attempt > 0;
         const index = this.raceIndex;
-        if (welcomed && index !== null && attempt < RACE_RECONNECT_MS.length) {
+        if (wasIn && index !== null && attempt < RACE_RECONNECT_MS.length) {
           this.raceRetry = setTimeout(() => {
             this.raceRetry = null;
             this.openRaceServer(index, attempt + 1);
           }, RACE_RECONNECT_MS[attempt]);
           return;
         }
-        this.failRace(welcomed ? tx('game.connection.raceLost') : tx('game.connection.raceServerUnreachable'));
-        // Out of a race it was in (never for one it didn't get into: the Races card says that)
-        if (welcomed) this.noteLeft({ why: 'lost_host' });
+        lost(wasIn);
       };
     }).catch((err: unknown) => {
       // The read or the socket's setup threw: said as the server out of reach, never left on "joining"
       console.error('Race server entry failed', err);
-      if (current()) this.failRace(tx('game.connection.raceServerUnreachable'));
+      if (current()) lost();
     });
   }
 

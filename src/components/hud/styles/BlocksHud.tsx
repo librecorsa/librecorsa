@@ -832,7 +832,7 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top-right: position, laps, the session clock; the lap timing joins them with the touch controls up */}
-      <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+      <div data-hud-top-right="" className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
         <SessionBlocks t={t} />
         {weather ? <WeatherBlocks weather={weather} /> : null}
         {touch && !roam ? <Timing t={t} lapInvalid={lapInvalid} /> : null}

@@ -1,7 +1,7 @@
 /**
  * Unified runtime controller for imported car extension effects (`CAR.extras.extFx`), composing:
  * - `CarExtLights` (emissives, flares, cornering/extra lights, LED panels, refracting headlights, self-lighting)
- * - `CarExtMaterials` (paint flakes/pearl/chameleon/glass shaders, thermal brake discs, exhaust heating, tyre FX)
+ * - `CarExtMaterials` (paint pearl/chameleon/glass shaders, thermal brake discs, exhaust heating, tyre FX)
  * - `CarExtAnimations` (3D wipers, active wings, pop-ups/doors/hood/boot, extra switches, shaking/deforming meshes)
  * - `CarExtParticles` (exhaust flames/backfires, exhaust smoke, brake dust/sparks)
  * - `CarExtDisplays` (odometers, dashboard warning indicators, analog needles, cockpit navigator/telemetry screens,
@@ -210,7 +210,7 @@ export class CarExtFxController {
 
     // Order matters: materials first (upgrades paint/glass/brakes/tyres), then lights (emissives/flares),
     // then animations, particles, and cockpit displays.
-    this.materials = new CarExtMaterials(rigRoot, extFx, { opponent: this.opponent, bodyRoot: bodyGroup });
+    this.materials = new CarExtMaterials(rigRoot, extFx, { bodyRoot: bodyGroup });
     this.lights = new CarExtLights(bodyGroup, extFx, {
       opponent: this.opponent,
       skipPrimaryFlares: true,

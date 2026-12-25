@@ -573,6 +573,8 @@
     "tipAltitude": "Altitude {altitude} m: o ar rarefeito reduz downforce e arrasto.",
     "ready": "Pronto",
     "startingUp": "Iniciando",
+    "startingPhysics": "Iniciando a física",
+    "startingPhysicsNote": "A física está demorando mais que o normal para iniciar. Continuo tentando. Você também pode recarregar a página.",
     "preparingGarage": "Preparando a garagem",
     "menusReady": "A garagem está pronta. Ainda estou carregando o circuito.",
     "preparingGraphics": "Preparando os gráficos para esta placa de vídeo",

@@ -689,7 +689,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         </div>
 
         {/* Top-right: Larger track layout (always top-right) + weather/extra if present */}
-        <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+        <div data-hud-top-right="" className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
           <MapPlate map={map} t={t} />
           {rightExtra}
         </div>
@@ -791,7 +791,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top-right: Larger Track Layout (always top-right) + rightExtra */}
-      <div
+      <div data-hud-top-right=""
         data-hud-avoid
         className="absolute flex flex-col items-end gap-2"
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}

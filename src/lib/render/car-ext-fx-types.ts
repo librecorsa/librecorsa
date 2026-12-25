@@ -185,9 +185,8 @@ export interface ExtMaterialFxEntry {
     | "license_plate"
     | "digital_screen"
     | "custom";
-  /** Flake intensity 0..1 */
+  /** The paint's flake intensity (0..1) and scale, as converted: not drawn (paint-finish.ts) */
   flakes?: number;
-  /** Flake scale (default 1) */
   flakeScale?: number;
   /** Secondary shift colour for pearl/chameleon/iridescence */
   shiftColor?: RGB3;
@@ -318,7 +317,7 @@ export interface ExtPhysicsMeshFxEntry {
   id: string;
   kind: "shaking_exhaust" | "shaking_bonnet" | "shaking_bumper" | "deforming_hood" | "deforming_rear" | "seatbelt";
   nodes: string[];
-  /** Vibration amplitude in metres (default 0.004) */
+  /** Vibration amplitude in metres; missing or over 2 cm, the reader uses the kind's default */
   amplitudeM: number;
   /** Dominant frequency in Hz (default 28 for exhaust, 14 for bonnet) */
   frequencyHz: number;

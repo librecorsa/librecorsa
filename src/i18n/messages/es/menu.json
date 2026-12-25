@@ -573,6 +573,8 @@
     "tipAltitude": "Altitud {altitude} m: el aire menos denso reduce la carga aerodinámica y la resistencia.",
     "ready": "Listo",
     "startingUp": "Iniciando",
+    "startingPhysics": "Iniciando la física",
+    "startingPhysicsNote": "La física tarda más de lo normal en iniciarse. Sigo intentándolo. También puedes recargar la página.",
     "preparingGarage": "Preparando el garaje",
     "menusReady": "El garaje está listo. Sigo cargando el circuito.",
     "preparingGraphics": "Preparando los gráficos para esta tarjeta gráfica",
