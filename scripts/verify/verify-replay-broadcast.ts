@@ -140,7 +140,7 @@ function timeAtPass(): number {
 console.log("What is on when");
 const carOf = (id: string, i: number, classId: BroadcastCar["classId"] = "f1"): BroadcastCar => ({
   id,
-  code: id.replace("ai_", "CA").slice(0, 4).toUpperCase(),
+  code: id === "player" ? "YOU" : id.replace("ai_", "CA"),
   first: i % 2 ? "Jean-Baptiste" : "",
   last: i === 1 ? "van der Westhuizen-Montgomery" : `Driver ${id}`,
   number: i === 0 ? null : 10 + i,
@@ -214,6 +214,7 @@ check("a short list keeps the leader and the followed car", JSON.stringify(rowsA
 console.log("The looks");
 {
   let bad = "";
+  let cut = "";
   let texts: { text: string; x: number; y: number }[] = [];
   let depth = 0;
   let scale = 1;
@@ -245,10 +246,12 @@ console.log("The looks");
     moveTo: (...a: number[]) => finite("moveTo", ...a),
     lineTo: (...a: number[]) => finite("lineTo", ...a),
     arc: (x: number, y: number, r: number, a: number, b: number) => finite("arc", x, y, r, a, b),
-    measureText: (t: string) => ({ width: t.length * Number(/([\d.]+)px/.exec(ink.font)?.[1] ?? 10) * 0.58 }),
+    // Wide letters, and a width that doesn't quite go with the size, as in some browsers
+    measureText: (t: string) => ({ width: t.length * Number(/([\d.]+)px/.exec(ink.font)?.[1] ?? 10) * 0.68 + 0.3 }),
     fillText: (text: string, x: number, y: number) => {
       finite("fillText", x, y);
       if (/undefined|NaN|null|Infinity/.test(text)) bad ||= `text "${text}"`;
+      if (/^.{0,3}…$/.test(text)) cut ||= text;
       texts.push({ text, x, y });
     },
     createLinearGradient: (...a: number[]) => (finite("gradient", ...a), { addColorStop() {} }),
@@ -311,6 +314,7 @@ console.log("The looks");
   check("twenty cars all have their place", unplaced === "" && bad === "", unplaced || bad || `${pictures} pictures, ${((performance.now() - began) / pictures).toFixed(2)} ms each`);
   check("and the followed one is always on the list", missing === "", missing);
   check("and nothing is written off the picture", outside === "", outside);
+  check("nor is a driver's code cut short", cut === "", cut);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
