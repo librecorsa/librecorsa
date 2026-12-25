@@ -3,7 +3,7 @@
  * The same call draws them on the screen and into a replay clip's frames.
  */
 import { BOARD_STEP_S } from "@/lib/broadcast/replay-timing";
-import { lowerThirdAt, TITLE_FROM_S, TITLE_S, type BroadcastEvent, type BroadcastPackage } from "@/lib/broadcast/programme";
+import { gaugeFromS, timingFromS, type BroadcastEvent, type BroadcastPackage } from "@/lib/broadcast/programme";
 import * as endurance from "./endurance";
 import * as grandPrix from "./grand-prix";
 import { Kit, outCubic, outQuint, setStill, type BroadcastFonts, type Ink } from "./kit";
@@ -61,8 +61,8 @@ export class BroadcastPainter {
     g.textBaseline = "alphabetic";
     g.direction = "ltr";
     const board = event.timing.boardAt(now.tS);
-    // The timing waits for the title to leave
-    const wait = event.fromTheStart ? event.startS + TITLE_S - 0.2 : event.startS - 10;
+    // The timing waits for the title to leave, and the dial until it has
+    const since = (fromS: number) => (now.tS > fromS ? now.tS - fromS + now.introS : 0);
     const scene: Scene = {
       k: kit,
       event,
@@ -70,15 +70,14 @@ export class BroadcastPainter {
       now,
       board,
       slot: slotsOf(event, board, now.tS),
-      timingIn: outQuint((now.tS - wait) / (BOARD_STEP_S * 2.6)),
-      gaugeIn: event.fromTheStart ? outCubic((now.tS - event.startS - TITLE_FROM_S - TITLE_S) / 0.5) : 1,
+      timingIn: outQuint(since(timingFromS(event)) / (BOARD_STEP_S * 2.6)),
+      gaugeIn: outCubic(since(gaugeFromS(event)) / 0.5),
     };
     const { tower, gauge, lowerThird } = LOOKS[look];
     if (event.timing.isRace) tower(scene);
     else grandPrix.lapTimer(scene);
     gauge(scene);
-    const third = lowerThirdAt(event, now.tS, now.focusId, now.focusForS);
-    if (third) lowerThird(scene, third);
+    if (now.card) lowerThird(scene, now.card);
     g.restore();
   }
 }

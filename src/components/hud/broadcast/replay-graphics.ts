@@ -2,7 +2,7 @@
  * The broadcast's graphics for the replay that is open: who is in it, the look for their cars, and the moment it is at.
  * One of these draws both the layer over the picture (ReplayBroadcast.tsx) and the frames of a clip (ClipExport.tsx).
  */
-import { DRIVER_S, packageFor, TITLE_FROM_S, TITLE_S, type BroadcastCar, type BroadcastChoice, type BroadcastEvent, type BroadcastPackage } from "@/lib/broadcast/programme";
+import { DRIVER_S, lowerThirdAt, packageFor, TITLE_FROM_S, TITLE_S, type BroadcastCar, type BroadcastChoice, type BroadcastEvent, type BroadcastPackage, type LowerThird } from "@/lib/broadcast/programme";
 import type { ReplayBroadcastSource, ReplaySourceCar } from "@/lib/broadcast/replay-source";
 import { carById, carClass } from "@/lib/cars/car-registry";
 import type { ClipOverlay } from "@/lib/replay-clip/clip-export";
@@ -42,6 +42,9 @@ export interface GraphicsFrame {
   bottomPx: number;
   focusForS: number;
   still: boolean;
+  /** The lower third, settled while the replay is paused, and how far ahead the rest of the graphics are (s) */
+  card: LowerThird | null;
+  introS: number;
 }
 
 /** What the graphics are drawn from just now */
@@ -86,6 +89,11 @@ export class ReplayGraphics {
     };
   }
 
+  /** The lower third at the moment the replay is at */
+  cardOf({ source, event }: GraphicsNow, focusForS: number): LowerThird | null {
+    return lowerThirdAt(event, source.timeS, source.focusId, focusForS);
+  }
+
   /** Draws them over a picture `w` × `h` pixels big */
   paint(g: Ink, w: number, h: number, now: GraphicsNow, frame: GraphicsFrame): void {
     if (!this.words) return;
@@ -100,6 +108,8 @@ export class ReplayGraphics {
       gauge: gaugeOf(source),
       places: source.frame?.cars ?? [],
       bottom: frame.bottomPx / unitPx(w, h, frame.px),
+      card: frame.card,
+      introS: frame.introS,
     };
     painter.draw(w, h, look, event, moment, frame.px, frame.still);
   }
@@ -113,7 +123,7 @@ export class ReplayGraphics {
       if (!now) return;
       const focusForS = clock.heldFor(now, now.source.timeS);
       // A 720p clip is watched as large as a 1080p one: its graphics are as big a part of the picture
-      this.paint(g, w, h, now, { px: Math.min(1, h / 1080), bottomPx: 0, focusForS, still: false });
+      this.paint(g, w, h, now, { px: Math.min(1, h / 1080), bottomPx: 0, focusForS, still: false, card: this.cardOf(now, focusForS), introS: 0 });
     };
   };
 }

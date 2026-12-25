@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "use-intl/react";
+import { HoldClock } from "@/lib/broadcast/programme";
 import type { TimingRow } from "@/lib/broadcast/replay-timing";
 import { motionMode } from "@/components/ui/motion";
 import { upper } from "@/i18n/runtime";
@@ -63,6 +64,7 @@ export const ReplayBroadcast: React.FC<ReplayBroadcastProps> = ({ graphics, cont
     const g = canvas?.getContext("2d");
     if (!canvas || !g) return;
     const clock = new FocusClock();
+    const hold = new HoldClock();
     let raf = 0;
     let drawn = "";
     let bottomPx = controlsPx.current;
@@ -93,6 +95,7 @@ export const ReplayBroadcast: React.FC<ReplayBroadcastProps> = ({ graphics, cont
       const goal = controlsPx.current;
       bottomPx = still || Math.abs(goal - bottomPx) < 0.4 ? goal : goal + (bottomPx - goal) * Math.exp(-dt * YIELD_RATE);
       const focusForS = clock.heldFor(now, ms / 1000);
+      const card = hold.settle(now.event, graphics.cardOf(now, focusForS), now.source.timeS, ms / 1000);
       const cssW = canvas.clientWidth;
       const cssH = canvas.clientHeight;
       if (!(cssW > 0 && cssH > 0)) return;
@@ -100,14 +103,14 @@ export const ReplayBroadcast: React.FC<ReplayBroadcastProps> = ({ graphics, cont
       const w = Math.round(cssW * px);
       const h = Math.round(cssH * px);
       const intro = focusForS < INTRO_S ? focusForS : INTRO_S;
-      const key = `${now.source.timeS}|${now.source.focusId}|${now.look}|${bottomPx}|${intro}|${w}x${h}`;
+      const key = `${now.source.timeS}|${now.source.focusId}|${now.look}|${bottomPx}|${intro}|${hold.step}|${w}x${h}`;
       if (key === drawn) return;
       drawn = key;
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       } else g.clearRect(0, 0, w, h);
-      graphics.paint(g, w, h, now, { px, bottomPx: bottomPx * px, focusForS, still });
+      graphics.paint(g, w, h, now, { px, bottomPx: bottomPx * px, focusForS, still, card, introS: hold.introS });
     };
     raf = requestAnimationFrame(frame);
     return () => {

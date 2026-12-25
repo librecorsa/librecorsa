@@ -9,7 +9,7 @@
  */
 import { ReplayBuffer } from "../../src/lib/sim/replay-buffer";
 import { ReplayTiming } from "../../src/lib/broadcast/replay-timing";
-import { DRIVER_S, gapMode, lowerThirdAt, packageFor, rowsAround, type BroadcastCar, type BroadcastEvent } from "../../src/lib/broadcast/programme";
+import { DRIVER_S, gapMode, HoldClock, lowerThirdAt, packageFor, rowsAround, type BroadcastCar, type BroadcastEvent } from "../../src/lib/broadcast/programme";
 import { BroadcastPainter } from "../../src/components/hud/broadcast/painter";
 import type { BroadcastWords } from "../../src/components/hud/broadcast/scene";
 import { MadeUpRace, type CarPlan } from "../lib/replay-race";
@@ -157,6 +157,36 @@ const event = eventOf(timing, ids.map((id, i) => carOf(id, i)));
   const fast = timing.fastestLaps[0];
   check("a fastest lap when it is set", kind(fast.tS + 1) === "fastest");
 }
+{
+  /** The card after `pausedS` on a replay paused at `atS`, played up to there and on for `thenS` */
+  const pausedAt = (atS: number, pausedS: number, thenS = 0) => {
+    const hold = new HoldClock();
+    let clock = 0;
+    let card: ReturnType<HoldClock["settle"]> = null;
+    let least = Infinity;
+    const look = (t: number, dt: number) => {
+      clock += dt;
+      card = hold.settle(event, lowerThirdAt(event, t, "player", 100), t, clock);
+      if (t >= atS) least = Math.min(least, card?.inS ?? -1);
+    };
+    for (let t = Math.max(0, atS - 1); t < atS; t += 1 / 60) look(t, 1 / 60);
+    for (let s = 0; s < pausedS; s += 1 / 60) look(atS, 1 / 60);
+    for (let t = atS + 1 / 60; t < atS + thenS; t += 1 / 60) look(t, 1 / 60);
+    return { card: card as ReturnType<HoldClock["settle"]>, hold, least };
+  };
+  const opening = pausedAt(0.8, 3);
+  check("paused with the title half in, it comes in whole and stays", opening.card?.kind === "title" && opening.card.inS > 2 && opening.card.inS < 3 && opening.card.leftS > 5, `${opening.card?.inS.toFixed(1)} s in`);
+  const step = opening.hold.step;
+  opening.hold.settle(event, lowerThirdAt(event, 0.8, "player", 100), 0.8, 99);
+  check("then nothing on it moves", opening.hold.step === step);
+  check("half out, it leaves", pausedAt(6.8, 1).card === null);
+  check("whole, it stays as it is", pausedAt(4, 3).card?.inS === lowerThirdAt(event, 4, "player", 100)?.inS);
+  check("played on, it doesn't come in a second time", pausedAt(0.8, 3, 2).least > 0.15 && pausedAt(0.8, 3, 2).card!.inS > 3);
+  const timed = pausedAt(6.4, 4);
+  check("the timing slides all the way in too", timed.hold.introS > 2, `${timed.hold.introS.toFixed(1)} s ahead`);
+  timed.hold.settle(event, lowerThirdAt(event, 30, "player", 100), 30, 50);
+  check("a seek starts from the replay's own time", timed.hold.introS === 0);
+}
 check("single-seaters get the Grand Prix look", packageFor([carOf("a", 0, "f1")]) === "grandPrix" && packageFor([carOf("a", 0, "fs")]) === "grandPrix");
 check("prototypes and mixed grids the Endurance one", packageFor([carOf("a", 0, "hypercar")]) === "endurance" && packageFor([carOf("a", 0, "gt3"), carOf("b", 1, "road")]) === "endurance");
 check("everything else the Sprint one", packageFor([carOf("a", 0, "gt3")]) === "sprint" && packageFor([carOf("a", 0, "stock")]) === "sprint");
@@ -224,7 +254,7 @@ console.log("The looks");
             texts = [];
             ink.globalAlpha = 1;
             const gauge = { speed: 212, unit: "km/h", gear: focus === "ai_B" ? null : "6", revs: focus === "ai_B" ? null : 0.8, throttle: 1, brake: 0 };
-            painter.draw(w, h, look, race, { tS: t, focusId: focus, focusForS: t % 20, gauge: focus === "ai_D" ? null : gauge, places: ids.map((id) => ({ id, x: distOf(id, t) % 300, z: 0 })), bottom: 0 });
+            painter.draw(w, h, look, race, { tS: t, focusId: focus, focusForS: t % 20, gauge: focus === "ai_D" ? null : gauge, places: ids.map((id) => ({ id, x: distOf(id, t) % 300, z: 0 })), bottom: 0, card: lowerThirdAt(race, t, focus, t % 20), introS: 0 });
             drawn++;
             if (depth !== 0) bad ||= `${look}: save and restore don't pair up at ${t}`;
             if (ink.globalAlpha !== 1) bad ||= `${look}: left half see-through at ${t}`;
