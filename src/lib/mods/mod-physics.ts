@@ -311,6 +311,9 @@ const POSITIVE_KEYS: ReadonlySet<string> = new Set([
   "ERS_MAX_CHARGE",
   // The wheel's force divides by what its full force stands for
   "ffbReferenceNm",
+  // V4's discs heat up by what they weigh
+  "diameterMm",
+  "thicknessMm",
 ]);
 const mustStayPositive = (path: string): boolean => POSITIVE_KEYS.has(keyOf(path)) || /\.inertia\./.test(path) || /[Mm]ass(Kg)?$/.test(keyOf(path));
 

@@ -62,6 +62,12 @@ export const VEHICLE_CODES: Readonly<Record<VehicleModelId, number>> = Object.fr
   "legends-car": 35,
 });
 
+/**
+ * The code a converted car goes by: one with physics of its own, which no model above has. Only the player drives one,
+ * so one code does, registered again for each such car. Kept clear of the table, which grows by the next free code
+ */
+export const MOD_VEHICLE_CODE = 1000;
+
 const MODEL_OF_CODE: ReadonlyMap<number, VehicleModelId> = new Map(
   (Object.keys(VEHICLE_CODES) as VehicleModelId[]).map((id) => [VEHICLE_CODES[id], id] as const)
 );

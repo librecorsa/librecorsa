@@ -96,7 +96,8 @@ import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
 import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
 import { WorkerCarry } from "./v4-worker-carry";
-import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
+import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
+import { carConfigToJson, isBuiltinVehicleCode, MOD_VEHICLE_CODE, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { tyreGripLayers, type TyreGripLayers } from "./sim/tyre-grip-temp";
 import { V4_BRAKE_PEAKS } from "./sim/gamepad-haptics";
 import { worstBrakingSlip } from "./sim/tyre-slip";
@@ -111,6 +112,7 @@ import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
+import type { V4CarPlan } from "./v4-field-link";
 import { V4Driveline } from "./v4-driveline";
 import { V4Turbo } from "./v4-turbo";
 import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
@@ -170,19 +172,24 @@ export function serializeCarConfigJson(vehicle: VehicleModelId): string {
   return carConfigToJson(config);
 }
 
-const tyreGripByCar = new Map<VehicleModelId, TyreGripLayers>();
+/** The limits V4 measured of each converted car (`car_limits_json`), for the page's life: about a second's work a car */
+const ownLimits = new WeakMap<CarSimProfile, string>();
+
+const tyreGripByConfig = new WeakMap<CarPhysicsConfig, TyreGripLayers>();
 /**
  * A car's tyres as the V4 HUD reads their grip temperature (tyre-grip-temp.ts `tyreGripLayers`), from its first
- * compound: every car's compounds agree on it (src/components/hud/v4-tyre-grip-temp-test.ts)
+ * compound: every car's compounds agree on it (src/components/hud/v4-tyre-grip-temp-test.ts). `own`: a converted car's
+ * own physics
  */
-export function v4HudTyreGrip(vehicle: VehicleModelId): TyreGripLayers | null {
-  let layers = tyreGripByCar.get(vehicle);
+export function v4HudTyreGrip(vehicle: VehicleModelId, own?: CarSimProfile | null): TyreGripLayers | null {
+  const config = own?.config ?? CAR_CONFIGS[vehicle];
+  if (!config) return null;
+  let layers = tyreGripByConfig.get(config);
   if (!layers) {
-    const config = CAR_CONFIGS[vehicle];
-    const first = config ? Object.values(config.tyreCompounds)[0] : undefined;
+    const first = Object.values(config.tyreCompounds)[0];
     if (!first) return null;
     layers = tyreGripLayers(first);
-    tyreGripByCar.set(vehicle, layers);
+    tyreGripByConfig.set(config, layers);
   }
   return layers;
 }
@@ -204,6 +211,8 @@ export interface QuatLike {
 /** The session's car as the TS sim has it, read each frame */
 export interface V4PlayCar {
   vehicle: VehicleModelId;
+  /** A converted car's own physics, made on `vehicle` (the same object while the car is the same); none: the model's */
+  own?: CarSimProfile | null;
   chassis: ChassisSetup;
   position: { x: number; y: number; z: number };
   quaternion: { x: number; y: number; z: number; w: number };
@@ -394,8 +403,16 @@ export class V4PlaySession {
 
   private phase: Phase = "waiting";
   private spawnedVehicle: VehicleModelId | null = null;
+  /** The converted car's own physics car 0 was spawned on, and its config (the model's where it has none) */
+  private spawnedOwn: CarSimProfile | null = null;
+  private spawnedConfig: CarPhysicsConfig | undefined;
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
+  /** The converted car registered now (`MOD_VEHICLE_CODE`), and whether V4 has its limits */
+  private registeredOwn: CarSimProfile | null = null;
+  private ownPlanned = false;
+  /** A converted car whose physics V4 would not take: it drives on its model's */
+  private refusedOwn: CarSimProfile | null = null;
   private respawnWanted = false;
   /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
   private trackLoad: Promise<void> | null = null;
@@ -820,7 +837,8 @@ export class V4PlaySession {
     if (hud !== null) {
       hud.setLapLength(this.opts.trackLine?.()?.totalLengthM ?? 0);
       // The driven car's tyres, for the temperature their grip is read at
-      hud.setTyreGrip(v4HudTyreGrip(this.spawnedVehicle ?? this.opts.car().vehicle));
+      const car = this.opts.car();
+      hud.setTyreGrip(this.spawnedVehicle !== null ? v4HudTyreGrip(this.spawnedVehicle, this.spawnedOwn) : v4HudTyreGrip(car.vehicle, this.ownOf(car)));
     }
     const lost = this.disposed ? null : (this.failed ?? (this.flatGround ? "no road collider" : null));
     if (lost !== null && !this.toldUnavailable) {
@@ -1105,7 +1123,7 @@ export class V4PlaySession {
   }
 
   /** The car's plank, for the car V4 runs, and the car `sparkCar()` gives */
-  private plank: { of: VehicleModelId; probe: PlankProbe } | null = null;
+  private plank: { of: CarPhysicsConfig; probe: PlankProbe } | null = null;
   private readonly sparkProxy = { vxMs: 0, telemetry: {} } as { -readonly [K in keyof SparkingCar]: SparkingCar[K] };
 
   /**
@@ -1115,11 +1133,10 @@ export class V4PlaySession {
    * Call it once a frame, for a car that throws sparks: each call adds the frame's `dtS` to the contact's window
    */
   sparkCar(ground: GroundQuery | null, dtS: number): SparkingCar | null {
-    const vehicle = this.spawnedVehicle;
-    const config = vehicle !== null ? CAR_CONFIGS[vehicle] : undefined;
+    const config = this.spawnedConfig;
     const p = this.pose;
-    if (!this.fxReady || this.drawnTel === null || !ground || vehicle === null || !config || !p?.valid) return null;
-    if (this.plank?.of !== vehicle) this.plank = { of: vehicle, probe: new PlankProbe(config) };
+    if (!this.fxReady || this.drawnTel === null || !ground || !config || !p?.valid) return null;
+    if (this.plank?.of !== config) this.plank = { of: config, probe: new PlankProbe(config) };
     const { fxProxy: f, sparkProxy: s } = this;
     s.worldPosition = f.worldPosition;
     s.worldQuaternion = f.worldQuaternion;
@@ -1187,8 +1204,7 @@ export class V4PlaySession {
     vb.telemetry = base.telemetry;
     vb.tyreVisuals = base.tyreVisuals;
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
-    const config = this.spawnedVehicle !== null ? CAR_CONFIGS[this.spawnedVehicle] : undefined;
-    vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    vb.drivenWheels = this.spawnedConfig?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
     // With the page's lap clock, the sectors are that clock's too (never the sim's beside the page's lap time)
     vb.pageLapClock = this.drive.sabHud?.hasLapClock === true;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
@@ -1252,13 +1268,60 @@ export class V4PlaySession {
     if (this.opts.colliders() === null) return false;
     if (this.phase === "waiting" || this.respawnWanted) return true;
     const car = this.opts.car();
-    return car.vehicle !== this.spawnedVehicle || car.chassis !== this.spawnedChassis;
+    return this.isNewCar(car) || car.chassis !== this.spawnedChassis;
+  }
+
+  /** The physics of its own V4 runs `car` on (null: its model's, as where V4 would not take the car's own) */
+  private ownOf(car: V4PlayCar): CarSimProfile | null {
+    return car.own && car.own !== this.refusedOwn ? car.own : null;
+  }
+
+  /** `car` is another than the one spawned: another model, or a converted car's other physics */
+  private isNewCar(car: V4PlayCar): boolean {
+    return car.vehicle !== this.spawnedVehicle || this.ownOf(car) !== this.spawnedOwn;
+  }
+
+  /** What V4's driver has to plan the car spawned on (v4-field-link.ts) */
+  get carPlan(): V4CarPlan {
+    return this.spawnedOwn === null ? "model" : this.ownPlanned ? "measured" : "none";
+  }
+
+  /**
+   * Registers a converted car's own physics and has V4 measure what its driver may plan the car on, once a page. False
+   * where V4 won't take the physics: the car then drives on its model's, as said in the log
+   */
+  private async registerOwn(vehicle: VehicleModelId, own: CarSimProfile): Promise<boolean> {
+    if (this.registeredOwn === own) return true;
+    const drive = this.drive;
+    this.registeredOwn = null;
+    this.ownPlanned = false;
+    try {
+      await drive.registerCarConfigJson(MOD_VEHICLE_CODE, serializeCarConfigEnvelopeJson(vehicle, own));
+    } catch (err) {
+      if (this.disposed || drive.failed !== null) throw err;
+      this.log.warn(`[sim] V4 would not take ${own.id}'s own physics; it drives on ${vehicle}'s:`, err);
+      this.refusedOwn = own;
+      return false;
+    }
+    this.registeredOwn = own;
+    this.stats.registrations++;
+    try {
+      const r = await drive.fieldCall("car_limits_json", [MOD_VEHICLE_CODE, ownLimits.get(own) ?? "{}"]);
+      if (r.applied && typeof r.result === "string") {
+        ownLimits.set(own, r.result);
+        this.ownPlanned = true;
+      } else this.log.info("[sim] V4: this sim can't measure a converted car: no autopilot for it");
+    } catch (err) {
+      if (this.disposed || drive.failed !== null) throw err;
+      this.log.warn(`[sim] V4 could not measure ${own.id}'s limits: no autopilot for it:`, err);
+    }
+    return true;
   }
 
   /** Track (once), the car's config (once a code), its setup and its spawn, in order; one at a time */
   private configure(): void {
     // A new car is spawned: the old one is not drawn meanwhile
-    if (this.opts.car().vehicle !== this.spawnedVehicle) this.poseHidden = true;
+    if (this.isNewCar(this.opts.car())) this.poseHidden = true;
     const prev = this.phase;
     this.phase = prev === "ready" ? "ready" : "configuring";
     this.configuring = this.configureNow().then(
@@ -1340,26 +1403,31 @@ export class V4PlaySession {
     // The track first, once (`preload()` may have sent it already)
     await this.loadTrackOnce();
     // What is set up now (the caller may refresh its car object in place while this awaits)
-    const { vehicle, chassis } = this.opts.car();
-    const code = vehicleCodeOf(vehicle);
-    if (code === undefined) throw new Error(`no V4 vehicle code for ${vehicle}`);
-    if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
+    const car = this.opts.car();
+    const { vehicle, chassis } = car;
+    const modelCode = vehicleCodeOf(vehicle);
+    if (modelCode === undefined) throw new Error(`no V4 vehicle code for ${vehicle}`);
+    let own = this.ownOf(car);
+    if (own !== null && !(await this.registerOwn(vehicle, own))) own = null;
+    const code = own !== null ? MOD_VEHICLE_CODE : modelCode;
+    if (own === null && !isBuiltinVehicleCode(code) && !this.registered.has(code)) {
       await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(vehicle));
       this.registered.add(code);
       this.stats.registrations++;
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
+    const newCar = vehicle !== this.spawnedVehicle || own !== this.spawnedOwn;
+    const config = own?.config ?? CAR_CONFIGS[vehicle];
     // Before the spawn, and before any field's lines go in (`load_ai_track_json` forgets them)
     await this.sendLapTrack();
-    if (vehicle !== this.spawnedVehicle || this.visual.driveline === null) {
-      const config = CAR_CONFIGS[vehicle];
+    if (newCar || this.visual.driveline === null) {
       this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
-      this.visual.driveline = config ? new V4Driveline(config, VEHICLE_MODELS[vehicle].simProfile?.motorOnGearbox === true) : null;
+      this.visual.driveline = config ? new V4Driveline(config, (own ?? VEHICLE_MODELS[vehicle].simProfile)?.motorOnGearbox === true) : null;
       if (this.visual.driveline) this.visual.driveline.manualClutch = this.manualClutch;
     }
     this.visual.wastegateShare = Math.min(1, Math.max(0.4, pctScale(chassis.turboBoostPct ?? 0)));
-    const respawn = this.phase !== "ready" || this.respawnWanted || vehicle !== this.spawnedVehicle;
+    const respawn = this.phase !== "ready" || this.respawnWanted || newCar;
     if (respawn) {
       // The session's inputs for the place before the car is spawned there (a cold start is the spawn's; a race's fuel
       // load is not: the spawn fills the garage's, so it goes after)
@@ -1394,6 +1462,8 @@ export class V4PlaySession {
       if (!this.respawnWanted) this.poseHidden = false;
     }
     this.spawnedVehicle = vehicle;
+    this.spawnedOwn = own;
+    this.spawnedConfig = config;
     this.spawnedChassis = chassis;
     if (!this.disposed) this.phase = "ready";
     this.syncHud();

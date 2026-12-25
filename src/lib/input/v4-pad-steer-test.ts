@@ -181,7 +181,7 @@ check("a: a car with no lock keeps today's rate", JSON.stringify(padSteerControl
 const page = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
 check("the page asks for a variant only under V4", /const v4PadSteer = v4Requested \? v4PadSteerVariant\(window\.location\.search\) : null;/.test(page));
 const calls = page.match(/serializeDriverAidsJson\([^;]*\)/g) ?? [];
-check("the page's driver aids carry it", calls.length === 1 && calls[0].includes(", clutch, v4PadSteer)"), `${calls.length} call(s)`);
+check("the page's driver aids carry it", calls.length === 1 && calls[0].includes(", clutch, v4PadSteer, ownNow)"), `${calls.length} call(s)`);
 
 console.log(`\n${checks - failures}/${checks} passed`);
 if (failures > 0) process.exit(1);

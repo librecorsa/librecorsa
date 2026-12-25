@@ -131,7 +131,7 @@ import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
 import { AiOpponentField, raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
-import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
+import { type CarSimProfile, F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { settleV4GridAhead } from "@/lib/sim/v4-grid-ahead";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
@@ -2383,14 +2383,17 @@ export class DriveSession {
     const playerAids = new PlayerAidLevels();
     /** The V4 sim, the game's physics (v4-session-adapter.ts); `?sim=` only picks how it runs */
     const v4Requested = v4PhysicsRequested(window.location.search);
+    /** The converted car's own physics the player's car runs (null: its model's), the same for V4's car */
+    let ownNow: CarSimProfile | null = null;
     const createCar = (vehicle: VehicleModelId, prev: SimulatorCar | null, carId: CarId = carIdNow): SimulatorCar => {
       // A body that is not its vehicle model's own brings its own outline for the barriers
       const bodyPlan = carById(carId).bodyPlan;
       const profile = ownProfile(carId, vehicle);
+      ownNow = profile ?? null;
       const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
       // Its dials show, and start from, the brake bias V4 gives the car
-      if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
+      if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle, profile));
       // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice);
       // other classes have none
       const rules = carOvertakingRules(carById(carId));
@@ -2791,7 +2794,7 @@ export class DriveSession {
     const v4EnvPlace: CarPlace = { sMeters: 0, lateralOffsetM: 0, vxMs: 0, worldPosition: v4Pos, wheels: [] };
     /** `v4EnvPlace` holds V4's car as drawn last frame */
     let v4EnvPlaced = false;
-    const v4Car = { vehicle: vehicleNow, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
+    const v4Car = { vehicle: vehicleNow, own: ownNow as CarSimProfile | null, chassis: this.snapshot.chassisSetup, position: v4Pos, quaternion: v4Quat, speedMs: 0 };
     /**
      * The chassis setup the TS car runs, which V4's car gets too: a time trial's lowest fuel (on the car's own baseline
      * when the trial fixes the setup), a fixed-setup race's baseline, else the garage's. One object per change, since
@@ -2815,7 +2818,7 @@ export class DriveSession {
      * preset, TC / ABS dials, steering assist or gearbox and clutch automation changed. With no clutch bound the clutch
      * is automatic, as on the TS car (`inputs.clutchBound === false`)
      */
-    const v4Aids = { at: -Infinity, vehicle: "", preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
+    const v4Aids = { at: -Infinity, vehicle: "", own: null as CarSimProfile | null, preset: "", tc: -1, tc2: -1, tcSlip: -1, abs: -1, pad: null as unknown, kb: null as unknown, padAssist: false, shift: false, clutch: false };
     /** The dials last given V4 (`serializeLiveControlsJson`) */
     let v4LiveJson = "";
     /** V4 has been sent a brake bias, which it keeps from there on */
@@ -2846,6 +2849,7 @@ export class DriveSession {
       const a = v4Aids;
       if (
         a.vehicle === vehicleNow &&
+        a.own === ownNow &&
         a.preset === physics.assistPreset &&
         // (the levels go as live controls once the sim takes them: a change of level alone starts no new driver layer)
         (v4Play.liveControlsTaken || (a.tc === st.tcLevel && a.tc2 === st.tc2Level && a.tcSlip === st.tcSlipAngleLevel && a.abs === st.absLevel)) &&
@@ -2856,10 +2860,10 @@ export class DriveSession {
         a.clutch === clutch
       )
         return;
-      Object.assign(a, { vehicle: vehicleNow, preset: physics.assistPreset, tc: st.tcLevel, tc2: st.tc2Level, tcSlip: st.tcSlipAngleLevel, abs: st.absLevel, pad: settings.padTuning, kb: settings.keyboardTuning, padAssist: physics.gamepadAssistEnabled, shift, clutch });
+      Object.assign(a, { vehicle: vehicleNow, own: ownNow, preset: physics.assistPreset, tc: st.tcLevel, tc2: st.tc2Level, tcSlip: st.tcSlipAngleLevel, abs: st.absLevel, pad: settings.padTuning, kb: settings.keyboardTuning, padAssist: physics.gamepadAssistEnabled, shift, clutch });
       try {
         v4Play.setDriverAids(
-          serializeDriverAidsJson(vehicleNow, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: physics.gamepadAssistEnabled, assistPreset: physics.assistPreset }, st, shift, clutch, v4PadSteer)
+          serializeDriverAidsJson(vehicleNow, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: physics.gamepadAssistEnabled, assistPreset: physics.assistPreset }, st, shift, clutch, v4PadSteer, ownNow)
         );
       } catch (err) {
         console.warn("[sim] V4: the driver aids could not be written:", err);
@@ -2909,6 +2913,7 @@ export class DriveSession {
             // (one object, refreshed in place: read every frame)
             car: () => {
               v4Car.vehicle = vehicleNow;
+              v4Car.own = ownNow;
               v4Car.chassis = v4EffectiveChassis();
               v4Car.position = physics.worldPosition;
               v4Car.quaternion = physics.worldQuaternion;
@@ -4321,11 +4326,13 @@ export class DriveSession {
     // The body follows the car's registry model, not `carPhysics`: a ported F1 car switched to the LC26 physics
     // keeps the geometry it was fitted to
     const rigModel = (car: CarId) => vehicleModelSpec(carById(car).physics);
+    /** The model whose V4 wheelbase a car has (none: a converted car's physics have their own) */
+    const v4Wheelbase = (car: CarId): VehicleModelId | undefined => (carById(car).simProfile ? undefined : carById(car).physics);
     /**
      * How long a car is drawn, over its model: V4 runs some cars on their real wheelbase, longer than the config and the
      * model have (v4-wheelbase.ts); 1 for every other car, and for all on the game's own physics
      */
-    const bodyLengthOf = (car: CarId): number => (v4Requested ? v4BodyLength(carById(car).physics, rigModel(car).rigConfig.chassis) : 1);
+    const bodyLengthOf = (car: CarId): number => (v4Requested ? v4BodyLength(v4Wheelbase(car), rigModel(car).rigConfig.chassis) : 1);
     /** The livery the player picked for a car with its own (null: the paint its model was made in) */
     const skinFor = (car: CarId): PortedSkin | null => portedSkinFor(car, carSkinFor(car));
     // The body the player's rig was built with when its livery brings its own (a team's car of a season)
@@ -4333,7 +4340,7 @@ export class DriveSession {
     const createCarRig = (car: CarId): SimCarRig => {
       const def = carById(car);
       const model = rigModel(car);
-      const rigConfig = v4Requested ? v4RigConfig(def.physics, model.rigConfig) : model.rigConfig;
+      const rigConfig = v4Requested ? v4RigConfig(v4Wheelbase(car), model.rigConfig) : model.rigConfig;
       carRigBody = skinFor(car)?.modelUrl ?? null;
       const rig = def.modelUrl
         ? createPortedCarRig({
@@ -9639,9 +9646,9 @@ export class DriveSession {
       const kbTuning = settingsNow.keyboardTuning;
       const isPad = device.source === "controller";
       const gamepadThrottle = driving && !freeCamControl ? (isPad ? Math.pow(device.throttle, padTuning.throttleGamma) : device.throttle) : 0;
-      // (the car's own curve only while V4 drives: its brakes are what the curve is fitted to)
+      // (the car's own curve only while V4 drives: its brakes are what the curve is fitted to; none is of a converted car)
       const v4BrakeCurve = isPad && v4Play !== null && v4Play.failed === null
-        ? v4PadBrake.of(vehicleNow, v4EffectiveChassis().brakePowerPct, physics.telemetry.liveTuner?.brakeBiasPct)
+        ? v4PadBrake.of(ownNow ? "" : vehicleNow, v4EffectiveChassis().brakePowerPct, physics.telemetry.liveTuner?.brakeBiasPct)
         : null;
       const gamepadBrake = driving && !freeCamControl ? (isPad ? padBrakePedal(device.brake, padTuning, v4BrakeCurve) : device.brake) : 0;
       // Phone tilt takes its straight ahead from how the phone is held as the car is handed back, as gyro steering does.

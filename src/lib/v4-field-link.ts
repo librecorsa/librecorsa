@@ -49,6 +49,12 @@ import type { V4DriveController } from "./v4-drive-controller";
 import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 
 /** What the link needs of the V4 session (`V4PlaySession`) */
+/**
+ * What V4's driver plans the player's car on: its model's limits, the ones V4 measured of a converted car, or none (a
+ * converted car on a sim that can't measure one)
+ */
+export type V4CarPlan = "model" | "measured" | "none";
+
 export interface V4FieldSession {
   readonly controller: V4DriveController;
   /** V4 runs and has car 0 */
@@ -60,6 +66,8 @@ export interface V4FieldSession {
   polledLeadS(): number;
   /** Car 0's pose is the car as last placed (`V4PlaySession.carPoseLive`) */
   readonly carPoseLive: boolean;
+  /** What V4's driver plans car 0 on (`V4PlaySession.carPlan`; not given: its model's limits) */
+  readonly carPlan?: V4CarPlan;
 }
 
 /** The spacing of the AI line sent to V4 (m), as the TS AI track's (`AI_TRACK_DS`) */
@@ -931,10 +939,17 @@ export class V4FieldLink implements V4FieldPort {
       if (await this.call(drive, "set_ai_driver_json", [0, JSON.stringify({ skill })])) this.playerCoolDown = coolDown;
       return;
     }
+    // A converted car V4 has no limits of would be planned on an F1 car's: the player keeps it
+    const plan = this.session()?.carPlan ?? "model";
+    if (plan === "none") {
+      this.playerRefused = spawn;
+      return;
+    }
     await this.sendAiTrack(drive);
     // (its line again each time: a race since may have given V4 the circuit anew, without it)
     const line = this.aiTrack === "sent" && (await this.call(drive, "load_ai_line", [PLAYER_LINE_ID, fieldLine(this.track, want.line)]));
-    const gripScale = this.planGrip(want.vehicle, want.line);
+    // (a model's figures say nothing of a converted car: V4's default, on what V4 measured of it)
+    const gripScale = plan === "measured" ? undefined : this.planGrip(want.vehicle, want.line);
     const json = JSON.stringify({ skill, aggression: 0.5, ...(gripScale !== undefined ? { gripScale } : {}) });
     if (line && (await this.call(drive, "enable_ai_driver", [0, PLAYER_LINE_ID, json]))) {
       this.playerDriven = spawn;
