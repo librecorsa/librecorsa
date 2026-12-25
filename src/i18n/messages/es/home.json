@@ -73,6 +73,10 @@
       "hint": "Para que LibreCorsa siga gratis y sus servidores en marcha",
       "label": "Donar: apoya a LibreCorsa con el formulario de propinas de Buy Me a Coffee, que se abre sobre esta página"
     },
+    "discordTile": {
+      "hint": "Buscar carreras, pedir ayuda, hablar conmigo",
+      "label": "Discord: buscar carreras, pedir ayuda y hablar conmigo"
+    },
     "whatsNew": {
       "intro": "Notas de versión y actualizaciones recientes.",
       "commitLog": "Registro de commits en GitHub",

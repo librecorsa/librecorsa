@@ -6087,9 +6087,15 @@ export class AiOpponentField implements AiRace {
     return this.splitTimer.gapS(this.raceTimeS, ahead.car.id, ahead.passedHereAtDistM) ?? ahead.roadGapM / Math.max(5, car.sim.vxMs);
   }
 
+  /** The car this field runs for `sim`: itself, but in a V4 field the session's car is run by a stand-in */
+  protected fieldSimOf(sim: SimulatorCar): SimulatorCar {
+    return sim;
+  }
+
   /** Race control's call at a detection point: within 1 s of the car ahead, and for DRS once the leader has done two laps */
   public detectionEarnedFor(sim: SimulatorCar): boolean {
-    const car = this.cars.find((c) => c.sim === sim);
+    const run = this.fieldSimOf(sim);
+    const car = this.cars.find((c) => c.sim === run);
     const rules = sim.overtakingRules;
     if (!car || !rules) return false;
     if (rules === 'drs-rear' && this.wetDrsLockout.locked) return false;

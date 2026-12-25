@@ -54,6 +54,8 @@ class FakeTx {
 }
 
 const sortedKeys = (m: Map<Key, unknown>) => [...m.keys()].sort();
+/** Reads of a whole store's recordings in one go */
+let wholeStoreReads = 0;
 
 class FakeStore {
   constructor(
@@ -76,6 +78,7 @@ class FakeStore {
     }, true);
   }
   getAll() {
+    wholeStoreReads++;
     return this.tx.request(() => sortedKeys(this.map).map((k) => structuredClone(this.map.get(k))));
   }
   getAllKeys() {
@@ -360,7 +363,10 @@ async function main() {
 
   await check("circuit cards: the stock car's best is its own, a mod car's only for that mod car", async () => {
     summaries.notifyBestLapsChanged(false);
+    const before = wholeStoreReads;
     const list = await store.listBestLapSummaries();
+    assert.equal(wholeStoreReads, before, "the summaries read one recording at a time, never the whole store at once");
+    assert.equal(list.length, best().size, "every saved lap has its summary");
     assert.equal(list.find((s) => s.lapTimeMs === 84_000)?.modCar, MOD_CAR);
     const stockPb = store.bestLapForCircuit(list, TRACK, VEHICLE);
     assert.equal(stockPb?.lapTimeMs, 88_000);

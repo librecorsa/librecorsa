@@ -73,6 +73,10 @@
       "hint": "無料提供とサーバー運営を支援",
       "label": "支援する: Buy Me a CoffeeでLibreCorsaを支援"
     },
+    "discordTile": {
+      "hint": "レースを探す、質問する、私と話す",
+      "label": "Discord: レースを探す、質問する、私と話す"
+    },
     "whatsNew": {
       "intro": "パッチノートと最近の更新情報です。",
       "commitLog": "GitHubのコミットログ",

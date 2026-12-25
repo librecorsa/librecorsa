@@ -34,7 +34,7 @@ import {
 import type { ChassisSetup } from "../car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
 import { encodeChassisSetupWire } from "./setup-wire";
-import type { WasmSimWorldLike } from "./wasm-loader";
+import type { SimStartNote, WasmSimWorldLike } from "./wasm-loader";
 import type { V4SessionInput } from "./session-inputs";
 import {
   FRAME_BYTES,
@@ -75,7 +75,32 @@ export interface WasmWorkerTransportOptions {
   load?: WorkerInitOptions;
   /** Each command advances the sim by its `frame_dt_s` (default true); false: only `step()` moves it */
   autoStep?: boolean;
+  /** Told what the start says of itself (`SimStartNote`) */
+  onNote?: (note: SimStartNote) => void;
+  /** Seconds of silence after which a start counts as stalled (default `START_SILENCE_S`) */
+  startSilenceS?: number;
+  /** The same before the worker's first word, while its script loads (default `SCRIPT_SILENCE_S`) */
+  scriptSilenceS?: number;
+  /**
+   * The page's other files are coming in. A start is then not judged at all: on a slow line its script and files wait
+   * their turn among megabytes of models, and each new try would throw away what had nearly arrived
+   */
+  lineBusy?: () => boolean;
 }
+
+/**
+ * A worker that starts says each step it takes, and while it waits for a file, that it waits (wasm-loader.ts): one that
+ * says nothing for this long (s) has a script or a glue file that never came, or stands still itself. Counted a second at
+ * a time: a page busy for longer finds what the worker said in its queue before it counts on
+ */
+export const START_SILENCE_S = 15;
+
+/**
+ * And before its first word (s), while its own script loads. Longer than the 20 s for which Chrome holds a request back
+ * behind an unanswered one for the same file (the script has one address, so a new worker asks for the same file), or
+ * no later worker would ever get it; and a slow line may still be bringing it
+ */
+export const SCRIPT_SILENCE_S = 25;
 
 /** An error the worker reported, or the crash that latched `failed` */
 export class WasmWorkerError extends Error {
@@ -166,6 +191,14 @@ export class WasmWorkerTransport {
   private initPromise: Promise<WorkerReady> | null = null;
   private failure: WasmWorkerError | null = null;
   private disposed = false;
+  private readonly onNote: ((note: SimStartNote) => void) | undefined;
+  private readonly startSilenceS: number;
+  private readonly scriptSilenceS: number;
+  private readonly lineBusy: (() => boolean) | undefined;
+  /** Seconds since the starting worker was heard, and the count's timer (`watchStart`) */
+  private silentS = 0;
+  private spoke = false;
+  private watch: ReturnType<typeof setTimeout> | undefined;
 
   constructor(opts: WasmWorkerTransportOptions = {}) {
     this.shared = opts.shared ?? canShare();
@@ -177,6 +210,10 @@ export class WasmWorkerTransport {
     this.fieldCmdWords = new Uint32Array(this.sab.buffer, SAB_FIELD_CMD_OFFSET, FieldCommand.size / 4);
     this.autoStep = opts.autoStep ?? true;
     this.load = opts.load ?? {};
+    this.onNote = opts.onNote;
+    this.startSilenceS = opts.startSilenceS ?? START_SILENCE_S;
+    this.scriptSilenceS = opts.scriptSilenceS ?? SCRIPT_SILENCE_S;
+    this.lineBusy = opts.lineBusy;
     this.worker = (opts.createWorker ?? defaultWorker)();
     this.worker.onmessage = (ev) => this.onMessage(ev.data);
     this.worker.onerror = (ev) => this.fail(new WasmWorkerError("crash", `worker error: ${describe(ev)}`));
@@ -193,9 +230,13 @@ export class WasmWorkerTransport {
     return this.readyInfo;
   }
 
-  /** Loads the build and builds the world; rejects (and latches `failed`) on another ABI or no world */
+  /**
+   * Loads the build and builds the world; rejects (and latches `failed`) on another ABI or no world, and as `stalled` when
+   * the worker says nothing for `START_SILENCE_S` (`SCRIPT_SILENCE_S` before its first word)
+   */
   init(): Promise<WorkerReady> {
     if (!this.initPromise) {
+      this.watchStart();
       this.initPromise = this.request("init", { sab: this.shared ? this.sab.buffer : null, load: this.load, autoStep: this.autoStep }).then(
         (r) => {
           const ready = r as unknown as WorkerReady;
@@ -210,6 +251,7 @@ export class WasmWorkerTransport {
             throw err;
           }
           this.readyInfo = ready;
+          clearTimeout(this.watch);
           // The room's physics revision and active grid cap from now on: this build's own (v4-realism.ts)
           noteV4PhysicsRevision(ready.physicsRevision);
           noteV4GridCap(ready.gridCap);
@@ -381,6 +423,7 @@ export class WasmWorkerTransport {
     }
     // Copy mode keeps its own ring; shared mode the worker pushed into the shared one (pushed here too when it can't)
     if (!this.shared || this.failure || !this.initPromise) this.pushFfb(0);
+    clearTimeout(this.watch);
     this.rejectAll(new WasmWorkerError("disposed", "disposed"));
     try {
       this.worker.terminate();
@@ -410,7 +453,12 @@ export class WasmWorkerTransport {
   private onMessage(data: unknown): void {
     const m = data as { type?: string; id?: number; kind?: WorkerErrorKind; message?: string; tickSeq?: number; bytes?: unknown };
     if (!m || typeof m !== "object") return;
+    this.silentS = 0;
+    this.spoke = true;
     switch (m.type) {
+      case "note":
+        this.onNote?.((m as { note: SimStartNote }).note);
+        return;
       case "frame":
         if (m.bytes instanceof ArrayBuffer) this.applyFrame(m.bytes);
         return;
@@ -491,7 +539,21 @@ export class WasmWorkerTransport {
     else this.stats.ffbDropped++;
   }
 
+  /** Counts the starting worker's silence until `init` has its answer, but for the seconds in which the line is busy */
+  private watchStart(): void {
+    this.watch = setTimeout(() => {
+      this.watch = undefined;
+      if (this.failure || this.readyInfo) return;
+      if (this.lineBusy?.()) {
+        this.worker.postMessage({ type: "line-busy" });
+        this.watchStart();
+      } else if (++this.silentS >= (this.spoke ? this.startSilenceS : this.scriptSilenceS)) this.fail(new WasmWorkerError("stalled", `nothing from the sim's worker for ${this.silentS} s`));
+      else this.watchStart();
+    }, 1000);
+  }
+
   private fail(err: WasmWorkerError): void {
+    clearTimeout(this.watch);
     if (this.failure) return;
     this.failure = err;
     this.rejectAll(err);

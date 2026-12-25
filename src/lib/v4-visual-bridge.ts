@@ -13,8 +13,8 @@
  *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
  *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
- *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures, wear and pressures,
- *   the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
+ *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures (each strip's too), wear
+ *   and pressures, the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
  *   RL, RR) is the sim's own wheel order. The turbo's boost (v4-turbo.ts), the shafts' torque, the motor's speed, the
  *   engine off out of the pit box and the tyres' dirt (v4-driveline.ts) are worked out from V4's readings. What only the
  *   TS car has (per-wheel kerb ridge hits, the TC's throttle cut) is neutral here, not the TS car's: that car is a shadow
@@ -33,7 +33,7 @@ import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
 import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
-import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_OVERTAKE_STATE, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
@@ -106,6 +106,7 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "ffbTorqueNorm"
       | "fuelKg"
       | "tireTempsC"
+      | "tireBandTempsC"
       | "tireWearPct"
       | "tirePressuresPsi"
       | "lapCount"
@@ -149,6 +150,8 @@ export interface V4HudRaw {
   readonly sectorTimesMs?: ArrayLike<number>;
   /** Best sector times from the sim's HudFrame (ms; 0 when none) */
   readonly bestSectorTimesMs?: ArrayLike<number>;
+  /** V4's Overtake for car 0 (`HUD_OVERTAKE_STATE`; NONE outside the 2026 straight-mode rules) */
+  readonly overtakeState?: number;
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
@@ -584,8 +587,20 @@ export class V4VisualBridge {
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
+    this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
     return tyres;
+  }
+
+  /**
+   * The Overtake lamp as V4 grants it (`overtake_state`), never the TS car's: that car judges its own copy of the drive,
+   * somewhere else on the lap. Off in Low Grip, where V4 gives none. No state (not the 2026 rules): the TS car's
+   */
+  private overtakeLamp(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+    const state = raw?.overtakeState ?? HUD_OVERTAKE_STATE.NONE;
+    const v4 = state !== HUD_OVERTAKE_STATE.NONE;
+    t.overtakeAvailable = v4 ? state !== HUD_OVERTAKE_STATE.UNAVAILABLE && baseTel.lowGrip !== true : baseTel.overtakeAvailable;
+    t.overtakeInUse = v4 ? state === HUD_OVERTAKE_STATE.IN_USE : baseTel.overtakeInUse;
   }
 
   /** The driveline's inputs, its electric running and its tyres' dirt, ahead of the turbo's step */
@@ -764,6 +779,8 @@ export class V4VisualBridge {
     if (hud.ffbTorqueNorm !== undefined && Number.isFinite(hud.ffbTorqueNorm)) t.ffbTorqueNorm = hud.ffbTorqueNorm;
     if (hud.fuelKg !== undefined && Number.isFinite(hud.fuelKg)) t.fuelKg = hud.fuelKg;
     if (hud.tireTempsC) t.tireTempsC = hud.tireTempsC;
+    // (each tyre's three strips too: the wheel's screen shows the inner one)
+    if (hud.tireBandTempsC) t.tireBandTempsC = hud.tireBandTempsC;
     if (hud.tireWearPct) t.tireWearPct = hud.tireWearPct;
     if (hud.tirePressuresPsi) t.tirePressuresPsi = hud.tirePressuresPsi;
     if (hud.lapCount !== undefined) t.lapCount = hud.lapCount;

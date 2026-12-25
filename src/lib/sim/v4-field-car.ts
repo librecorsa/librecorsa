@@ -234,6 +234,11 @@ export class V4FieldPlayerCar extends V4FieldCar {
     super(track, root, profile, 0, port);
   }
 
+  /** Whether this is the stand-in for `sim` */
+  standsFor(sim: SimulatorCar): boolean {
+    return sim === this.player;
+  }
+
   /** The stand-in for `player` (whose profile `base` has) on the field's port */
   static ofPlayer(base: F12026CarSim, port: V4FieldPort, player: SimulatorCar, respawn: () => void): V4FieldPlayerCar {
     return base.createAiPeerCarOf((track, root, profile) => new V4FieldPlayerCar(track, root, profile, port, player, respawn));

@@ -229,6 +229,12 @@ export interface V4PlayOptions {
   onSabHud?: (hud: SabHudRuntime | null) => void;
   /** V4 will not drive this session: it could not start or set the car up, stopped, or the circuit has no road for it. Told once */
   onUnavailable?: (kind: "failed" | "circuit", why: string) => void;
+  /** Told each step of the sim's start (v4-start-wait.ts) */
+  onStart?: V4DriveStartOptions["onStart"];
+  /** The page's session has ended meanwhile (another circuit picked while V4 starts) */
+  abandoned?: V4DriveStartOptions["abandoned"];
+  /** The circuit's and the cars' files are coming in */
+  lineBusy?: V4DriveStartOptions["lineBusy"];
   log?: Pick<Console, "info" | "warn">;
   /**
    * The page's renderer and the WebGPU kit, read when V4 starts (null kit: WebGL, no track flux and the renderer not
@@ -370,6 +376,9 @@ export class V4PlaySession {
         vehicle: car.vehicle,
         search: opts.search,
         webHidFfb: opts.webHidFfb ?? null,
+        onStart: opts.onStart,
+        abandoned: opts.abandoned,
+        lineBusy: opts.lineBusy,
       });
     } catch (err) {
       log.warn("[sim] V4 could not start:", err);
