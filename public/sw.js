@@ -15,13 +15,14 @@
  * check's answer comes from what the server has now, so it doesn't matter which build's worker asks (the previous
  * build's worker can still control the first page after a deploy).
  *
- * That check is a request, and the site is billed for each one. A file only changes with a deploy, so a copy checked
- * (or downloaded) for a page of one build is served to that build's next pages without asking, for CHECK_HOLDS_MS at
- * most. The build is read from each page as it is served (its lc-build tag, src/app/layout.tsx). A page without one, a
- * copy of the game on this computer, or a browser that doesn't say which page a navigation opens, checks as before.
- *
  * The check asks the plain URL, so it gets Cloudflare's edge copy. A re-uploaded file reaches the edge at the next
  * deploy (cloudflare/worker.js), and a player gets it then, like a player without this worker.
+ *
+ * Each check is a request, and the site is billed for it. Since a file changes for players at a deploy, a copy checked
+ * (or downloaded) for a page of one deploy is served to that deploy's next pages without asking, for CHECK_HOLDS_MS at
+ * most. The deploy is told by the page's ETag: Next writes a new build id into the pages on every build, a re-run of the
+ * same commit included. Only a deployed build's page counts (its lc-build tag, src/app/layout.tsx). Any other page, a
+ * copy of the game on this computer, or a browser that doesn't say which page a navigation opens, checks as before.
  *
  * On a first visit the page starts its downloads before this worker controls it (on a busy machine all of them), so
  * nothing of that visit is kept here. The browser's own cache has them: the next visit asks the server with that copy's
@@ -31,7 +32,7 @@
  * is dropped. Files unused for MAX_IDLE_MS are dropped, and once the kept files pass the budget (MAX_BYTES, or
  * QUOTA_SHARE of the site's storage quota if that is smaller) the least recently used go first.
  *
- * scripts/verify/verify-asset-cache.ts runs this file against a stand-in server and cache.
+ * scripts/verify/verify-asset-cache.ts and verify-sw-recheck.ts run this file against a stand-in server and cache.
  */
 
 /** The kept files, one per URL */
@@ -89,13 +90,13 @@ const TOUCH_EVERY_MS = 10 * 60 * 1000;
 /** The record that holds when the clean-up last ran */
 const SWEPT = `${self.location.origin}/__librecorsa-files-swept`;
 
-/** How long a copy checked for one build is served to that build's pages without asking the server again */
+/** How long a copy checked for one deploy is served to that deploy's pages without asking the server again */
 const CHECK_HOLDS_MS = 12 * 3600 * 1000;
-/** The build each page was served as, by the page's client id (this worker may be stopped between a page's requests) */
-const PAGE_BUILDS = "librecorsa-page-builds";
+/** Each page's deploy, by the page's client id (this worker may be stopped between a page's requests) */
+const PAGE_DEPLOYS = "librecorsa-page-deploys";
 /** The most pages remembered there */
-const PAGE_BUILDS_KEPT = 30;
-const pageBuilds = new Map();
+const PAGE_DEPLOYS_KEPT = 30;
+const pageDeploys = new Map();
 
 /** `<page> <url>` for each file a page has had checked (lost when the browser stops this worker, which only means one more check) */
 const checked = new Set();
@@ -133,9 +134,9 @@ self.addEventListener("fetch", (event) => {
     const page = event.resultingClientId;
     event.respondWith(
       servePage(req, url).then((res) => {
-        // A local copy's files can change with no new build (the launcher fetches them)
-        // (only a page: a navigation can also be a large download, which must not be read into memory)
-        if (page && !MODS_HERE && res.ok && /^text\/html/i.test(res.headers.get("content-type") || "")) event.waitUntil(noteBuild(page, res.clone()));
+        // Not on a local copy, whose files can change with no deploy (the launcher fetches them), and only for a page:
+        // a navigation can also be a large download, which must not be read into memory
+        if (page && !MODS_HERE && res.ok && /^text\/html/i.test(res.headers.get("content-type") || "")) event.waitUntil(noteDeploy(page, res.clone()));
         return res;
       })
     );
@@ -175,7 +176,7 @@ async function serve(event, key, later) {
   }
   const seen = event.clientId ? `${event.clientId} ${key}` : "";
   const immutable = IMMUTABLE_ASSET.test(key);
-  const build = immutable ? "" : await buildOfPage(event.clientId);
+  const deploy = immutable ? "" : await deployOfPage(event.clientId);
   const files = await caches.open(FILES);
   const kept = await files.match(key);
   if (!kept) {
@@ -184,18 +185,18 @@ async function serve(event, key, later) {
     const now = copy && !immutable ? await check(key, copy).catch(() => null) : null;
     if (copy && (immutable || now?.status === 304 || (now?.status === 200 && sameVersion(now, copy)))) {
       discard(now);
-      return keep(later, files, key, copy, false, seen, immutable, build);
+      return keep(later, files, key, copy, false, seen, immutable, deploy);
     }
     discard(copy);
     // Replaced on the server since: that answer is the new file
-    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen, false, build);
+    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen, false, deploy);
     discard(now);
   }
   // Downloaded past the browser's own cache: a copy from there would keep the headers of when it was stored (an older
   // server's, without X-File-Size for the loading bar), and the file would sit on disk twice
-  if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable, build);
+  if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable, deploy);
 
-  if (immutable || (seen && checked.has(seen)) || (build && (await checkHolds(key, build)))) {
+  if (immutable || (seen && checked.has(seen)) || (deploy && (await checkHolds(key, deploy)))) {
     remember(seen);
     later.push(touch(key));
     return kept;
@@ -213,7 +214,7 @@ async function serve(event, key, later) {
     // A server that ignored the condition sends the whole file again: only its first bytes are read
     if (res.status === 200) res.body?.cancel().catch(() => {});
     remember(seen);
-    later.push(build ? noteCheck(key, build) : touch(key));
+    later.push(deploy ? noteCheck(key, deploy) : touch(key));
     return kept;
   }
   if (res.status === 404 || res.status === 410) {
@@ -226,7 +227,7 @@ async function serve(event, key, later) {
     return kept;
   }
   // A new file under the same name
-  return keep(later, files, key, res, true, seen, false, build);
+  return keep(later, files, key, res, true, seen, false, deploy);
 }
 
 /**
@@ -262,20 +263,20 @@ async function check(key, kept) {
 }
 
 /** Serves a download and keeps it as it arrives (`replacing`: the copy kept under this name is out of date) */
-function keep(later, files, key, res, replacing, seen, immutable = false, build = "") {
+function keep(later, files, key, res, replacing, seen, immutable = false, deploy = "") {
   const keepIt = keepable(res, immutable);
   const copy = keepIt ? res.clone() : null;
   const tally = keepIt ? res.clone() : null;
   later.push(
     (async () => {
       if (replacing) await files.delete(key);
-      if (keepIt) await store(files, key, copy, tally, seen, build);
+      if (keepIt) await store(files, key, copy, tally, seen, deploy);
     })()
   );
   return res;
 }
 
-async function store(files, key, copy, tally, seen, build) {
+async function store(files, key, copy, tally, seen, deploy) {
   const counted = countBytes(tally);
   const declared = declaredSize(copy);
   try {
@@ -288,7 +289,7 @@ async function store(files, key, copy, tally, seen, build) {
     return;
   }
   const size = await counted;
-  await updateRecord(key, size, checkedFor(build));
+  await updateRecord(key, size, checkedFor(deploy));
   remember(seen);
   if (keptBytes !== null) keptBytes += size;
   if (!roomFor(0)) await sweep(0, key, {});
@@ -363,45 +364,48 @@ async function readRecord(used, key) {
   }
 }
 
-/** What a record says of a copy the server has just called current, for a page of `build` */
-const checkedFor = (build) => (build ? { build, checkedAt: Date.now() } : {});
+/** What a record says of a copy the server has just called current, for a page of `deploy` */
+const checkedFor = (deploy) => (deploy ? { deploy, checkedAt: Date.now() } : {});
 
-/** Whether the server called the kept copy current recently enough, for a page of this same build */
-async function checkHolds(key, build) {
+/** Whether the server called the kept copy current recently enough, for a page of this same deploy */
+async function checkHolds(key, deploy) {
   await recordChain.get(key);
   const record = await readRecord(await caches.open(USED), key);
-  return !!record && record.build === build && Date.now() - record.checkedAt < CHECK_HOLDS_MS;
+  return !!record && record.deploy === deploy && Date.now() - record.checkedAt < CHECK_HOLDS_MS;
 }
 
-/** The build a page was served as, or "" when unknown */
-function buildOfPage(page) {
+/** The deploy a page was served by, or "" when unknown */
+function deployOfPage(page) {
   if (!page) return Promise.resolve("");
-  let build = pageBuilds.get(page);
-  if (!build) {
-    build = caches
-      .open(PAGE_BUILDS)
-      .then((cache) => cache.match(`${self.location.origin}/__page-build/${page}`))
+  let deploy = pageDeploys.get(page);
+  if (!deploy) {
+    deploy = caches
+      .open(PAGE_DEPLOYS)
+      .then((cache) => cache.match(`${self.location.origin}/__page-deploy/${page}`))
       .then((kept) => (kept ? kept.text() : ""))
       .catch(() => "");
-    pageBuilds.set(page, build);
+    pageDeploys.set(page, deploy);
   }
-  return build;
+  return deploy;
 }
 
-/** Reads the build from a page as it is served and remembers it for the page's requests */
-function noteBuild(page, res) {
-  const build = res
+/** Remembers a page's deploy as it is served: its ETag, if it is a deployed build's page */
+function noteDeploy(page, res) {
+  const etag = (res.headers.get("etag") || "").replace(/^W\//, "");
+  const deploy = res
     .text()
-    .then((html) => /<meta name="lc-build" content="([0-9a-f]{7,40})"/.exec(html)?.[1] ?? "")
+    .then((html) => (/<meta name="lc-build" content="[0-9a-f]{7}/.test(html) ? etag : ""))
     .catch(() => "");
-  if (pageBuilds.size >= PAGE_BUILDS_KEPT) pageBuilds.clear();
-  pageBuilds.set(page, build);
-  return build.then(async (value) => {
-    if (!value) return;
-    const cache = await caches.open(PAGE_BUILDS);
-    await cache.put(`${self.location.origin}/__page-build/${page}`, new Response(value));
-    for (const old of (await cache.keys()).slice(0, -PAGE_BUILDS_KEPT)) await cache.delete(old);
-  }).catch(() => {});
+  if (pageDeploys.size >= PAGE_DEPLOYS_KEPT) pageDeploys.clear();
+  pageDeploys.set(page, deploy);
+  return deploy
+    .then(async (value) => {
+      if (!value) return;
+      const cache = await caches.open(PAGE_DEPLOYS);
+      await cache.put(`${self.location.origin}/__page-deploy/${page}`, new Response(value));
+      for (const old of (await cache.keys()).slice(0, -PAGE_DEPLOYS_KEPT)) await cache.delete(old);
+    })
+    .catch(() => {});
 }
 
 /**
@@ -432,9 +436,9 @@ function touch(key) {
   return updateRecord(key, undefined);
 }
 
-/** The server has just called the kept copy current, for a page of `build` */
-function noteCheck(key, build) {
-  return updateRecord(key, undefined, checkedFor(build));
+/** The server has just called the kept copy current, for a page of `deploy` */
+function noteCheck(key, deploy) {
+  return updateRecord(key, undefined, checkedFor(deploy));
 }
 
 async function drop(key) {
