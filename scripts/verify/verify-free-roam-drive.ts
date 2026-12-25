@@ -6,6 +6,7 @@
  * On small street maps made here, so no map files are needed:
  *   npx tsx scripts/verify/verify-free-roam-drive.ts
  */
+export {}; // a module, so its names stay its own under tsc
 // The local-only maps are in a development build only (track-registry.ts DEV_TRACKS), the road cars in the hosted one
 const env = process.env as Record<string, string | undefined>;
 env.NODE_ENV = "development";

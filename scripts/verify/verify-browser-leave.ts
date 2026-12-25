@@ -6,6 +6,7 @@
  *
  *   npx tsx scripts/verify/verify-browser-leave.ts
  */
+export {}; // a module, so its names stay its own under tsc
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name.padEnd(96)} ${detail}`);
