@@ -93,9 +93,7 @@ jobs:
             --component rust-src --target wasm32-unknown-unknown
 
       - name: wasm-bindgen CLI
-        env:
-          WASM_BINDGEN_VERSION: "0.2.130"
-        run: cargo +stable install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+        run: bash scripts/ci/install-wasm-bindgen.sh
 
       - name: Build the sim's WASM bundles
         env:
