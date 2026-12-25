@@ -87,8 +87,9 @@ function check(name: string, ok: boolean, detail = ""): void {
 
   const cap = (mobileClass: boolean, cores: number | null, deviceMemoryGb: number | null, crossOriginIsolated: boolean) =>
     estimateDeviceGridCap({ mobileClass, cores, deviceMemoryGb, crossOriginIsolated });
-  check("desktop threaded (WebKit reports 4 cores under 8) -> 20", cap(false, 4, null, true) === 20);
-  check("desktop single-thread -> 12, whatever its cores", cap(false, 16, 8, false) === 12 && cap(false, null, null, false) === 12);
+  check("desktop threaded, 6 cores or more, or unknown -> 20", cap(false, 6, 8, true) === 20 && cap(false, 8, null, true) === 20 && cap(false, null, null, true) === 20);
+  check("desktop single-thread over 4 cores, or unknown -> 12", cap(false, 16, 8, false) === 12 && cap(false, null, null, false) === 12);
+  check("desktop of 4 cores -> 10, single-thread 8", cap(false, 4, null, true) === 10 && cap(false, 4, 8, false) === 8);
   check("desktop low RAM (<4 GB) -> 10, single-thread 8", cap(false, 8, 2, true) === 10 && cap(false, 8, 2, false) === 8);
   check("desktop of 2 cores -> 10", cap(false, 2, 8, true) === 10);
   check("iPhone (4 cores reported, no deviceMemory) -> 10", cap(true, 4, null, true) === 10);
@@ -104,6 +105,10 @@ function check(name: string, ok: boolean, detail = ""): void {
   noteV4GridCap(Number.NaN);
   noteV4GridCap("20");
   check("noteV4GridCap ignores invalid values", v4ReportedGridCap() === 12);
+
+  // From here the cap reads this runtime: its own cores must not decide the outcome (CI's runners have 4)
+  const cores = (n: number) => Object.defineProperty(navigator, "hardwareConcurrency", { value: n, configurable: true });
+  cores(8);
 
   // Worker fallback cap (12) beats desktop estimate (20)
   check("activeGridCap uses tighter worker fallback cap (12)", activeGridCap(false, 12) === 12);
@@ -122,7 +127,16 @@ function check(name: string, ok: boolean, detail = ""): void {
     noteV4GridCap(12);
     check("parsePlayerSettings clamps saved 19 opponents to 11 on wasm-st gridCap=12", parsePlayerSettings({ race: { opponents: 19 } }).race.opponents === 11);
     check("parsePlayerSettings keeps absent default 5 on gridCap=12", parsePlayerSettings({ race: {} }).race.opponents === 5);
+
+    // A race saved with a full grid, opened on a desktop of 4 cores (Node is not isolated: the single-thread figure)
+    noteV4GridCap(20);
+    cores(4);
+    check("parsePlayerSettings clamps saved 19 opponents to 7 on 4 cores, single-thread", parsePlayerSettings({ race: { opponents: 19 } }).race.opponents === 7);
+    (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated = true;
+    check("parsePlayerSettings clamps saved 19 opponents to 9 on 4 cores, threaded", parsePlayerSettings({ race: { opponents: 19 } }).race.opponents === 9);
+    delete (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated;
   } finally {
+    delete (navigator as unknown as { hardwareConcurrency?: number }).hardwareConcurrency;
     noteV4GridCap(null);
     if (prevLocation === undefined) delete (globalThis as { location?: unknown }).location;
     else (globalThis as { location?: unknown }).location = prevLocation;
