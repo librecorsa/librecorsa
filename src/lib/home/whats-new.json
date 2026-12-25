@@ -1,32 +1,9 @@
 [
   {
-    "date": "2026-12-26",
-    "title": "A 3-2-1 before every flying lap, a Very Low graphics setting, a new LC25 cockpit, and fixes online and on Ultra",
-    "items": [
-      "Every flying lap now starts with a 3, 2, 1. You see your car coming for the last few seconds and it's yours at GO, and a steering wheel stays limp until then, so you have time to get hold of it. Hill climbs and online rooms start as before.",
-      "I added a Very Low graphics setting for slow computers, first in the list under Graphics quality. It draws less: simpler cars, thinner trees and plainer circuits.",
-      "New under Graphics: a Custom tile where you set each thing yourself, and a frame limit of your own from 20 to 360 fps. The 30, 60, 90 and 120 limits now hold on every screen.",
-      "Fixed on Ultra: pit boards and drain covers could hang in front of the camera and move along with it.",
-      "Exhausts on the MX-5 Cup and the Aston Martin Vantage GTE no longer jump about by a metre, and the Aston's exhaust smoke is soft puffs now instead of flat grey discs.",
-      "The white grains that still showed on car paint up close are gone, on High and on Ultra.",
-      "The LC25 has a proper cockpit and a new halo, its sponsors fit its body, and I rebuilt its engine sound, so the drivetrain rumble no longer comes through as wind and tyre noise. On the LC26 and LC25 you can hide the halo's middle pillar (Settings > Display > Camera).",
-      "Force feedback now comes in gently after a restart or a reset instead of hitting at full force, and the LC26's wheel on screen turns as far as yours does.",
-      "HUD size now scales the radar, and every layout's radar can be moved. The Phone HUD no longer draws the HUD mirror, and the off-track note stays up long enough to read.",
-      "Online: a car that is put in its pit box stays there until you press the throttle again, everyone starts qualifying in their own box, a disqualified car leaves the race and says why, a car that puts itself back on the road is a ghost for a moment, and rooms work with WebRTC turned off.",
-      "Race control: a course cut costs at most 30 seconds, riding along a wall is a strike every 3 seconds, being pushed off is no illegal overtake, and you're no longer blamed for the spin of a car that was already spinning when you touched it.",
-      "Every session starts in the car's own ERS mode.",
-      "The MX-5s' lamps sit on their lenses, and a wet road no longer shows tail lamps in front of a car.",
-      "Picking a car stalls the game less.",
-      "Desktop app: download everything to play offline, window, wheel and force feedback settings, Quit to desktop, join links, and a MoTeC log of every stint."
-    ],
-    "commits": 209,
-    "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
-  },
-  {
     "date": "2026-12-25",
     "title": "New physics for every car, lap times start again, a city to roam freely, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
     "items": [
-      "Update, 25 December, afternoon: fixed force feedback in AI races, DRS and Straight Mode, and loading that stopped at 99%. The details are at the end of this list.",
+      "Updates, 25 December. Afternoon: fixed force feedback in AI races, DRS and Straight Mode, and loading that stopped at 99%. Evening: a 3, 2, 1 before every flying lap, a Very Low graphics setting, a new LC25 cockpit, two new cars, and fixes online and on Ultra. The details are at the end of this list.",
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
@@ -98,10 +75,28 @@
       "Fixed boards and drain covers hanging in front of the camera on Ultra, and the last white grains on car paint, up close and on WebGPU.",
       "Fixed the tyre temperatures on the steering wheel screens in the cockpit, some of which didn't show the car you were driving.",
       "A connection drop of a second or two no longer puts you out of a scheduled race.",
-      "Donate opens the Buy Me a Coffee popup over the page again."
+      "Donate opens the Buy Me a Coffee popup over the page again.",
+      "Every flying lap now starts with a 3, 2, 1. You see your car coming for the last few seconds and it's yours at GO, and a steering wheel stays limp until then, so you have time to get hold of it. Hill climbs and online rooms start as before.",
+      "I added a Very Low graphics setting for slow computers, first in the list under Graphics quality. It draws less: simpler cars, thinner trees and plainer circuits.",
+      "New under Graphics: a Custom tile where you set each thing yourself, and a frame limit of your own from 20 to 360 fps. The 30, 60, 90 and 120 limits now hold on every screen.",
+      "The white grains that still showed on car paint up close are gone, on High and on Ultra.",
+      "The LC25 has a proper cockpit and a new halo, its sponsors fit its body, and I rebuilt its engine sound, so the drivetrain rumble no longer comes through as wind and tyre noise. On the LC26 and LC25 you can hide the halo's middle pillar (Settings > Display > Camera).",
+      "Force feedback now comes in gently after a restart or a reset instead of hitting at full force, and the LC26's wheel on screen turns as far as yours does.",
+      "HUD size now scales the radar, and every layout's radar can be moved. The Phone HUD no longer draws the HUD mirror, and the off-track note stays up long enough to read.",
+      "Online: a car that is put in its pit box stays there until you press the throttle again, everyone starts qualifying in their own box, a disqualified car leaves the race and says why, a car that puts itself back on the road is a ghost for a moment, and rooms work with WebRTC turned off.",
+      "Race control: a course cut costs at most 30 seconds, riding along a wall is a strike every 3 seconds, being pushed off is no illegal overtake, and you're no longer blamed for the spin of a car that was already spinning when you touched it.",
+      "Every session starts in the car's own ERS mode.",
+      "The MX-5s' lamps sit on their lenses, and a wet road no longer shows tail lamps in front of a car.",
+      "Picking a car stalls the game less.",
+      "Desktop app: download everything to play offline, window, wheel and force feedback settings, Quit to desktop, join links, and a MoTeC log of every stint.",
+      "Added the McLaren MP4-13 of 1998 (3.0 L V10, no driver aids) and the Formula Renault 3.5 of 2014 (3.4 L V8) by Virtua Simulazioni, used with permission, to the Open-wheel class.",
+      "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
+      "Mouse steering: the first half of the mouse's travel now stays within what the front tyres can grip at speed, so moving it further doesn't just make them slide.",
+      "On a controller, a held stick no longer makes a car whose rear grips less straighten and turn again about once a second.",
+      "Fixed the GT-R GT1's tyres: the tread shows the tread instead of the sidewall's lettering."
     ],
-    "commits": 1493,
-    "lastSha": "deb51279dd951354c57cbeab3e3e0a238012cfb7"
+    "commits": 1702,
+    "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
   },
   {
     "date": "2026-12-14",
