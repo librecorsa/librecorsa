@@ -11,8 +11,9 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntlProvider } from "use-intl/react";
 
-// The local-only maps are in a development build only (track-registry.ts DEV_TRACKS)
+// The map is one of the hosted ones (hosted-content.ts)
 (process.env as Record<string, string | undefined>).NODE_ENV = "development";
+process.env.NEXT_PUBLIC_HOSTED_CONTENT = "1";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {

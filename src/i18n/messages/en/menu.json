@@ -6,6 +6,8 @@
     "raceAi": "Race AI",
     "raceAiDetail": "{opponents} AI · {laps, plural, one {# lap} other {# laps}} · {skill}{start}",
     "raceAiPickCircuit": "Pick a circuit first",
+    "freeRoamDownload": "{map} · {mb} MB download",
+    "freeRoamDevice": "On a computer only",
     "multiplayer": "Multiplayer",
     "multiplayerEntered": "Entered",
     "multiplayerInLobby": "{count} in lobby",

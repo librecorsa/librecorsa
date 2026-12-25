@@ -55,11 +55,15 @@ export const STREET_COLOURS = {
   sprint: "var(--color-lc-info)",
 } as const satisfies Partial<StreetMapLook>;
 
-/** ... and for a layout with no plate under its map: a dark circle that fades out into the scene, and lighter streets for a bright one */
+/**
+ * ... and for a layout with no plate under its map: a dark circle that fades out into the scene, and lighter streets for a
+ * bright one. The circle is as dark as the plates: at 74 % the sky, or a blue van beside the car after a respawn, turned
+ * the whole map blue
+ */
 export const STREET_CIRCLE = {
   ...STREET_COLOURS,
   round: true,
-  ground: "color-mix(in srgb, var(--color-lc-void) 74%, transparent)",
+  ground: "color-mix(in srgb, var(--color-lc-void) 92%, transparent)",
   street: "color-mix(in srgb, var(--color-lc-chalk) 60%, var(--color-lc-void))",
 } as const satisfies Partial<StreetMapLook>;
 

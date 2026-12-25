@@ -6,6 +6,8 @@
     "raceAi": "سباق AI",
     "raceAiDetail": "{opponents} AI · {laps, plural, zero {0 لفات} one {لفة واحدة} two {لفتان} few {# لفات} many {# لفة} other {# لفة}} · {skill}{start}",
     "raceAiPickCircuit": "اختر حلبة أولًا",
+    "freeRoamDownload": "{map} · تنزيل {mb} ميغابايت",
+    "freeRoamDevice": "على الكمبيوتر فقط",
     "multiplayer": "اللعب الجماعي",
     "multiplayerEntered": "مسجّل",
     "multiplayerInLobby": "{count} في الغرفة",

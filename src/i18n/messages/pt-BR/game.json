@@ -1216,6 +1216,7 @@
     "weakGpu": "Qualidade gráfica definida como Baixa com Qualidade automática para esta placa de vídeo. Você pode mudar isso em Configurações.",
     "loadFailedStaying": "Falha ao carregar a pista. Continuando em {circuit}.",
     "loadFailedDefault": "Falha ao carregar a pista. {circuit} carregado.",
+    "freeRoamDevice": "A direção livre precisa de um computador. A cidade usa mais memória do que celulares, tablets e headsets têm para ela.",
     "loadCrashedDefault": "{failed} não terminou de carregar. {circuit} foi aberto no lugar.",
     "loadCrashedLow": "Qualidade gráfica definida como Baixa após o último carregamento parar inesperadamente.",
     "noCircuitsTitle": "Nenhuma pista nesta cópia",

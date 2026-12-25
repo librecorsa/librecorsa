@@ -110,7 +110,7 @@ check('a car put back mid-lap has its lap cut', () => {
   has(session, /v4PitLane\.respawned\(\);\s*(?:\/\/[^\n]*\s*)*v4Lap\?\.invalidate\(\);\s*\},\s*\(\) => v4WorldRestoring/);
 });
 check('while V4 draws no car, no lap is recorded, and none is read for a room\'s qualifying or practice', () => {
-  has(session, /const lapsRun = driving && !aiField && !mpRace && !quali && \(v4DrewCar \|\| !v4Requested\);/);
+  has(session, /const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && \(v4DrewCar \|\| !v4Requested\);/);
   has(session, /\} else if \(lapsRun\) \{/);
   has(session, /const read = v4Reads\(\) \|\| !v4Requested;/);
   has(session, /if \(driving && !mpRace && !aiField && !quali && \(v4Reads\(\) \|\| !v4Requested\)\) \{/);

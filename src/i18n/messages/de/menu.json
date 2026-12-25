@@ -6,6 +6,8 @@
     "raceAi": "KI-Rennen",
     "raceAiDetail": "{opponents} KI · {laps, plural, one {# Runde} other {# Runden}} · {skill}{start}",
     "raceAiPickCircuit": "Erst Strecke wählen",
+    "freeRoamDownload": "{map} · {mb} MB Download",
+    "freeRoamDevice": "Nur am Computer",
     "multiplayer": "Mehrspieler",
     "multiplayerEntered": "Angemeldet",
     "multiplayerInLobby": "{count} in der Lobby",

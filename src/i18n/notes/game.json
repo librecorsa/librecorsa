@@ -514,6 +514,7 @@
   "trackGate.weakGpu": "Notice at the first start on an older or slow graphics card: the graphics preset was set to Low and Automatic quality turned on, so the game runs smoother. Low and Automatic quality are the names in Settings > Graphics; Settings is the menu's name.",
   "trackGate.loadFailedStaying": "Notice: the chosen circuit could not load, so the current one stays. {circuit}: circuit name, not translated.",
   "trackGate.loadFailedDefault": "Notice: the circuit could not load, so the default one loaded. {circuit}: circuit name, not translated.",
+  "trackGate.freeRoamDevice": "Notice on a phone, tablet or standalone VR headset when the player opens the free-roam city, which is not started there. Also shown in a private room that is on it.",
   "trackGate.noCircuitsTitle": "Heading of a full screen shown instead of the game when this copy of it has no circuit at all (a copy of the source code built without the circuits, which are hosted on the website). Copy = copy of the game.",
   "trackGate.noCircuits": "Text under trackGate.noCircuitsTitle: the circuits are served from the website librecorsa.org only (keep the address as it is), so the player should play there.",
   "trackGate.playOnSite": "Button under trackGate.noCircuits: opens the game on the website. Keep librecorsa.org as it is.",

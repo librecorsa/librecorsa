@@ -1216,6 +1216,7 @@
     "weakGpu": "Grafica impostata su Bassa con Qualità automatica per questa scheda grafica. Puoi cambiarla nelle Impostazioni.",
     "loadFailedStaying": "Caricamento della pista non riuscito. Resti su {circuit}.",
     "loadFailedDefault": "Caricamento della pista non riuscito. Caricato {circuit}.",
+    "freeRoamDevice": "La guida libera richiede un computer. La città usa più memoria di quanta ne abbiano per lei telefoni, tablet e visori.",
     "loadCrashedDefault": "Impossibile completare il caricamento di {failed}. Aperto {circuit} al suo posto.",
     "loadCrashedLow": "Grafica impostata su Bassa dopo l’interruzione imprevista dell’ultimo caricamento.",
     "noCircuitsTitle": "Nessuna pista in questa copia",

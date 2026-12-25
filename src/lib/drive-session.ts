@@ -4759,7 +4759,14 @@ export class DriveSession {
         // (a car picked in the garage and driven before its opponents were compiled there: circuitLooks)
         .then(async () => {
           if (!opponents || stop()) return;
-          await compileForComposer(visualFx.group);
+          // (put away since the pick, and the opponents' pools and lamps take only shown rigs into a compile)
+          visualFx.showPrewarmed(carPhysics(carRigCar));
+          try {
+            await compileForComposer(visualFx.group);
+          } finally {
+            visualFx.hidePrewarmed();
+            endPoolWarmUp();
+          }
           lastProgressMs = performance.now();
         });
       glCarCompile = Promise.race([work, watchdog.promise])

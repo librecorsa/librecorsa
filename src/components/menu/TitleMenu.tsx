@@ -29,6 +29,7 @@ import { CITY_SOUND_CREDITS } from "@/lib/audio/city/credits";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
 import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
 import { isTouchDevice } from "@/lib/input/touch-input";
+import { mobileClassGpu } from "@/lib/vr/headset";
 import type { SpeedUnit } from "@/lib/settings/player-settings";
 import { HUD_LICENSE_URL, THIRD_PARTY_HUD_LAYOUTS, hudLayout, type HudLayoutCredit } from "@/lib/settings/hud-layouts";
 import { useUnits } from "@/lib/settings/ui-prefs";
@@ -37,7 +38,8 @@ import { useGamepads, type PadState } from "./useMenuNav";
 import { usePlayerPad } from "./usePlayerPad";
 import { focusOnHover, focusInZone, focusZone, useFocusNav } from "./useFocusNav";
 import { useInputMode } from "./input-mode";
-import { Button, ConfirmDialog, IconButton, Modal, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
+import { t as tr } from "@/i18n/runtime";
+import { Button, ConfirmDialog, IconButton, Modal, notify, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
@@ -1230,6 +1232,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const modsHere = useSyncExternalStore(noSubscription, modsAvailable, () => false);
   /** An archive dropped on the desktop app's window, for the Mods panel to take */
   const [modsDrop, setModsDrop] = useState<{ file: File; seq: number } | null>(null);
+  // A city is too much for a phone, a tablet or a headset (free-roam.ts freeRoamFits): the entry says so and starts nothing
+  const phoneClass = useSyncExternalStore(noSubscription, mobileClassGpu, () => false);
+  const roamMap = FREE_ROAM_VENUES[0]?.layouts[0];
   const careerLine = (status: TitleMenuProps["careerStatus"]): string => {
     const series = status ? seriesById(status.seriesId) : undefined;
     if (!status || !series) return t("careerDetail");
@@ -1265,15 +1270,22 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           : { run: onRaceAi }),
     } satisfies MenuItem]),
     // Only where there is a map to roam (and a way to load it)
-    ...(props.onFreeRoam && FREE_ROAM_VENUES.length > 0
+    ...(props.onFreeRoam && roamMap
       ? [
           {
             id: "freeRoam",
             label: tg("freeroam"),
-            detail: FREE_ROAM_VENUES[0].name,
+            detail: phoneClass
+              ? t("freeRoamDevice")
+              : roamMap.downloadMb
+                ? t("freeRoamDownload", { map: roamMap.name, mb: roamMap.downloadMb })
+                : roamMap.name,
             icon: "freeRoam" as const,
             // (the map already loaded, else the first there is)
-            run: () => props.onFreeRoam?.(freeRoam ? trackId : FREE_ROAM_VENUES[0].id),
+            run: () =>
+              phoneClass
+                ? notify({ id: "free-roam-device", tone: "info", title: tr("game.trackGate.freeRoamDevice") })
+                : props.onFreeRoam?.(freeRoam ? trackId : roamMap.id),
           } satisfies MenuItem,
         ]
       : []),
@@ -1909,7 +1921,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                       }
                       library={props.library}
                       // A room can be a drive about on a free-roam map; a race or a solo drive picks a circuit
-                      venues={returnToRef.current === "multiplayer" ? ROOM_VENUES : CIRCUIT_VENUES}
+                      venues={returnToRef.current === "multiplayer" && !phoneClass ? ROOM_VENUES : CIRCUIT_VENUES}
                     />
                   ) : null}
                   {panel === "conditions" && props.conditionsPanel ? (

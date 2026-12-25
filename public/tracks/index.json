@@ -1122,5 +1122,28 @@
       "licenseUrl": "https://www.overtake.gg/downloads/korea-2024.61197/"
     },
     "quality": "sim"
+  },
+  {
+    "id": "carla_town13_slice",
+    "name": "Town13 Downtown",
+    "layout": "City loop",
+    "country": "CARLA",
+    "city": "Town13",
+    "lengthM": 5153,
+    "turns": 14,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/carla_town13_slice/track_data.json",
+    "credit": {
+      "title": "Town13",
+      "author": "CARLA Team (CVC, UAB)",
+      "url": "https://carla.org",
+      "short": null,
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "The downtown of CARLA 1.0's Town13, with CARLA's own cars and people, cut down and changed for the game."
+    },
+    "type": "freeroam",
+    "downloadMb": 150,
+    "quality": "sim"
   }
 ]

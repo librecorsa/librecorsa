@@ -1216,6 +1216,7 @@
     "weakGpu": "已依這張顯示卡將畫質設為「低」並開啟自動畫質，可在設定中更改。",
     "loadFailedStaying": "賽道載入失敗，維持在 {circuit}。",
     "loadFailedDefault": "賽道載入失敗，已載入預設賽道 {circuit}。",
+    "freeRoamDevice": "自由漫遊需要電腦。這座城市占用的記憶體超出了手機、平板和頭戴裝置所能提供的範圍。",
     "loadCrashedDefault": "{failed} 未能完成載入，已改為開啟 {circuit}。",
     "loadCrashedLow": "上次載入意外中斷，畫質已設為「低」。",
     "noCircuitsTitle": "此副本中沒有賽道",

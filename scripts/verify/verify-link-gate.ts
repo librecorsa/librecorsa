@@ -34,6 +34,11 @@ async function main() {
   const { LinkGate, LINK_GATE_MAX_MS, stillLinking, uploadAhead } = await import("../../src/lib/render/link-gate");
   const shown = (programs: Program[]) => ({ programs: new Set(programs), materials: new Set<THREE.Material>(), units: programs.length });
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** Until `there` holds, 2 s at most: a fixed wait is too short on a loaded machine */
+  const until = async (there: () => boolean) => {
+    const end = performance.now() + 2000;
+    while (!there() && performance.now() < end) await pause(5);
+  };
 
   {
     const list: Program[] = [program(true)];
@@ -55,7 +60,7 @@ async function main() {
     const held = gate.holds(1, () => (list.push(made), shown([made, elsewhere])));
     check("programs still linking: the frame waits", held && gate.holding);
     made.ready = true;
-    await pause(30);
+    await until(() => made.uses === 1);
     check("... for each of them, those made elsewhere too", gate.holding && made.uses === 1 && gate.holds(1, () => shown([])) === true);
     elsewhere.ready = true;
     await gate.settled();

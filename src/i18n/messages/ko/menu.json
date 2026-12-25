@@ -6,6 +6,8 @@
     "raceAi": "AI 레이스",
     "raceAiDetail": "{opponents} AI · {laps, plural, other {#랩}} · {skill}{start}",
     "raceAiPickCircuit": "먼저 서킷을 선택하세요",
+    "freeRoamDownload": "{map} · 다운로드 {mb} MB",
+    "freeRoamDevice": "컴퓨터 전용",
     "multiplayer": "멀티플레이어",
     "multiplayerEntered": "참가 완료",
     "multiplayerInLobby": "로비 {count}명",

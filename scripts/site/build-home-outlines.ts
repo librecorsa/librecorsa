@@ -17,7 +17,9 @@ const after: Record<string, LapOutline> = {};
 const kept: string[] = [];
 const missing: string[] = [];
 
-for (const t of trackIndex as { id: string; dataUrl?: string }[]) {
+for (const t of trackIndex as { id: string; dataUrl?: string; type?: string }[]) {
+  // Not on the home page: there is no lap of a free-roam map to draw
+  if (t.type === "freeroam") continue;
   const file = join(process.cwd(), "public", t.dataUrl ?? `/tracks/${t.id}/track_data.json`);
   if (existsSync(file)) after[t.id] = lapOutlineOf(JSON.parse(readFileSync(file, "utf8")) as RawLap);
   else if (before[t.id]) {

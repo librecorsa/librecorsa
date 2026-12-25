@@ -3,7 +3,7 @@
  * uploads: anyone can fabricate a lap that passes them, so the boards are friendly, not a referee.
  */
 import { lapPlausibilityProblem } from "../../src/lib/sim/lap-plausibility";
-import { isPointToPointTrack } from "../../src/lib/track-kinds";
+import { isFreeRoamTrack, isPointToPointTrack } from "../../src/lib/track-kinds";
 import { LAP_SAMPLE_STRIDE, lapOffPhysics, OFF_BOARD_VEHICLES, parseLapConditions, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
 import { parseSharedSetup, type SharedCarSetup } from "../../src/lib/sim/setup-share";
 import { SLOW_SIM_OFF_BOARDS, WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
@@ -54,6 +54,7 @@ export function checkLap(raw: unknown): LapCheck {
   const trackId = raw.trackId;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId)) return bad("Invalid trackId");
   if (!SHIPPED_CIRCUITS.has(trackId)) return bad("Unknown circuit: laps on circuits the game doesn't ship stay off the boards");
+  if (isFreeRoamTrack(trackId)) return bad("A free-roam map has no lap board");
   if (raw.mod === true) return bad("Laps with mod cars or mod circuits stay off the online boards");
   // A hard barrier hit (wall-hit.ts): the game keeps the lap as the player's own and never sends it; one that says so
   // anyway (an older queue, a changed client) is refused the same way. The samples carry no contact to judge it from

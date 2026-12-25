@@ -892,5 +892,7 @@
   "quitDesktop.busy": "Notice when the app can't quit yet because a mod conversion, a download or an update install is running.",
   "quitDesktop.failed": "Notice when quitting failed. {error}: the desktop app's own words (English).",
   "title.desktopPhysics.wasm": "Part of the title screen's status line: the last drive's V4 physics ran in the browser page (WebAssembly).",
-  "title.desktopPhysics.page": "Part of the title screen's status line: the last drive used the game's own physics in the browser page."
+  "title.desktopPhysics.page": "Part of the title screen's status line: the last drive used the game's own physics in the browser page.",
+  "title.freeRoamDownload": "Small line under 'Free roam' in the title menu. {map}: the map's name, not translated. {mb}: the size of its files in megabytes, downloaded the first time.",
+  "title.freeRoamDevice": "Small line under 'Free roam' in the title menu on a phone, tablet or VR headset, where it can't be started."
 }
