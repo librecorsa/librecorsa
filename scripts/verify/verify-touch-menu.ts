@@ -97,7 +97,8 @@ const column = hud.indexOf('ref={callsRef}');
 const panels = hud.indexOf('{hudHidden ? null : (\n      <>');
 check('drawn once, outside the top-centre notice column', hud.split('<TouchMenuButton').length === 2 && hud.slice(column, drawn).includes('</div>\n      </div>') && drawn > column);
 check('... and with the HUD hidden too', panels > 0 && drawn < panels);
-check('... whenever a touch screen has no touch controls', /const menuShown = coarsePointer && !touch && !editMode;/.test(hud) && /\{menuShown\s*\? live\(/.test(hud));
+check('... whenever a touch screen has no touch controls', /const menuShown = coarsePointer && !touch && !editMode;/.test(hud) && /\{menuShown && !\(phone && hudMode === "results"\)\s*\? live\(/.test(hud));
+check('... except behind a phone\'s results card, which would leave half of it showing', hud.includes('!(phone && hudMode === "results")'));
 
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed: ${failures.join('; ')}`);
