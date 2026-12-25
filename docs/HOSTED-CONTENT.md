@@ -43,7 +43,7 @@ GLBs are compressed before encryption because encrypted bytes do not compress: w
 
 Sealing uses a single AES-256 key (32 random bytes, base64-encoded). It lives in the **`LIBRECORSA_CONTENT_KEY`** repository secret and locally in the maintainer's environment or key file, never in git.
 
-- **CI builds:** Passed to every build that serves hosted models: `deploy-pages.yml` (web), the export job of `release-launcher.yml` (desktop app), and `release-apple.yml` (App Store app). The Android app loads the live site.
+- **CI builds:** Passed to every build that serves hosted models: `deploy-pages.yml` (web), the export jobs of `release-launcher.yml` and `release-desktop-v4.yml` (desktop app), and `release-apple.yml` (App Store app). The Android app loads the live site.
 - **Bundle masking:** `next.config.ts` reads `LIBRECORSA_CONTENT_KEY` and embeds it masked as `LC_CONTENT_SEAL`. It intentionally omits the `NEXT_PUBLIC_` prefix because Next.js inlines `NEXT_PUBLIC_` values verbatim wherever code references them.
 - **Builds without the key:** Clones, forks, and pull-request checks cannot open sealed files. The loading screen displays `"This copy of LibreCorsa can't open the cars and circuits hosted on librecorsa.org"`, the console logs the reason, and stand-in geometry renders instead. Repository-local content still works normally. This prevents builds from the public repository from reusing hosted assets.
 - **Key rotation:** Set the secret to `new,old` (comma-separated; the first key seals new uploads, and every listed key opens existing files). Deploy and release the update, re-upload the GLBs with the new key, then drop the old key once cached copies have cycled out.

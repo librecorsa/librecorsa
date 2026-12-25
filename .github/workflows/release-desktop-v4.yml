@@ -1,8 +1,12 @@
 # The Rust desktop launcher and native sidecar (crates/lc-desktop, the `librecorsa` binary), built per platform with
-# its version stamped in (LIBRECORSA_VERSION, lc-desktop's RELEASE_VERSION) and tested on each, its binaries kept as
-# workflow artifacts. Nothing is signed or published here yet: the Windows build moves to SignPath once its artifact
-# configuration takes the single librecorsa.exe (docs/apps.md), and until then release-launcher.yml (launcher-v* tags)
-# keeps shipping the Go launcher.
+# its version stamped in (LIBRECORSA_VERSION, lc-desktop's RELEASE_VERSION) and tested on each, then packed as the
+# LibreCorsa app with the game's export, the converter and the launcher art, in the folder and under the archive name
+# an update expects (launcher/build.mjs --program). The apps are kept as workflow artifacts. Nothing is signed or
+# published here yet: the Windows build moves to SignPath once its artifact configuration takes the single program
+# (docs/apps.md), and until then release-launcher.yml (launcher-v* tags) keeps shipping the Go launcher.
+#
+# A test build (the test_build input) has no version stamped in, so it says `dev`: it never updates itself, and leaves
+# librecorsa:// links to the LibreCorsa installed. Discord presence and its Join button are off in it.
 
 name: Release Desktop V4
 
@@ -16,6 +20,10 @@ on:
         description: Version to stamp into the build (MAJOR.MINOR.PATCH); empty takes package.json's
         type: string
         default: ""
+      test_build:
+        description: "A build to try out: no version stamped in (no updates, no librecorsa:// links), Discord off"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,41 +36,23 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: lc-desktop (${{ matrix.target }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            exe: librecorsa
-            test: true
-          # Cross-built on the arm64 runner; its tests run on the native legs
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            exe: librecorsa
-            test: false
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            exe: librecorsa.exe
-            test: true
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            exe: librecorsa
-            test: true
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      # The archives' version
+      version: ${{ steps.version.outputs.version }}
+      # The version stamped into the program: none in a test build
+      stamp: ${{ steps.version.outputs.stamp }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Version
+        id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          TEST_BUILD: ${{ inputs.test_build }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/desktop-v4-* ]]; then
             version="${GITHUB_REF_NAME#desktop-v4-}"
@@ -75,9 +65,136 @@ jobs:
             echo "::error::$version is not a version (MAJOR.MINOR.PATCH)"
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "LIBRECORSA_VERSION=$version" >> "$GITHUB_ENV"
-          echo "lc-desktop $version"
+          stamp="$version"
+          if [[ "$TEST_BUILD" == "true" ]]; then
+            version="$version-test"
+            stamp=""
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          echo "lc-desktop $version, stamped ${stamp:-with nothing (dev)}"
+
+  # The game, built once, as release-launcher.yml builds it: the same static export goes into every platform's app
+  export:
+    name: Game export
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # As the site ships them (deploy-pages.yml): any car GLB in public/ meshopt-compressed (a checkout carries none)
+      - name: Compress models
+        run: node scripts/cars/compress-car-glb.mjs --all
+
+      # The sim's WASM bundles into public/wasm/{st,mt} (scripts/build-wasm.sh), so the static export serves them from
+      # /wasm/; the same toolchain pins as rust-determinism.yml
+      - name: Rust toolchains for the sim's WASM
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal \
+            --component rust-src --target wasm32-unknown-unknown
+
+      - name: wasm-bindgen CLI
+        run: bash scripts/ci/install-wasm-bindgen.sh
+
+      - name: Build the sim's WASM bundles
+        env:
+          LC_WASM_NIGHTLY: nightly-2026-12-14
+        run: bash scripts/build-wasm.sh
+
+      - name: Build static export
+        env:
+          NEXT_PUBLIC_BASE_PATH: ""
+          # The online side, which the launcher passes on to librecorsa.org
+          NEXT_PUBLIC_ONLINE_API: "/api"
+          # List every car and circuit, the ones not in the repository served from librecorsa.org. LibreCorsa's own
+          # builds only: their authors gave permission for librecorsa.org, not for a fork (AGENTS.md)
+          NEXT_PUBLIC_HOSTED_CONTENT: ${{ github.repository == 'librecorsa/librecorsa' && '1' || '' }}
+          NEXT_PUBLIC_BUILD: ${{ github.sha }}
+          # The key the hosted models are sealed with (docs/HOSTED-CONTENT.md): the app opens them with it
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+        run: npm run build
+
+      # RISE Motordrome, the LC26 and the LC25 as librecorsa.org serves them, so a fresh install drives offline on its
+      # first start: what the public launcher carries, and nothing more. Fails if a model isn't sealed on the site (or,
+      # made from a Creative Commons model, isn't plain) or doesn't open with this build's key
+      - name: Put RISE Motordrome, the LC26 and the LC25 in the export
+        if: github.repository == 'librecorsa/librecorsa'
+        env:
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+        run: node scripts/site/fetch-launcher-seed.mjs out
+
+      - name: Pack the export
+        run: tar -cf desktop-export.tar out
+
+      - name: Upload the export
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-export
+          path: desktop-export.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: lc-desktop (${{ matrix.target }})
+    needs: [version, export]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            exe: librecorsa
+            app: darwin-arm64
+            archive: mac-arm64.zip
+            test: true
+          # Cross-built on the arm64 runner; its tests run on the native legs
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            exe: librecorsa
+            app: darwin-amd64
+            archive: mac-x64.zip
+            test: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: librecorsa.exe
+            app: windows-amd64
+            archive: win-x64.zip
+            test: true
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: librecorsa
+            app: linux-amd64
+            archive: linux-x64.tar.gz
+            test: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      STAMP: ${{ needs.version.outputs.stamp }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Set for every cargo below, or, in a test build, not set at all: set to nothing, it would be a version too
+      - name: Stamp the version
+        if: needs.version.outputs.stamp != ''
+        run: echo "LIBRECORSA_VERSION=$STAMP" >> "$GITHUB_ENV"
 
       - name: Rust toolchain
         env:
@@ -96,15 +213,16 @@ jobs:
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
-          # LibreCorsa's Discord application (public id, no secret) turns Rich Presence on in official builds only; a
-          # fork's build leaves it empty, and presence stays off until the fork sets its own application's id
-          LIBRECORSA_DISCORD_CLIENT_ID: ${{ github.repository == 'librecorsa/librecorsa' && '1574463884960600114' || '' }}
+          # LibreCorsa's Discord application (public id, no secret) turns Rich Presence on in official builds only, not
+          # in a test build; a fork's build leaves it empty, and presence stays off until the fork sets its own
+          # application's id
+          LIBRECORSA_DISCORD_CLIENT_ID: ${{ github.repository == 'librecorsa/librecorsa' && !inputs.test_build && '1574463884960600114' || '' }}
           # The site the Join button on a player's Discord profile links to (lc-desktop's presence.rs): LibreCorsa's own
-          # in its own builds only. A fork's build leaves it empty and shows no Join button, so it never sends players
+          # in its own builds only, and none in a test build. A fork's build leaves it empty and shows no Join button, so it never sends players
           # to librecorsa.org as if it were the official game; a fork sets its own site's origin here
-          LIBRECORSA_SITE_ORIGIN: ${{ github.repository == 'librecorsa/librecorsa' && 'https://librecorsa.org' || '' }}
+          LIBRECORSA_SITE_ORIGIN: ${{ github.repository == 'librecorsa/librecorsa' && !inputs.test_build && 'https://librecorsa.org' || '' }}
         run: |
-          LIBRECORSA_VERSION="$VERSION" cargo build -p lc-desktop --release --target "$TARGET"
+          cargo build -p lc-desktop --release --target "$TARGET"
           ls -l "target/$TARGET/release/${{ matrix.exe }}"
 
       - name: Check the stamped version
@@ -115,12 +233,53 @@ jobs:
         run: |
           said="$("target/$TARGET/release/$EXE" --version)"
           echo "$said"
-          [[ "$said" == *"$VERSION"* ]] || { echo "::error::the build says '$said', not $VERSION"; exit 1; }
+          want="LibreCorsa launcher ${STAMP:-dev}"
+          [[ "$said" == "$want" ]] || { echo "::error::the build says '$said', not '$want'"; exit 1; }
 
       - name: Upload the binary
         uses: actions/upload-artifact@v7
         with:
           name: lc-desktop-${{ env.VERSION }}-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      # The converter is bundled with esbuild (launcher/converter/build.mjs)
+      - name: Install dependencies
+        run: npm ci
+
+      # The archive is written by the launcher's Go release tool, as the archives an update unpacks always are
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: launcher/go.mod
+
+      - name: Download the export
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-export
+
+      - name: Unpack the export
+        run: tar -xf desktop-export.tar && rm desktop-export.tar
+
+      - name: Pack the app
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          APP: ${{ matrix.app }}
+        run: node launcher/build.mjs --bundle --only "$APP" --version "$VERSION" --program "target/$TARGET/release/$EXE"
+
+      # The archive as it is, not in another zip
+      - name: Upload the app
+        uses: actions/upload-artifact@v7
+        with:
+          path: launcher/dist/LibreCorsa-${{ env.VERSION }}-${{ matrix.archive }}
+          archive: false
           if-no-files-found: error
           retention-days: 30

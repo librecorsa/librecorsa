@@ -24,6 +24,9 @@
 // Usage: npm run launcher:build [-- --bundle] [-- --only darwin-arm64,linux-amd64] [-- --version 1.2.3]
 //          [-- --no-archive]     the folders only (CI signs the Windows launcher, then packs)
 //          [-- --archive-only]   pack folders built earlier
+//          [-- --program <file>]     carry this program instead of building the Go launcher: the Rust one for the one
+//                                    target (crates/lc-desktop, release-desktop-v4.yml), which has its icon, version,
+//                                    update key and wheel support in it
 //          [-- --update-key <file>]  build in another key than update-key.pub (a test's throwaway one)
 //          [-- --sign <identity>]    sign the macOS app and .dmg with this identity (or LAUNCHER_SIGN_IDENTITY): a
 //                                    Developer ID Application certificate's name or SHA-1 in the keychain, or `-` for
@@ -89,6 +92,19 @@ const signIdentity = flagValue("--sign") ?? process.env.LAUNCHER_SIGN_IDENTITY ?
 if (args.some((a) => a === "--sign" || a.startsWith("--sign=")) && !signIdentity) {
   console.error("--sign needs an identity: a Developer ID Application certificate's name or SHA-1, or - for ad hoc");
   process.exit(1);
+}
+
+/** The program the app carries instead of the Go launcher (--program), or "" to build that */
+const program = flagValue("--program") ?? "";
+if (args.some((a) => a === "--program" || a.startsWith("--program="))) {
+  if (!bundle || archiveOnly || targets.length !== 1) {
+    console.error("--program goes with --bundle and --only <the one target it was built for>");
+    process.exit(1);
+  }
+  if (!program || !existsSync(program)) {
+    console.error(`--program ${program || "(nothing)"}: no such file`);
+    process.exit(1);
+  }
 }
 
 if (bundle && !archiveOnly && !existsSync(join(outDir, "index.html"))) {
@@ -283,7 +299,7 @@ const signApp = (root) => {
   run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", root]);
 };
 
-const keys = archiveOnly ? "" : updateKeys();
+const keys = archiveOnly || program ? "" : updateKeys();
 const converterDir = join(distDir, "converter");
 // The converter is the same for every platform (scripts, no programs): built once, copied into each
 if (bundle && !archiveOnly) run(process.execPath, [join(launcherDir, "converter", "build.mjs"), "--out", converterDir]);
@@ -312,6 +328,24 @@ const pack = (t, l) => {
   return made;
 };
 
+/** Builds the Go launcher for a target into `binary` */
+const buildLauncher = (t, binary) => {
+  // -trimpath and -buildvcs=false: the same source builds the same binary, whichever folder or checkout it is in.
+  // Windows: a window app, with no console of its own (it attaches to a command prompt's; dialog_windows.go)
+  const ldflags = [`-s -w -X main.version=${version}`];
+  if (keys) ldflags.push(`-X main.updatePublicKeys=${keys}`);
+  if (t.os === "windows") ldflags.push("-H=windowsgui");
+  const syso = t.os === "windows" ? windowsResources() : null;
+  try {
+    run("go", ["build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags.join(" "), "-o", binary, "."], {
+      cwd: launcherDir,
+      env: { ...process.env, GOOS: t.os, GOARCH: t.arch, CGO_ENABLED: "0" },
+    });
+  } finally {
+    if (syso) rmSync(syso, { force: true });
+  }
+};
+
 for (const t of targets) {
   const l = layout(t);
   if (archiveOnly) {
@@ -325,20 +359,10 @@ for (const t of targets) {
   rmSync(l.dir, { recursive: true, force: true });
   mkdirSync(dirname(l.binary), { recursive: true });
 
-  // -trimpath and -buildvcs=false: the same source builds the same binary, whichever folder or checkout it is in.
-  // Windows: a window app, with no console of its own (it attaches to a command prompt's; dialog_windows.go)
-  const ldflags = [`-s -w -X main.version=${version}`];
-  if (keys) ldflags.push(`-X main.updatePublicKeys=${keys}`);
-  if (t.os === "windows") ldflags.push("-H=windowsgui");
-  const syso = t.os === "windows" ? windowsResources() : null;
-  try {
-    run("go", ["build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags.join(" "), "-o", l.binary, "."], {
-      cwd: launcherDir,
-      env: { ...process.env, GOOS: t.os, GOARCH: t.arch, CGO_ENABLED: "0" },
-    });
-  } finally {
-    if (syso) rmSync(syso, { force: true });
-  }
+  if (program) {
+    cpSync(program, l.binary);
+    chmodSync(l.binary, 0o755);
+  } else buildLauncher(t, l.binary);
   if (!bundle) {
     console.log(relative(repoDir, l.binary));
     continue;
@@ -348,7 +372,7 @@ for (const t of targets) {
   cpSync(converterDir, join(l.resources, "converter"), { recursive: true, filter: (src) => !src.split(/[\\/]/).includes("__pycache__") });
   mkdirSync(join(l.resources, "art"));
   for (const f of artFiles()) cpSync(join(artDir, f), join(l.resources, "art", f));
-  if (t.os === "windows") {
+  if (t.os === "windows" && !program) {
     // The wheel helper the app's force feedback bridge runs (ffbrelay.go), built as `npm run ffb` builds it: with the
     // C# compiler Windows ships. Off Windows only its source goes in, which the app builds on the player's PC
     const ffbDir = join(l.resources, "ffb");
