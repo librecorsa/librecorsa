@@ -2395,8 +2395,8 @@ THE SOFTWARE.
 
 ### CamTool
 
-- Code: `src/lib/replay/camtool/` (how a camera file is read, and where each of its cameras stands, looks, zooms and
-  focuses as the car goes by) and `scripts/camtool/gen_golden.lua`, which runs CamTool's own code
+- Code: `src/lib/replay/camtool/` (how a camera file is read, changed and written, where each of its cameras stands,
+  looks, zooms and focuses as the car goes by, and how a path is recorded) and `scripts/camtool/gen_golden.lua`, which runs CamTool's own code
 - Source: https://github.com/tmeedend/camtool, CamTool 3 (`apps/lua/CamTool3/core`). CamTool was written by
   kasperski95 and is maintained by tmeedend. Copyright (C) kasperski95, tmeedend and the CamTool contributors
 - Licence: GNU General Public License v3.0. Section 13 of the GPL v3 and of the GNU AGPL v3 lets the two be combined:
