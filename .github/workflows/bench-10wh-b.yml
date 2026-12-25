@@ -13,7 +13,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: old, ref: main }
           - { name: new, ref: bench/10wh-all }
     name: site-${{ matrix.name }}
     runs-on: ubuntu-latest
