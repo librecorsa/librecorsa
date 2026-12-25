@@ -675,7 +675,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
-    // Go's TestDiskFullIsSaidPlainly
+    // Go's TestDiskFull
     #[test]
     fn a_full_disk_is_said_plainly() {
         let full = || io::Error::from(io::ErrorKind::StorageFull);
