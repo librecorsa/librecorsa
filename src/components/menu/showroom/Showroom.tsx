@@ -90,7 +90,7 @@ export const Showroom: React.FC<ShowroomProps> = (props) => {
       ref={rootRef}
       data-title-menu=""
       data-showroom=""
-      className="lc-ui-zoom pointer-events-auto fixed inset-0 z-40 overflow-hidden text-lc-chalk"
+      className="lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-shell) overflow-hidden text-lc-chalk"
     >
       {/* Under the layout: dragging the scene turns the car, the wheel and a pinch zoom (the layout's own controls
           sit above it and take their own presses) */}

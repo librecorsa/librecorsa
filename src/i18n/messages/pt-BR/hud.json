@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Início da tarde, 14:00} night {Noite, 21:30} other {Horário fixo}}",
     "grip": "{grip, select, natural {Aderência natural} other {Aderência da pista fixa}}"
   },
+  "raceFuel": {
+    "on": "O consumo de combustível está ligado",
+    "offTank": "Sem consumo de combustível nesta corrida: ela precisa de {need, number} kg e no tanque cabem {tank, number} kg ({car}), o bastante para {laps, plural, one {# volta} other {# voltas}}.",
+    "offUnmeasured": "Sem consumo de combustível nesta corrida: ainda não se sabe quanto este carro gasta."
+  },
   "seatPanel": {
     "dialog": "Banco e câmera, {car}",
     "title": "Banco e câmera",
@@ -215,6 +220,8 @@
       "setByQualifying": "Definida pela classificação",
       "aiDrivers": "Pilotos de IA",
       "aiDriversNone": "Nenhum",
+      "aiDriversOff": "Desativados por enquanto",
+      "aiDriversOffHint": "Por enquanto as salas online não têm carros de IA: lá eles ainda não funcionam com a nova física.",
       "aiDriversHintMax": "Só na corrida, nunca no treino livre ou na classificação. Eles rodam no seu dispositivo: {max} no máximo.",
       "aiDriversHintPhoneMax": "Só na corrida, nunca no treino livre ou na classificação. Eles rodam no seu dispositivo: no máximo {max} no celular ou tablet.",
       "start": "Largada",
@@ -276,12 +283,20 @@
       "switchCircuit": "Trocar circuito",
       "wrongCar": "Seu carro não é da classe desta sala ({class}).",
       "wrongCarSwitch": "Seu carro não é da classe desta sala ({class}). Troque de carro:",
+      "changeCar": "Trocar carro",
+      "changeCarHint": "Carros permitidos nesta sala ({class}):",
+      "changeCarPick": "Escolha um carro",
       "wrongCarReadyBlocked": "Troque para um carro permitido ({class}) antes de ficar pronto",
       "wrongCarStartBlocked": "Troque para um carro permitido ({class}) antes de começar",
       "raceInProgress": "Corrida em andamento",
       "startRaceNow": "Iniciar corrida agora",
       "startQualifying": "Iniciar classificação de {minutes} min",
       "startRace": "Iniciar corrida",
+      "raceStarting": "A corrida começa em {seconds}",
+      "qualifyingStarting": "A classificação começa em {seconds}",
+      "startingHostHint": "Todos na sala veem esta contagem regressiva.",
+      "startingGuestHint": "Prepare-se: o anfitrião está levando todos para a pista.",
+      "cancelStart": "Cancelar",
       "endQualifying": "Encerrar classificação",
       "endRaceForEveryone": "Encerrar corrida para todos",
       "readyButton": "Pronto",
@@ -289,6 +304,7 @@
       "raceRunning": "Corrida em andamento.",
       "qualifyingRunning": "Classificação em andamento.",
       "waitingForHost": "Aguardando o anfitrião iniciar.",
+      "freeRoamHint": "Aqui não há corridas: cada um dirige quando quiser.",
       "confirmEndQualifying": "Encerrar a classificação?",
       "confirmEndRace": "Encerrar a corrida para todos?",
       "confirmEndQualifyingButton": "Encerrar classificação",
@@ -322,6 +338,8 @@
     "room": {
       "connected": "Conectados: {count}",
       "connecting": "Conectando",
+      "reconnecting": "Reconectando",
+      "waiting": "Aguardando jogadores",
       "notConnected": "Desconectado",
       "title": "Sala privada",
       "codeAria": "Código da sala {code}",
@@ -354,6 +372,7 @@
       "customCodeInvalid": "Use de 3 a 6 letras ou números.",
       "password": "Senha (opcional)",
       "passwordHint": "Os pilotos digitam para entrar. Ela não está no link de convite.",
+      "passwordCaseHint": "Senhas diferenciam maiúsculas e minúsculas.",
       "joinPassword": "Senha da sala",
       "passwordSet": "Esta sala tem senha. Os pilotos precisam dela para entrar; ela não está no link de convite.",
       "watchOnly": "Entrar como espectador",
@@ -390,6 +409,35 @@
       "clear": "Limpar",
       "turnPrefix": "O endereço deve começar com turn: ou turns:",
       "ownRelay": "Usando seu próprio servidor de relay"
+    },
+    "namePrompt": {
+      "title": "Escolha seu nome de piloto",
+      "body": "Os outros pilotos veem este nome na sala, na pista e nos resultados.",
+      "label": "Nome do piloto",
+      "hint": "Até 16 caracteres. Você pode alterá-lo quando quiser em Configurações.",
+      "continue": "Continuar",
+      "keep": "Manter este nome",
+      "saving": "Salvando…"
+    },
+    "left": {
+      "ok": "OK",
+      "kickedTitle": "O anfitrião removeu você da sala",
+      "kickedBody": "O anfitrião tirou você da sala. Você não pode entrar de novo nessa sala enquanto ela continuar aberta.",
+      "kickedDo": "Se achar que foi engano, peça ao anfitrião para abrir uma nova sala. Você pode criar sua própria sala ou entrar em outra quando quiser.",
+      "raceControlTitle": "A direção de prova removeu você da corrida",
+      "raceControlWrongWay": "Seu carro andou na contramão por mais de {seconds} segundos, depois que a direção de prova já o tinha mandado para o box {pits, plural, one {uma vez} other {# vezes}} pelo mesmo motivo.",
+      "raceControlBlocking": "Seu carro ficou parado na pista por mais de {seconds} segundos, depois que a direção de prova já o tinha mandado para o box {pits, plural, one {uma vez} other {# vezes}} pelo mesmo motivo.",
+      "raceControlOther": "A direção de prova tirou seu carro desta corrida.",
+      "raceControlDo": "Você continua na sala e pode disputar a próxima corrida. Se o carro ficar preso ou virado ao contrário, redefina-o para a pista ou encoste fora dela.",
+      "versionTitle": "Versão diferente do jogo",
+      "versionBody": "A sala usa uma versão do LibreCorsa diferente da que está nesta página, então as duas não podem correr juntas.",
+      "versionDo": "Recarregue esta página para obter a versão mais recente e entre de novo. Se acontecer novamente, o anfitrião também precisa recarregar.",
+      "lostHostTitle": "Conexão perdida",
+      "lostHostBody": "A conexão com o anfitrião da sala ou com o servidor da corrida caiu, e o jogo não conseguiu reconectar.",
+      "lostHostDo": "Verifique sua conexão com a internet e entre de novo com o código da sala. Se o anfitrião fechou o jogo, a sala não existe mais: peça uma nova a ele.",
+      "graphicsTitle": "Os gráficos pararam neste dispositivo",
+      "graphicsBody": "O navegador perdeu o contexto gráfico, então o jogo tirou você da corrida: um carro que não pode ser desenhado não pode ser dirigido.",
+      "graphicsDo": "Carregue o circuito de novo (ou recarregue a página) e entre novamente. Se continuar acontecendo, reduza a qualidade dos gráficos em Configurações."
     },
     "lastRace": {
       "title": "Última corrida",
@@ -474,6 +522,7 @@
       "conditions": "Condições",
       "garage": "Garagem",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multiplayer",
       "lapTimes": "Tempos de volta",
       "feedback": "Feedback"
@@ -486,6 +535,8 @@
       "applyAndRestartDetail": "{start} · com suas alterações",
       "pending": "Pendente",
       "gridStart": "Largada no grid",
+      "backToStart": "Voltar à largada",
+      "backOnRoad": "Voltar para a rua",
       "rollingStart": "Largada lançada",
       "standingStart": "Largada parada",
       "flyingLap": "Volta lançada",
@@ -548,7 +599,33 @@
       "skipTrack": "Pular faixa",
       "graphicsSettings": "Configurações gráficas",
       "fullScreen": "Tela cheia",
-      "fullScreenEsc": "Esc continua pausando; segure Esc para sair da tela cheia"
+      "fullScreenEsc": "Esc continua pausando; segure Esc para sair da tela cheia",
+      "traffic": {
+        "label": "Trânsito",
+        "off": "Desligado",
+        "light": "Leve",
+        "normal": "Normal",
+        "heavy": "Intenso",
+        "time": "Conforme a hora",
+        "timeDetail": "Intenso nos horários de pico, leve à noite",
+        "room": "O anfitrião escolhe o trânsito da sala",
+        "autopilot": "Sem trânsito enquanto o piloto automático dirige"
+      },
+      "damage": {
+        "label": "Danos no carro",
+        "off": "Batidas não danificam seu carro",
+        "reduced": "Batidas causam metade dos danos ao seu carro. “Voltar para a rua” conserta",
+        "full": "Batidas danificam seu carro como em uma corrida. “Voltar para a rua” conserta"
+      }
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa das ruas da cidade, com o norte no alto",
+      "you": "Você",
+      "others": "Outros carros",
+      "sprint": "Largada do sprint",
+      "trap": "Radar",
+      "finish": "Chegada"
     },
     "corners": {
       "title": "Curvas",
@@ -562,6 +639,15 @@
     "pending": {
       "title": "Reinicie para aplicar suas alterações",
       "body": "As configurações de corrida que você alterou valem a partir da próxima largada. Continuar mantém a corrida como está."
+    },
+    "confirm": {
+      "restartTitle": "Reiniciar a corrida?",
+      "restartBody": "A corrida recomeça do grid e as voltas feitas até agora são perdidas.",
+      "restartBodyApply": "A corrida recomeça do grid com as suas alterações e as voltas feitas até agora são perdidas.",
+      "restartBodyOnline": "A corrida recomeça do grid para todos na sala.",
+      "quitTitle": "Sair para o menu principal?",
+      "quit": "Sair para o menu",
+      "keepDriving": "Continuar pilotando"
     },
     "madeBy": {
       "circuit": "Circuito por <name>{author}</name>",
@@ -579,6 +665,7 @@
     "pb": "RP",
     "invalidWall": "Inválida: tocou na barreira",
     "invalidLimits": "Inválida: limites de pista",
+    "invalidStart": "Inválida: sem largada parada",
     "autopilot": "Piloto automático: sem ranking",
     "personalBest": "Recorde pessoal",
     "online": "Online",
@@ -668,6 +755,7 @@
       "wall_impact": "Batida na barreira",
       "suspension": "Quebra de suspensão",
       "damage": "Danos terminais",
+      "fuel": "Sem combustível",
       "disconnected": "Desconectado",
       "time_limit": "Tempo esgotado",
       "race_control": "Direção de prova"
@@ -751,6 +839,7 @@
     "body": "As doações mantêm as corridas online e as classificações no ar, e os carros e circuitos são obra de modders.",
     "monthly": "Apoiar mensalmente",
     "donate": "Doar",
+    "renewalNote": "O apoio mensal é renovado automaticamente todo mês no Buy Me a Coffee até ser cancelado.",
     "notNow": "Agora não"
   },
   "podiumOverlay": {
@@ -792,11 +881,13 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "saveFile": "Salvar arquivo",
-    "saved": "Salvo"
+    "saved": "Salvo",
+    "copyLoad": "Copiar relatório de carregamento"
   },
   "qualityNotice": {
     "lowered": "Gráficos reduzidos",
-    "floor": "FPS baixo · limite de 30 fps disponível em Configurações"
+    "floor": "FPS baixo · limite de 30 fps disponível em Configurações",
+    "capTo30": "Limitar a 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "Telemetria de suspensão e aero",
@@ -894,8 +985,12 @@
     "exit": "Sair",
     "lastRace": "Última corrida",
     "lastMinutes": "Últimos {minutes} min",
+    "flashbackReach": "Flashback: últimos {minutes} min",
     "showHud": "Mostrar o HUD do replay",
     "hideHud": "Ocultar o HUD do replay",
+    "musicReplay": "Replay musical",
+    "musicReplayTitle": "Replay musical: as câmeras mudam no ritmo da música",
+    "musicReplaySilentTitle": "Replay musical: ative a música do replay para usar",
     "highlights": "Destaques",
     "highlightsTitle": "Reproduzir {count, plural, one {# destaque} other {os # destaques em sequência}}",
     "skipHighlight": "Pular",
@@ -917,10 +1012,13 @@
       "buttonTitle": "Salvar o replay até aqui como vídeo",
       "title": "Exportar clipe",
       "intro": "Um vídeo do replay até onde ele está pausado, pela câmera que você está vendo.",
+      "introCuts": "Um vídeo do replay até onde ele está pausado, com as mudanças de câmera do Replay musical.",
       "length": "Duração do clipe",
       "sound": "Som",
-      "soundNote": "Os carros como você os ouve no replay, sem a música.",
+      "soundNote": "Os carros como você os ouve no replay.",
       "soundUnavailable": "Este navegador não consegue adicionar som a um vídeo.",
+      "music": "Música",
+      "musicNote": "A música do replay, mixada como você a ouve.",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "whole": "Replay inteiro ({duration})",
@@ -1079,6 +1177,7 @@
       "causingCollisionWith": "Causar uma colisão com {driver}",
       "trackLimits": "Limites de pista",
       "damage": "Danos",
+      "outOfFuel": "Sem combustível",
       "givePlaceBackTo": "Devolva a posição para {driver}",
       "overtakingUnderVsc": "Ultrapassagem sob VSC · {driver}",
       "overtakingUnderDoubleYellow": "Ultrapassagem sob amarela dupla · {driver}",
@@ -1110,6 +1209,37 @@
   },
   "finalLapNotice": {
     "title": "Última volta"
+  },
+  "lowFuelNotice": {
+    "low": "Combustível baixo",
+    "critical": "Combustível crítico",
+    "lapsLeft": "{laps} voltas restantes"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · ainda sem recorde",
+    "startedBest": "{length} · recorde {time}",
+    "best": "Recorde {value}",
+    "newBest": "Novo recorde",
+    "newBestBy": "Novo recorde {delta}",
+    "nameBest": "{name} · recorde {value}",
+    "autopilot": "Piloto automático: não conta como recorde",
+    "ended": {
+      "route": "Sprint encerrado: você saiu do trajeto",
+      "moved": "Sprint encerrado: o carro foi movido",
+      "car": "Sprint encerrado: você trocou de carro",
+      "standing": "Sprint encerrado: você ficou parado tempo demais",
+      "quit": "Sprint abandonado"
+    }
+  },
+  "inputOffNotice": {
+    "freeCamera": "Câmera livre",
+    "freeCameraDetail": "Direção e pedais desligados · {how}",
+    "freeCameraPress": "{control} para voltar",
+    "freeCameraMenu": "Saia pelo menu de pausa",
+    "autopilot": "Piloto automático",
+    "autopilotDetail": "O carro dirige sozinho · {how}",
+    "autopilotPress": "{control} para assumir",
+    "autopilotPedal": "Pressione um pedal para assumir"
   },
   "startCountdown": {
     "clock": "Contagem regressiva para a largada",
@@ -1158,6 +1288,9 @@
     "holdYourSpeed": "Mantenha a velocidade",
     "speedUp": "Acelere",
     "slowDown": "Reduza a velocidade",
+    "holdLimit": "Mantenha {pace} {unit}",
+    "speedUpLimit": "Acelere até {pace} {unit}",
+    "slowDownLimit": "Reduza: limite {pace} {unit}",
     "rollingSpeedLabel": "Largada lançada: {speed} de {pace} {unit}",
     "rollingCountdownLabel": "Contagem regressiva da largada lançada: {count}",
     "holdPaceSkin": "Mantenha <n>{pace}</n> {unit} até a linha de largada",
@@ -1441,7 +1574,8 @@
       "center": "Radar",
       "bottom-left": "Inferior esquerdo",
       "bottom-center": "Inferior central",
-      "bottom-right": "Inferior direito"
+      "bottom-right": "Inferior direito",
+      "performance": "Indicador de desempenho"
     },
     "touchParts": {
       "steer": "Direção",
@@ -1862,14 +1996,78 @@
       "laps": "{count, plural, one {# volta} other {# voltas}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Taxa de quadros"
+  "perf": {
+    "label": "Desempenho",
+    "waiting": "Medindo…",
+    "rows": {
+      "avg": "Média",
+      "low": "1% baixo",
+      "worst": "Mais lento",
+      "quality": "Gráficos",
+      "picture": "Imagem",
+      "renderer": "Renderizador",
+      "script": "Scripts",
+      "scene": "Cena",
+      "hud": "HUD",
+      "other": "Resto",
+      "card": "Placa de vídeo",
+      "step": "Passo física",
+      "load": "Carga física",
+      "delay": "Atraso física",
+      "draws": "Desenhos",
+      "triangles": "Triângulos",
+      "textures": "Texturas",
+      "meshes": "Malhas",
+      "memory": "Memória",
+      "screen": "Tela",
+      "limit": "Limite FPS",
+      "auto": "Qualidade auto",
+      "ping": "Ping",
+      "loss": "Perda"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Nenhum",
+      "off": "Não",
+      "full": "Total",
+      "steps": "{level} de {floor}"
+    }
   },
   "seatPrompt": {
     "text": "Banco alto demais, longe demais ou visão aberta demais? Segure <b>{key}</b> para mover o banco e ajustar o campo de visão.",
     "adjust": "Ajustar banco",
     "dismiss": "Agora não"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Carro fora",
+      "fuel": "Sem combustível",
+      "stalled": "Motor apagou",
+      "stuck": "Carro preso",
+      "offRoad": "Fora da pista"
+    },
+    "detail": {
+      "collision": "Danificado demais para dirigir após a colisão",
+      "wallImpact": "Danificado demais para dirigir após bater na barreira",
+      "suspension": "Suspensão quebrada: o carro não pode andar",
+      "damage": "Danificado demais para dirigir",
+      "fuel": "O tanque está vazio",
+      "stuck": "O carro não se move",
+      "offRoad": "Parado fora da pista"
+    },
+    "hold": "Segure",
+    "tow": "Rebocar para o box · {seconds} s",
+    "retire": "Abandonar e assistir",
+    "retireConfirm": "Confirmar: abandonar",
+    "retireAsk": "Abandonar a corrida? Faça de novo para confirmar",
+    "towTitle": "Reboque",
+    "towing": "No box, equipe trabalhando · {seconds} s",
+    "recovering": "Fiscais resgatando o carro · {seconds} s",
+    "road": "Voltar para a rua"
   },
   "stallPrompt": {
     "text": "O motor está apagando? <b>Embreagem automática</b> cuida da embreagem para você, e o motor nunca apaga.",
@@ -2017,5 +2215,37 @@
       "almost": "Quase calibrada",
       "ready": "Calibrada"
     }
+  },
+  "quickMenu": {
+    "title": "Menu rápido",
+    "map": "Mapa das ruas",
+    "sprintStart": "Começar sprint",
+    "sprintGiveUp": "Desistir do sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Visão",
+    "conditions": "Hora e clima",
+    "timeOfDay": "Hora do dia",
+    "weather": "Clima",
+    "music": "Música",
+    "musicNext": "Próxima faixa",
+    "musicOn": "Ao dirigir",
+    "musicVolume": "Volume",
+    "car": "Trocar de carro",
+    "carClass": "Categoria",
+    "carModel": "Carro",
+    "carDrive": "Dirigir este carro",
+    "carFromStart": "Um carro novo sai do início do mapa.",
+    "settings": "Configurações",
+    "on": "Sim",
+    "off": "Não",
+    "back": "Voltar",
+    "close": "Fechar",
+    "select": "Selecionar",
+    "change": "Mudar",
+    "move": "Mover",
+    "zoom": "Zoom",
+    "zoomIn": "Aproximar",
+    "zoomOut": "Afastar",
+    "mapMove": "Mova até uma marca para escolhê-la"
   }
 }

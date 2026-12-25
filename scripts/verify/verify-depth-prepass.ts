@@ -139,6 +139,27 @@ calls = [];
 check("nothing when switched off", prepass.draw(renderer, scene, camera) === false && calls.length === 0);
 prepass.enabled = true;
 
+// A level of detail last picked for another eye (a mirror's or the reflection probe's, at the car) while the camera is
+// far off: the pre-pass draws the level the scene's draw is about to show, or the hidden one's depth is left behind
+const lod = new THREE.LOD();
+lod.addLevel(mesh("lodNear", std()), 0);
+lod.addLevel(mesh("lodFar", std()), 100);
+const wood = new THREE.Group();
+wood.add(lod);
+const atCar = new THREE.PerspectiveCamera();
+atCar.position.z = 5;
+const trackside = new THREE.PerspectiveCamera();
+trackside.position.z = 500;
+atCar.updateMatrixWorld();
+wood.updateMatrixWorld();
+lod.update(atCar);
+prepass.setRoot(wood);
+prepass.setCar(null);
+calls = [];
+prepass.draw(renderer, new THREE.Scene().add(wood) as THREE.Scene, trackside);
+const levels = calls.flat().map((d) => d.name);
+check("a level of detail is the camera's own, not the last view's", levels.join(",") === "lodFar", levels.join(","));
+
 prepass.dispose();
 check("dispose leaves no mesh on the pre-pass layer", Object.values(parts).concat(body).every((o) => !o.layers.isEnabled(30)));
 

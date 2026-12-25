@@ -10,6 +10,12 @@
  * Nothing is pruned: a LC26 body's per-compound tyre maps are textures no material uses, found by index from its root
  * node's extras, so the script fails unless the texture list survives unchanged. Already compressed files are
  * skipped. The browser decodes with three's MeshoptDecoder (src/lib/render/gltf-loader.ts).
+ *
+ * A car can ask for finer steps in its own file, `asset.extras.pack`: { "normal": 12, "uv": 16, "step": 7.62939453125e-6 }.
+ * The bits of a normal and of a UV, and the grid positions are rounded to: they stay float, in metres, and a step that is a
+ * power of two (this one is 1/131072 m) leaves them ending in zeros, which pack smaller. The LC-GT3 does:
+ * its livery lies on the body at 1 mm a texel, which is all 12 bits can tell apart, and 8-bit normals bend the edges of
+ * highlights on its paint.
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -86,6 +92,21 @@ function restoreTextureTable(glb, json0) {
   return Buffer.concat([header, text, bin]);
 }
 
+/** Rounds every position, and every shape key's shift, to a multiple of `step` metres */
+function roundPositions(doc, step) {
+  const done = new Set();
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      for (const holder of [prim, ...prim.listTargets()]) {
+        const position = holder.getAttribute("POSITION");
+        if (!position || done.has(position)) continue;
+        done.add(position);
+        position.setArray(position.getArray().map((v) => Math.round(v / step) * step));
+      }
+    }
+  }
+}
+
 const argv = process.argv.slice(2);
 const files = carFiles(argv);
 if (files.length === 0 && argv.includes("--all")) {
@@ -103,6 +124,7 @@ await MeshoptEncoder.ready;
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
   .registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
+const STANDARD = { normal: 8, uv: 12, step: 0 };
 const quiet = { debug() {}, info() {}, warn() {}, error: console.error };
 
 let before = 0;
@@ -116,6 +138,8 @@ for (const file of files) {
   }
   const doc = await io.read(file);
   doc.setLogger(quiet);
+  const pack = { ...STANDARD, ...json0.asset?.extras?.pack };
+  if (pack.step > 0) roundPositions(doc, pack.step);
   // Positions stay float: quantizing them moves each mesh's scale and offset onto its node, so the geometry the car
   // rigs measure and the tyre shader deforms would no longer be in metres (issue #96: opponents and ghosts floated
   // about 0.65 m up, sitting on tyres read as 1 m in radius). Skinned meshes need it too (their inverse bind matrices
@@ -124,17 +148,19 @@ for (const file of files) {
     reorder({ encoder: MeshoptEncoder, target: "size" }),
     quantize({
       pattern: /^(?!POSITION$)/,
-      quantizeNormal: 8,
-      quantizeTexcoord: 12,
+      quantizeNormal: pack.normal,
+      quantizeTexcoord: pack.uv,
       quantizeColor: 8,
       quantizeWeight: 8,
       quantizeGeneric: 12,
     })
   );
+  // The filter stores normals in 8 bits whatever they were quantized to
+  const { FILTER, QUANTIZE } = EXTMeshoptCompression.EncoderMethod;
   doc
     .createExtension(EXTMeshoptCompression)
     .setRequired(true)
-    .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+    .setEncoderOptions({ method: pack.normal > 8 ? QUANTIZE : FILTER });
   let glb = Buffer.from(await io.writeBinary(doc));
   glb = restoreTextureTable(glb, json0);
 

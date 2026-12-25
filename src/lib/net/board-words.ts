@@ -48,6 +48,9 @@ export const BOARD_SENTENCES: Readonly<Record<string, MessageKey>> = {
   "Distance driven does not match the lap length": "game.board.errors.distanceVsLength",
   "The car gains speed faster than it can": "game.board.errors.gainsTooFast",
   "Positions imply a speed above 420 km/h": "game.board.errors.impliedSpeed",
+  "The lap is faster than any car can drive it": "game.board.errors.lapTooFast",
+  // The Worker's check of a lap against its circuit (cloudflare/api/lap-check.ts)
+  "The lap does not cover the circuit's length": "game.board.errors.lapTooShort",
   // The Worker's own answers on the boards' routes (cloudflare/api/index.ts), met on the lap card and the time trial box
   "The lap board had a problem. Try again in a moment": "game.board.errors.serverProblem",
   "The lap boards are off": "game.board.errors.boardOff",
@@ -62,6 +65,8 @@ export const BOARD_SENTENCES: Readonly<Record<string, MessageKey>> = {
   // A lap with a hard barrier hit (wall-hit.ts): the lap card, the time trial panel and Your best laps say why it stays
   // off the boards, and the Worker refuses one that says so
   "This lap hit a wall hard, so it stays off the online boards": "game.board.errors.wallHit",
+  // A lap the sim drove in slow motion (wall-hit.ts SLOW_SIM_OFF_BOARDS), said and refused the same way
+  "This lap ran slower than real time on this device, so it stays off the online boards": "game.board.errors.slowSim",
   // Any other refusal of a lap (a check the game's own should have caught): leaderboard.ts LAP_REFUSED
   "The online board refused this lap": "game.board.errors.refused",
 };

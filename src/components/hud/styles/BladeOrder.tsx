@@ -15,9 +15,9 @@ import { HUD_VOLT, formatDeltaFit, formatGap, formatLapTime, formatTemp, raceSta
 import { SURFACE_WORD, dayClock, driverLabel, leaderboardWindow, referenceLapS, trackSurfaceState } from "../third-party-data";
 import { mapPoint, raceNeighbours, type HudMap } from "./hud-style-parts";
 import { HotEl, HotSlot } from "../hot-hud";
-import type { HotCtx, HotField } from "../hot-hud-writer";
+import { hotTickSeq, type HotCtx, type HotField } from "../hot-hud-writer";
 import { useDisplayLap } from "./third-party-parts";
-import { onFinalLap } from "./game-style-parts";
+import { FINAL_LAP_TONE, onFinalLap } from "./game-style-parts";
 import { DEEP, HARD, LBL, LBL_TYPE, PLATE, type Words } from "./BladeParts";
 
 import { raceClockText } from "@/components/hud/race-clock";
@@ -89,7 +89,12 @@ const OrderHeader: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> 
       <div className="flex shrink-0 items-center border-r border-white/12 px-3.5">
         <span className="lc-disp text-[17px] leading-none tracking-[0.01em] whitespace-nowrap">{race ? w.race : sessionWord(t)}</span>
       </div>
-      <div className="lc-mono flex min-w-0 flex-1 items-center gap-[7px] px-3.5 text-[16px] leading-none font-bold whitespace-nowrap uppercase">
+      {/* The counter stays lit through the player's own last lap, whatever the flag slot says meanwhile */}
+      <div
+        className={`lc-mono flex min-w-0 flex-1 items-center gap-[7px] px-3.5 text-[16px] leading-none font-bold whitespace-nowrap uppercase ${
+          onFinalLap(t) ? FINAL_LAP_TONE : ""
+        }`}
+      >
         {/* On the grid the race's length is one phrase, read in its language's direction ("5 لفات") */}
         {race?.phase === "lights" ? <span dir="auto">{counter}</span> : counter}
         {race && race.phase !== "lights" && race.totalLaps ? <span className="text-[12px] font-semibold text-lc-slate">/ {race.totalLaps}</span> : null}
@@ -150,13 +155,15 @@ const NO_ORDER: OrderView = { rows: [], gapUnderLeader: false };
 
 /** The window is worked out once per commit, however many leaves read it */
 let orderSeen: CarTelemetry | null = null;
+let orderTick = -1;
 let orderMode = "";
 let orderCache: OrderView = NO_ORDER;
 
 function orderView(t: CarTelemetry, gaps: "you" | "leader", compound: TireCompound, w: Words): OrderView {
   const mode = `${gaps}|${compound}`;
-  if (t === orderSeen && mode === orderMode) return orderCache;
+  if (t === orderSeen && hotTickSeq() === orderTick && mode === orderMode) return orderCache;
   orderSeen = t;
+  orderTick = hotTickSeq();
   orderMode = mode;
   const race = t.race;
   const me = race?.standings.find((e) => e.isPlayer);
@@ -294,7 +301,7 @@ const OrderRows: React.FC<{ t: CarTelemetry; w: Words; compound: TireCompound; g
           className="lc-mono text-right text-[10px] leading-none font-bold tracking-[0.16em] text-lc-slate uppercase"
           title={gaps === "you" ? w.gapToYou : w.gapToLeader}
         >
-          {gaps === "you" ? w.cols.int : w.cols.gap}
+          {w.cols.gap}
         </span>
         <span className="lc-mono pr-3 text-right text-[10px] leading-none font-bold tracking-[0.16em] text-lc-slate uppercase">{w.cols.last}</span>
       </div>
@@ -424,13 +431,15 @@ interface MapNow {
   rot: number;
 }
 let mapSeen: CarTelemetry | null = null;
+let mapTick = -1;
 let mapSeenMap: HudMap | null = null;
 let mapSeenLocal = false;
 let mapNowCache: MapNow = { cx: 0, cy: 0, rot: 0 };
 
 function mapNow(t: CarTelemetry, map: HudMap, local: boolean): MapNow {
-  if (t === mapSeen && map === mapSeenMap && local === mapSeenLocal) return mapNowCache;
+  if (t === mapSeen && hotTickSeq() === mapTick && map === mapSeenMap && local === mapSeenLocal) return mapNowCache;
   mapSeen = t;
+  mapTick = hotTickSeq();
   mapSeenMap = map;
   mapSeenLocal = local;
   const [cx, cy] = mapPoint(map, t.trackProgress);
@@ -447,11 +456,13 @@ interface MapCar {
   dim: boolean;
 }
 let carsSeen: CarTelemetry | null = null;
+let carsTick = -1;
 let carsCache: MapCar[] = [];
 
 function mapCars(t: CarTelemetry, lengthM: number): MapCar[] {
-  if (t === carsSeen) return carsCache;
+  if (t === carsSeen && hotTickSeq() === carsTick) return carsCache;
   carsSeen = t;
+  carsTick = hotTickSeq();
   const L = lengthM || 1;
   const race = t.race;
   const me = race?.standings.find((e) => e.isPlayer);

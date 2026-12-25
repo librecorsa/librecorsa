@@ -4,7 +4,7 @@ import React, { useMemo } from "react";
 import type { CarTelemetry } from "@/types/f1";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, atShiftPoint, formatSpeed, speedUnit } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { fuelEstimate, raceLapsToGo } from "../gt-sim-data";
 import { revLights, useFuelPerLap } from "./third-party-parts";
@@ -113,7 +113,7 @@ export const Cluster: React.FC<{ t: CarTelemetry; revRange: [number, number]; ff
   const hybrid = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
   const mode = tuner?.driveModes?.length ? tuner.driveModes[tuner.driveMode ?? 0] : tuner?.hasErs ? tuner.ersMode : null;
   const aero = aeroReadout(t);
-  const showAero = (!t.f12026 || t.f12026.hasDrs) && t.overtakingRules !== "none" && (aero.open || aero.armed || aero.queued);
+  const showAero = carHasDrs(t) && (aero.open || aero.armed || aero.queued);
   const ers = ersButtons(t);
   const push = ers.overtake === "on" || ers.overtake === "auto" ? "on" : ers.boostOn ? "on" : ers.overtake === "available" ? "ready" : null;
   const limiter = Boolean(t.pit?.limiterOn);

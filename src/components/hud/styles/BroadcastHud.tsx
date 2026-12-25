@@ -31,6 +31,7 @@ import { FlagIcon } from "@/components/ui/badges/FlagIcon";
 import { onFinalLap } from "./game-style-parts";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { untimedLapWord } from "@/lib/free-roam";
 /** The words of the timing tower and map the Telemetry layout draws (once the Broadcast layout's), resolved once per language */
 function useBroadcastWords() {
   const tx = useTranslations("hudStyles.broadcast");
@@ -38,7 +39,7 @@ function useBroadcastWords() {
     () => ({
       timingTower: tx("timingTower"),
       session: tx("session"),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       best: tx("best"),
       last: tx("last"),
       finalLap: tx("finalLap"),

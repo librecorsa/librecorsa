@@ -25,10 +25,11 @@ import { upper } from "@/i18n/runtime";
 import type { CarTelemetry, RaceStandingEntry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
 import { tokenColor } from "@/components/ui/token-color";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { type WeatherHudState } from "../WeatherBadge";
 import {
@@ -54,6 +55,7 @@ import palette from "./racevision.module.css";
 import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
+import { hudEnd, hudStart } from "@/lib/perf-overlay/hud-clock";
 /** A lap time as the source prints it: minutes padded to two digits ("01:23.312"), dashes without one */
 const lapTime = (ms: number | null | undefined) => {
   const s = formatLapTime(ms);
@@ -234,7 +236,7 @@ const Standings: React.FC<{
       <div className="flex items-center justify-between gap-3 px-0.5 font-black">
         <span className="truncate">
           {race ? w.race : upper(sessionWord(t))}
-          <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : w.lapShort(lap)}</span>
+          <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : onFreeRoamMap() ? upper(untimedLapWord("")) : w.lapShort(lap)}</span>
         </span>
         {/* The session's running time, where the source shows its clock */}
         {/* (a timed race: the time left) */}
@@ -256,7 +258,7 @@ const Standings: React.FC<{
             <StandingRow key={e.driverCode + (e.name ?? "")} e={e} pos={race.standings.indexOf(e) + 1} gaps={gaps} sessionBest={sessionBest} narrow={narrow} w={w} pit={pitGap(e)} />
           ))}
         </div>
-      ) : (
+      ) : onFreeRoamMap() ? null : (
         <div className="flex flex-col gap-0.5">
           {/* The running lap: gold, the live delta beside it */}
           <div className="flex h-6 items-stretch">
@@ -382,7 +384,7 @@ const InputsPill: React.FC<{ t: CarTelemetry; deltaS: number | null; revRange: [
   const tuner = t.liveTuner;
   const hasErs = t.f12026?.hasErs ?? tuner?.hasErs ?? false;
   const aero = aeroReadout(t);
-  const hasAero = t.overtakingRules !== undefined && t.overtakingRules !== "none" && (!t.f12026 || t.f12026.hasDrs);
+  const hasAero = carHasDrs(t);
   const hasAbs = (tuner?.absLevel ?? 0) > 0;
   const hasTc = (tuner?.tcLevel ?? 0) > 0;
   const w = useRaceVisionWords();
@@ -458,6 +460,7 @@ const InputGraph: React.FC<{ throttle: number; brake: number }> = ({ throttle, b
       raf = requestAnimationFrame(draw);
       // Paused or in a replay the HUD is hidden: nothing to draw
       if (mode.current === "hidden") return;
+      const startMs = hudStart();
       const dpr = window.devicePixelRatio || 1;
       const pxW = Math.round(GRAPH_W * dpr);
       const pxH = Math.round(GRAPH_H * dpr);
@@ -514,6 +517,7 @@ const InputGraph: React.FC<{ throttle: number; brake: number }> = ({ throttle, b
       // Brake under throttle, as the source stacks its datasets
       area(r.br, tokenColor("brake"));
       area(r.th, tokenColor("throttle"));
+      hudEnd(startMs);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

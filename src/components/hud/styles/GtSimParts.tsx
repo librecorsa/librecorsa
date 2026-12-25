@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
 import { CLASS_COLORS } from "@/components/ui/badges/class-colors";
+import { untimedLapWord } from "@/lib/free-roam";
 import type { HeatBand } from "../gt-sim-data";
 import { formatOnce } from "./hud-style-parts";
 
@@ -76,7 +77,7 @@ export function useGtSimWords() {
       last: tx("last"),
       pred: tx("pred"),
       invalid: tx("invalid"),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       race: tx("race"),
       timeLeft: tx("timeLeft"),
       session: tx("session"),

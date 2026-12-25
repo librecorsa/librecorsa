@@ -62,6 +62,8 @@ import { turnConfigured } from "./turn";
 import { recordUsage, rollUpUsage } from "./usage";
 import { adminLinkSupporter, adminSupportReach, handleWebhook, recordSupportPress, setSupporterCredit, supporterCode, supporterCredits, supportProgress } from "./support";
 import { circuitStats, driversToDate, popularRanks, publicStats, siteTotals } from "./stats";
+import { sharedRows } from "./shared-answers";
+import { summarizeUsage } from "./usage-summary";
 import { accountProviders, accountsOn, handleAccounts, isAccountsPath, type AccountsDeps } from "./accounts";
 import { adminClearDriverCareers, adminDeleteCareer, careerDetail, listCareers, submitCareer } from "./career-board";
 import type { AccountProvider } from "../../src/lib/account/api-types";
@@ -283,9 +285,61 @@ function canonicalKey(prefix: string, q: URLSearchParams, allowed: readonly stri
   return qs ? `https://stats-cache.internal${prefix}?${qs}` : `https://stats-cache.internal${prefix}`;
 }
 
+const ERROR_CODES: Readonly<Record<number, string>> = {
+  400: "BAD_REQUEST",
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  405: "METHOD_NOT_ALLOWED",
+  409: "CONFLICT",
+  413: "PAYLOAD_TOO_LARGE",
+  426: "UPGRADE_REQUIRED",
+  429: "RATE_LIMITED",
+  503: "SERVICE_UNAVAILABLE",
+};
+
+function errorHint(status: number): string {
+  switch (status) {
+    case 400:
+      return "Check required query parameters and request body schema at https://librecorsa.org/openapi.json.";
+    case 401:
+      return "Provide valid authentication credentials and retry.";
+    case 403:
+      return "Check the request Origin header and permissions before retrying.";
+    case 404:
+      return "Verify the endpoint path and resource identifiers at https://librecorsa.org/openapi.json.";
+    case 405:
+      return "Use a supported HTTP method for this endpoint; see https://librecorsa.org/openapi.json.";
+    case 409:
+      return "Refresh the current state and adjust the request before retrying.";
+    case 413:
+      return "Reduce the request payload size and retry.";
+    case 426:
+      return "Connect using the WebSocket upgrade protocol for this endpoint.";
+    case 429:
+      return "Rate limit exceeded; wait briefly before retrying.";
+    case 503:
+      return "Service temporarily unavailable; retry after a short delay.";
+    default:
+      return "An unexpected server error occurred; retry in a moment.";
+  }
+}
+
+function enrichErrorBody(body: unknown, status: number): unknown {
+  if (status < 400 || typeof body !== "object" || body === null || Array.isArray(body)) return body;
+  const record = body as Record<string, unknown>;
+  if (record.ok !== false || typeof record.error !== "string") return body;
+  return {
+    ...record,
+    code: typeof record.code === "string" && record.code ? record.code : (ERROR_CODES[status] ?? "INTERNAL_ERROR"),
+    message: typeof record.message === "string" && record.message ? record.message : record.error,
+    hint: typeof record.hint === "string" && record.hint ? record.hint : errorHint(status),
+  };
+}
+
 /** A JSON answer; `sharedForS` lets a successful one be kept for that long (an error never is) */
 export function json(body: unknown, status: number, origin: string | null, sharedForS = 0): Response {
-  return new Response(JSON.stringify(body), {
+  return new Response(JSON.stringify(enrichErrorBody(body, status)), {
     status,
     headers: { ...headersFor(origin, status === 200 ? sharedForS : 0), "Content-Type": "application/json; charset=utf-8" },
   });
@@ -400,8 +454,8 @@ export async function routeRaceSocket(races: DurableObjectNamespace, request: Re
 }
 
 /**
- * The Worker's hourly cron (wrangler.jsonc `triggers`): rolls up waiting usage reports into `usage_extra` (usage.ts)
- * and prunes expired `lap_posts` and aged `steward_incidents` off the request hot paths. Nothing to do without D1.
+ * The Worker's hourly cron (wrangler.jsonc `triggers`): rolls up waiting usage reports into `usage_extra` (usage.ts),
+ * fills the usage summaries' finished days and trims old raw usage rows (usage-summary.ts), and prunes expired `lap_posts` and aged `steward_incidents` off the request hot paths. Nothing to do without D1.
  */
 const INCIDENT_RETENTION_MS = 60 * 86_400_000;
 
@@ -411,6 +465,12 @@ export async function handleScheduled(env: Env, nowMs = Date.now()): Promise<voi
     await rollUpUsage(env.BOARD_DB);
   } catch (err) {
     console.error("usage roll-up", err);
+  }
+  try {
+    // After the roll-up, so the day's rows are all in when a finished day is summarized
+    await summarizeUsage(env.BOARD_DB, nowMs);
+  } catch (err) {
+    console.error("usage summaries", err);
   }
   try {
     await pruneLapPosts(env.BOARD_DB, nowMs);
@@ -647,13 +707,21 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (url.search) return json({ ok: false, error: "No query string here" }, 400, origin);
     if (await overLimit(env.STATS_LIMIT, request)) return tooMany(origin);
     const db = env.BOARD_DB;
+    // The ranks and the totals: behind the edge copy, one worked out for every place at once (shared-answers.ts).
+    // Cloudflare keeps an edge copy per data centre, so each of the 70-200 that missed a day scanned every usage row
+    // again (~1M, Dec 2026)
+    const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>): Promise<T> => {
+      const nowMs = Date.now();
+      const [answer] = await sharedRows(db, key, nowMs, forS * 1000, async () => [await compute()]);
+      return answer;
+    };
     try {
       if (path === "/api/stats/popular") {
         return await cachedSharedJson(
           "https://stats-cache.internal/api/stats/popular",
           SHARED_ANSWER_S.popular,
           origin,
-          async () => ({ ok: true, ...(await popularRanks(db, Date.now())) }),
+          async () => ({ ok: true, ...(await keptForAll("stats-popular:1", SHARED_ANSWER_S.popular, () => popularRanks(db, Date.now()))) }),
           inject.statsCache,
         );
       }
@@ -670,7 +738,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
         `https://stats-cache.internal/api/stats/totals?b=${config.board ? 1 : 0}`,
         SHARED_ANSWER_S.totals,
         origin,
-        async () => ({ ok: true, ...(await siteTotals(db, config.board)) }),
+        async () => ({ ok: true, ...(await keptForAll(`stats-totals:1:${config.board ? 1 : 0}`, SHARED_ANSWER_S.totals, () => siteTotals(db, config.board))) }),
         inject.statsCache,
       );
     } catch (err) {
@@ -990,7 +1058,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
         return json(answer.body, answer.status, origin);
       } catch (err) {
         console.error("admin awards list failed:", err instanceof Error ? err.message : "error");
-        return notFound(origin);
+        return busy(origin);
       }
     }
     if (path === "/api/admin/awards" && request.method === "POST" && env.BOARD_DB) {

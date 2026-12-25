@@ -19,6 +19,21 @@ import type { DrsZoneDef } from '@/lib/track-data';
 
 export type OvertakingRules = 'straight-mode-2026' | 'drs-rear' | 'none';
 
+/**
+ * Whether the car really has flaps to open (DRS, or the 2026 Straight Mode) under the rules it runs to: the one test
+ * every HUD layout, the touch controls and the steering-wheel screen use before they show anything of them.
+ *
+ * - A car publishes its rules only when it has the flaps (F12026CarSim: `overtakingRules` is undefined for a road, GT
+ *   or classic car), and "none" when its era has no DRS: neither has it.
+ * - A car with the 6-DOF channels says so itself (`f12026.hasDrs`).
+ * - A car without the channels is read by its rules alone: the classic engine, and replay telemetry, which drops the
+ *   channels (`sanitizeReplayTelemetry` keeps the rules of a car that has the flaps and clears them otherwise).
+ */
+export function carHasDrs(t: { overtakingRules?: OvertakingRules; f12026?: { hasDrs: boolean } }): boolean {
+  if (t.overtakingRules === undefined || t.overtakingRules === 'none') return false;
+  return t.f12026 ? t.f12026.hasDrs : true;
+}
+
 /** Gap to the car ahead at a detection point that earns the aid (s) */
 export const DETECTION_GAP_S = 1;
 /** Race laps the leader completes before DRS is enabled */

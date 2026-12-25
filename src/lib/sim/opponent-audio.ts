@@ -589,8 +589,11 @@ class OpponentVoice {
   public dispose(): void {
     this.onGrid?.dispose();
     this.offGrid?.dispose();
+    this.frontOnGrid?.dispose();
+    this.frontOffGrid?.dispose();
     this.skidVoice?.dispose();
     this.onGrid = this.offGrid = null;
+    this.frontOnGrid = this.frontOffGrid = null;
     this.skidVoice = null;
     this.bank = null;
     this.engineGain.disconnect();

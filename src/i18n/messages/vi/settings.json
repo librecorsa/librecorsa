@@ -2,23 +2,18 @@
   "screen": {
     "title": "Cài đặt",
     "dialogLabel": "Cài đặt",
-    "detailLabel": "Mức độ hiển thị cài đặt",
-    "simple": "Đơn giản",
-    "advanced": "Nâng cao",
     "close": "Đóng",
     "categoriesLabel": "Danh mục cài đặt",
     "sectionsLabel": "Các mục {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Không có cài đặt nâng cao trên trang này",
-    "moreInAdvanced": "Có thêm cài đặt ở chế độ Nâng cao",
-    "steeringInAdvanced": "Hỗ trợ đánh lái nằm ở chế độ Nâng cao",
     "categories": {
       "driving": "Lái xe",
       "controls": "Điều khiển",
       "ffb": "Phản hồi lực",
       "display": "Hiển thị",
       "audio": "Âm thanh",
-      "profile": "Hồ sơ và dữ liệu"
+      "profile": "Hồ sơ và dữ liệu",
+      "wheel": "Vô lăng và FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Đổi",
       "tabs": "Chuyển thẻ",
       "resetRow": "Đặt lại mục",
-      "showAdvanced": "Hiện nâng cao",
-      "showSimple": "Hiện đơn giản",
       "back": "Quay lại"
-    }
+    },
+    "search": "Tìm cài đặt",
+    "instruments": "Đồng hồ",
+    "timing": "Thời gian và dữ liệu",
+    "presentation": "Trình chiếu cuộc đua",
+    "performance": "Hiệu năng",
+    "imageQuality": "Chất lượng hình ảnh",
+    "steeringPedals": "Tay lái và bàn đạp",
+    "desktopLayouts": "Bố cục máy tính",
+    "touchHud": "HUD cảm ứng"
   },
   "field": {
     "resetRow": "Đặt lại {setting} về mặc định",
@@ -67,8 +69,7 @@
     "resetTitle": "Đặt lại {card}?",
     "resetConfirm": "Đặt lại",
     "resetBody": "Đặt lại {what} về mặc định.",
-    "resetBodyDefault": "Đặt lại các cài đặt này về mặc định.",
-    "showAdvanced": "Hiện nâng cao"
+    "resetBodyDefault": "Đặt lại các cài đặt này về mặc định."
   },
   "values": {
     "off": "Tắt",
@@ -82,7 +83,16 @@
     "triggerPedals": "Cần dùng cò bấm làm bàn đạp",
     "touchScreen": "Cần có màn hình cảm ứng",
     "mouseSteer": "Cần bật lái bằng chuột",
-    "mousePedals": "Cần bật bàn đạp bằng chuột"
+    "mousePedals": "Cần bật bàn đạp bằng chuột",
+    "keysAndTouchButtons": "Chỉ cho phím và nút cảm ứng",
+    "carsOwnAids": "Không dùng với TC & ABS “{preset}”",
+    "tcOff": "Hoạt động khi tắt TC",
+    "absOff": "Hoạt động khi tắt ABS",
+    "tcOrAbsOff": "Hoạt động khi tắt TC hoặc ABS",
+    "needsPedalHelp": "Cần {throttle} hoặc {brake}",
+    "padStickOnly": "Chỉ cho cần analog tay cầm",
+    "phoneTiltSteers": "Đang lái bằng nghiêng điện thoại",
+    "needsPadAssist": "Cần bật {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Xử lý côn thay bạn, nên xe không bao giờ chết máy · Tắt: côn thủ công. Các xe đua đời cũ có bàn đạp côn sẽ chết máy mỗi khi bạn dừng lại mà vẫn vào số và không đạp côn",
       "off": {
         "gearbox": "Cần dùng hộp số sàn",
-        "wheel": "Gán côn trong Điều khiển > Vô lăng",
+        "wheel": "Gán côn trong Vô lăng và FFB > Vô lăng",
         "controller": "Gán côn trong Điều khiển > Tay cầm",
         "touch": "Không khả dụng với điều khiển cảm ứng",
         "keyboard": "Gán Côn trong Điều khiển > Bàn phím"
       },
       "overridden": {
         "gearbox": "Tạm thời bị ghi đè (cần dùng hộp số sàn); bật lại để khôi phục mặc định",
-        "wheel": "Tạm thời bị ghi đè (gán côn trong điều khiển > vô lăng); bật lại để khôi phục mặc định",
+        "wheel": "Tạm thời bị ghi đè (gán côn trong Vô lăng và FFB > Vô lăng); bật lại để khôi phục mặc định",
         "controller": "Tạm thời bị ghi đè (gán côn trong điều khiển > tay cầm); bật lại để khôi phục mặc định",
         "touch": "Tạm thời bị ghi đè (không khả dụng với điều khiển cảm ứng); bật lại để khôi phục mặc định",
         "keyboard": "Tạm thời bị ghi đè (gán côn trong điều khiển > bàn phím); bật lại để khôi phục mặc định"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Hỗ trợ đánh lái tay cầm",
-      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt"
+      "hint": "Giới hạn góc lái theo độ bám bánh trước và tự sửa khi xe trượt. Khi tắt: chỉ giảm góc lái khi chạy càng nhanh"
     },
     "exitAssist": {
       "label": "Hỗ trợ chân ga",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Hỗ trợ phanh",
       "hint": "Điều tiết phanh khi bó cứng bánh (bàn phím, tắt ABS)"
-    },
-    "realism": {
-      "label": "Độ chân thực mô phỏng"
     },
     "launch": {
       "label": "Đề-pa"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "Tốc độ trả lái"
     },
+    "steerSensitivity": {
+      "label": "Độ nhạy đánh lái",
+      "hint": "Giá trị thấp hơn giúp đánh lái êm hơn khi nhấp phím"
+    },
     "halfThrottle": {
       "label": "Nửa ga"
     },
@@ -309,8 +320,17 @@
       "label": "Đường cong chân ga",
       "hint": "Trên 1 sẽ dịu hơn khi nhấp ga nhẹ"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Đường cong phanh",
+      "hintCar": "Khớp với phanh của xe này",
+      "hintStandard": "Đường cong chuẩn cho mọi xe",
+      "options": {
+        "car": "Theo xe",
+        "custom": "Tùy chỉnh"
+      }
+    },
+    "brakeGamma": {
+      "label": "Đường cong phanh tùy chỉnh",
       "hint": "Trên 1 sẽ dịu hơn khi rà phanh nhẹ"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "Cần bật Chất lượng tự động"
     },
     "driverBody": {
-      "label": "Thân tay đua",
-      "hint": "Trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
+      "label": "Bàn tay của tay đua",
+      "hint": "Hiển thị bàn tay và cánh tay của tay đua trên vô lăng trong các góc nhìn từ trong xe. Từ bên ngoài, khi phát lại và trên TV ven đường đua, tay đua luôn hiện ra."
     },
     "carMirrors": {
       "label": "Gương xe",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "Thẻ sự kiện cuộc đua",
       "hint": "Khi đua với AI: thẻ tay đua khi một xe thắng, vươn lên dẫn đầu, lập vòng nhanh nhất, dừng pit hoặc bỏ cuộc, cùng dải theo dõi một cuộc so kè sát nút kèm dự báo."
+    },
+    "noticeSize": {
+      "label": "Thông báo khi đua",
+      "hint": "Gọn hiển thị thông báo giới hạn đường đua, cờ và án phạt trên một dòng mảnh, không có dòng chi tiết.",
+      "options": {
+        "full": "Đầy đủ",
+        "compact": "Gọn"
+      }
+    },
+    "raceMessages": {
+      "label": "Thông báo cuộc đua",
+      "hint": "Chỉ án phạt sẽ ẩn thông báo cờ vàng, cờ xanh lá, \"Đường đua thông thoáng\" và thông báo ra ngoài đường đua. Án phạt, cảnh cáo, cờ xanh dương và tước quyền thi đấu luôn hiển thị.",
+      "options": {
+        "all": "Tất cả",
+        "penalties": "Chỉ án phạt"
+      }
     },
     "boardWidget": {
       "label": "Bảng xếp hạng vòng",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "Nhạc kết quả & phát lại"
     },
+    "uiSound": {
+      "label": "Âm thanh giao diện",
+      "hint": "Âm thanh nhẹ khi bạn di chuyển trong menu. Không bao giờ phát khi đang lái.",
+      "off": "Âm thanh giao diện đang tắt"
+    },
+    "uiSoundSet": {
+      "label": "Bộ âm thanh",
+      "options": {
+        "felt": "Piano êm",
+        "desk": "Bàn làm việc",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Đàn piano đứng thật, chơi nhẹ nhàng",
+        "desk": "Tiếng gõ, tiếng click và công tắc, không có nốt nhạc",
+        "marimba": "Đàn marimba thật với dùi mềm",
+        "synth": "Tiếng chuông thủy tinh êm, do chính trò chơi tạo ra"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Âm lượng giao diện"
+    },
     "autoUpload": {
       "label": "Tự tải lên vòng tốt nhất"
     },
@@ -881,9 +940,15 @@
       "label": "Sự kiện nhập của tay cầm",
       "hint": "Đọc tay cầm từ sự kiện nhập của Chrome khi có (sau một cờ hoặc bản thử). Cùng giá trị, đôi khi mới hơn."
     },
-    "showFps": {
-      "label": "Bộ đếm khung hình",
-      "hint": "Số khung hình mỗi giây ở góc trên bên phải khi đang lái"
+    "perfOverlay": {
+      "label": "Bảng hiệu năng",
+      "hint": "Tốc độ và thời gian khung hình khi đang lái; Vừa thêm biểu đồ, Nâng cao cho biết thời gian dùng vào đâu",
+      "options": {
+        "off": "Tắt",
+        "basic": "Cơ bản",
+        "medium": "Vừa",
+        "advanced": "Nâng cao"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "Âm thanh",
+    "interfaceSound": "Âm thanh giao diện",
     "music": "Âm nhạc",
     "musicSource": "Toàn bộ nhạc là các bản thu âm nhạc cổ điển thuộc phạm vi công cộng (CC0 hoặc tác phẩm của chính phủ Mỹ), nên bạn có thể để nhạc khi phát trực tiếp và quay video. Các hệ thống kiểm tra bản quyền tự động vẫn có thể nhầm một bản nhạc với bản thu khác của cùng tác phẩm.",
     "menuTracks": "Nhạc menu",
@@ -1440,7 +1506,8 @@
       "createHint": "Không cần cách đăng nhập nào khác",
       "create": "Tạo",
       "needsBrowserCode": "Đăng nhập bằng {providers} cần dùng trình duyệt. Hãy đăng nhập tại librecorsa.org/account, chọn Hiện mã rồi nhập mã vào đây.",
-      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt."
+      "needsBrowser": "Đăng nhập bằng {providers} cần dùng trình duyệt.",
+      "ageNote": "Tài khoản dành cho người chơi từ 13 tuổi trở lên (hoặc độ tuổi đồng ý kỹ thuật số tối thiểu tại quốc gia của bạn)."
     },
     "signedIn": {
       "yourAccount": "Tài khoản của bạn",

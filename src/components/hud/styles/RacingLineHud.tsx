@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useId, useMemo } from "react";
+import { onFreeRoamMap } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { getActivePointToPoint } from "@/lib/track-data";
 import type { CarTelemetry, RaceStandingEntry, RadarBlip, TireCompound } from "@/types/f1";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
@@ -33,7 +35,7 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
-import { aeroReadout } from "../aero-label";
+import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
 import {
@@ -62,7 +64,9 @@ import {
   type HudMap,
   type HudStyleOptions,
 } from "./hud-style-parts";
-import { onFinalLap, useErsState, type ErsState } from "./game-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_CIRCLE, type StreetMapLook } from "./street-map-painter";
+import { FINAL_LAP_TONE, onFinalLap, useErsState, type ErsState } from "./game-style-parts";
 import {
   CUT_BL,
   CUT_BR,
@@ -108,6 +112,9 @@ export const RACING_LINE_STYLE: HudStyleOptions = {
 
 /** The gap between the groups and the window (32 px at 1080p) */
 const EDGE = "clamp(16px,1.67cqw,40px)";
+
+/** A free-roam map's streets, in the circuit's place */
+const RACING_LINE_STREETS: StreetMapLook = { ...STREET_CIRCLE, w: 224, h: 224, acrossM: 330, carAt: 0.62 };
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /* Top left: position, lap and flag over the cars round the player                                                    */
@@ -166,7 +173,7 @@ const RaceHead: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
       )}
       <div className={`-ml-px flex min-w-0 flex-1 items-center gap-[14px] px-4 ${flag ? "" : "mr-[5px]"} ${PLATE} ${SLANT}`}>
         {race ? <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate ${UNSLANT}`}>{w.fieldOf(race.fieldSize)}</span> : null}
-        <span className={`lc-mono text-[13px] font-bold whitespace-nowrap text-lc-slate uppercase ${UNSLANT}`}>
+        <span className={`lc-mono text-[13px] font-bold whitespace-nowrap uppercase ${onFinalLap(t) ? FINAL_LAP_TONE : "text-lc-slate"} ${UNSLANT}`}>
           {race ? (
             (raceClockText(race) ??
             (race.totalLaps ? (
@@ -451,7 +458,7 @@ const TimingPlate: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid
             style={holdsBest ? { color: HUD_BEST } : undefined}
           >
             {holdsBest ? <Icon name="time" size="xs" label={w.sessionBest} className="size-3 self-center" /> : null}
-            {formatLapTime(t.bestLapTimeMs)}
+            <span>{formatLapTime(t.bestLapTimeMs)}</span>
           </span>
         </div>
       </div>
@@ -648,7 +655,7 @@ const Cluster: React.FC<{ t: CarTelemetry; revRange: [number, number]; w: Words 
   const perLap = useFuelPerLap();
   // As the shell reads them: a car without the channels is the LC26, which has both
   const hasErs = t.f12026?.hasErs ?? true;
-  const showAero = (!t.f12026 || t.f12026.hasDrs) && t.overtakingRules !== "none";
+  const showAero = carHasDrs(t);
   const tuner = t.liveTuner;
   const aids = aidsActive(t);
   const fuelLaps = fuelLapsLeft(t.fuelKg, perLap);
@@ -870,6 +877,7 @@ export const RacingLineHud: React.FC<HudDesignProps> = ({
   // The HUD size, held to what the window has room for
   const s = useRacingLineScale(scale);
   const lights = t.race?.phase === "lights";
+  const streets = streetMapNet();
   return (
     <div className="pointer-events-none absolute inset-0 select-none">
       {/* Top left: position, lap and flag over the cars round the player; split gaps, damage and the board under it */}
@@ -887,9 +895,9 @@ export const RacingLineHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: lap timing over the bare circuit map */}
       <div className="absolute flex flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
-        <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />
+        {onFreeRoamMap() ? null : <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} />}
         <div className="mt-[17px] mr-1">
-          <CircuitMap map={map} t={t} local={mapMode === "local"} w={w} />
+          {streets ? <StreetMap net={streets} look={RACING_LINE_STREETS} label={w.circuit} /> : <CircuitMap map={map} t={t} local={mapMode === "local"} w={w} />}
         </div>
       </div>
 

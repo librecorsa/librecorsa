@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, Meter, StatusBanner, Well, cx } from "@/components/ui";
+import { Button, ProgressBar, StatusBanner, Well, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { modDefinitions } from "@/lib/mods/mod-content";
@@ -17,6 +17,22 @@ import {
 } from "@/lib/mods/mod-catalogue";
 import type { LoadedPackage } from "@/lib/mods/mod-loader";
 import { installPackage, modsStorageAvailable, zipSource } from "@/lib/mods/mod-store";
+
+/**
+ * A download or an import under way: what it is and how far, over the kit's progress bar (which creeps on between the
+ * updates a slow connection sends, and never runs back). The bar is what a screen reader reads, with the detail
+ */
+export function ProgressLine({ label, value, detail, tone = "info" }: { label: string; value: number | "indeterminate"; detail?: string; tone?: "info" | "good" }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span aria-hidden className="flex min-w-0 items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate text-lc-ui leading-tight font-medium text-lc-chalk">{label}</span>
+        {detail ? <span className="lc-data shrink-0 text-lc-caption text-lc-fog">{detail}</span> : null}
+      </span>
+      <ProgressBar value={value} label={label} tone={tone} valueText={detail} />
+    </div>
+  );
+}
 
 export interface ModCatalogueProps {
   /** The installed packages, to tell what is installed already and what would be an update */
@@ -292,11 +308,9 @@ export const ModCatalogue: React.FC<ModCatalogueProps> = ({ installed, claim, bl
                 {e.description ? <p className="lc-hint m-0 line-clamp-2 max-w-[70ch]">{e.description}</p> : null}
                 {status.kind === "update" && !active ? <p className="lc-hint m-0">{t("youHave", { version: status.installedVersion || "?" })}</p> : null}
                 {active ? (
-                  <Meter
-                    role="progressbar"
-                    stacked
+                  <ProgressLine
                     label={t("progressLabel", { name: e.name })}
-                    value={active.received / e.bytes}
+                    value={e.bytes > 0 ? active.received / e.bytes : "indeterminate"}
                     detail={t("progress", { done: formatSize(active.received), total: formatSize(e.bytes) })}
                   />
                 ) : null}

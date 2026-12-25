@@ -29,7 +29,6 @@ import {
   SURFACE_TIME_SCALES,
   type SurfaceGripPresetId,
 } from "@/lib/sim/track-evolution";
-import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS, type SimRealism } from "@/lib/sim/sim-realism";
 
 /** Live readout of the session's weather (HUD numbers), shown under the choices while a session runs */
 export interface ConditionsReadout {
@@ -48,26 +47,19 @@ export interface ConditionsPanelProps {
   conditions: SessionConditions;
   /** The time of day this circuit starts at by itself (a night race), marked on its tile */
   trackTimeOfDay?: TimeOfDayId;
-  realism: SimRealism;
   onChangeConditions: (next: SessionConditions) => void;
-  onChangeRealism: (next: SimRealism) => void;
   /** A multiplayer guest: the host's weather applies, the choices are read-only */
   hostControlled?: boolean;
   /** A career round on track: the round set its own weather, time of day and grip, the choices are read-only */
   roundControlled?: boolean;
   /**
-   * A time trial on track: its dry weather, grip and realism are read-only, and this says so ("Fixed for the Weekly
+   * A time trial on track: its dry weather and grip are read-only, and this says so ("Fixed for the Weekly
    * Challenge"). The time of day stays the player's unless `trialTimeControlled`
    */
   trialControlled?: string;
   /** A fixed-setup week's time trial: its time of day and time progression are the week's, read-only too */
   trialTimeControlled?: boolean;
   readout?: ConditionsReadout | null;
-  /**
-   * Opens Settings at a category. Simulation realism lives in Settings > Driving: with this the panel shows its value
-   * and a link there; without it the panel keeps the control.
-   */
-  onOpenSettings?: (category: "driving") => void;
   /**
    * A session is on track (the pause menu): every change restarts the weather and the rubber there, so the rows with
    * several steps become lists that change once, and the panel says so.
@@ -115,22 +107,19 @@ export function trackStateLabel(waterMm: number): string {
 export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
   conditions,
   trackTimeOfDay,
-  realism,
   onChangeConditions,
-  onChangeRealism,
   hostControlled,
   roundControlled,
   trialControlled,
   trialTimeControlled,
   readout,
-  onOpenSettings,
   session = false,
 }) => {
   const units = useUnits();
   const tx = useTranslations("menu.conditions");
   const set = (patch: Partial<SessionConditions>) => onChangeConditions({ ...conditions, ...patch });
   const locked = Boolean(hostControlled || roundControlled);
-  /** The weather, the grip and the realism: a time trial holds these, and a fixed-setup week's the time of day too */
+  /** The weather and the grip: a time trial holds these, and a fixed-setup week's the time of day too */
   const held = locked || Boolean(trialControlled);
   const timeHeld = locked || Boolean(trialControlled && trialTimeControlled);
   // A row of steps changes value on every left / right. With a session on track each change restarts the weather, so
@@ -186,7 +175,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
                 <li key={WEATHER_NODE_LABELS[idx]}>
                   <Well className="flex h-full flex-col items-center gap-0.5 px-1.5 py-2 text-center">
                     <span className="lc-hint">{WEATHER_NODE_LABELS[idx]}</span>
-                    <span className="text-[12px] leading-tight font-semibold text-lc-chalk">{SKY_COVER_SPECS[node.sky].label}</span>
+                    <span className="text-lc-caption leading-tight font-semibold text-lc-chalk">{SKY_COVER_SPECS[node.sky].label}</span>
                     <span className="lc-mono text-[11px] text-lc-fog">
                       {node.rainChance > 0 ? tx("rainChance", { chance: String(Math.round(node.rainChance)) }) : temp(node.temperatureC)}
                     </span>
@@ -277,24 +266,6 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
               options: SURFACE_TIME_SCALES.map((s) => ({ id: String(s), label: s === 0 ? tx("gripStatic") : `${s}x` })),
             })}
           </SettingRow>
-          {onOpenSettings ? (
-            <SettingRow
-              label={tx("realism")}
-              hint={tx("realismHint", { level: SIM_REALISM_LABELS[realism].label, detail: SIM_REALISM_LABELS[realism].detail })}
-            >
-              <Button size="sm" variant="secondary" onClick={() => onOpenSettings("driving")} icon={<Icon name="settings" />}>
-                {tx("settings")}
-              </Button>
-            </SettingRow>
-          ) : (
-            <SettingRow label={tx("realism")} hint={trialControlled ?? SIM_REALISM_LABELS[realism].detail} disabled={Boolean(trialControlled)}>
-              <Segmented<SimRealism>
-                value={realism}
-                onChange={onChangeRealism}
-                options={SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label }))}
-              />
-            </SettingRow>
-          )}
         </Card>
 
         {session ? (

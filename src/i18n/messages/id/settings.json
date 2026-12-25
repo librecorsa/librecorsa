@@ -2,23 +2,18 @@
   "screen": {
     "title": "Pengaturan",
     "dialogLabel": "Pengaturan",
-    "detailLabel": "Jumlah pengaturan yang ditampilkan",
-    "simple": "Sederhana",
-    "advanced": "Lanjutan",
     "close": "Tutup",
     "categoriesLabel": "Kategori pengaturan",
     "sectionsLabel": "Bagian {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Tidak ada pengaturan lanjutan di halaman ini",
-    "moreInAdvanced": "Pengaturan lainnya di Lanjutan",
-    "steeringInAdvanced": "Bantuan kemudi ada di Lanjutan",
     "categories": {
       "driving": "Mengemudi",
       "controls": "Kontrol",
       "ffb": "Force feedback",
       "display": "Tampilan",
       "audio": "Audio",
-      "profile": "Profil dan data"
+      "profile": "Profil dan data",
+      "wheel": "Setir & FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Ubah",
       "tabs": "Tab",
       "resetRow": "Reset baris",
-      "showAdvanced": "Tampilkan lanjutan",
-      "showSimple": "Tampilkan sederhana",
       "back": "Kembali"
-    }
+    },
+    "search": "Cari pengaturan",
+    "instruments": "Instrumen",
+    "timing": "Waktu dan data",
+    "presentation": "Tampilan balapan",
+    "performance": "Performa",
+    "imageQuality": "Kualitas gambar",
+    "steeringPedals": "Kemudi dan pedal",
+    "desktopLayouts": "Tata letak desktop",
+    "touchHud": "HUD sentuh"
   },
   "field": {
     "resetRow": "Reset {setting} ke bawaan",
@@ -67,8 +69,7 @@
     "resetTitle": "Reset {card}?",
     "resetConfirm": "Reset",
     "resetBody": "Mengembalikan {what} ke bawaan.",
-    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan.",
-    "showAdvanced": "Tampilkan lanjutan"
+    "resetBodyDefault": "Mengembalikan pengaturan ini ke bawaan."
   },
   "values": {
     "off": "Mati",
@@ -82,7 +83,16 @@
     "triggerPedals": "Memerlukan pedal di pemicu",
     "touchScreen": "Memerlukan layar sentuh",
     "mouseSteer": "Memerlukan kemudi mouse",
-    "mousePedals": "Memerlukan pedal mouse"
+    "mousePedals": "Memerlukan pedal mouse",
+    "keysAndTouchButtons": "Hanya tombol keyboard dan tombol sentuh",
+    "carsOwnAids": "Tidak dengan TC & ABS “{preset}”",
+    "tcOff": "Bekerja saat TC mati",
+    "absOff": "Bekerja saat ABS mati",
+    "tcOrAbsOff": "Bekerja saat TC atau ABS mati",
+    "needsPedalHelp": "Memerlukan {throttle} atau {brake}",
+    "padStickOnly": "Hanya untuk stik kontroler",
+    "phoneTiltSteers": "Kemudi lewat kemiringan ponsel",
+    "needsPadAssist": "Memerlukan {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Mengatur kopling untukmu, jadi mesin tidak pernah mati · Nonaktif: kopling manual. Mobil balap lama dengan pedal kopling akan mati setiap kali kamu berhenti dalam keadaan masuk gigi tanpa menginjaknya",
       "off": {
         "gearbox": "Memerlukan transmisi manual",
-        "wheel": "Tetapkan kopling di Kontrol > Setir",
+        "wheel": "Tetapkan kopling di Setir & FFB > Setir",
         "controller": "Tetapkan kopling di Kontrol > Kontroler",
         "touch": "Tidak tersedia dengan kontrol sentuh",
         "keyboard": "Tetapkan Kopling di Kontrol > Keyboard"
       },
       "overridden": {
         "gearbox": "Diabaikan sementara (memerlukan transmisi manual); aktifkan untuk mengembalikan bawaan",
-        "wheel": "Diabaikan sementara (tetapkan kopling di kontrol > setir); aktifkan untuk mengembalikan bawaan",
+        "wheel": "Diabaikan sementara (tetapkan kopling di Setir & FFB > Setir); aktifkan untuk mengembalikan bawaan",
         "controller": "Diabaikan sementara (tetapkan kopling di kontrol > kontroler); aktifkan untuk mengembalikan bawaan",
         "touch": "Diabaikan sementara (tidak tersedia dengan kontrol sentuh); aktifkan untuk mengembalikan bawaan",
         "keyboard": "Diabaikan sementara (tetapkan kopling di kontrol > keyboard); aktifkan untuk mengembalikan bawaan"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Bantuan kemudi kontroler",
-      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip"
+      "hint": "Membatasi sudut belok sesuai cengkeraman ban depan dan menangkap selip. Mati: hanya sudut belok yang berkurang saat makin cepat"
     },
     "exitAssist": {
       "label": "Bantuan gas",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Bantuan rem",
       "hint": "Mengatur rem saat roda mengunci (keyboard, ABS mati)"
-    },
-    "realism": {
-      "label": "Realisme simulasi"
     },
     "launch": {
       "label": "Peluncuran"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "Kembalinya kemudi"
     },
+    "steerSensitivity": {
+      "label": "Sensitivitas kemudi",
+      "hint": "Semakin rendah, belokan semakin halus saat tombol ditekan singkat"
+    },
     "halfThrottle": {
       "label": "Setengah gas"
     },
@@ -309,8 +320,17 @@
       "label": "Kurva gas",
       "hint": "Di atas 1 melembutkan input rendah"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Kurva rem",
+      "hintCar": "Disesuaikan dengan rem mobil ini",
+      "hintStandard": "Kurva standar untuk semua mobil",
+      "options": {
+        "car": "Mobil",
+        "custom": "Kustom"
+      }
+    },
+    "brakeGamma": {
+      "label": "Kurva rem kustom",
       "hint": "Di atas 1 melembutkan pengereman ringan"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "Memerlukan Kualitas otomatis aktif"
     },
     "driverBody": {
-      "label": "Tubuh pembalap",
-      "hint": "Di tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
+      "label": "Tangan pembalap",
+      "hint": "Tampilkan tangan dan lengan pembalap di setir pada tampilan dari dalam mobil. Dari luar, di tayangan ulang, dan di TV Sisi Trek, pembalap selalu terlihat."
     },
     "carMirrors": {
       "label": "Spion",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "Kartu momen balapan",
       "hint": "Di Balapan AI: kartu pembalap saat mobil menang, memimpin, mencetak lap tercepat, pit stop, atau gagal finis, dan strip duel ketat beserta prakiraannya."
+    },
+    "noticeSize": {
+      "label": "Notifikasi balapan",
+      "hint": "Ringkas menampilkan notifikasi batas trek, bendera, dan penalti dalam satu baris tipis, tanpa baris detail.",
+      "options": {
+        "full": "Penuh",
+        "compact": "Ringkas"
+      }
+    },
+    "raceMessages": {
+      "label": "Pesan balapan",
+      "hint": "Penalti saja menyembunyikan notifikasi bendera kuning dan hijau, \"Trek aman\", serta notifikasi keluar trek. Penalti, peringatan, bendera biru, dan diskualifikasi selalu ditampilkan.",
+      "options": {
+        "all": "Semua",
+        "penalties": "Penalti saja"
+      }
     },
     "boardWidget": {
       "label": "Papan waktu lap",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "Musik hasil & tayangan ulang"
     },
+    "uiSound": {
+      "label": "Suara antarmuka",
+      "hint": "Suara lembut saat kamu menjelajahi menu. Tidak pernah saat mengemudi.",
+      "off": "Suara antarmuka mati"
+    },
+    "uiSoundSet": {
+      "label": "Set suara",
+      "options": {
+        "felt": "Piano lembut",
+        "desk": "Meja",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Piano tegak asli, dimainkan dengan lembut",
+        "desk": "Ketukan, klik, dan sakelar, tanpa nada",
+        "marimba": "Marimba asli dengan pemukul lembut",
+        "synth": "Lonceng kaca lembut, dibuat oleh game sendiri"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume antarmuka"
+    },
     "autoUpload": {
       "label": "Unggah otomatis lap terbaik"
     },
@@ -881,9 +940,15 @@
       "label": "Event input kontroler",
       "hint": "Membaca kontroler dari event input Chrome jika tersedia (di balik flag atau uji coba). Nilai sama, terkadang lebih baru."
     },
-    "showFps": {
-      "label": "Penghitung frame rate",
-      "hint": "Frame per detik di pojok kanan atas saat mengemudi"
+    "perfOverlay": {
+      "label": "Indikator performa",
+      "hint": "Frame rate dan waktu per frame saat mengemudi; Sedang menambah grafik, Lanjutan menunjukkan ke mana waktunya",
+      "options": {
+        "off": "Mati",
+        "basic": "Dasar",
+        "medium": "Sedang",
+        "advanced": "Lanjutan"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "Suara",
+    "interfaceSound": "Suara antarmuka",
     "music": "Musik",
     "musicSource": "Semua musiknya adalah rekaman musik klasik domain publik (CC0 atau karya pemerintah AS), jadi kamu bisa tetap memutarnya saat streaming dan membuat video. Pemeriksaan hak cipta otomatis tetap bisa salah mengira sebuah lagu sebagai rekaman lain dari karya yang sama.",
     "menuTracks": "Lagu menu",
@@ -1440,7 +1506,8 @@
       "createHint": "Tanpa cara masuk lain",
       "create": "Buat",
       "needsBrowserCode": "Masuk dengan {providers} membutuhkan browser. Masuk di librecorsa.org/account, pilih Tampilkan kode, lalu ketik di sini.",
-      "needsBrowser": "Masuk dengan {providers} membutuhkan browser."
+      "needsBrowser": "Masuk dengan {providers} membutuhkan browser.",
+      "ageNote": "Akun diperuntukkan bagi pemain berusia 13+ tahun (atau usia minimum persetujuan digital di negaramu)."
     },
     "signedIn": {
       "yourAccount": "Akunmu",

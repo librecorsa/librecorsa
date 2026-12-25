@@ -5,6 +5,8 @@
  * simulator wheel tables.
  */
 
+import type { KnownDevice } from "./wheel-devices";
+
 export type HatDirection = "up" | "down" | "left" | "right";
 
 /** Minimal Gamepad shape (the real Gamepad satisfies it; tests pass plain objects) */
@@ -86,9 +88,23 @@ function copyPad(p: PadLike, change: Partial<Pick<PadLike, "id" | "mapping">>): 
  * Start, the stick clicks, the D-pad as 12 to 15, the sticks on axes 0 to 3), but leaves its mapping empty. Read as it
  * came, such a pad was taken for a wheel: no button page, no rebinding, and first-run setup picked the wheel
  */
-export function browserLaysOutPads(userAgent?: string): boolean {
+export function browserLaysOutPads(userAgent?: string, page: object | undefined = pageWindow()): boolean {
   const ua = userAgent ?? (typeof navigator === "undefined" ? undefined : navigator.userAgent);
-  return typeof ua === "string" && /Android/.test(ua);
+  return typeof ua === "string" && isAndroidBrowser(ua, page);
+}
+
+const pageWindow = (): object | undefined => (typeof window === "undefined" ? undefined : window);
+
+/**
+ * Android, by name or behind a desktop's. With "Desktop site" on (Chrome's default on large tablets) the user agent says
+ * "X11; Linux x86_64", and userAgentData and navigator.platform say Linux too. What still tells it apart is
+ * `window.orientation`: Chrome and Firefox build it for Android only, never for desktop Linux, a touch screen or not. A
+ * touch screen is asked for as well, so a desktop browser that grew it would still read as desktop without one
+ */
+export function isAndroidBrowser(userAgent: string, page: object | undefined = pageWindow()): boolean {
+  if (/Android/.test(userAgent)) return true;
+  if (!/X11; Linux/.test(userAgent) || !page || !("orientation" in page)) return false;
+  return ((page as { navigator?: { maxTouchPoints?: number } }).navigator?.maxTouchPoints ?? 0) > 0;
 }
 
 /** Buttons the browser gives a pad it lays out: the standard pad's 16, a 17th when it has a Home button */
@@ -107,15 +123,104 @@ export function withBrowserLayout(pad: PadLike, laysOut = browserLaysOutPads()):
 }
 
 /**
+ * The number a device holds among those with its Gamepad.id (1: the plain id), while it stays plugged in, by its slot
+ * ({@link padSlot})
+ */
+const padNumbers = new Map<number, { id: string; n: number }>();
+/** Per Gamepad.id and number: what the device that last held it has (its axes and buttons, {@link padShape}) */
+const padShapes = new Map<string, Map<number, string>>();
+const padShape = (p: PadLike) => `${p.axes.length}/${p.buttons.length}`;
+
+/**
+ * The slot a pad's number is kept under: its Gamepad.index, which the browser keeps for as long as the device stays
+ * plugged in. A pad whose index an earlier one in the list has too (a WebHID stand-in beside the browser's pads) goes
+ * by its place in the list instead
+ */
+function padSlot(pads: readonly PadLike[], i: number): number {
+  const index = pads[i].index;
+  for (let j = 0; j < i; j++) if (pads[j].index === index) return 1000 + i;
+  return index;
+}
+
+/** Forgets which device holds which number (for unit tests) */
+export function resetPadNamesForTests(): void {
+  padNumbers.clear();
+  padShapes.clear();
+}
+
+/**
+ * Gives every pad its number among the devices sharing its Gamepad.id. A device keeps the number it has for as long as
+ * it stays plugged in: one that shows up later, whatever its slot, takes a free number and never another's (#432: a
+ * base that is two gamepads under one id lost its steering to the second, when a button made the browser show that one
+ * in a lower slot). Devices seen for the first time take theirs in slot order, the lowest free first; when all of an
+ * id were gone and come back (a USB reset, another order), each takes the number last held by a device with its axes
+ * and buttons, where that tells them apart. Returns true when any pad's number is past 1.
+ */
+function numberPads(pads: readonly PadLike[]): boolean {
+  for (const [slot, held] of padNumbers) {
+    let still = false;
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i].id === held.id && padSlot(pads, i) === slot) {
+        still = true;
+        break;
+      }
+    }
+    if (!still) padNumbers.delete(slot);
+  }
+  let fresh: number[] | null = null;
+  let suffixed = false;
+  for (let i = 0; i < pads.length; i++) {
+    const held = padNumbers.get(padSlot(pads, i));
+    if (!held) (fresh ??= []).push(i);
+    else if (held.n > 1) suffixed = true;
+  }
+  if (!fresh) return suffixed;
+  const taken = (id: string, n: number) => {
+    for (const held of padNumbers.values()) if (held.id === id && held.n === n) return true;
+    return false;
+  };
+  const give = (i: number, n: number) => {
+    const p = pads[i];
+    padNumbers.set(padSlot(pads, i), { id: p.id, n });
+    let shapes = padShapes.get(p.id);
+    if (!shapes) padShapes.set(p.id, (shapes = new Map()));
+    shapes.set(n, padShape(p));
+    if (n > 1) suffixed = true;
+  };
+  // First the ones a remembered number fits, so that no other device takes it...
+  const rest: number[] = [];
+  for (const i of fresh) {
+    const p = pads[i];
+    let fits = 0;
+    const shape = padShape(p);
+    for (const [n, was] of padShapes.get(p.id) ?? []) {
+      if (was === shape && !taken(p.id, n) && (fits === 0 || n < fits)) fits = n;
+    }
+    if (fits > 0) give(i, fits);
+    else rest.push(i);
+  }
+  // ...then the others, in slot order, the lowest free number each
+  for (const i of rest) {
+    let n = 1;
+    while (taken(pads[i].id, n)) n++;
+    give(i, n);
+  }
+  return suffixed;
+}
+
+/**
  * Connected Gamepad API devices. Two identical devices (two of the same pedal set or button box) report the same
  * Gamepad.id, and bindings and calibration are keyed by id: the second and later ones get " #2", " #3" … appended
- * (in slot order), so each can be bound on its own. A lone device keeps its plain id, as saved bindings expect.
+ * (in slot order when first seen together, and each keeps its own while it stays plugged in: {@link numberPads}), so
+ * each can be bound on its own. A lone device keeps its plain id, as saved bindings expect.
  */
 export function connectedPads(): PadLike[] {
   if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return [];
   const slots = navigator.getGamepads();
   let attached = 0;
   for (const p of slots) if (p && p.connected !== false) attached++;
+  // Nothing plugged in: no device holds a number any more
+  if (attached === 0 && padNumbers.size > 0) padNumbers.clear();
   // Keyboard, mouse or touch: this runs every frame, and with nothing plugged in it stops early before
   // allocating intermediate lists, closures, or duplicate-id maps
   if (attached === 0 && padSourceEnrichers.length === 0) return [];
@@ -126,17 +231,18 @@ export function connectedPads(): PadLike[] {
     }
   }
   for (const enrich of padSourceEnrichers) pads = enrich(pads);
-  if (pads.length === 0) return [];
-  const laysOut = browserLaysOutPads();
-  if (pads.length === 1) {
-    if (laysOut) pads[0] = withBrowserLayout(pads[0], true);
-    return pads;
+  if (pads.length === 0) {
+    if (padNumbers.size > 0) padNumbers.clear();
+    return [];
   }
-  const seen = new Map<string, number>();
+  const laysOut = browserLaysOutPads();
+  const suffixed = numberPads(pads);
+  if (!laysOut && !suffixed) return pads;
+  // (the numbers first: a renamed copy keeps its index, which padSlot reads)
+  const numbers = suffixed ? pads.map((_, i) => padNumbers.get(padSlot(pads, i))?.n ?? 1) : null;
   for (let i = 0; i < pads.length; i++) {
     const p = laysOut ? withBrowserLayout(pads[i], true) : pads[i];
-    const n = (seen.get(p.id) ?? 0) + 1;
-    seen.set(p.id, n);
+    const n = numbers?.[i] ?? 1;
     pads[i] = n === 1 ? p : copyPad(p, { id: `${p.id} #${n}` });
   }
   return pads;
@@ -219,8 +325,11 @@ export function hatAxesOf(pad: Pick<PadLike, "id" | "mapping" | "axes">): number
  * axes from the kernel (ABS_HAT0X and ABS_HAT0Y, each −1, 0 or +1, resting at 0). They sort after the other axes, so
  * they are the last two
  */
-export function browserSplitsHats(userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent): boolean {
-  return /Linux|CrOS/.test(userAgent) && !/Android/.test(userAgent);
+export function browserSplitsHats(
+  userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent,
+  page: object | undefined = pageWindow(),
+): boolean {
+  return /Linux|CrOS/.test(userAgent) && !isAndroidBrowser(userAgent, page);
 }
 
 /** Makes splitHatAxisOf act as on Linux (true), Windows / macOS (false) or as the user agent says (null), for tests */
@@ -290,4 +399,148 @@ export function padHatDirections(pad: Pick<PadLike, "id" | "mapping" | "axes">):
   const split = splitHatAxisOf(pad);
   if (split !== undefined) for (const dir of splitHatDirections(pad.axes, split)) out.add(dir);
   return out;
+}
+
+// Only /play loads the hardware database. Use the documented factory layout even after a driver rebinds gears.
+let wheelProfile: ((id: string) => KnownDevice | null) | undefined;
+export function registerWheelMenuProfile(resolve: (id: string) => KnownDevice | null): void {
+  wheelProfile = resolve;
+}
+
+/** A stick push counts from here on its main axis... */
+const STICK_PRESS = 0.6;
+/** ...and is over only below this, so one trembling at the threshold is one push */
+const STICK_RELEASE = 0.4;
+/** While one direction is held, the other axis takes over only when this far ahead of it */
+const STICK_TURN = 0.25;
+/** A let-go stick springs past the middle: the opposite direction this soon after must hold, to count */
+const SNAPBACK_MS = 120;
+const SNAPBACK_HOLD_MS = 60;
+
+const DIRECTIONS: readonly HatDirection[] = ["up", "down", "left", "right"];
+const OPPOSITE_DIRECTION: Record<HatDirection, HatDirection> = { up: "down", down: "up", left: "right", right: "left" };
+
+/** What one pad's stick and D-pad were doing, kept from frame to frame by {@link menuDirection} */
+export interface DirectionTrack {
+  stick: HatDirection | null;
+  /** The D-pad took over while the stick was held: the stick has to come back first */
+  stickSpent: boolean;
+  released: HatDirection | null;
+  releasedAt: number;
+  pendingAt: number | null;
+  dpad: HatDirection | null;
+  /** D-pad directions that came in beside the held one: they count again only once let go */
+  blocked: Set<HatDirection>;
+}
+
+export const createDirectionTrack = (): DirectionTrack => ({
+  stick: null,
+  stickSpent: false,
+  released: null,
+  releasedAt: 0,
+  pendingAt: null,
+  dpad: null,
+  blocked: new Set(),
+});
+
+function readStick(track: DirectionTrack, x: number, y: number, t: number): HatDirection | null {
+  const value: Record<HatDirection, number> = { up: -y, down: y, left: -x, right: x };
+  // The main axis; a dead heat goes to up / down
+  const main: HatDirection = Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : y < 0 ? "up" : "down";
+  const held = track.stick;
+  if (held) {
+    const turned = main !== held && value[main] >= STICK_PRESS && value[main] - value[held] > STICK_TURN;
+    if (value[held] >= STICK_RELEASE && !turned) return held;
+    track.released = held;
+    track.releasedAt = t;
+    track.stick = null;
+    track.stickSpent = false;
+  }
+  if (value[main] < STICK_PRESS) {
+    track.pendingAt = null;
+    return null;
+  }
+  if (track.released && main === OPPOSITE_DIRECTION[track.released] && t - track.releasedAt < SNAPBACK_MS) {
+    track.pendingAt ??= t;
+    if (t - track.pendingAt < SNAPBACK_HOLD_MS) return null;
+  }
+  track.pendingAt = null;
+  track.stick = main;
+  return main;
+}
+
+/**
+ * The one direction a pad asks for at time `t` (ms): the D-pad (or a wheel's hat or menu buttons) before the stick, a
+ * diagonal as one direction only, the stick by its main axis with separate press and release points.
+ */
+export function menuDirection(track: DirectionTrack, dpad: readonly boolean[], x: number, y: number, t: number): HatDirection | null {
+  const pressed = DIRECTIONS.filter((_, i) => dpad[i]);
+  for (const dir of track.blocked) if (!pressed.includes(dir)) track.blocked.delete(dir);
+  if (track.dpad && !pressed.includes(track.dpad)) track.dpad = null;
+  track.dpad ??= pressed.find((dir) => !track.blocked.has(dir)) ?? null;
+  for (const dir of pressed) if (dir !== track.dpad) track.blocked.add(dir);
+  const stick = readStick(track, x, y, t);
+  if (pressed.length) {
+    if (stick) track.stickSpent = true;
+    return track.dpad;
+  }
+  return track.stickSpent ? null : stick;
+}
+
+/**
+ * Direction, select/back, menu, tabs, reset/search and paging, in the order consumed by useFocusNav. With a `track`
+ * (and the frame's time) the directions are one at a time and steadied from frame to frame.
+ */
+export function menuNavState(pad: PadLike, track?: DirectionTrack, t = 0): boolean[] | null {
+  const down = (i: number) => Boolean(pad.buttons[i]?.pressed);
+  const one = (dpad: boolean[], x: number, y: number) => {
+    const dir = menuDirection(track ?? createDirectionTrack(), dpad, x, y, t);
+    return DIRECTIONS.map((d) => d === dir);
+  };
+  if (pad.mapping === "standard") {
+    // up, down, left, right, A, B, Menu, LB, RB, X, Y, LT, RT
+    return [
+      ...one([down(12), down(13), down(14), down(15)], pad.axes[0] ?? 0, pad.axes[1] ?? 0),
+      down(0),
+      down(1),
+      down(9),
+      down(4),
+      down(5),
+      down(2),
+      down(3),
+      down(6),
+      down(7),
+    ];
+  }
+
+  const device = wheelProfile?.(pad.id);
+  if (device && device.kind !== "base") return null;
+  const layout = device?.mode === "pc" ? device.buttons : undefined;
+  const hidpp = isLogitechHidppPad(pad.id) || /\bg920\b/i.test(pad.id);
+  if (!layout && !hidpp && !hasHatSwitch(pad)) return null;
+  const hat = padHatDirections(pad);
+  const held = (button?: number) => button !== undefined && down(button);
+  // On MOZA the D-pad press is 0. On Logitech the MFD page button is Circle or B.
+  const select = layout?.boost ?? 0;
+  const back = layout?.mfdPage === select ? 1 : layout?.mfdPage ?? 1;
+  // Some rims use their paddles as the primary pair. Never fire two actions on one press.
+  const tab = (button?: number) => button !== select && button !== back && held(button);
+  const dirs = [
+    hat.has("up") || held(layout?.mfdUp),
+    hat.has("down") || held(layout?.mfdDown),
+    hat.has("left") || held(layout?.mfdPrev),
+    hat.has("right") || held(layout?.mfdNext),
+  ];
+  return [
+    ...(track ? one(dirs, 0, 0) : dirs),
+    down(select),
+    down(back),
+    held(layout?.pause ?? (hidpp ? 6 : undefined)),
+    tab(layout?.shiftDown ?? (hidpp ? 5 : undefined)),
+    tab(layout?.shiftUp ?? (hidpp ? 4 : undefined)),
+    held(layout?.aero ?? (hidpp ? 2 : undefined)),
+    held(layout?.camera ?? (hidpp ? 3 : undefined)),
+    false,
+    false,
+  ];
 }

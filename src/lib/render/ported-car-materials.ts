@@ -32,6 +32,8 @@ const CABIN = /(?:^|_)int_|interior|_in\b|cockpit|seat|belt|cinture/i;
 const TYRE = /tyre|tire|tread|sidewall|rubber/i;
 const CARBON = /carbon|carb|_cf\b|cockpit_cf/i;
 const MIRROR = /mirror/i;
+/** Unreal's placeholder material, which the AMG GT3 Evo's mirror glass and rear-view monitor were exported with */
+const EVO_MIRROR_GLASS = "WorldGridMaterial";
 const METAL = /chrome|metal|allu|alu\b|alloy|exhaust|rim|hub|disc|disk|brake|caliper|calliper|spoke|titanium|steel/i;
 const GLASS = /glass|windshield|windscreen|visor|clearled|led|lcd|light/i;
 const DECAL = /decal|sticker|stiker|number|logo|colou?r/i;
@@ -151,6 +153,11 @@ export function hasAcFinish(mat: THREE.Material): boolean {
   return typeof mat.userData?.acFinish === "object" && mat.userData.acFinish !== null;
 }
 
+/** Whether the model says the material is finished as it is (glTF extras `ownFinish`): one made for this game, by us */
+function hasOwnFinish(mat: THREE.Material): boolean {
+  return mat.userData?.ownFinish === true;
+}
+
 /** The cleaned-up material (shared: a source material used by several meshes maps to one result) */
 export function cleanPortedCarMaterial(mat: THREE.Material): THREE.Material {
   const done = upgraded.get(mat);
@@ -158,6 +165,16 @@ export function cleanPortedCarMaterial(mat: THREE.Material): THREE.Material {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return mat;
   const name = mat.name ?? "";
+  if (hasOwnFinish(mat)) {
+    // The name rules below repair exports: they would put a pale nap on suede and a car paint's lacquer on carbon
+    if (CABIN.test(name) && !std.transparent && !GLASS.test(name)) {
+      std.envMapIntensity = Math.max(std.envMapIntensity ?? 1, INTERIOR_ENV_FLOOR);
+      std.userData[PROBE_ENV_GAIN_KEY] = std.envMapIntensity;
+    }
+    upgraded.set(mat, mat);
+    prepareCarSurfaceMaterial(mat);
+    return mat;
+  }
   // Separate single-sided interior glass sheets (e.g. R32 JTCC Glass_IN, M1 Procar INT_GLASS) face the driver with
   // front faces; keep their tint light so the cockpit view stays clear on every quality preset (issue #371)
   if (isInteriorGlassMaterial(std) && std.opacity < 0.85) {
@@ -214,7 +231,15 @@ export function cleanPortedCarMaterial(mat: THREE.Material): THREE.Material {
     return std;
   }
 
-  if (GLASS.test(name)) {
+  if (name === EVO_MIRROR_GLASS) {
+    // The AMG GT3 Evo's mirror glass and rear-view monitor carry Unreal's placeholder material, near-white. The live
+    // rear view is an overlay on top of it (gt3-dash-display.ts gt3MirrorPatches), so with Mirrors off (Low's
+    // default), in the views that don't draw them, and on every other Evo on track, this is what shows: dark glass
+    // like the other cars' mirrors, not a white panel (#535, #204)
+    std.color.setScalar(0.03);
+    std.metalness = 0;
+    std.roughness = 0.05;
+  } else if (GLASS.test(name)) {
     // lights, screens and glass keep their look; only the metal default goes
     if (!ownMetal && std.metalness > 0.99) std.metalness = 0;
   } else if (TYRE.test(name)) {

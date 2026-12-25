@@ -234,8 +234,8 @@ export function TouchPlacement() {
           </g>
         </g>
       </svg>
-      {fit.sizeCapped ? <p className="text-[13px] text-lc-slate tabular-nums">{tx("fits", { size: pct(fit.scale) })}</p> : null}
-      {placed ? <p className="text-[13px] text-lc-slate">{tx("placed")}</p> : null}
+      {fit.sizeCapped ? <p className="text-lc-ui-sm text-lc-slate tabular-nums">{tx("fits", { size: pct(fit.scale) })}</p> : null}
+      {placed ? <p className="text-lc-ui-sm text-lc-slate">{tx("placed")}</p> : null}
     </div>
   );
 }

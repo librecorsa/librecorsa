@@ -3,6 +3,7 @@
 import React, { useRef } from "react";
 import type { TireCompound } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { DEFAULT_GT_LIKE_SETTINGS } from "@/lib/settings/gt-like-hud";
 import { brakeNow, carClassCode } from "./game-style-parts";
 import { anchor, hudPartDrawn, type HudDesignProps, type HudStyleOptions } from "./hud-style-parts";
@@ -75,6 +76,9 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
   const { s, half } = useBladeFit(scale);
   const race = t.race;
   const lights = race?.phase === "lights";
+  // No lap times on a free-roam map: neither the timer nor the last laps
+  const timerOn = g.timer && !onFreeRoamMap();
+  const lapListOn = g.lapList && !onFreeRoamMap();
   const lapLengthM = map.lengthM;
 
   // Placement: each corner group scales about its own corner, and the bottom corners give way to the cluster
@@ -107,8 +111,8 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
   const timerHalf = (TIMER_W / 2) * scaleOf(topCentre);
   const timerCentred = frameW / 2 - timerHalf >= leftEnd + 24;
   const sideFits = timerCentred && frameW / 2 + timerHalf + GAP * s + SIDE_W * scaleOf(topRight) <= frameW - 24;
-  const sideRoom = sideFits || !g.timer;
-  const sideShown = (g.session || g.map || g.lapList) && sideRoom;
+  const sideRoom = sideFits || !timerOn;
+  const sideShown = (g.session || g.map || lapListOn) && sideRoom;
   // The shared weather panel, in the session strip's place when that is off: the same column, so left out with it
   const weatherShown = !g.session && Boolean(rightExtra) && sideRoom;
 
@@ -142,7 +146,7 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top centre: the lap timer (not under the start lights, which take the top centre) */}
-      {g.timer && !lights && hudPartDrawn("top center") ? (
+      {timerOn && !lights && hudPartDrawn("top center") ? (
         <div
           data-gt-block
           className={timerCentred ? "absolute left-1/2 -translate-x-1/2" : "absolute"}
@@ -157,7 +161,7 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
         <div data-gt-block className="absolute flex flex-col items-end gap-1.5" style={{ top: EDGE, right: EDGE, width: SIDE_W, ...topRight }}>
           {sideShown && g.session ? <GtSessionStrip t={t} weather={weather} w={w} /> : null}
           {sideShown && g.map ? <GtMap map={map} t={t} local={mapMode === "local"} w={w} /> : null}
-          {sideShown && g.lapList ? <GtLapList t={t} w={w} /> : null}
+          {sideShown && lapListOn ? <GtLapList t={t} w={w} /> : null}
           {weatherShown ? <div className={`w-full ${HARD}`}>{rightExtra}</div> : null}
         </div>
       ) : null}

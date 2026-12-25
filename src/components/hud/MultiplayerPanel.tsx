@@ -3,7 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
+import { text as libText } from "@/lib/text";
 import {
+  getMultiplayerManager,
   hasTurnServer,
   loadUserTurnServer,
   MP_QUALIFYING_MINUTES,
@@ -18,9 +20,11 @@ import {
   type MpQualifyingMinutes,
   type MpRaceRules,
   type MpStartType,
+  type LeftNotice,
   type P2PConnectionStatus,
   type PeerNetStats,
 } from "@/lib/sim/multiplayer-sync";
+import { BLOCKING_ROAD_RULE, WRONG_WAY_RULE } from "@/lib/net/steward/auto-moderation";
 import {
   DEFAULT_SESSION_CONDITIONS,
   TIME_OF_DAY_LABELS,
@@ -36,14 +40,17 @@ import { MP_PIT_STOPS, MP_RACING_LINE_RULES, WATCH_DELAYS_S, type MpRacingLineRu
 import { RULE_PRESET_HINTS, RULE_PRESET_LABELS, TRACK_LIMITS_CHOICE_LABELS, type TrackLimitsChoice } from "@/lib/sim/race-rules";
 import { safetyGrade } from "@/lib/net/safety-rating";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
-import { CARS, carClass, carClassesInUse } from "@/lib/cars/car-registry";
-import { getTrackInfo, TRACKS } from "@/lib/track-registry";
+import { carClass, carClassesInUse } from "@/lib/cars/car-registry";
+import { getTrackInfo, isFreeRoamMap, TRACKS } from "@/lib/track-registry";
+import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
+import { DEFAULT_TRAFFIC_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
 import { roomTrackStatus } from "@/lib/mods/room-content";
-import { Button, Card, ConfirmDialog, Disclosure, Segmented, Select, SettingRow, Slider, Stepper, TextField, Toggle, Well } from "@/components/ui";
+import { Button, Card, ConfirmDialog, Disclosure, Modal, Segmented, Select, SettingRow, Slider, Stepper, TextField, Toggle, Tooltip, Well } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { BadgeLegend, DriverBadges } from "@/components/ui/DriverBadges";
 import { AiTag, PlayerTag, SessionBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
+import { Clipped } from "@/components/board/Clipped";
 import { TrackQualityBadge } from "@/components/menu/menu-content-ui";
 import { useRaceDistance } from "@/components/menu/RaceRules";
 import { fetchBadges, roomNameBadges, type BadgeContext, type DriverBadge } from "@/lib/net/awards";
@@ -55,7 +62,7 @@ import { RaceControlConsole } from "./RaceControlConsole";
 import { EntryDialog, type EntryResult } from "./EntryDialog";
 import type { Entry } from "@/lib/net/entry-list";
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_PASSWORD_MAX } from "@/lib/net/room-key";
-import { MAX_ROOM_AI, roomAiCapFor } from "@/lib/net/wire";
+import { MAX_ROOM_AI, ROOM_AI_ENABLED, roomAiCapFor } from "@/lib/net/wire";
 import { RACE_MINUTE_OPTIONS } from "@/lib/sim/race-length";
 import { aiSkillLabel } from "@/lib/sim/ai-tuning";
 import type { KeptReplayInfo } from "@/lib/drive-session";
@@ -64,6 +71,8 @@ import { mobileClassGpu } from "@/lib/vr/headset";
 import { RacesCard, type RacesCardProps } from "./RacesCard";
 import { loadStreamerMode, maskRoomCode, maskRoomCodesInText, saveStreamerMode, subscribeStreamerMode } from "@/lib/net/invite-room";
 import { broadcastLink } from "@/lib/net/broadcast-feed";
+import { markMpNameAsked, mpNameDraft, shouldAskMpName } from "@/lib/settings/mp-name-prompt";
+import { canChangeRoomCar, roomCarChoices } from "@/lib/cars/room-car-choices";
 
 export interface MultiplayerPanelProps {
   p2pStatus?: P2PConnectionStatus;
@@ -79,10 +88,18 @@ export interface MultiplayerPanelProps {
   localPeerId?: string;
   isHost?: boolean;
   peerStats?: PeerNetStats[];
-  /** This player's identity (edited in the Display panel) */
-  profile?: { name: string; code: string; color: string };
+  /** This player's identity (edited in the Display panel); `generated`: the name is still the one the game made up */
+  profile?: { name: string; code: string; color: string; generated?: boolean };
+  /**
+   * A new driver name, claimed on the online board: null once it has taken, else why not. For the name asked before
+   * hosting or joining; absent, the settings' own (`displayPanel.onRenameDriver`, which both menus pass along) is used
+   */
+  onRenameDriver?: (name: string) => Promise<string | null>;
+  displayPanel?: { onRenameDriver?: (name: string) => Promise<string | null> };
   currentTrackId?: string;
   currentVehicle?: string;
+  /** The car this player is in (both menus pass it along): the one shown as chosen under the lobby's "Change car" */
+  carId?: string;
   vehicleLabel?: (id: string) => string;
   /** Vehicle ids allowed by a car-class rule (every model of the class: what a driver may race in) */
   vehiclesForClass?: (rule: CarClassRule) => string[];
@@ -96,6 +113,8 @@ export interface MultiplayerPanelProps {
   onSetReady?: (ready: boolean) => void;
   onStartRace?: () => void;
   onAbortRace?: () => void;
+  /** Out on the room's map now, from the title menu: a free-roam room starts nothing, so each driver goes when they like */
+  onDrive?: () => void;
   /** A private room's host takes a player out of the room (kept out while it lasts) */
   onKickPlayer?: (peerId: string) => void;
   onSwitchTrack?: (trackId: string) => void;
@@ -241,7 +260,7 @@ type ManualSdp =
 const pingTone = (ms: number) => (ms < 80 ? "good" : ms < 160 ? "warn" : "bad");
 
 function ReadValue({ children }: { children: React.ReactNode }) {
-  return <span className="text-[15px] leading-tight font-semibold text-lc-chalk">{children}</span>;
+  return <span className="lc-row-label">{children}</span>;
 }
 
 /** A sub-section of "More ways to connect": a plain heading and one line on what it is for */
@@ -263,9 +282,13 @@ function NetBadge({ stats }: { stats?: PeerNetStats }) {
   return (
     <>
       {stats.relayed ? (
-        <Badge size="sm" tone="info" icon="relay" title={tx("relayedTitle")}>
-          {tx("relayed")}
-        </Badge>
+        <Tooltip content={tx("relayedTitle")}>
+          <span className="inline-flex">
+            <Badge size="sm" tone="info" icon="relay">
+              {tx("relayed")}
+            </Badge>
+          </span>
+        </Tooltip>
       ) : null}
       {stats.rttMs == null ? (
         <Badge size="sm" variant="outline">
@@ -296,8 +319,8 @@ interface LobbyRow {
 function ReadRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-9 items-center justify-between gap-4 border-b border-white/5 py-1.5 last:border-b-0">
-      <dt className="shrink-0 text-[13px] font-medium text-lc-slate">{label}</dt>
-      <dd className="m-0 flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-end text-[14px] leading-tight font-semibold text-lc-chalk">
+      <dt className="shrink-0 text-lc-ui-sm font-medium text-lc-slate">{label}</dt>
+      <dd className="m-0 flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-end text-lc-ui leading-tight font-semibold text-lc-chalk">
         {children}
       </dd>
     </div>
@@ -353,7 +376,8 @@ interface LobbySettingsCardsProps {
 
 /**
  * The room's race in the order the AI race sets one up: the event (circuit, cars, conditions), the race (laps,
- * qualifying, grid, start) and its rules. The host sets it while the room is open; everyone else reads it.
+ * qualifying, grid, start) and its rules. The host sets it while the room is open; everyone else reads it. A room on a
+ * free-roam map has no race: its map, cars, conditions and whether the cars touch are all there is to set.
  */
 function LobbySettingsCards({
   state,
@@ -368,6 +392,9 @@ function LobbySettingsCards({
   vehicleLabel,
 }: LobbySettingsCardsProps) {
   const tx = useTranslations("hud.multiplayerPanel.settings");
+  const traffic = useTranslations("hud.pauseMenu.quick.traffic");
+  // (the host's own choice is what its game runs; a guest reads what the host's room says)
+  const ownTraffic = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
   const set = (patch: Partial<LobbySettings>) => onSetLobbySettings?.(patch);
   const rules = settings.rules;
   const updateRules = (patch: Partial<MpRaceRules>) => set({ rules: { ...rules, ...patch } });
@@ -461,6 +488,39 @@ function LobbySettingsCards({
     },
   ];
 
+  const freeRoam = isFreeRoamMap(settings.trackId);
+  /** `offHint`: what the cars do with it off */
+  const ghostMode = (offHint: string): LobbyRow => ({
+    id: "ghostMode",
+    label: tx("ghostMode"),
+    read: settings.collisions === "off" ? tx("ghostModeOn") : tx("ghostModeOff"),
+    edit: (
+      <Toggle
+        checked={settings.collisions === "off"}
+        onChange={(ghost) => set({ collisions: ghost ? "off" : "ghost_lap1" })}
+      />
+    ),
+    hint: settings.collisions === "off" ? tx("ghostModeOnHint") : offHint,
+  });
+
+  const trafficRow: LobbyRow | null = isPrivate
+    ? {
+        id: "traffic",
+        label: traffic("label"),
+        read: traffic(isHost ? ownTraffic : (settings.traffic ?? "off")),
+        edit: (
+          <Select<TrafficLevel>
+            value={ownTraffic}
+            options={TRAFFIC_LEVELS.map((id) => ({ id, label: traffic(id), detail: id === "time" ? traffic("timeDetail") : undefined }))}
+            onChange={(level) => {
+              saveTrafficLevel(level);
+              set({ traffic: level });
+            }}
+          />
+        ),
+      }
+    : null;
+
   // A private room's race runs laps or a time (race-length.ts); an open race's length is its server's
   const raceMinutes = isPrivate ? settings.raceMinutes : undefined;
   const race: (LobbyRow | null)[] = [
@@ -533,7 +593,24 @@ function LobbySettingsCards({
           hint: gridOrderHint(settings.gridOrder),
         },
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
-    isPrivate
+    // (a private room without them says why, to the host who had them and to the guests)
+    isPrivate && !ROOM_AI_ENABLED
+      ? {
+          id: "aiDrivers",
+          label: tx("aiDrivers"),
+          // The read-out shows no hints (`SettingsCard`): the reason goes with the value there
+          read: (
+            <>
+              {tx("aiDriversOff")}
+              <span className="w-full text-lc-ui-sm font-normal text-lc-slate">{tx("aiDriversOffHint")}</span>
+            </>
+          ),
+          // The host's row keeps the reason as its hint
+          edit: <ReadValue>{tx("aiDriversOff")}</ReadValue>,
+          hint: tx("aiDriversOffHint"),
+        }
+      : null,
+    isPrivate && ROOM_AI_ENABLED
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
@@ -552,7 +629,7 @@ function LobbySettingsCards({
           hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
-    isPrivate && aiDrivers > 0
+    isPrivate && ROOM_AI_ENABLED && aiDrivers > 0
       ? {
           id: "aiSkill",
           label: tr("menu.raceRules.aiLevel"),
@@ -645,26 +722,8 @@ function LobbySettingsCards({
         />
       ),
     },
-    isPrivate
-      ? {
-          id: "ghostMode",
-          label: tx("ghostMode"),
-          read: settings.collisions === "off" ? tx("ghostModeOn") : tx("ghostModeOff"),
-          edit: (
-            <Toggle
-              checked={settings.collisions === "off"}
-              onChange={(ghost) => set({ collisions: ghost ? "off" : "ghost_lap1" })}
-            />
-          ),
-          // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
-          hint:
-            settings.collisions === "off"
-              ? tx("ghostModeOnHint")
-              : settings.collisions === "on"
-                ? collisionHint("on")
-                : tx("ghostModeOffHint"),
-        }
-      : null,
+    // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
+    isPrivate ? ghostMode(settings.collisions === "on" ? collisionHint("on") : tx("ghostModeOffHint")) : null,
     isPrivate
       ? {
           id: "stewards",
@@ -739,6 +798,14 @@ function LobbySettingsCards({
       : null,
   ];
 
+  if (freeRoam) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <SettingsCard title={tr("game.circuitType.freeroam")} rows={[...event, trafficRow, ghostMode(collisionHint("on"))]} editable={editable} />
+      </div>
+    );
+  }
+
   const lockedNote = isHost && locked ? (qualifyingActive ? tx("lockedQualifying") : tx("lockedRace")) : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -746,6 +813,60 @@ function LobbySettingsCards({
       <SettingsCard title={tx("race")} rows={race} editable={editable} />
       <SettingsCard title={tx("rules")} rows={rulesRows} editable={editable} />
     </div>
+  );
+}
+
+/**
+ * Why the player is out of a room or a race (multiplayer-sync.ts `status.left`): what happened in plain words and what
+ * to do, staying until dismissed
+ */
+function LeftDialog({ left, onClose }: { left: LeftNotice | undefined; onClose: () => void }) {
+  const tx = useTranslations("hud.multiplayerPanel.left");
+  // The last reason stays in the dialog while it closes
+  const [shown, setShown] = useState(left);
+  useEffect(() => {
+    if (left) setShown(left);
+  }, [left]);
+  const l = left ?? shown;
+  const words = !l
+    ? null
+    : l.why === "kicked"
+      ? { title: tx("kickedTitle"), body: tx("kickedBody"), todo: tx("kickedDo") }
+      : l.why === "race_control"
+        ? {
+            title: tx("raceControlTitle"),
+            body:
+              l.rule === "wrong_way"
+                ? tx("raceControlWrongWay", { seconds: WRONG_WAY_RULE.durationS, pits: WRONG_WAY_RULE.pitsBeforeKick })
+                : l.rule === "blocking"
+                  ? tx("raceControlBlocking", { seconds: BLOCKING_ROAD_RULE.durationS, pits: BLOCKING_ROAD_RULE.pitsBeforeKick })
+                  : tx("raceControlOther"),
+            todo: tx("raceControlDo"),
+          }
+        : l.why === "version"
+          ? { title: tx("versionTitle"), body: tx("versionBody"), todo: tx("versionDo") }
+            : l.why === "graphics"
+              ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
+              : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
+  return (
+    <Modal
+      open={left !== undefined}
+      onClose={onClose}
+      size="md"
+      title={words?.title ?? ""}
+      footer={
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={onClose}>
+            {tx("ok")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-lc-ui leading-snug text-lc-chalk">
+        <p className="m-0">{words?.body}</p>
+        <p className="m-0 text-lc-slate">{words?.todo}</p>
+      </div>
+    </Modal>
   );
 }
 
@@ -764,6 +885,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   profile,
   currentTrackId,
   currentVehicle,
+  carId,
   vehicleLabel,
   vehiclesForClass,
   carsForClass,
@@ -774,6 +896,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   onSetReady,
   onStartRace,
   onAbortRace,
+  onDrive,
   onKickPlayer,
   onSwitchTrack,
   onSwitchCar,
@@ -786,8 +909,64 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   onSetWatching,
   onSetDirector,
   onSetEntry,
+  onRenameDriver,
+  displayPanel,
 }) => {
   const tx = useTranslations("hud.multiplayerPanel");
+  // The driver name, asked once per browser before hosting or joining while it is still the game's own
+  // (mp-name-prompt.ts). `then`: what the player was doing, done once they answer
+  const renameDriver = onRenameDriver ?? displayPanel?.onRenameDriver;
+  const [nameAsk, setNameAsk] = useState<{ then: () => void } | null>(null);
+  /** The lobby's "Change car" list is open */
+  const [carPickOpen, setCarPickOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameSaving, setNameSaving] = useState(false);
+  const withDriverName = (then: () => void) => {
+    if (!profile || !renameDriver || !shouldAskMpName(profile)) {
+      then();
+      return;
+    }
+    // Asked now, whatever the answer: never again in this browser
+    markMpNameAsked();
+    setNameDraft(profile.name);
+    setNameError(null);
+    setNameSaving(false);
+    setNameAsk({ then });
+  };
+  const answerName = async (keep: boolean) => {
+    if (!nameAsk || !profile || !renameDriver) return;
+    const draft = mpNameDraft(nameDraft, profile.name);
+    setNameSaving(true);
+    setNameError(null);
+    // (the current name given back is kept as the player's own choice, with nothing asked of the board)
+    // (a rename that throws, the network gone, must not leave the dialog saving for good)
+    let problem: Awaited<ReturnType<typeof renameDriver>>;
+    try {
+      problem = await renameDriver(keep || !draft.changed ? profile.name : nameDraft);
+    } catch (e) {
+      setNameSaving(false);
+      setNameError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    setNameSaving(false);
+    if (problem !== null && !keep) {
+      setNameError(problem);
+      return;
+    }
+    const then = nameAsk.then;
+    setNameAsk(null);
+    then();
+  };
+  // An invite link joins its room before this panel is there to ask: asked here, once in the room
+  const askedForInvite = useRef(false);
+  useEffect(() => {
+    if (askedForInvite.current || !initialRoomCode || !profile) return;
+    askedForInvite.current = true;
+    withDriverName(() => undefined);
+    // Once, when the panel opens on an invite's room
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialRoomCode, profile]);
   /** The race director's race control over the whole race (RaceControlConsole) */
   const [consoleOpen, setConsoleOpen] = useState(false);
   // Connect box
@@ -834,6 +1013,21 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   const [turnSaved, flashTurnSaved, cancelTurnSaved] = useFlash(1800);
 
   // Ready toggle: the lobby's value, except for a few seconds after a press while the host has not echoed it yet
+  // The host pressed Start: the seconds left until the session starts, counted here from what the lobby last said
+  // (it says how long was left when it was sent, and comes again every few seconds)
+  const startingInMs = lobby?.startingInMs;
+  const [startsAtMs, setStartsAtMs] = useState<number | null>(null);
+  const [, setStartTick] = useState(0);
+  useEffect(() => {
+    setStartsAtMs(startingInMs === undefined ? null : performance.now() + startingInMs);
+  }, [startingInMs, lobby]);
+  useEffect(() => {
+    if (startsAtMs === null) return;
+    const id = window.setInterval(() => setStartTick((n) => n + 1), 200);
+    return () => window.clearInterval(id);
+  }, [startsAtMs]);
+  const startingInS = startingInMs === undefined ? null : Math.max(0, Math.ceil(((startsAtMs ?? performance.now() + startingInMs) - performance.now()) / 1000));
+
   const serverReady = lobby?.players.find((p) => p.peerId === localPeerId)?.ready ?? false;
   const [pendingReady, setPendingReady] = useState<boolean | null>(null);
   const ready = pendingReady ?? serverReady;
@@ -982,6 +1176,9 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   // joining a friend's. "New room" always takes a fresh code and no password
   const hostRoom = (fresh = false) => {
     if (!fresh && customCodeBad) return;
+    withDriverName(() => hostRoomNow(fresh));
+  };
+  const hostRoomNow = (fresh: boolean) => {
     const password = fresh ? "" : roomPassword;
     onHostP2PRoom?.(fresh ? undefined : { code: customCode || undefined, password: password || undefined });
     setHostedWithPassword(password.length > 0);
@@ -995,8 +1192,11 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
       return;
     }
     setJoinHint(null);
-    setLastAction("join");
-    onJoinP2PRoom?.(roomCodeInput.trim(), joinPassword || undefined);
+    const code = roomCodeInput.trim();
+    withDriverName(() => {
+      setLastAction("join");
+      onJoinP2PRoom?.(code, joinPassword || undefined);
+    });
   };
 
   const connected = p2pStatus?.connectedWebRtcPeers ?? 0;
@@ -1015,7 +1215,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   function lobbyView(state: LobbyState) {
     const settings = withLobbyDefaults(state.settings);
     const qualifyingActive = state.session?.phase === "qualifying";
-    const locked = raceRunning || qualifyingActive;
+    // (settings stay as they are while the start is counted down, as once the session runs)
+    const locked = raceRunning || qualifyingActive || state.startingInMs !== undefined;
     // Who hosts comes from one place, the lobby's host id: the host badge, "You are host" and the host's controls agree
     const isHost = localPeerId !== undefined && state.hostId === localPeerId;
     // Spec-locked lobbies (e.g. open LC-LMDH) allow only that vehicle; class-locked lobbies allow every model in the class
@@ -1048,12 +1249,24 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     const trackMismatch = currentTrackId !== undefined && currentTrackId !== settings.trackId;
     // A mod circuit this copy hasn't got, or has in another version: no switching to it
     const roomTrack = roomTrackStatus(settings.trackId, settings.trackMod);
+    // A free-roam map: nothing to line up for, so no Ready, no Start and no race director. (A race still under way when
+    // the host moved the room there keeps its own buttons until it ends)
+    const freeRoam = isFreeRoamMap(settings.trackId) && !raceRunning && !qualifyingActive && startingInS === null;
     const vehicleBlocked = outOfClass(currentVehicle);
-    const switchCars = settings.vehicle
-      ? CARS.filter((c) => c.physics === settings.vehicle).map((c) => ({ id: c.id, title: c.title }))
-      : (carsForClass?.(settings.carClass) ?? []);
+    const switchCars = roomCarChoices(settings, carsForClass);
+    // "Change car" beside the player's own car: the cars the room allows, switched to as the wrong-class warning does
+    const canChangeCar = canChangeRoomCar({
+      choices: switchCars.length,
+      canSwitch: Boolean(onSwitchCar),
+      spectator: state.players.find((p) => p.peerId === localPeerId)?.spectator === true,
+      sessionRunning: raceRunning || qualifyingActive,
+      starting: state.startingInMs !== undefined,
+      drivingAllowed: !vehicleBlocked,
+    });
     const effectiveStartBlocked =
       startBlocked ?? (vehicleBlocked ? tx("drivers.wrongCarStartBlocked", { class: requiredLabel }) : undefined);
+    // What the host's Start begins: qualifying first in a private room that has it, else the race
+    const startsQualifying = !qualifyingActive && settings.qualifyingMinutes > 0 && isPrivate;
 
     const orderedPlayers = qualifyingActive
       ? [...state.players].sort((a, b) => {
@@ -1073,7 +1286,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         action={
           <>
             {qualifyingActive ? <Badge tone="info">{tx("drivers.qualifying")}</Badge> : null}
-            <Badge variant="outline">{state.players.length + (state.ai?.length ?? 0)}</Badge>
+            <Badge variant="outline">{state.players.length + (freeRoam ? 0 : (state.ai?.length ?? 0))}</Badge>
           </>
         }
         bodyClassName="gap-3"
@@ -1090,14 +1303,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 <div className="flex min-w-0 flex-[1_1_120px] flex-col">
                   <span className="flex min-w-0 items-center gap-2">
                     {p.number && !p.spectator ? (
-                      <span className="lc-data shrink-0 text-[13px] font-bold text-lc-chalk" title={tx("drivers.numberTitle", { number: p.number })}>
-                        #{p.number}
-                      </span>
+                      <Tooltip content={tx("drivers.numberTitle", { number: p.number })}>
+                        <span className="lc-data shrink-0 text-lc-ui-sm font-bold text-lc-chalk">#{p.number}</span>
+                      </Tooltip>
                     ) : null}
-                    <span className="lc-mono shrink-0 text-[12px] font-bold tracking-[0.08em] text-lc-slate">{p.code}</span>
-                    <span className="truncate text-[14px] font-semibold text-lc-chalk" title={p.name}>
-                      {p.name}
-                    </span>
+                    <span className="lc-mono shrink-0 text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{p.code}</span>
+                    <Clipped text={p.name} className="truncate text-lc-ui font-semibold text-lc-chalk" />
                     <DriverBadges
                       badges={Object.hasOwn(driverBadges, driverNameKey(p.name)) ? driverBadges[driverNameKey(p.name)] : []}
                       compact
@@ -1107,10 +1318,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     />
                     {isMe ? <PlayerTag size="sm" /> : null}
                   </span>
-                  <span className="lc-hint truncate" title={p.team ? `${carName} · ${p.team}` : carName}>
-                    {carName}
-                    {p.team ? ` · ${p.team}` : ""}
-                  </span>
+                  <Clipped text={p.team ? `${carName} · ${p.team}` : carName} className="lc-hint truncate" />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {qualifyingActive ? (
@@ -1130,47 +1338,58 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     </Badge>
                   ) : null}
                   {p.sr !== undefined ? (
-                    <Badge size="sm" variant="outline" className="lc-mono" title={tx("drivers.safetyRatingTitle", { rating: p.sr.toFixed(1) })}>
-                      {tx("drivers.safetyRating", { grade: safetyGrade(p.sr) })}
-                    </Badge>
+                    <Tooltip content={tx("drivers.safetyRatingTitle", { rating: p.sr.toFixed(1) })}>
+                      <span className="inline-flex">
+                        <Badge size="sm" variant="outline" className="lc-mono">
+                          {tx("drivers.safetyRating", { grade: safetyGrade(p.sr) })}
+                        </Badge>
+                      </span>
+                    </Tooltip>
                   ) : null}
                   {outOfClass(p.vehicle) ? (
-                    <Badge size="sm" tone="warn" icon="warning" title={tx("drivers.wrongClassTitle", { class: requiredLabel })}>
-                      {tx("drivers.wrongClass")}
-                    </Badge>
+                    <Tooltip content={tx("drivers.wrongClassTitle", { class: requiredLabel })}>
+                      <span className="inline-flex">
+                        <Badge size="sm" tone="warn" icon="warning">
+                          {tx("drivers.wrongClass")}
+                        </Badge>
+                      </span>
+                    </Tooltip>
                   ) : null}
                   {!isMe ? <NetBadge stats={peerStats?.find((s) => s.peerId === p.peerId)} /> : null}
+                  {isMe && canChangeCar ? (
+                    <Button size="sm" variant="ghost" aria-expanded={carPickOpen} onClick={() => setCarPickOpen((open) => !open)}>
+                      {tx("drivers.changeCar")}
+                    </Button>
+                  ) : null}
                   {isPrivate && raceRunning && raceDirector && !p.spectator ? (
-                    <Button size="sm" variant="ghost" title={tx("raceDirector.openTitle", { name: p.name })} onClick={() => setDirecting({ peerId: p.peerId, code: p.code, name: p.name })}>
-                      {tx("raceDirector.open")}
-                    </Button>
+                    <Tooltip content={tx("raceDirector.openTitle", { name: p.name })}>
+                      <Button size="sm" variant="ghost" onClick={() => setDirecting({ peerId: p.peerId, code: p.code, name: p.name })}>
+                        {tx("raceDirector.open")}
+                      </Button>
+                    </Tooltip>
                   ) : null}
-                  {isHost && isPrivate && !isMe && !isHostPlayer(p) && onSetDirector ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title={p.director ? tx("drivers.unmakeDirectorTitle", { name: p.name }) : tx("drivers.makeDirectorTitle", { name: p.name })}
-                      onClick={() => onSetDirector(p.peerId, !p.director)}
-                    >
-                      {p.director ? tx("drivers.unmakeDirector") : tx("drivers.makeDirector")}
-                    </Button>
+                  {isHost && isPrivate && !freeRoam && !isMe && !isHostPlayer(p) && onSetDirector ? (
+                    <Tooltip content={p.director ? tx("drivers.unmakeDirectorTitle", { name: p.name }) : tx("drivers.makeDirectorTitle", { name: p.name })}>
+                      <Button size="sm" variant="ghost" onClick={() => onSetDirector(p.peerId, !p.director)}>
+                        {p.director ? tx("drivers.unmakeDirector") : tx("drivers.makeDirector")}
+                      </Button>
+                    </Tooltip>
                   ) : null}
-                  {isHost && isPrivate && !raceRunning && onSetEntry ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title={tx("drivers.entryTitle", { name: p.name })}
-                      onClick={() => setEntryTarget({ peerId: p.peerId, name: p.name, number: p.number, team: p.team })}
-                    >
-                      {tx("drivers.entry")}
-                    </Button>
+                  {isHost && isPrivate && !freeRoam && !raceRunning && onSetEntry ? (
+                    <Tooltip content={tx("drivers.entryTitle", { name: p.name })}>
+                      <Button size="sm" variant="ghost" onClick={() => setEntryTarget({ peerId: p.peerId, name: p.name, number: p.number, team: p.team })}>
+                        {tx("drivers.entry")}
+                      </Button>
+                    </Tooltip>
                   ) : null}
                   {isHost && isPrivate && !isMe && !isHostPlayer(p) && onKickPlayer ? (
-                    <Button size="sm" variant="ghost" title={tx("drivers.kickTitle", { name: p.name })} onClick={() => setKickTarget({ peerId: p.peerId, name: p.name })}>
-                      {tx("drivers.kick")}
-                    </Button>
+                    <Tooltip content={tx("drivers.kickTitle", { name: p.name })}>
+                      <Button size="sm" variant="ghost" onClick={() => setKickTarget({ peerId: p.peerId, name: p.name })}>
+                        {tx("drivers.kick")}
+                      </Button>
+                    </Tooltip>
                   ) : null}
-                  {!qualifyingActive && !p.spectator ? (
+                  {!qualifyingActive && !freeRoam && !p.spectator ? (
                     p.ready ? (
                       <Badge size="sm" tone="good" icon="success">
                         {tx("drivers.ready")}
@@ -1182,11 +1401,26 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     )
                   ) : null}
                 </div>
+                {isMe && canChangeCar && carPickOpen ? (
+                  <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 ps-4">
+                    <span className="lc-hint">{tx("drivers.changeCarHint", { class: requiredLabel })}</span>
+                    <Select<string>
+                      aria-label={tx("drivers.changeCar")}
+                      value={carId ?? ""}
+                      placeholder={tx("drivers.changeCarPick")}
+                      options={switchCars.map((c) => ({ id: c.id, label: c.title }))}
+                      onChange={(id) => {
+                        setCarPickOpen(false);
+                        if (id !== carId) onSwitchCar?.(id);
+                      }}
+                    />
+                  </div>
+                ) : null}
               </li>
             );
           })}
           {/* The room's AI drivers, after the players: run on the host's device, so no ready state and no kick */}
-          {(state.ai ?? []).map((a) => {
+          {(freeRoam ? [] : (state.ai ?? [])).map((a) => {
             const carName = a.vehicle ? (vehicleLabel?.(a.vehicle) ?? a.vehicle) : tx("drivers.noCar");
             const qLapMs = qualifyingActive ? (qualifyingTimes.get(a.id) ?? null) : null;
             return (
@@ -1195,15 +1429,15 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 <span aria-hidden className="h-8 w-1 shrink-0 rounded-full" style={{ backgroundColor: a.color }} />
                 <div className="flex min-w-0 flex-[1_1_120px] flex-col">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="lc-mono shrink-0 text-[12px] font-bold tracking-[0.08em] text-lc-slate">{a.code}</span>
-                    <span className="truncate text-[14px] font-semibold text-lc-chalk" title={a.name}>
-                      {a.name}
-                    </span>
-                    <AiTag size="sm" title={tx("drivers.aiTitle")} />
+                    <span className="lc-mono shrink-0 text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{a.code}</span>
+                    <Clipped text={a.name} className="truncate text-lc-ui font-semibold text-lc-chalk" />
+                    <Tooltip content={tx("drivers.aiTitle")}>
+                      <span className="inline-flex">
+                        <AiTag size="sm" />
+                      </span>
+                    </Tooltip>
                   </span>
-                  <span className="lc-hint truncate" title={carName}>
-                    {carName}
-                  </span>
+                  <Clipped text={carName} className="lc-hint truncate" />
                 </div>
                 {qualifyingActive ? (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1225,10 +1459,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         {/* On another circuit, or on the room's mod circuit in another version of its package (a different road) */}
         {trackMismatch || roomTrack !== "ok" ? (
           <Well className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5">
-            <span className="flex items-start gap-2 text-[13px] leading-snug font-medium text-lc-caution">
+            <span className="flex items-start gap-2 text-lc-ui-sm leading-snug font-medium text-lc-caution">
               <Icon name="warning" className="mt-px" />
               {roomTrack === "ok"
                 ? tx("drivers.hostOn", { circuit: trackName(settings.trackId) })
+                : roomTrack === "device"
+                ? tr("game.trackGate.freeRoamDevice")
                 : tx(roomTrack === "missing" ? "drivers.modMissing" : "drivers.modDifferent", {
                     // The package and its version, as far as the host said
                     mod: settings.trackMod ? [settings.trackMod.name, settings.trackMod.version].filter(Boolean).join(" ") : settings.trackId,
@@ -1243,7 +1479,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         ) : null}
         {vehicleBlocked ? (
           <Well className="flex flex-col gap-2.5 px-3.5 py-2.5">
-            <span className="flex items-start gap-2 text-[13px] leading-snug font-medium text-lc-caution">
+            <span className="flex items-start gap-2 text-lc-ui-sm leading-snug font-medium text-lc-caution">
               <Icon name="warning" className="mt-px" />
               {tx(switchCars.length > 0 ? "drivers.wrongCarSwitch" : "drivers.wrongCar", { class: requiredLabel })}
             </span>
@@ -1259,7 +1495,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           </Well>
         ) : null}
 
-        {isPrivate && onSetWatching ? (
+        {isPrivate && !freeRoam && onSetWatching ? (
           <SettingRow label={isHost ? tx("drivers.hostWatch") : tx("drivers.watch")} hint={isHost ? tx("drivers.hostWatchHint") : tx("drivers.watchHint")}>
             <Toggle checked={watching} onChange={onSetWatching} />
           </SettingRow>
@@ -1269,14 +1505,52 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
             {tx("raceDirector.console")}
           </Button>
         ) : null}
-        {isHost ? (
+        {/* The host pressed Start: everyone in the lobby sees the seconds left, and the host can call it off */}
+        {startingInS !== null && !raceRunning ? (
+          <Well className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5">
+            <span role="status" aria-live="polite" className="flex flex-col gap-0.5">
+              <span className="lc-row-label">
+                {tx(startsQualifying ? "drivers.qualifyingStarting" : "drivers.raceStarting", { seconds: startingInS })}
+              </span>
+              <span className="lc-hint">{isHost ? tx("drivers.startingHostHint") : tx("drivers.startingGuestHint")}</span>
+            </span>
+            {isHost && onAbortRace ? (
+              <Button size="sm" variant="secondary" onClick={() => onAbortRace()}>
+                {tx("drivers.cancelStart")}
+              </Button>
+            ) : null}
+          </Well>
+        ) : null}
+        {freeRoam ? (
+          <div className="flex flex-col gap-2 pt-1">
+            {/* (from the pause menu there is no button: Resume is the way back to the car) */}
+            {onDrive ? (
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={<Icon name="drive" />}
+                disabled={trackMismatch || roomTrack !== "ok" || vehicleBlocked}
+                disabledReason={vehicleBlocked ? tx("drivers.wrongCarStartBlocked", { class: requiredLabel }) : undefined}
+                onClick={() => {
+                  // Watching was for the room's races: here it would only leave the driver without a car
+                  if (watching) onSetWatching?.(false);
+                  onDrive();
+                }}
+              >
+                {tr("menu.title.drive")}
+              </Button>
+            ) : null}
+            <p className="lc-hint m-0 text-center">{tx("drivers.freeRoamHint")}</p>
+          </div>
+        ) : isHost ? (
           <div className="flex flex-col gap-2 pt-1">
             <Button
               variant="primary"
               size="lg"
               block
               icon={raceRunning ? undefined : <Icon name="drive" />}
-              disabled={raceRunning || Boolean(effectiveStartBlocked)}
+              disabled={raceRunning || startingInS !== null || Boolean(effectiveStartBlocked)}
               disabledReason={!raceRunning ? effectiveStartBlocked : undefined}
               onClick={() => onStartRace?.()}
             >
@@ -1288,13 +1562,13 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     ? tx("drivers.startQualifying", { minutes: settings.qualifyingMinutes })
                     : tx("drivers.startRace")}
             </Button>
-            {(raceRunning || qualifyingActive) && onAbortRace ? (
+            {(raceRunning || qualifyingActive) && startingInS === null && onAbortRace ? (
               <Button variant="danger" block onClick={() => setConfirmEnd(true)}>
                 {qualifyingActive ? tx("drivers.endQualifying") : tx("drivers.endRaceForEveryone")}
               </Button>
             ) : null}
             {!raceRunning && !qualifyingActive && effectiveStartBlocked ? (
-              <p className="m-0 text-center text-[12px] font-medium text-lc-caution">{effectiveStartBlocked}</p>
+              <p className="m-0 text-center text-lc-caption font-medium text-lc-caution">{effectiveStartBlocked}</p>
             ) : null}
           </div>
         ) : (
@@ -1367,15 +1641,30 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     );
   };
 
+  // "Signaling" is several things: an open room with nobody in it yet waits, a dropped one reconnects, the rest
+  // connects. The connection's own line tells them apart (in the same words, from the same runtime)
+  const statusRoom = p2pStatus?.roomCode ?? "";
+  const linking: "waiting" | "reconnecting" | "connecting" | null =
+    p2pState !== "signaling"
+      ? null
+      : statusRoom && p2pStatus?.statusText === libText("game.connection.roomOpen", { code: statusRoom })
+        ? "waiting"
+        : statusRoom && p2pStatus?.statusText === libText("game.connection.reconnectingRoom", { code: statusRoom })
+          ? "reconnecting"
+          : "connecting";
   const roomStatus =
     hostedCode || connected > 0 || p2pState !== "idle" ? (
       p2pState === "connected" ? (
         <Badge tone="good" dot>
           {tx("room.connected", { count: connected })}
         </Badge>
-      ) : p2pState === "signaling" ? (
+      ) : linking === "waiting" ? (
+        <Badge tone="info" dot>
+          {tx("room.waiting")}
+        </Badge>
+      ) : linking ? (
         <Badge tone="warn" dot>
-          {tx("room.connecting")}
+          {tx(linking === "reconnecting" ? "room.reconnecting" : "room.connecting")}
         </Badge>
       ) : p2pState === "error" ? (
         <Badge tone="bad" icon="error">
@@ -1395,8 +1684,62 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
       {/* The connection the player waits on, read out as it changes (the badge on the room card says it on screen;
           an error is also an alert under the field or the room) */}
       <span className="sr-only" aria-live="polite">
-        {p2pState === "connected" ? tx("room.connected", { count: connected }) : p2pState === "signaling" ? tx("room.connecting") : ""}
+        {p2pState === "connected"
+          ? tx("room.connected", { count: connected })
+          : linking === "waiting"
+            ? tx("room.waiting")
+            : linking === "reconnecting"
+              ? tx("room.reconnecting")
+              : linking
+                ? tx("room.connecting")
+                : ""}
       </span>
+      {/* The driver name, before the first room hosted or joined under a made-up one */}
+      <Modal
+        open={nameAsk !== null}
+        onClose={() => {
+          if (!nameSaving) setNameAsk(null);
+        }}
+        title={tx("namePrompt.title")}
+        size="md"
+      >
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void answerName(false);
+          }}
+          className="flex flex-col gap-4"
+        >
+          <p className="lc-hint m-0">{tx("namePrompt.body")}</p>
+          <TextField
+            id="lc-room-driver-name"
+            label={tx("namePrompt.label")}
+            hint={tx("namePrompt.hint")}
+            maxLength={16}
+            autoComplete="nickname"
+            spellCheck={false}
+            autoFocus
+            value={nameDraft}
+            disabled={nameSaving}
+            error={nameError ?? undefined}
+            onChange={(v) => {
+              setNameDraft(v);
+              setNameError(null);
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={nameSaving} onClick={() => void answerName(true)}>
+              {tx("namePrompt.keep")}
+            </Button>
+            <Button type="submit" variant="primary" loading={nameSaving}>
+              {nameSaving ? tx("namePrompt.saving") : tx("namePrompt.continue")}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+      {/* Why the player is out of a room or a race, until they have read it */}
+      <LeftDialog left={p2pStatus?.left} onClose={() => getMultiplayerManager().dismissLeft()} />
       {/* The last online race's replay, until the next race starts */}
       {lastRaceReplay ? (
         <Card title={tx("lastRace.title")} bodyClassName="gap-3">
@@ -1419,6 +1762,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
             <>
               <Well className="flex flex-col gap-1 px-4 py-3">
                 <span
+                  // ui-allow: text-arbitrary a code to read out and type, at display size
                   className="lc-mono text-[40px] leading-none font-bold tracking-[0.14em] break-all text-lc-chalk sm:text-[46px]"
                   aria-label={streamer ? tx("room.codeHiddenAria") : tx("room.codeAria", { code: hostedCode })}
                 >
@@ -1495,7 +1839,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                     onChange={(v) => setRoomPassword(v.slice(0, ROOM_PASSWORD_MAX))}
                     maxLength={ROOM_PASSWORD_MAX}
                     autoComplete="new-password"
-                    hint={tx("room.passwordHint")}
+                    hint={`${tx("room.passwordHint")} ${tx("room.passwordCaseHint")}`}
                   />
                 </div>
               </Disclosure>
@@ -1548,6 +1892,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                 maxLength={ROOM_PASSWORD_MAX}
                 autoComplete="current-password"
                 enterKeyHint="go"
+                hint={tx("room.passwordCaseHint")}
               />
             ) : null}
           </form>
@@ -1560,7 +1905,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           {p2pStatus?.statusText && p2pState !== "idle" && p2pState !== "connected" && !joinFailed ? (
             <p
               role={p2pState === "error" ? "alert" : undefined}
-              className={`m-0 flex items-start gap-2 text-[13px] leading-snug ${p2pState === "error" ? "font-medium text-lc-loss" : "text-lc-slate"}`}
+              className={`m-0 flex items-start gap-2 text-lc-ui-sm leading-snug ${p2pState === "error" ? "font-medium text-lc-loss" : "text-lc-slate"}`}
             >
               {p2pState === "error" ? <Icon name="error" size="xs" className="mt-0.5" /> : null}
               {maskCodes(p2pStatus.statusText)}
@@ -1580,8 +1925,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           <Well className="flex min-h-11 min-w-0 items-center gap-2.5 py-1 pe-1 ps-3.5" aria-label={tx("room.racingAs", { name: profile.name })}>
             {/* The driver's own colour: data */}
             <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ backgroundColor: profile.color }} />
-            <span className="lc-mono text-[12px] font-bold tracking-[0.08em] text-lc-slate">{profile.code}</span>
-            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{profile.name}</span>
+            <span className="lc-mono text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{profile.code}</span>
+            <span className="min-w-0 flex-1 truncate text-lc-ui font-semibold">{profile.name}</span>
             {onOpenProfile ? (
               <Button size="sm" variant="ghost" icon={<Icon name="edit" />} onClick={onOpenProfile}>
                 {tx("room.edit")}
@@ -1670,7 +2015,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                   error={sdpError || undefined}
                 />
                 {sdp.stage === "accepted" ? (
-                  <p className="m-0 flex items-center gap-2 text-[13px] font-medium text-lc-gain">
+                  <p className="m-0 flex items-center gap-2 text-lc-ui-sm font-medium text-lc-gain">
                     <Icon name="success" size="xs" />
                     {tx("connect.answerAccepted")}
                   </p>

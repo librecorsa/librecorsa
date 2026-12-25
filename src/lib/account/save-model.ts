@@ -42,6 +42,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Synced
   [SETTINGS_KEY]: "synced",
   "bugesera.vehicle": "synced",
+  // The car last driven in free roam (settings/car-choice.ts)
+  "librecorsa.freeRoamCar": "synced",
   "bugesera.track": "synced",
   // The 2026 Prototype's tyre setup has the key without a car (tyre-setup.ts)
   "bugesera.tyreSetup": "synced",
@@ -56,10 +58,15 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // Careers (career/career-state.ts): combined per career, the newer of the two copies of one winning
   "librecorsa.career": "synced",
   "librecorsa.f1ModPhysics": "synced",
+  // How much traffic free roam has, and what hits do to the car there (settings/traffic-level.ts, free-roam-damage.ts)
+  "librecorsa.freeRoamTraffic": "synced",
+  "librecorsa.freeRoamDamage": "synced",
   // Credentials and network: each device keeps its own key and registers it with the account
   "bugesera.driverKey": "device",
   "bugesera.turn": "device",
   "lc.roomHostToken": "device",
+  // The host's last room settings (net/room-config.ts): the defaults of the next room hosted from this browser
+  "bugesera.mp-room-config": "device",
   // A room guest's token, kept per tab in sessionStorage (multiplayer-sync.ts): never synced
   "lc.roomGuestToken": "device",
   // Hardware
@@ -82,6 +89,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "bugesera.rumble": "device",
   // First run and one-time prompts
   "bugesera.onboarded": "device",
+  // The driver name was asked for before an online room (settings/mp-name-prompt.ts): once on this device
+  "bugesera.mp-name-asked": "device",
   "librecorsa.install-hint": "device",
   "librecorsa.update-reload": "device",
   "librecorsa.dualsense-prompt": "device",
@@ -117,6 +126,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "lc.endurancePage": "device",
   "lc.hud.racing-line.page": "device",
   "lc.seatHintCars": "device",
+  // The music's shuffle (audio/bgm-controller.ts): each pool's run carries on across visits on this device
+  "librecorsa.musicShuffle": "device",
   "librecorsa.boardFilters": "device",
   // URL flags
   "librecorsa.simMode": "device",
@@ -124,6 +135,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.vf26Engine": "device",
   // What the AI learnt per corner: it drives back in on this device only
   "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>": "device",
+  // Free roam: the best speed per speed trap and time per sprint, per car (street-events/bests.ts)
+  "librecorsa.streetBests": "device",
   // Laps waiting to post
   "lc.boardMiss": "device",
   // Not game data
@@ -242,6 +255,10 @@ export const AUDIO_SPLIT = {
   spotterVolume: "device",
   spotterVoice: "account",
   spotterRadio: "account",
+  // The interface sound suits the speakers, like the volumes
+  uiSound: "device",
+  uiSoundSet: "device",
+  uiSoundVolume: "device",
 } as const satisfies Record<keyof AudioSettings, "account" | "device">;
 
 export const UI_SPLIT = {

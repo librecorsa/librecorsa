@@ -22,6 +22,7 @@ export const FUEL_LAP_GROUP: Record<VehicleModelId, FuelLapGroup> = {
   "lc-gt3": "modern",
   "bmw-m6-gt3": "modern",
   "mx5-gt4": "modern",
+  "mx5-cup": "modern",
   "aston-vantage-gte": "modern",
   "porsche-911-rsr": "modern",
   "ferrari-488-gte": "modern",
@@ -37,9 +38,14 @@ export const FUEL_LAP_GROUP: Record<VehicleModelId, FuelLapGroup> = {
   "nissan-r32-jtcc": "classic",
   "bmw-m1-procar": "classic",
   "porsche-934-rsr": "classic",
+  "mclaren-mp4-13": "classic",
+  "fr35-2014": "modern",
   "copa-montana": "modern",
+  euronascar: "modern",
+  "legends-car": "modern",
   liana: "road",
   "vw-scirocco-gtx": "road",
+  "lamborghini-diablo-se30-jota": "road",
   "chaparral-2d": "road",
   "chaparral-2d-67": "road",
   ka100: "road",
@@ -80,7 +86,8 @@ export function runFuelLapChecks(group: FuelLapGroup): void {
       `${v}: more fuel, slower lap`,
       // The LC26's autopilot drives the track's fixed speed profile, so a light car can't corner faster on it and
       // only gains on the exits: there it has to be no slower than the default, not strictly quicker
-      (v === "lc26" ? light <= base + 0.1 : light < base) && base < heavy && per10 > 0.05 && per10 < 1,
+      // A car whose default load is its full tank drives one load for both, so there the two laps are equal
+      (v === "lc26" ? light <= base + 0.1 : light < base) && (f.defaultKg === f.maxKg ? base === heavy : base < heavy) && per10 > 0.05 && per10 < 1,
       `${light.toFixed(3)} / ${base.toFixed(3)} / ${heavy.toFixed(3)} s at ${f.minKg} / ${f.defaultKg} / ${f.maxKg} kg, ${per10.toFixed(3)} s per 10 kg`
     );
   }

@@ -7,10 +7,12 @@ import { DonateButton, MonthlyButton } from "@/components/support/support-parts"
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { cx } from "@/components/ui/styles";
+import { withBasePath } from "@/lib/base-path";
 import { loadDriverKey } from "@/lib/net/driver-key";
 import { cardAsked, type CardModder } from "@/lib/support-card";
-import { fetchSupporterCode, type SupporterCode } from "@/lib/support-goal";
-import { markThanked, OWN_MAKER, readPromptState, writePromptState } from "@/lib/support-prompt";
+import { fetchSupporterStatus, type SupporterStatus } from "@/lib/support-goal";
+import { countSupportPress } from "@/lib/support-press";
+import { markThanked, readPromptState, writePromptState } from "@/lib/support-prompt";
 import { useStoreBuild } from "@/lib/use-store-build";
 
 /** A support card to show (support-card.ts decides when): who to name, and how it goes away */
@@ -37,14 +39,15 @@ const storage = cardStorage;
 
 /**
  * Whether this browser's names wear the Supporter badge, from the driver key it already has (never one made just to
- * ask): with no key, no online side or no answer, null, and the card may show
+ * ask, and read-only so checking doesn't mint a supporter code row): with no key, no online side or no answer, null,
+ * and the card may show
  */
-export const askSupporter = (): Promise<SupporterCode | null> => {
+export const askSupporter = (): Promise<SupporterStatus | null> => {
   const key = loadDriverKey();
-  return key ? fetchSupporterCode(key) : Promise.resolve(null);
+  return key ? fetchSupporterStatus(key) : Promise.resolve(null);
 };
 
-/** A donate press: the note after a drive never names that maker again (support-prompt.ts) */
+/** A modder donate press: the note after a drive never names that modder again (support-prompt.ts) */
 const thank = (maker: string) => {
   const store = storage();
   writePromptState(store, markThanked(readPromptState(store), maker));
@@ -114,19 +117,31 @@ export function SupportCard({ offer, className }: { offer: SupportCardOffer; cla
     >
       <span aria-hidden className="w-1.5 shrink-0 bg-lc-volt" />
       <div className="flex min-w-0 flex-1 flex-col gap-2 px-3.5 pt-2.5 pb-3 short:gap-1.5 short:pt-2 short:pb-2">
-        <h3 id={titleId} className="lc-title m-0 pe-3 text-[15px] leading-tight text-balance text-lc-chalk short:text-[13px]">
+        <h3 id={titleId} className="lc-title m-0 pe-3 text-[15px] leading-tight text-balance text-lc-chalk short:text-lc-ui-sm">
           {t("title")}
         </h3>
-        <p className="lc-body m-0 text-[13px] leading-snug short:text-[12px]">{t("body")}</p>
+        <p className="lc-body m-0 text-lc-ui-sm leading-snug short:text-lc-caption">{t("body")}</p>
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <MonthlyButton size="sm" variant="secondary" placement="support-card" onClick={() => thank(OWN_MAKER)}>
+          <MonthlyButton size="sm" variant="secondary" placement="support-card">
             {t("monthly")}
           </MonthlyButton>
-          <DonateButton size="sm" variant="secondary" placement="support-card" onClick={() => thank(OWN_MAKER)}>
+          <DonateButton size="sm" variant="secondary" placement="support-card">
             {t("donate")}
           </DonateButton>
+          <a
+            href={withBasePath("/support#badge")}
+            target="_blank"
+            rel="noopener"
+            onClick={() => countSupportPress("support-card", "page")}
+            onPointerEnter={focusOnHover}
+            className="inline-flex items-center gap-1 rounded-lc-nub px-1.5 py-1 text-[13px] font-semibold text-lc-fog underline decoration-lc-keyline underline-offset-2 outline-none hover:text-lc-chalk hover:decoration-lc-chalk focus:bg-lc-volt focus:text-lc-void focus:no-underline focus:shadow-lc-focus"
+          >
+            <span>{ts("codePanel.title")}</span>
+            <Icon name="externalLink" size="xs" className="opacity-70" />
+          </a>
           {offer.modders.length ? null : notNow}
         </div>
+        <p className="lc-hint m-0 text-lc-caption">{t("renewalNote")}</p>
         {offer.modders.length ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-lc-line pt-2">
             {/* Pulled out by the links' own padding, so their icons line up with the text above; on the list, not on a
@@ -141,7 +156,7 @@ export function SupportCard({ offer, className }: { offer: SupportCardOffer; cla
                     rel="noopener noreferrer"
                     onClick={() => thank(m.maker)}
                     onPointerEnter={focusOnHover}
-                    className="inline-flex max-w-full items-center gap-1.5 px-1 py-1.5 text-[13px] leading-tight font-semibold text-lc-chalk underline decoration-lc-keyline underline-offset-2 outline-none hover:decoration-lc-chalk focus:bg-lc-volt focus:text-lc-void focus:no-underline focus:shadow-lc-focus"
+                    className="inline-flex max-w-full items-center gap-1.5 px-1 py-1.5 text-lc-ui-sm leading-tight font-semibold text-lc-chalk underline decoration-lc-keyline underline-offset-2 outline-none hover:decoration-lc-chalk focus:bg-lc-volt focus:text-lc-void focus:no-underline focus:shadow-lc-focus"
                   >
                     <Icon name="support" size="xs" />
                     <span>{ts("supportOnSite", { maker: m.maker, site: m.support.via })}</span>

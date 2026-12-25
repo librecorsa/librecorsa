@@ -21,6 +21,7 @@ import {
   type DownloadArtifact,
   type PlatformDownload,
 } from "@/lib/downloads";
+import { countSupportPress } from "@/lib/support-press";
 import { useStoreBuild } from "@/lib/use-store-build";
 import { APPLE_APP } from "@/lib/store-mode";
 import { day } from "./home-data";
@@ -43,6 +44,7 @@ function orderedArtifacts(platform: PlatformDownload, detected: DetectedPlatform
  */
 export const HomeDownloads: React.FC<{ variant: "hub" | "page" }> = ({ variant }) => {
   const tx = useTranslations("home.downloads");
+  const th = useTranslations("home.hub.about.links");
   const tc = useTranslations("common");
   const [detected, setDetected] = useState<DetectedPlatform>(null);
   const storeBuild = useStoreBuild();
@@ -211,6 +213,16 @@ export const HomeDownloads: React.FC<{ variant: "hub" | "page" }> = ({ variant }
             <span className="sr-only"> {tc("newTab")}</span>
           </a>
         ))}
+        {storeBuild ? null : (
+          <Link
+            href="/support"
+            onPointerEnter={focusOnHover}
+            onClick={() => countSupportPress("downloads", "page")}
+            className={`inline-flex items-center gap-1.5 pointer-coarse:min-h-11 ${TEXT_LINK}`}
+          >
+            {th("support")}
+          </Link>
+        )}
       </div>
     </div>
   );

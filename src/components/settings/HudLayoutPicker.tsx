@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { focusOnHover } from "@/components/menu/useFocusNav";
 import { Icon } from "@/components/ui/icons/Icon";
 import { CHOSEN_TILE, cx, IDLE_TILE, MOTION } from "@/components/ui/styles";
-import { BUILT_IN_HUD_LAYOUTS, THIRD_PARTY_HUD_LAYOUTS, type HudLayoutInfo, type HudPreset } from "@/lib/settings/hud-layouts";
+import { BUILT_IN_HUD_LAYOUTS, THIRD_PARTY_HUD_LAYOUTS, TOOL_HUD_LAYOUTS, type HudLayoutInfo, type HudPreset } from "@/lib/settings/hud-layouts";
 import { HudPreview } from "./hud-preview";
 
 /** The third-party layouts as plain entries (the list may be empty in a build without them) */
@@ -84,7 +84,7 @@ function LayoutTile({
           <HudPreview preset={layout.id} />
         </span>
         <span className="flex min-w-0 items-start justify-between gap-2 px-1">
-          <span className={cx("min-w-0 truncate text-[15px] leading-tight font-semibold", checked ? "text-lc-chalk" : "text-lc-fog")}>
+          <span className={cx("lc-row-label min-w-0 truncate", checked ? "text-lc-chalk" : "text-lc-fog")}>
             {layout.label}
           </span>
           {checked ? <Icon name="success" className="mt-px shrink-0 text-lc-chalk" /> : null}
@@ -93,7 +93,7 @@ function LayoutTile({
       {credit ? (
         // Above the tile's hit area; only the links take clicks, the gap between them selects the tile. On a narrow tile
         // the site goes under the author rather than cutting the author's name short
-        <span className="pointer-events-none relative z-10 -mt-1 me-auto ms-1 inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-tight text-lc-slate">
+        <span className="pointer-events-none relative z-10 -mt-1 me-auto ms-1 inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-lc-caption leading-tight text-lc-slate">
           <a
             href={credit.repoUrl}
             target="_blank"
@@ -154,7 +154,7 @@ export function HudLayoutPicker({ value, onChange, navDefault, className }: HudL
   return (
     <div role="radiogroup" aria-label={tx("label")} className={cx("@container flex flex-col gap-4", className)}>
       <div className={GRID}>
-        {BUILT_IN_HUD_LAYOUTS.map((l) => (
+        {[...BUILT_IN_HUD_LAYOUTS, ...TOOL_HUD_LAYOUTS].map((l) => (
           <LayoutTile key={l.id} layout={l} checked={value === l.id} onSelect={onChange} navDefault={navDefault && value === l.id} />
         ))}
       </div>

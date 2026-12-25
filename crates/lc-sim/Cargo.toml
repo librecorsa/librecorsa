@@ -1,0 +1,32 @@
+[package]
+name = "lc-sim"
+description = "LibreCorsa Physics V4 simulation kernel and shared binary ABI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+lc-math = { path = "../lc-math" }
+lc-track = { path = "../lc-track" }
+sha2.workspace = true
+serde.workspace = true
+# float_roundtrip: every number of a config reads back as the TS's double
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+lc-oracle = { path = "../lc-oracle" }
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "v4_kernels"
+harness = false
+
+[[bench]]
+name = "vehicle_step"
+harness = false

@@ -30,6 +30,7 @@ import {
   positionWorld,
   pow,
   reference,
+  renderGroup,
   roughness,
   smoothstep,
   sqrt,
@@ -104,6 +105,8 @@ export interface AsphaltNodeArgs {
       rainRoughness: number;
       stretch: number;
       share: number;
+      /** The most it adds (asphalt-sheen.ts BEAM_SHEEN_MAX) */
+      max: number;
       coneCos: number;
       coneInnerCos: number;
       cover: readonly [number, number, number, number, number];
@@ -167,6 +170,219 @@ function probeSampler(p: AsphaltNodeArgs["probe"]): { cube: THREE.Node; maxLod: 
   return { cube, maxLod };
 }
 
+
+// ---- The V4 sim's track flux on the road (`?sim=` pages only)
+
+/**
+ * Where on the lap a world XZ is, for the V4 sim's track flux (track-flux.ts `sampleTrackFlux`): R the lap 0..1, G
+ * across the road 0..1 (the racing line at 0.5, the road's edges a half width either side), B 1 on the road and 0 off
+ * it. Fetched texel by texel (nearest): a lap's end and start sit side by side at the line, and no filter may blend them
+ */
+export interface TrackFluxCoords {
+  texture: THREE.DataTexture;
+  worldMin: THREE.Vector2;
+  worldSize: THREE.Vector2;
+}
+
+/** What the coordinates are baked from: the circuit's samples (BuiltTrackData's) */
+export interface TrackFluxLine {
+  samples: readonly {
+    s: number;
+    position: { x: number; z: number };
+    binormal: { x: number; z: number };
+    width: number;
+    racingLinePos?: { x: number; z: number };
+  }[];
+  totalLengthM: number;
+}
+
+/**
+ * Metres a texel of the coordinates covers, coarser on a circuit too big for `TRACK_FLUX_COORDS_MAX` a side. Half
+ * floats: the lap to 1/2048 (2.5 m on a 5 km lap; a flux sector is a 64th of it), 8 MB at most
+ */
+const COORDS_TEXEL_M = 2;
+const TRACK_FLUX_COORDS_MAX = 1024;
+/** Past the road's edge still read as road (m): the kerbs and the gutter */
+const COORDS_EDGE_M = 1.5;
+
+/**
+ * The coordinates over the circuit's box, from its samples (a closed lap: the last runs into the first when they
+ * meet). Each texel takes the nearest centre-line segment within the road's half width (and `COORDS_EDGE_M`)
+ */
+export function bakeTrackFluxCoords(line: TrackFluxLine): TrackFluxCoords {
+  const pts = line.samples;
+  const total = line.totalLengthM > 0 ? line.totalLengthM : 1;
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  let reach = 0;
+  for (const p of pts) {
+    const half = Math.max(1, (p.width || 0) * 0.5) + COORDS_EDGE_M;
+    reach = Math.max(reach, half);
+    minX = Math.min(minX, p.position.x);
+    minZ = Math.min(minZ, p.position.z);
+    maxX = Math.max(maxX, p.position.x);
+    maxZ = Math.max(maxZ, p.position.z);
+  }
+  if (pts.length < 2 || !Number.isFinite(minX + minZ + maxX + maxZ)) {
+    minX = minZ = -1;
+    maxX = maxZ = 1;
+  }
+  // (and a texel more: the edge texels are off the road, so clamping past the box reads none)
+  minX -= reach + COORDS_TEXEL_M;
+  minZ -= reach + COORDS_TEXEL_M;
+  maxX += reach + COORDS_TEXEL_M;
+  maxZ += reach + COORDS_TEXEL_M;
+  const w = Math.max(2, Math.min(TRACK_FLUX_COORDS_MAX, Math.ceil((maxX - minX) / COORDS_TEXEL_M)));
+  const h = Math.max(2, Math.min(TRACK_FLUX_COORDS_MAX, Math.ceil((maxZ - minZ) / COORDS_TEXEL_M)));
+  const cellX = (maxX - minX) / w;
+  const cellZ = (maxZ - minZ) / h;
+  const data = new Uint16Array(w * h * 4);
+  const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
+  const ONE = half(1);
+  const best = new Float32Array(w * h).fill(Infinity);
+  const n = pts.length;
+  const a0 = pts[0]?.position;
+  const aN = pts[n - 1]?.position;
+  const closed = n > 2 && Math.hypot(a0.x - aN.x, a0.z - aN.z) < 3 * Math.max(cellX, cellZ, 5);
+  const segs = n < 2 ? 0 : closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const ax = a.position.x;
+    const az = a.position.z;
+    const dx = b.position.x - ax;
+    const dz = b.position.z - az;
+    const len2 = dx * dx + dz * dz;
+    const sB = i + 1 === n ? a.s + Math.sqrt(len2) : b.s;
+    const halfW = Math.max(1, (a.width || 0) * 0.5);
+    const r = halfW + COORDS_EDGE_M;
+    // The racing line's offset across the road here (m, along the binormal)
+    const lineLat = a.racingLinePos ? (a.racingLinePos.x - ax) * a.binormal.x + (a.racingLinePos.z - az) * a.binormal.z : 0;
+    const x0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - r - minX) / cellX));
+    const x1 = Math.min(w - 1, Math.floor((Math.max(ax, ax + dx) + r - minX) / cellX));
+    const z0 = Math.max(0, Math.floor((Math.min(az, az + dz) - r - minZ) / cellZ));
+    const z1 = Math.min(h - 1, Math.floor((Math.max(az, az + dz) + r - minZ) / cellZ));
+    for (let zi = z0; zi <= z1; zi++) {
+      const pz = minZ + (zi + 0.5) * cellZ;
+      for (let xi = x0; xi <= x1; xi++) {
+        const px = minX + (xi + 0.5) * cellX;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
+        const qx = px - (ax + dx * t);
+        const qz = pz - (az + dz * t);
+        const d = Math.hypot(qx, qz);
+        const k = zi * w + xi;
+        if (d > r || d >= best[k]) continue;
+        best[k] = d;
+        const lat = qx * a.binormal.x + qz * a.binormal.z;
+        const sm = a.s + (sB - a.s) * t;
+        data[k * 4] = half((((sm / total) % 1) + 1) % 1);
+        data[k * 4 + 1] = half(Math.max(0, Math.min(1, 0.5 + (0.5 * (lat - lineLat)) / halfW)));
+        data[k * 4 + 2] = ONE;
+      }
+    }
+  }
+  const texture = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = THREE.NearestFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return { texture, worldMin: new THREE.Vector2(minX, minZ), worldSize: new THREE.Vector2(maxX - minX, maxZ - minZ) };
+}
+
+/** A blank texel each: what the nodes bind until a flux is bound */
+const blankTex = (type: THREE.TextureDataType): THREE.DataTexture => {
+  const t = type === THREE.HalfFloatType ? new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, type) : new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, type);
+  t.needsUpdate = true;
+  return t;
+};
+let blankFlux: THREE.DataTexture | null = null;
+let blankCoords: THREE.DataTexture | null = null;
+
+/**
+ * The road's binding to the V4 flux. `enabled` is read as each asphalt material builds: off (every page without
+ * `?sim=`), the road's shader has no flux in it at all. On, it reads the flux where `uWeight` is above 0, which is
+ * only while a flux is bound and the sim has sectors in it; at 0 the road shades exactly as without
+ */
+const v4Flux = {
+  enabled: false,
+  bound: false,
+  uWeight: { value: 0 },
+  uFlux: { value: null as THREE.Texture | null },
+  uCoords: { value: null as THREE.Texture | null },
+  uCoordMin: { value: new THREE.Vector2() },
+  uCoordSize: { value: new THREE.Vector2(1, 1) },
+};
+
+/**
+ * The asphalt built from now on reads the V4 flux (weighted 0 until a live one is bound): call before the circuit
+ * builds. `false` when the `?sim=` session ends, so a page after it builds the road without
+ */
+export function enableAsphaltTrackFlux(on = true): void {
+  v4Flux.enabled = on;
+  if (!on) bindAsphaltTrackFlux(null);
+}
+
+/**
+ * The flux the road reads (null: none). Only the WebGPU backend's expanded flux is read (track-flux.ts's storage
+ * texture across lap × road); on the WebGL backend its 64 × 4 image is left unread and the road shades as without
+ */
+export function bindAsphaltTrackFlux(binding: { flux: { texture: THREE.Texture; webgpu: boolean }; coords: TrackFluxCoords } | null): boolean {
+  const ok = binding !== null && binding.flux.webgpu;
+  v4Flux.bound = ok;
+  v4Flux.uFlux.value = ok ? binding.flux.texture : null;
+  v4Flux.uCoords.value = ok ? binding.coords.texture : null;
+  if (ok) {
+    v4Flux.uCoordMin.value.copy(binding.coords.worldMin);
+    v4Flux.uCoordSize.value.copy(binding.coords.worldSize);
+  }
+  if (!ok) v4Flux.uWeight.value = 0;
+  return ok;
+}
+
+/** The sim's sector count at its last flux publish (HUD `sector_count`): the road reads the flux only above 0 */
+export function setAsphaltTrackFluxLive(sectorCount: number): void {
+  v4Flux.uWeight.value = v4Flux.bound && sectorCount > 0 ? 1 : 0;
+}
+
+/** For tests and the console */
+export function asphaltTrackFluxState(): { enabled: boolean; bound: boolean; weight: number } {
+  return { enabled: v4Flux.enabled, bound: v4Flux.bound, weight: v4Flux.uWeight.value };
+}
+
+/**
+ * The flux at a world XZ as the road reads it: vec4(rubber, wetness, marbles, standing water 0..1), times the weight
+ * and the coordinates' road mask (0 off the road, and everywhere while nothing live is bound). Explicit level 0: it is
+ * read in a branch
+ */
+export function asphaltTrackFluxAt(xz: V2): THREE.Node<"vec4"> {
+  blankFlux ??= blankTex(THREE.HalfFloatType);
+  blankCoords ??= blankTex(THREE.HalfFloatType);
+  const bf = blankFlux;
+  const bc = blankCoords;
+  const w = reference("value", "float", v4Flux.uWeight) as unknown as F;
+  const cMin = reference("value", "vec2", v4Flux.uCoordMin) as unknown as V2;
+  const cSize = reference("value", "vec2", v4Flux.uCoordSize) as unknown as V2;
+  const out = vec4(0.0).toVar();
+  If(w.greaterThan(0.0), () => {
+    const c = texture(bc, xz.sub(cMin).div(cSize))
+      .onRenderUpdate(() => v4Flux.uCoords.value ?? bc)
+      .level(float(0))
+      .toVar();
+    const k = w.mul(c.z).toVar();
+    If(k.greaterThan(0.0), () => {
+      const fl = texture(bf, vec2(c.x, c.y))
+        .onRenderUpdate(() => v4Flux.uFlux.value ?? bf)
+        .level(float(0));
+      out.assign(fl.mul(k));
+    });
+  });
+  return out;
+}
+
 registerNodePatch("asphalt-sheen", (material, ...args) => {
   const a = args[0] as AsphaltNodeArgs;
   const { look } = a;
@@ -211,6 +427,14 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
           marble.assign(mix(dots, amount.mul(0.7), smoothstep(0.02, 0.07, sFoot)));
         });
       });
+      // The V4 sim's surface (`?sim=` pages only: not built otherwise), weighted 0 until its flux is live: its laid
+      // rubber on the line, its marbles off it, its wetness and standing water
+      const v4 = v4Flux.enabled ? asphaltTrackFluxAt(P.xz) : null;
+      const v4Marble = float(0.0).toVar();
+      if (v4) {
+        rubber.assign(max(rubber, v4.x));
+        v4Marble.assign(max(v4.z.sub(marble), 0.0));
+      }
       // Roughness from the material's own (at least the dry floor), smoother on the rubbered line
       const baseRough = materialReference("roughness", "float") as unknown as F;
       let rough0 = mix(max(baseRough, look.dryRoughness), look.rubberRoughness, rubber) as unknown as F;
@@ -256,9 +480,14 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
         col.assign(mix(col, vec3(...look.dirtColor), dirt.mul(0.85)));
         rough.assign(mix(rough, 0.95, max(dirt, marble.mul(0.6))));
       });
+      if (v4) {
+        col.mulAssign(mix(1.0, look.marbleAlbedo, v4Marble));
+        rough.assign(mix(rough, 0.95, v4Marble.mul(0.6)));
+      }
       // Rain, in three stages of water: in the pores (darker, still rough), a film over the stones (smoother), and
       // standing water where the level tops the road's hollows (a near mirror). The line has its own water.
       const wetRaw = mix(f(a.wet.uWetness), f(a.wet.uLineWetness), lineW).toVar();
+      if (v4) wetRaw.assign(max(wetRaw, v4.y));
       const wet = float(0.0).toVar();
       const film = float(0.0).toVar();
       const puddle = float(0.0).toVar();
@@ -269,6 +498,7 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
         // A damp road dries unevenly; a soaked one is evenly wet
         wet.assign(clamp(wetRaw.mul(broad.mul(0.22).add(fine.mul(0.08)).mul(float(1.0).sub(wetRaw)).add(1.0)), 0.0, 1.0));
         const level = mix(f(a.water.uWaterLevel), f(a.water.uLineWaterLevel), lineW).toVar();
+        if (v4) level.assign(max(level, v4.w));
         film.assign(smoothstep(0.0, 0.55, level));
         const relief = mask.g.add(broad.mul(0.16)).add(fine.mul(0.07));
         // asphalt-sheen.ts puddleShore: the first water in the deepest hollows, spreading out from them
@@ -313,8 +543,9 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
       const wakeW = puddle.add(film.mul(wet).mul(0.6)).clamp(0.0, 1.0).mul(float(1.0).sub(smoothstep(0.03, 0.08, foot))).toVar();
       If(f(a.wakes.uWakeOn).greaterThan(0.5).and(wakeW.greaterThan(0.01)), () => {
         // The arrays themselves (their vectors are set in place), as the other per-frame arrays on WebGPU are read
-        const wakeArr = uniformArray(a.wakes.uWakes.value, "vec4") as unknown as { element(i: unknown): THREE.Node<"vec4"> };
-        const dirArr = uniformArray(a.wakes.uWakeDirs.value, "vec4") as unknown as { element(i: unknown): THREE.Node<"vec4"> };
+        // (in the render's own uniforms: as each draw's they would go up once, the gate of static-draws.ts skips the rest)
+        const wakeArr = uniformArray(a.wakes.uWakes.value, "vec4").setGroup(renderGroup) as unknown as { element(i: unknown): THREE.Node<"vec4"> };
+        const dirArr = uniformArray(a.wakes.uWakeDirs.value, "vec4").setGroup(renderGroup) as unknown as { element(i: unknown): THREE.Node<"vec4"> };
         const now = f(a.wakes.uWakeTime);
         const slope = vec2(0.0).toVar();
         const churn = float(0.0).toVar();
@@ -524,7 +755,8 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
               });
             });
           });
-          (reflected.directSpecular as V3).addAssign(vec3(...sheenK.color).mul(sheen.mul(cover).mul(s.mirror).mul(sheenK.share)));
+          const shine = sheen.mul(cover).mul(s.mirror).mul(sheenK.share).toVar();
+          (reflected.directSpecular as V3).addAssign(vec3(...sheenK.color).mul(shine.div(shine.div(sheenK.max).add(1.0))));
         });
       });
       return lm;

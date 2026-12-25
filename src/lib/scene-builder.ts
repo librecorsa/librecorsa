@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { bumpStaticShadows } from "@/lib/render/static-shadow-epoch";
 import type { BuiltTrackData } from "@/lib/track-data";
 import { withBasePath } from "@/lib/base-path";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import type { BrakingGuide } from "@/lib/sim/speed-profile";
 import {
   applyAsphaltSheen,
@@ -9,15 +10,16 @@ import {
   type RacingLineMask,
 } from "@/lib/render/asphalt-sheen";
 import type { RunoffStyle, TrackSamplePoint } from "@/types/f1";
-import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { createGltfLoader, loadBytesQuietly } from "@/lib/render/gltf-loader";
 import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
 import { modelBuildUrl } from "@/lib/model-builds";
 import { assetProgress } from "@/lib/loading/asset-progress";
 import { applySceneryDetail, prepareTreeGeometry, sceneryKind, setSceneryTime } from "@/lib/render/scenery-detail";
 import { applySurfaceDetail, surfaceKindForName } from "@/lib/render/surface-detail";
+import { tintGround } from "@/lib/render/ground-tints";
 import { registerCutout } from "@/lib/render/alpha-coverage";
-import { attachSceneryInstances, loadSceneryInstances, resetSceneryInstances } from "@/lib/render/scenery-instances";
+import { attachCircuitTiles, attachSceneryInstances, loadSceneryInstances, resetSceneryInstances } from "@/lib/render/scenery-instances";
 import { SPARSE_CUTOUT, cleanScanMaterial } from "@/lib/render/scan-materials";
 import { applyWireAa } from "@/lib/render/wire-aa";
 import { applyTracksideWetness } from "@/lib/render/trackside-wet";
@@ -25,16 +27,22 @@ import { isCircuitWater, registerCircuitWater, resetCircuitWater } from "@/lib/r
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { fitVisualRoad, inheritedTag } from "@/lib/render/fit-visual-road";
 import { fillRoadSeams, type SeamFillOptions } from "@/lib/render/seam-fill";
+import { noteLoadStep } from "@/lib/render/load-profiler";
 import type { GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { createRacingLineVisual, type RacingLineVisual } from "@/lib/render/racing-line-visual";
 import { createTrackEdgeVisual, type TrackEdgeVisual } from "@/lib/render/track-edge-visual";
-import { cutSceneryBoxes, isCutMaterialMesh, type SceneryCutBox } from "@/lib/scenery-cuts";
+import { cutSceneryBoxes, dropPaintCopies, isCutMaterialMesh, type SceneryCutBox } from "@/lib/scenery-cuts";
 import { freezeStaticTransforms, singlePassTransparency } from "@/lib/render/static-scene";
 import { attachDriftingObjects, type DriftingObjects } from "@/lib/render/drifting-objects";
 import { loadVenueLayout } from "@/lib/render/venue-model";
 import { tieredAnisotropy } from "@/lib/render/texture-anisotropy";
+import { disposeTree } from "@/lib/render/dispose-tree";
 import { venueModelFiles, type VenueModelFiles, type VenuePair } from "@/lib/venue-models";
+import { mobileClassGpu } from "@/lib/vr/headset";
+import { isXboxBrowser } from "@/lib/browser-support";
 
+/** The depth offset of a scan's ground paint (glTF extras `depthOffset`), for paint the scan gives none */
+const PAINT_DEPTH_OFFSET = -2;
 /** Nodes of fences, nets and wire whose materials have generic names (a model's "Track_Fences_Safety_Mesh") */
 const THIN_NODE = /fence|wire|chain|cage|catch|(^|[^a-z])net([^a-z]|$)/i;
 
@@ -65,10 +73,20 @@ export interface BuiltCircuitScene {
   /** Starts downloading the circuit GLB when `buildCircuitScene` was called with `deferModel: true` (idempotent) */
   startModelLoad: () => void;
   /**
+   * Deferred, the circuit's bytes may come in ahead of the rest of its load, at low priority (earlyModelBytes):
+   * `startModelBytes` starts them, and `startModelLoad` then only lets them be parsed, so the caller may hold it until
+   * the main thread is free of the menus' own warm-up
+   */
+  modelBytesEarly: boolean;
+  /** With `modelBytesEarly`, starts the circuit's download alone, at low priority (idempotent; else nothing) */
+  startModelBytes: () => void;
+  /**
    * The authored track root once the GLB is in the scene (Track_Collider_* nodes included, hidden), e.g. for
    * `TrackColliderQuery.fromTrackRoot`. Never settles when the GLB cannot load (headless or fallback track).
    */
   trackRoot: Promise<THREE.Object3D>;
+  /** Detaches `sceneGroup` and disposes its GPU resources; late-arriving track GLBs are disposed without attaching */
+  dispose: () => void;
 }
 
 // RISE Motordrome: one glTF exported from the Blender build (public/tracks/rwanda_official/rwanda_official.glb), with
@@ -304,12 +322,23 @@ function loadTrackGlb(
   /** Mesh/node names excluded from casting shadows (track data `noShadowMeshes`) */
   noShadowMeshes: readonly string[] = [],
   /** Material names excluded from casting shadows (track data `noShadowMaterials`) */
-  noShadowMaterials: readonly string[] = []
+  noShadowMaterials: readonly string[] = [],
+  /** Ground paint the scan stacks on itself, by material (track-data.ts TRACK_DOUBLED_PAINT) */
+  doubledPaint: readonly string[] = [],
+  /** Returns true once the owning `BuiltCircuitScene` has been disposed */
+  isDisposed: () => boolean = () => false,
+  /**
+   * Early bytes (deferModel with earlyModelBytes): the files come in from this call on at low priority, and everything
+   * else (the track's task, parsing, a venue's pair, the scenery) waits for this to settle, as the deferred load waited
+   * to start
+   */
+  parseGate?: Promise<void>
 ): void {
   const cutMaterialNames = new Set(cutMaterials);
   const roadMaterialNames = new Set(roadMaterials);
   const noShadowMeshNames = new Set(noShadowMeshes);
   const noShadowMaterialNames = new Set(noShadowMaterials);
+  const doubledPaintNames = new Set(doubledPaint);
   if (!url || typeof window === "undefined" || typeof fetch === "undefined") {
     // A circuit with no 3D model uses the procedural stand-in permanently: mark its track task ready at once
     if (!url && typeof window !== "undefined") assetProgress.done("track");
@@ -318,25 +347,68 @@ function loadTrackGlb(
   // A newer circuit load (the simulator remounted on another track) supersedes this one: its late result must not
   // mark the new track's progress done or register its scenery instances
   const gen = ++trackLoadGen;
-  const current = () => gen === trackLoadGen;
+  const current = () => gen === trackLoadGen && !isDisposed();
   resetSceneryInstances();
-  const sceneryLoad = Promise.all(sceneryUrls.map(loadSceneryInstances));
+  type ProgressNote = { loaded: number; total: number; lengthComputable?: boolean };
+  /**
+   * What has come of each file: the circuit's own model, then its scenery. One count for the track's task, or a city,
+   * whose scenery is most of its bytes, stood still on the loading screen and was given up on as stalled
+   */
+  const fileBytes: ProgressNote[] = [];
+  const bytesOf = (file: number) => (event: ProgressNote) => {
+    // A superseded download keeps running: its bytes must not move the newer load's progress bar
+    if (!current()) return;
+    fileBytes[file] = { loaded: event.loaded, total: event.total, lengthComputable: event.lengthComputable };
+    const all: Required<ProgressNote> = { loaded: 0, total: 0, lengthComputable: true };
+    fileBytes.forEach((f) => {
+      all.loaded += f.loaded;
+      all.total += f.total;
+      all.lengthComputable &&= f.lengthComputable !== false;
+    });
+    if (taskBegun) assetProgress.progress("track", all);
+    else earlyNote = all;
+  };
+  const loadScenery = () => Promise.all(sceneryUrls.map((file, i) => loadSceneryInstances(file, bytesOf(i + 1))));
+  // The gate also opens when the circuit is disposed before it would have (so the KTX2 loader is let go): each wait on
+  // it starts nothing for a load that is no longer current
+  const sceneryLoad = parseGate ? parseGate.then(() => (current() ? loadScenery() : [])) : loadScenery();
 
   // `?colliders=1`: draw the physics surfaces (by type) and barriers over the scan, to check them against it
   const showColliders = new URLSearchParams(window.location.search).get("colliders") === "1";
   /** Each source material's decal clones, by polygon offset and decal flag: meshes that share a material share them */
   const decalClones = new WeakMap<THREE.Material, Map<string, THREE.Material>>();
-  assetProgress.begin("track");
-  // A superseded download keeps running: its bytes must not move the newer load's progress bar
-  const onProgress = (event: { loaded: number; total: number; lengthComputable?: boolean }) => {
-    if (current()) assetProgress.progress("track", event);
-  };
+  // Early bytes: the track's task begins once the gate opens (so the watchdog's stall clock starts with it), and shows
+  // at once what came in before
+  let taskBegun = !parseGate;
+  let earlyNote: ProgressNote | null = null;
+  if (parseGate) {
+    void parseGate.then(() => {
+      if (!current()) return;
+      taskBegun = true;
+      assetProgress.begin("track");
+      if (earlyNote) assetProgress.progress("track", earlyNote);
+    });
+  } else assetProgress.begin("track");
+  const onProgress = bytesOf(0);
   // Circuit scans are meshopt-compressed (scripts/tracks/compress-track-glb.mjs)
   const ownUrl = url;
-  const loadGlb = (file: string) =>
-    createGltfLoader()
-      .loadAsync(withBasePath(file), onProgress)
+  const loadGlb = (file: string) => {
+    if (!parseGate) {
+      return createGltfLoader()
+        .loadAsync(withBasePath(file), onProgress)
+        .then((gltf) => gltf.scene);
+    }
+    // Early: the file now at low priority; parsed (main-thread work) once the gate opens. The loader is made then too,
+    // so it takes the KTX2 loader as a load made at that point would
+    const full = withBasePath(file);
+    const bytes = loadBytesQuietly(full, onProgress);
+    return Promise.all([bytes, parseGate])
+      .then(([data]) => {
+        if (!current()) throw new SupersededLoad();
+        return createGltfLoader().parseAsync(data, THREE.LoaderUtils.extractUrlBase(full));
+      })
       .then((gltf) => gltf.scene);
+  };
   // A model rebuilt since the track data went up (model-builds.ts); the track data's own if it can't load
   const rebuiltUrl = modelBuildUrl(url);
   const loadOwnGlb = () =>
@@ -356,7 +428,14 @@ function loadTrackGlb(
   const transcoded = <T>(load: Promise<T>) => (ktx2 ? Promise.all([load, ktx2Ready()]).then(([result]) => result) : load);
   // A layout of a venue with a shared model loads that pair (the same scene); its own GLB if the pair can't load
   const loadPair = (files: VenuePair, label: string, fallback: () => Promise<THREE.Group>) => {
-    const pair = loadVenueLayout(withBasePath(files.layoutUrl), withBasePath(files.sharedUrl), onProgress);
+    // A venue's pair loads and parses in one: early, it waits for the gate whole, as the deferred load did
+    const loadBoth = () => loadVenueLayout(withBasePath(files.layoutUrl), withBasePath(files.sharedUrl), onProgress);
+    const pair = parseGate
+      ? parseGate.then(() => {
+          if (!current()) throw new SupersededLoad();
+          return loadBoth();
+        })
+      : loadBoth();
     return (files === split?.ktx2 ? transcoded(pair) : pair).catch((err) => {
       if (!current()) throw new SupersededLoad();
       console.warn("%s not available, falling back:", label, err);
@@ -385,35 +464,55 @@ function loadTrackGlb(
   const loaded = ktx2 ? chosen.finally(releaseKtx2Loader) : chosen;
   loaded
     .then(async (root) => {
-      if (!current()) throw new SupersededLoad();
+      if (!current()) {
+        disposeTree(root);
+        throw new SupersededLoad();
+      }
       root.name = "CircuitTrack";
+      // `?perf=1`: the circuit's own steps once parsed, in the load report (render/load-profiler.ts)
+      noteLoadStep("circuit parsed: colliders");
       const box = new THREE.Box3();
       const size = new THREE.Vector3();
       root.updateMatrixWorld(true);
       const colliders = trackColliders(root);
       await yieldCpuSlice();
-      if (!current()) throw new SupersededLoad();
+      if (!current()) {
+        disposeTree(root);
+        throw new SupersededLoad();
+      }
       if (colliders.conformSurfaces && colliders.ground) {
         if (!isTrackModelsBaked(root, "roadFitted")) {
+          noteLoadStep("circuit: road fitted to the ground (not baked)");
           fitVisualRoad(root, colliders.ground, roadMaterials);
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
         }
         // The mod's gaps between the asphalt and the terrain beside it, fitted with their heights kept, open onto the
         // sky's ground: filled with the terrain's own surface (seam-fill.ts)
         if (!isTrackModelsBaked(root, "seamsFilled")) {
+          noteLoadStep("circuit: road seams filled (not baked)");
           fillRoadSeams(root, roadMaterials, { lap });
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
         }
       }
+      noteLoadStep("circuit: meshes set up");
       const nodes: THREE.Object3D[] = [];
       root.traverse((obj) => nodes.push(obj));
       let sliceStart = performance.now();
       for (let idx = 0; idx < nodes.length; idx++) {
         if (idx > 0 && performance.now() - sliceStart >= TRACK_SETUP_SLICE_MS) {
           await yieldCpuSlice();
-          if (!current()) throw new SupersededLoad();
+          if (!current()) {
+            disposeTree(root);
+            throw new SupersededLoad();
+          }
           sliceStart = performance.now();
         }
         const obj = nodes[idx];
@@ -478,6 +577,13 @@ function loadTrackGlb(
           noShadowMaterials: noShadowMaterialNames,
         });
 
+        // Paint the scan draws several times over on one spot: one copy, facing up, as the paint on the ground it is
+        // (its two-sided cut-out passed for a leaf card, which keeps a normal that points into the ground)
+        const stackedPaint = topName === "Track_Model" && isCutMaterialMesh(obj, doubledPaintNames);
+        if (stackedPaint) {
+          dropPaintCopies(obj);
+          for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) m.userData.depthOffset ??= PAINT_DEPTH_OFFSET;
+        }
         if (topName === "Track_Model") {
           for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) cleanScanMaterial(m);
         }
@@ -508,9 +614,9 @@ function loadTrackGlb(
         }
         for (const mat of mats) {
           singlePassTransparency(mat);
-          // Alpha-tested cut-outs (leaf cards, fences): alpha-to-coverage on the MSAA tiers; fences, nets and wire keep
-          // their coverage at a distance on the others too
-          registerCutout(mat, SPARSE_CUTOUT.test(mat.name ?? "") || THIN_NODE.test(obj.name ?? ""));
+          // Alpha-tested cut-outs (leaf cards, fences): alpha-to-coverage on the MSAA tiers; fences, nets, wire and thin
+          // painted lines keep their coverage at a distance on the others too
+          registerCutout(mat, stackedPaint || SPARSE_CUTOUT.test(mat.name ?? "") || THIN_NODE.test(obj.name ?? ""));
           applySceneryDetail(mat, { baseY, treeShading });
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
           if (!isDecal && !mat.transparent && (topName === "Track_Asphalt_Road" || (topName === "Track_Model" && roadMaterialNames.has(mat.name)))) {
@@ -547,14 +653,21 @@ function loadTrackGlb(
         if (!isDecal && !Array.isArray(obj.material) && isCircuitWater(obj.material.name)) registerCircuitWater(obj);
       }
       return sceneryLoad.then((files) => {
-        if (!current()) throw new SupersededLoad();
+        if (!current()) {
+          disposeTree(root);
+          throw new SupersededLoad();
+        }
         // Before onLoaded, so the camera occlusion pass and the shader warm-up see them
+        attachCircuitTiles(root);
         for (const scenery of files) if (scenery) attachSceneryInstances(root, scenery);
         return root;
       });
     })
     .then((root) => {
-      if (!current()) return;
+      if (!current()) {
+        disposeTree(root);
+        return;
+      }
       glbGroup.add(root);
       onLoaded(root);
       // The circuit never moves: its transforms are fixed from here (static-scene.ts)
@@ -569,8 +682,36 @@ function loadTrackGlb(
     .catch((err) => {
       if (err instanceof SupersededLoad || !current()) return;
       console.warn("Using fallback procedural track geometry:", err);
-      assetProgress.fail("track");
+      // Early bytes that failed before the gate: the track's task fails once it would have begun
+      if (parseGate) void parseGate.then(() => current() && assetProgress.fail("track"));
+      else assetProgress.fail("track");
     });
+}
+
+/**
+ * Whether a deferred circuit's bytes may come in ahead of the rest of its load (from the moment the car's own bytes are
+ * in, at low priority, so they never share the car's bandwidth; drive-session.ts), with only their parsing deferred:
+ * where the browser takes a fetch's priority hint, and not on a phone-class device or an Xbox, whose memory would then
+ * hold the circuit's file beside the car's as that is parsed. Elsewhere the whole load waits for the car, as before.
+ */
+function earlyModelBytes(): boolean {
+  if (typeof window === "undefined" || typeof Request === "undefined") return false;
+  if (mobileClassGpu() || isXboxBrowser()) return false;
+  // `?earlycircuit=0`: the whole load waits, to compare the two orders (docs/PERFORMANCE.md, URL parameters)
+  if (new URLSearchParams(window.location.search).get("earlycircuit") === "0") return false;
+  // A browser that knows the hint reads it from the request's options
+  let read = false;
+  try {
+    new Request("data:,", {
+      get priority() {
+        read = true;
+        return "low";
+      },
+    } as RequestInit);
+  } catch {
+    return false;
+  }
+  return read;
 }
 
 function createAsphaltTexture(): THREE.CanvasTexture {
@@ -1454,6 +1595,8 @@ export function buildCircuitScene(
   const startRight = startSample.binormal.clone().normalize();
   const startLightGroup = new THREE.Group();
   startLightGroup.name = "StartLightPods";
+  // (nothing starts on a free-roam map, and no gantry carries them there)
+  startLightGroup.visible = !onFreeRoamMap();
   sceneGroup.add(startLightGroup);
 
   /** Lamp states (emissive colour and intensity) shared by the LibreCorsa pods and a converted circuit's own lamps */
@@ -1645,18 +1788,29 @@ export function buildCircuitScene(
     applySemaphoreMaterials(redCount);
   };
 
-  // Asynchronously load the circuit's own model (browser only), optionally deferred until the car GLB settles
+  // Asynchronously load the circuit's own model (browser only), optionally deferred until the car GLB settles. Deferred
+  // where a fetch's priority is honoured (earlyModelBytes), its bytes may start earlier (startModelBytes) at low
+  // priority, and only the rest of the load (parsing, the track's task) waits for startModelLoad
+  let circuitDisposed = false;
   let resolveTrackRoot: (root: THREE.Object3D) => void = () => {};
   const trackRoot = new Promise<THREE.Object3D>((resolve) => (resolveTrackRoot = resolve));
   let modelLoadStarted = false;
-  const startModelLoad = () => {
-    if (modelLoadStarted) return;
-    modelLoadStarted = true;
+  const modelBytesEarly = Boolean(options?.deferModel && track.meshUrl && earlyModelBytes());
+  let openParseGate = () => {};
+  const parseGate = modelBytesEarly ? new Promise<void>((resolve) => (openParseGate = resolve)) : undefined;
+  const loadModel = () =>
     loadTrackGlb(
       track.meshUrl,
       glbGroup,
       fallbackGroup,
       (root) => {
+        if (circuitDisposed) {
+          root.removeFromParent();
+          disposeTree(root);
+          return;
+        }
+        // Before anything reads the ground's colour (the grass blades take theirs from it)
+        tintGround(root, track.id ?? "");
         attachStartLightsToGantry(root);
         collectGrooves(root);
         drifting = attachDriftingObjects(root);
@@ -1671,10 +1825,37 @@ export function buildCircuitScene(
       // The road edges a driver sees: across the track and 15 m beyond its sides (the run-off's own asphalt, the pit exit)
       samples.map((p) => ({ x: p.position.x, z: p.position.z, reach: p.width / 2 + 15 })),
       track.noShadowMeshes ?? [],
-      track.noShadowMaterials ?? []
+      track.noShadowMaterials ?? [],
+      track.doubledPaint ?? [],
+      () => circuitDisposed,
+      parseGate
     );
+  let modelBytesStarted = false;
+  const startModelBytes = () => {
+    if (!parseGate || modelBytesStarted || circuitDisposed) return;
+    modelBytesStarted = true;
+    loadModel();
+  };
+  const startModelLoad = () => {
+    if (modelLoadStarted || circuitDisposed) return;
+    modelLoadStarted = true;
+    if (parseGate) {
+      startModelBytes();
+      openParseGate();
+    } else loadModel();
   };
   if (!options?.deferModel) startModelLoad();
+
+  const dispose = () => {
+    if (circuitDisposed) return;
+    circuitDisposed = true;
+    // Early bytes whose gate never opened: their load (holding the KTX2 loader since the bytes started) settles as
+    // superseded and lets the loader go, instead of waiting on the gate for ever
+    openParseGate();
+    drifting = null;
+    sceneGroup.removeFromParent();
+    disposeTree(sceneGroup);
+  };
 
   // The procedural stand-in is placed once
   freezeStaticTransforms(fallbackGroup);
@@ -1691,7 +1872,10 @@ export function buildCircuitScene(
     updateDynamicRacingLine,
     setStartLights,
     startModelLoad,
+    modelBytesEarly,
+    startModelBytes,
     trackRoot,
+    dispose,
   };
 }
 

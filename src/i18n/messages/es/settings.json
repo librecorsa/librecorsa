@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ajustes",
     "dialogLabel": "Ajustes",
-    "detailLabel": "Cuántos ajustes mostrar",
-    "simple": "Simple",
-    "advanced": "Avanzado",
     "close": "Cerrar",
     "categoriesLabel": "Categorías de ajustes",
     "sectionsLabel": "Secciones de {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "No hay ajustes avanzados en esta página",
-    "moreInAdvanced": "Más ajustes en Avanzado",
-    "steeringInAdvanced": "La ayuda de dirección está en Avanzado",
     "categories": {
       "driving": "Conducción",
       "controls": "Controles",
       "ffb": "Force feedback",
       "display": "Pantalla",
       "audio": "Audio",
-      "profile": "Perfil y datos"
+      "profile": "Perfil y datos",
+      "wheel": "Volante y FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Cambiar",
       "tabs": "Pestañas",
       "resetRow": "Restablecer fila",
-      "showAdvanced": "Mostrar avanzados",
-      "showSimple": "Mostrar simples",
       "back": "Atrás"
-    }
+    },
+    "search": "Buscar ajustes",
+    "instruments": "Instrumentos",
+    "timing": "Tiempos y datos",
+    "presentation": "Presentación de la carrera",
+    "performance": "Rendimiento",
+    "imageQuality": "Calidad de imagen",
+    "steeringPedals": "Dirección y pedales",
+    "desktopLayouts": "Diseños de escritorio",
+    "touchHud": "HUD táctil"
   },
   "field": {
     "resetRow": "Restablecer {setting} al valor predeterminado",
@@ -67,8 +69,7 @@
     "resetTitle": "¿Restablecer {card}?",
     "resetConfirm": "Restablecer",
     "resetBody": "Restablece {what} a los valores predeterminados.",
-    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados.",
-    "showAdvanced": "Mostrar avanzados"
+    "resetBodyDefault": "Restablece estos ajustes a los valores predeterminados."
   },
   "values": {
     "off": "Desactivado",
@@ -82,7 +83,16 @@
     "triggerPedals": "Requiere pedales en los gatillos",
     "touchScreen": "Requiere una pantalla táctil",
     "mouseSteer": "Requiere la dirección con mouse",
-    "mousePedals": "Requiere los pedales con mouse"
+    "mousePedals": "Requiere los pedales con mouse",
+    "keysAndTouchButtons": "Solo con teclas y botones táctiles",
+    "carsOwnAids": "No con TC y ABS «{preset}»",
+    "tcOff": "Funciona con el TC apagado",
+    "absOff": "Funciona con el ABS apagado",
+    "tcOrAbsOff": "Funciona con el TC o el ABS apagado",
+    "needsPedalHelp": "Requiere {throttle} o {brake}",
+    "padStickOnly": "Solo para el stick del gamepad",
+    "phoneTiltSteers": "Dirige la inclinación del teléfono",
+    "needsPadAssist": "Requiere {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Maneja el embrague por ti, así el motor nunca se apaga · Desactivado: embrague manual. Los autos de carreras antiguos con pedal de embrague se apagan cada vez que te detienes con una marcha puesta sin pisarlo",
       "off": {
         "gearbox": "Requiere cambio manual",
-        "wheel": "Asigna el embrague en Controles > Volante",
+        "wheel": "Asigna el embrague en Volante y FFB > Volante",
         "controller": "Asigna el embrague en Controles > Gamepad",
         "touch": "No disponible con controles táctiles",
         "keyboard": "Asigna el embrague en Controles > Teclado"
       },
       "overridden": {
         "gearbox": "Anulado temporalmente (requiere cambio manual); actívalo para restaurar el valor predeterminado",
-        "wheel": "Anulado temporalmente (asigna el embrague en controles > volante); actívalo para restaurar el valor predeterminado",
+        "wheel": "Anulado temporalmente (asigna el embrague en Volante y FFB > Volante); actívalo para restaurar el valor predeterminado",
         "controller": "Anulado temporalmente (asigna el embrague en controles > gamepad); actívalo para restaurar el valor predeterminado",
         "touch": "Anulado temporalmente (no disponible con controles táctiles); actívalo para restaurar el valor predeterminado",
         "keyboard": "Anulado temporalmente (asigna el embrague en controles > teclado); actívalo para restaurar el valor predeterminado"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Ayuda de dirección del gamepad",
-      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes"
+      "hint": "Limita el giro al agarre del neumático delantero y corrige los derrapes. Apagada: solo menos giro cuanto más rápido vas"
     },
     "exitAssist": {
       "label": "Ayuda de acelerador",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Ayuda de freno",
       "hint": "Modula el freno al bloquear (teclado, ABS desactivado)"
-    },
-    "realism": {
-      "label": "Realismo de la simulación"
     },
     "launch": {
       "label": "Arranque"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "Retorno de dirección"
     },
+    "steerSensitivity": {
+      "label": "Sensibilidad de dirección",
+      "hint": "Un valor más bajo gira con más suavidad al tocar una tecla"
+    },
     "halfThrottle": {
       "label": "Medio acelerador"
     },
@@ -309,8 +320,17 @@
       "label": "Curva del acelerador",
       "hint": "Más de 1 suaviza entradas bajas"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva del freno",
+      "hintCar": "Ajustada a los frenos de este auto",
+      "hintStandard": "La curva estándar para todos los autos",
+      "options": {
+        "car": "Del auto",
+        "custom": "Personalizada"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva del freno personalizada",
       "hint": "Más de 1 suaviza frenadas suaves"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "Requiere calidad automática activada"
     },
     "driverBody": {
-      "label": "Cuerpo del piloto",
-      "hint": "En las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
+      "label": "Manos del piloto",
+      "hint": "Muestra las manos y los brazos del piloto en el volante en las vistas desde dentro del auto. Desde fuera, en las repeticiones y en la TV de pista, el piloto siempre se ve."
     },
     "carMirrors": {
       "label": "Retrovisores",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "Tarjetas de eventos de carrera",
       "hint": "En carreras con IA: una tarjeta del piloto cuando un auto gana, toma el liderato, marca la vuelta más rápida, para en boxes o abandona, y una franja sobre una lucha cerrada con su pronóstico."
+    },
+    "noticeSize": {
+      "label": "Avisos de carrera",
+      "hint": "Compacto muestra los avisos de límites de pista, banderas y sanciones en una sola línea fina, sin la línea de detalle.",
+      "options": {
+        "full": "Completo",
+        "compact": "Compacto"
+      }
+    },
+    "raceMessages": {
+      "label": "Mensajes de carrera",
+      "hint": "Solo sanciones oculta los avisos de bandera amarilla y verde, «Pista libre» y el aviso de salida de pista. Las sanciones, advertencias, banderas azules y descalificaciones siempre se muestran.",
+      "options": {
+        "all": "Todos",
+        "penalties": "Solo sanciones"
+      }
     },
     "boardWidget": {
       "label": "Clasificación de vueltas",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "Música de resultados y repetición"
     },
+    "uiSound": {
+      "label": "Sonidos de interfaz",
+      "hint": "Sonidos suaves al moverte por los menús. Nunca mientras conduces.",
+      "off": "Los sonidos de interfaz están desactivados"
+    },
+    "uiSoundSet": {
+      "label": "Conjunto de sonidos",
+      "options": {
+        "felt": "Piano suave",
+        "desk": "Escritorio",
+        "marimba": "Marimba",
+        "synth": "Sintetizador"
+      },
+      "details": {
+        "felt": "Un piano vertical real, tocado con suavidad",
+        "desk": "Toques, clics e interruptores, sin notas",
+        "marimba": "Una marimba real con baquetas suaves",
+        "synth": "Campanas de cristal suaves, creadas por el propio juego"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volumen de la interfaz"
+    },
     "autoUpload": {
       "label": "Subir mejores vueltas automáticamente"
     },
@@ -881,9 +940,15 @@
       "label": "Eventos de entrada del mando",
       "hint": "Lee los mandos con los eventos de entrada de Chrome cuando los tiene (tras un flag o prueba). Mismos valores, a veces más recientes."
     },
-    "showFps": {
-      "label": "Contador de fotogramas",
-      "hint": "Fotogramas por segundo en la esquina superior derecha mientras conduces"
+    "perfOverlay": {
+      "label": "Indicador de rendimiento",
+      "hint": "Fotogramas por segundo y tiempo por fotograma mientras conduces; Medio añade una gráfica y Avanzado muestra en qué se va el tiempo",
+      "options": {
+        "off": "No",
+        "basic": "Básico",
+        "medium": "Medio",
+        "advanced": "Avanzado"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "Sonido",
+    "interfaceSound": "Sonidos de interfaz",
     "music": "Música",
     "musicSource": "Toda la música son grabaciones clásicas de dominio público (CC0 u obras del gobierno de EE. UU.), así que puedes dejarla puesta en streams y videos. Los controles automáticos de derechos de autor aún pueden confundir una pieza con otra grabación de la misma obra.",
     "menuTracks": "Temas del menú",
@@ -1440,7 +1506,8 @@
       "createHint": "No hace falta otro método de inicio de sesión",
       "create": "Crear",
       "needsBrowserCode": "Iniciar sesión con {providers} requiere un navegador. Inicia sesión en librecorsa.org/account, elige Mostrar un código y escríbelo aquí.",
-      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador."
+      "needsBrowser": "Iniciar sesión con {providers} requiere un navegador.",
+      "ageNote": "Las cuentas son para jugadores de 13 años o más (o la edad mínima de consentimiento digital en tu país)."
     },
     "signedIn": {
       "yourAccount": "Tu cuenta",

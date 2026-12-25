@@ -27,7 +27,7 @@ import {
   type HidDeviceLike,
   type HidReportItemLike,
 } from "../../src/lib/input/webhid-ffb";
-import { linkHidSink, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
+import { hidWorkerRoute, linkHidSink, WheelFfbClient } from "../../src/lib/input/wheel-ffb";
 import { blankCarState, type CarState } from "../../src/lib/sim/runtime/car-state";
 import { FIELD_POSE_STRIDE, packFieldPoses, type FieldSlot } from "../../src/lib/sim/runtime/field-frame";
 import { createSimHost, loopbackTransport, type SimTransport } from "../../src/lib/sim/runtime/sim-host";
@@ -420,6 +420,80 @@ async function testSyncSharedAndFfbCoalescing(): Promise<void> {
     deliver();
     assert.equal(host.stateWallMs, 1016);
     assert.equal(car.sMeters, sim.sMeters);
+    host.dispose();
+  });
+
+  await check("syncShared() locks telemetryPose to SAB and stale queued sabState never regresses lap time or tears pose (#510)", () => {
+    const track = getActiveTrackData(1200);
+    const sharedMemory = createSharedSimMemory(true)!;
+    const outbox: SimEvent[] = [];
+    const listeners = new Set<(e: SimEvent) => void>();
+    let wallMs = 1000;
+    const runtime = new SimRuntime(
+      (e) => {
+        const transfer = eventTransfer(e);
+        outbox.push(transfer ? structuredClone(e, { transfer }) : structuredClone(e));
+      },
+      null,
+      { wallNowMs: () => wallMs }
+    );
+    runtime.handle({ type: "shared", words: sharedMemory.words, zeroCopy: true });
+    const deliverAll = () => {
+      for (const e of outbox.splice(0)) for (const l of listeners) l(e);
+    };
+    const transport: SimTransport = {
+      shared: sharedMemory.words,
+      sharedMemory,
+      zeroCopy: true,
+      post: (cmd) => {
+        const transfer = commandTransfer(cmd);
+        runtime.handle(transfer ? structuredClone(cmd, { transfer }) : structuredClone(cmd));
+      },
+      listen: (l) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      dispose: () => listeners.clear(),
+    };
+
+    const host = createSimHost(transport, () => wallMs);
+    host.lockstep = false;
+    const twin = vehicleModelSpec("lc26").createSim(track, null);
+    const car = host.adopt(twin, "lc26");
+    car.resetToStartGrid(true);
+    deliverAll();
+    host.endFrame(true);
+
+    // Kick the worker into driving (free-running keyboard in practice)
+    car.step(1 / 60, { throttle: 1 });
+    deliverAll();
+    host.endFrame(true);
+
+    // Worker advances 12 ticks (48 ms) while the main thread is stalled on a slow GPU frame
+    for (let i = 0; i < 12; i++) {
+      wallMs += 4;
+      runtime.advance(0.004);
+    }
+    const sim = runtime.simulatedCar!;
+    const latestLapMs = sim.telemetry.currentLapTimeMs;
+    const latestDistM = sim.telemetry.trackDistanceM;
+    const latestPos = sim.worldPosition.clone();
+
+    // Main thread pulls directly from SAB before queued `sabState` messages are delivered
+    assert.equal(host.syncShared(), true);
+    assert.equal(car.telemetry.currentLapTimeMs, latestLapMs, "syncShared updates currentLapTimeMs");
+    assert.equal(car.telemetry.trackDistanceM, latestDistM, "syncShared updates trackDistanceM");
+    assert.equal(car.telemetryPose!.position.distanceTo(latestPos), 0, "syncShared updates telemetryPose atomically with lap time");
+
+    // Now deliver ONLY the oldest queued `sabState` (carrying telemetry from 44–48 ms earlier!)
+    const staleWithTelemetry = outbox.find((e) => e.type === "sabState" && e.telemetry !== undefined);
+    assert.ok(staleWithTelemetry, "expected queued stale sabState with telemetry");
+    for (const l of listeners) l(staleWithTelemetry!);
+    assert.equal(car.telemetry.currentLapTimeMs, latestLapMs, "stale queued sabState must not regress currentLapTimeMs");
+    assert.equal(car.telemetry.trackDistanceM, latestDistM, "stale queued sabState must not regress trackDistanceM");
+    assert.equal(car.telemetryPose!.position.distanceTo(latestPos), 0, "stale queued sabState must keep telemetryPose locked to latest SAB");
+
+    deliverAll();
     host.dispose();
   });
 
@@ -938,6 +1012,109 @@ async function testWorkerWebHidHandoff(): Promise<void> {
     unlink();
     await pageHid.dispose();
     workerFfb.dispose();
+  });
+
+  await check("#144: the T150 / TMX stay on the page unless ?hidffb=worker; ?hidffb=page keeps any wheel there", () => {
+    assert.deepEqual(hidWorkerRoute(0x044f, 0xb677, null).worker, false, "T150 stays on the page");
+    assert.deepEqual(hidWorkerRoute(0x044f, 0xb67f, null).worker, false, "TMX stays on the page");
+    assert.deepEqual(hidWorkerRoute(0x044f, 0xb677, "worker").worker, true, "?hidffb=worker hands the T150 over");
+    assert.deepEqual(hidWorkerRoute(0x1209, 0xffb0, null).worker, true, "other wheels go to the worker");
+    assert.deepEqual(hidWorkerRoute(0x1209, 0xffb0, "page").worker, false, "?hidffb=page keeps them on the page");
+  });
+
+  /** A page client with a paired wheel and a worker wired back to it */
+  async function pairedWithWorker(dev: MockPidDevice, workerDev: MockPidDevice) {
+    const clock = makeFakeClock();
+    const pageHid = new WebHidFfb(new MockHidApi([dev]), clock.ffbDeps);
+    const client = new WheelFfbClient();
+    const unlink = linkHidSink(client, pageHid);
+    await pageHid.connect();
+    const listeners = new Set<(e: SimEvent) => void>();
+    const workerFfb = new WorkerFfb(
+      (e) => {
+        for (const l of listeners) l(e);
+      },
+      null,
+      { hid: new MockHidApi([workerDev]), timer: clock.pacedTimer, hidDeps: clock.ffbDeps, now: clock.now }
+    );
+    client.attachWorker({
+      post: (cmd) => workerFfb.handle(cmd),
+      listen: (l) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+    });
+    await clock.flushMicrotasks();
+    const done = async () => {
+      client.attachWorker(null);
+      unlink();
+      await pageHid.dispose();
+      workerFfb.dispose();
+    };
+    return { clock, pageHid, client, workerFfb, done };
+  }
+
+  await check("#144: a paired T150 is not handed to the worker: the page keeps playing its force, and diagnostics say why", async () => {
+    const pageDev = new MockPidDevice(0x044f, 0xb677, "B677");
+    const workerDev = new MockPidDevice(0x044f, 0xb677, "B677");
+    const { client, workerFfb, done } = await pairedWithWorker(pageDev, workerDev);
+    assert.equal(pageDev.opened, true, "the page keeps the T150 open");
+    assert.equal(pageDev.closeCalls, 0, "no teardown for a handover");
+    assert.equal(workerDev.openCalls, 0, "the worker never opens it");
+    assert.equal(workerFfb.hidActive, false);
+    assert.equal(client.hidOnPage, true, "the page plays the force");
+    const report = await client.diagnoseHidRoute();
+    assert.match(report, /force played by: page/);
+    assert.match(report, /kept on the page: Thrustmaster T150 \/ TMX/);
+    assert.match(report, /Worker driver: none created/);
+    await done();
+  });
+
+  await check("Copy diagnostics carries the worker's event log, setup traffic and the direction test's writes", async () => {
+    const pageDev = new MockPidDevice();
+    const workerDev = new MockPidDevice();
+    const { clock, client, done } = await pairedWithWorker(pageDev, workerDev);
+    assert.equal(client.test(false), true);
+    await clock.advanceMs(500);
+    const report = await client.diagnoseHidRoute();
+    assert.match(report, /force played by: worker/);
+    assert.match(report, /handed to the worker \(default\): Mock DD Wheel/);
+    assert.match(report, /worker set the wheel up: Mock DD Wheel/);
+    assert.match(report, /hidConnect: Mock DD Wheel \[1209:ffb0\]/);
+    assert.match(report, /ready: Mock DD Wheel/);
+    assert.match(report, /\d+ ms {2}direction test/);
+    assert.match(report, /forces sent: 0 by the player, [1-9]\d* by the direction test/);
+    assert.match(report, /Worker driver:\n {2}LibreCorsa WebHID force-feedback diagnostics/);
+    assert.match(report, /Setup and teardown traffic/);
+    assert.doesNotMatch(report.split("Worker driver:")[1], /Report descriptor/, "the descriptor is not repeated");
+    await done();
+  });
+
+  await check("a worker that never answers the handover gives the wheel back to the page after the timeout", async () => {
+    const pageDev = new MockPidDevice();
+    const clock = makeFakeClock();
+    const pageHid = new WebHidFfb(new MockHidApi([pageDev]), clock.ffbDeps);
+    const client = new WheelFfbClient();
+    client.hidHandoverTimeoutMs = 30;
+    const unlink = linkHidSink(client, pageHid);
+    await pageHid.connect();
+    const posted: SimCommand[] = [];
+    client.attachWorker({
+      // A worker that takes the commands and never answers
+      post: (cmd) => void posted.push(cmd),
+      listen: () => () => {},
+    });
+    await clock.flushMicrotasks();
+    assert.equal(pageDev.opened, false, "handed over: the page closed it");
+    assert.equal(client.hidOnPage, false);
+    await new Promise((r) => setTimeout(r, 60));
+    await clock.flushMicrotasks();
+    assert.ok(posted.some((c) => c.type === "ffb" && c.op === "hidDisconnect"), "the worker is told to let go");
+    assert.equal(pageDev.opened, true, "the page reopened the wheel");
+    assert.equal(client.hidOnPage, true, "and plays its force");
+    client.attachWorker(null);
+    unlink();
+    await pageHid.dispose();
   });
 }
 

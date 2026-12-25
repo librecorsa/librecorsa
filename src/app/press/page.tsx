@@ -19,7 +19,7 @@ import {
   RISE_PRESS_KIT_ZIP,
   RISE_RENDERS,
 } from "@/lib/press";
-import { DOCS_URL, PRESS_EMAIL, REPO_URL, SITE_NAME, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
+import { DISCORD_NAME, DISCORD_URL, DOCS_URL, PRESS_EMAIL, REPO_URL, SITE_NAME, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 import { CoverageList } from "./CoverageList";
 import { CreatorList } from "./CreatorList";
 import { PlayerNumbers } from "./PlayerNumbers";
@@ -59,7 +59,7 @@ const FACTS: [string, React.ReactNode][] = [
   ["Platforms", "Any modern browser (desktop, phone, or tablet), plus desktop and Android apps"],
   ["Controls", "Keyboard, gamepad, touch, or force-feedback wheel"],
   ["Modes", "Career, time trials, hot laps, AI races, multiplayer, and online leaderboards"],
-  ["Content", "15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3, prototypes, classics, and road cars) on 20 circuits and two hill climbs"],
+  ["Content", "33 cars across eight classes (open-wheelers, GT, Hypercar, prototypes, stock cars, classics, road cars, and Formula Student) on 29 circuits and two hill climbs"],
   ["Price", "Free. Optional tips unlock nothing"],
   [
     "Website",
@@ -81,9 +81,21 @@ const FACTS: [string, React.ReactNode][] = [
   ],
   [
     "Community",
-    <a key="reddit" href={SUBREDDIT_URL} translate="no" className={TEXT_LINK}>
-      {SUBREDDIT_NAME}
-    </a>,
+    <span key="community">
+      <a href={SUBREDDIT_URL} translate="no" className={TEXT_LINK}>
+        {SUBREDDIT_NAME}
+      </a>
+      {" · "}
+      <a href={DISCORD_URL} translate="no" className={TEXT_LINK}>
+        {DISCORD_NAME}
+      </a>
+    </span>,
+  ],
+  [
+    "Support",
+    <Link key="support" href="/support" translate="no" className={TEXT_LINK}>
+      librecorsa.org/support
+    </Link>,
   ],
 ];
 
@@ -145,7 +157,7 @@ function ImageDownload({
         className={shape ? "w-full object-cover" : "aspect-video w-full object-cover"}
         style={shape ? { aspectRatio: `${shape.width} / ${shape.height}` } : undefined}
       />
-      <span className="flex flex-1 items-start justify-between gap-2 px-3.5 py-3 text-[13px] leading-snug text-lc-fog transition-colors duration-200 group-hover:text-lc-chalk">
+      <span className="flex flex-1 items-start justify-between gap-2 px-3.5 py-3 text-lc-ui-sm leading-snug text-lc-fog transition-colors duration-200 group-hover:text-lc-chalk">
         <span className="min-w-0">
           {caption}
           {size ? <span className="lc-mono block pt-1 text-[12px] text-lc-slate">{size}</span> : null}
@@ -262,7 +274,7 @@ export default function PressPage() {
                 <a href={t.url} target="_blank" rel="noopener" className={`${CARD_LINK} flex w-full items-start justify-between gap-4 px-4.5 py-4 sm:px-5`}>
                   <div className="flex min-w-0 flex-col gap-1">
                     <h3 className="m-0 text-[15px] leading-snug font-medium text-pretty text-lc-chalk">{t.title}</h3>
-                    <p className="lc-body m-0 text-[14px] text-lc-slate">
+                    <p className="lc-body m-0 text-lc-slate">
                       {t.where} <span aria-hidden>·</span> <span className="lc-mono whitespace-nowrap">{day(t.date)}</span>
                       {t.engagement ? (
                         <>
@@ -336,9 +348,9 @@ export default function PressPage() {
           <div className={`${CARD} flex flex-col gap-4 p-4.5 sm:p-6`}>
             <p className="lc-body m-0 text-[16px] leading-[1.6]">
               LibreCorsa is a free, open-source racing simulator that runs straight in a browser, with no install needed.
-              Drive 15 cars across five classes (2026, 2025, and 2007 open-wheelers, GT3, prototypes, classics, and road
-              cars) on 20 circuits and two hill climbs, dry or wet, day or night. Progress through Career mode, tackle
-              weekly and permanent time trials, race AI, chase global leaderboards, or join friends online using a
+              Drive 33 cars across eight classes (open-wheelers, GT, Hypercar, prototypes, stock cars, classics, road
+              cars, and Formula Student) on 29 circuits and two hill climbs, dry or wet, day or night. Progress through
+              Career mode, tackle weekly and permanent time trials, race AI, chase global leaderboards, or join friends online using a
               keyboard, gamepad, touch screen, or force-feedback wheel. Built by a solo developer.
             </p>
             <p className="lc-hint m-0 text-[13px]">
@@ -377,7 +389,7 @@ export default function PressPage() {
         <p className={READ}>
           Adding LibreCorsa to Playnite, Steam, Heroic, or Lutris? Download the standard cover, wide cover, hero, logo,
           and icon below. These files also ship in the press kit and desktop app, and the desktop app’s Add to Steam
-          button (Settings → Profile &amp; data) installs them automatically. Rendered in-game with the LC26 prototype at
+          button (Settings → Profile and data → Data) installs them automatically. Rendered in-game with the LC26 prototype at
           RISE Motordrome; the bodywork is the F1 2026 concept by{" "}
           <a href="https://qvistdesigns.framer.website/" target="_blank" rel="noopener" className={TEXT_LINK}>
             Qvist Designs

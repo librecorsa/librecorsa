@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ARCH_KNEE_M, drawnHubLimit, softArchHub, type ArchRoom } from "./arch-room";
 import type { TyreVisualState } from "@/lib/sim/simulator-car";
 import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { setLevelProfile, type TyreDeformationHandle, type TyreRoad, type TyreRoadProfile } from "./tyre-deformation";
@@ -32,7 +33,16 @@ export interface RigCorner {
   shadow?: THREE.Object3D | null;
   /** The rim's blur at speed (wheel-blur.ts); absent: the rim as it is */
   blur?: WheelBlur | null;
+  /**
+   * The hub as the physics last stood the car still (car frame, m; absent: not yet seen standing): an arch limit never
+   * comes within `ARCH_KNEE_M` of it, so a car whose tyre already reaches into its arch as it stands (its model's fault,
+   * or a stance or tyre the model wasn't drawn for) isn't held down at rest
+   */
+  archRestY?: number;
 }
+
+/** Below this speed (m/s) the car counts as standing, for `RigCorner.archRestY` */
+const STANDING_MS = 0.3;
 
 /** What seats a car's drawn wheels on the road: the physics' tyres, the car's ground and the pose it is drawn at */
 export interface WheelSeating {
@@ -65,6 +75,12 @@ export interface WheelSeating {
   hubs?: boolean;
   /** How far the drawn pose is carried forward past the tyres' state (s): the hubs move on by their own rate */
   leadS?: number;
+  /**
+   * The car's arch limits (arch-room.ts): each drawn hub is held softly under its axle's, so the tyre doesn't show
+   * through the bodywork where V4's travel (or its real tyre) takes it past what the model was drawn for. V4 cars only;
+   * absent: the wheels go where the physics or the road puts them
+   */
+  archRoom?: ArchRoom | null;
   /**
    * The frame's time (s, one value for every view drawn in the frame): each tyre's patch squash is eased toward the new
    * one over it (a 30 Hz low-pass, `TyreDeformationHandle.update`). Absent: taken as it is
@@ -207,6 +223,28 @@ export function cornerRoadHeight(
   // On WebGL, distant opponents (detail === 0, >= 150 m) already have physics tyre contacts and are ~3 px tall
   if (WEBGL_FAR_OPPONENT_CONTACT_SHORTCUT && !cornerRigWebGPU && wheels.detail === 0) return contactY;
   return seatCorner(wheels.ground, wheels.position, wheels.quaternion, x, z, contactY, own.onRoad || probeOffRoad, normalInCar);
+}
+
+/** How far a model's tyre may differ from the physics' unloaded radius before it is drawn scaled to it (m) */
+export const TYRE_SCALE_TOLERANCE_M = 0.005;
+
+/**
+ * The uniform scale a corner's drawn wheel takes to the physics' unloaded radius `r0M` (`TyreVisualState.r0M`, V4's: the
+ * car's real tyre, which a model may not have), where the model's tyre (`modelR`) differs from it by more than
+ * `TYRE_SCALE_TOLERANCE_M`; 1 otherwise, or without one (the TS cars: their data is their model's)
+ */
+export function drawnTyreScale(modelR: number, r0M: number | undefined): number {
+  if (r0M === undefined || !(r0M > 0.05) || !(modelR > 0.05)) return 1;
+  return Math.abs(r0M - modelR) > TYRE_SCALE_TOLERANCE_M ? r0M / modelR : 1;
+}
+
+/**
+ * Car-frame height (m) of the hub of a wheel seated on the road under it (no physics hub: a replay, the AI field): the
+ * road plus the wheel's drawn radius `drawnRadiusM` (its model's × `drawnTyreScale`: a tyre drawn at V4's size stands
+ * on it, not sunk by the difference), less the physics' deflection while on the road, along the road's normal (`ny`)
+ */
+export function roadSeatedHubHeight(roadY: number, drawnRadiusM: number, deflectionM: number, ny: number, onRoad: boolean): number {
+  return onRoad ? roadY + (drawnRadiusM - deflectionM) / ny : roadY + drawnRadiusM;
 }
 
 /**
@@ -420,22 +458,35 @@ function seatTyre(
   detail: number,
   wheelRotationRad: number,
   hubY: number,
-  roadFound: boolean
+  roadFound: boolean,
+  /** The wheel's drawn scale (`drawnTyreScale`): the tyre's own sizes are its model's, the road's are the car frame's */
+  scale = 1,
+  /** The highest the hub is drawn (`WheelSeating.archRoom`, car frame, m; NaN: no limit), held to softly */
+  archLimitY = Number.NaN,
+  /** The car is standing still: its hub now is its rest (`RigCorner.archRestY`) */
+  standing = false
 ): void {
   const R = tyre.unloadedRadiusM;
   const ny = Math.max(0.5, normal.y);
   const steer = c.steer;
   let d: number;
   let onRoad: boolean;
+  if (!Number.isNaN(archLimitY)) {
+    const rest = standing ? (Number.isNaN(hubY) ? roadSeatedHubHeight(roadY, R * scale, tyre.deflectionOf(state), ny, state.onRoad) : hubY) : c.archRestY;
+    if (standing) c.archRestY = rest;
+    if (rest !== undefined && Number.isFinite(rest)) archLimitY = Math.max(archLimitY, rest + ARCH_KNEE_M);
+  }
   if (!Number.isNaN(hubY)) {
-    steer.position.y = hubY;
-    // Flattened against whatever road it reaches: a tyre clear of it keeps its shape
+    const y = softArchHub(hubY, archLimitY);
+    steer.position.y = y;
+    // Flattened against whatever road it reaches: a tyre clear of it keeps its shape (held under its arch: a little
+    // more, at most ARCH_SINK_MAX_M)
     onRoad = roadFound;
-    d = onRoad ? tyre.squashOf(R - (hubY - roadY) * ny) : 0;
+    d = onRoad ? tyre.squashOf(R - ((y - roadY) * ny) / scale) : 0;
   } else {
     d = tyre.deflectionOf(state);
     onRoad = state.onRoad;
-    steer.position.y = onRoad ? roadY + (R - d) / ny : roadY + R;
+    steer.position.y = softArchHub(roadSeatedHubHeight(roadY, R * scale, d, ny, onRoad), archLimitY);
   }
 
   _contact.set(steer.position.x, roadY, steer.position.z);
@@ -466,12 +517,12 @@ function seatTyre(
     // The road's profile under the tread: across it (kerb edges, crown), along it (steps ahead and behind)
     const ground = wheels.ground;
     if (onRoad && ground && detail >= 1) {
-      sampleProfile(road.across, _left, PROFILE_ACROSS * tyre.halfWidthM, "x", ground, wheels, road.plane);
+      sampleProfile(road.across, _left, PROFILE_ACROSS * tyre.halfWidthM * scale, "x", ground, wheels, road.plane);
     } else {
       setLevelProfile(road.across, PROFILE_ACROSS * tyre.halfWidthM);
     }
     if (onRoad && ground && detail >= 2) {
-      sampleProfile(road.along, _forward, PROFILE_ALONG * R, "z", ground, wheels, road.plane);
+      sampleProfile(road.along, _forward, PROFILE_ALONG * R * scale, "z", ground, wheels, road.plane);
     } else {
       setLevelProfile(road.along, PROFILE_ALONG * R);
     }
@@ -483,9 +534,9 @@ function seatTyre(
   if (c.shadow) {
     // (a wheel on its physics hub just clear of the road casts none, as one in the air)
     if (onRoad && (d > 0 || state.onRoad) && detail >= 2) {
-      const halfLength = Math.sqrt(Math.max(0, 2 * R * d - d * d));
+      const halfLength = scale * Math.sqrt(Math.max(0, 2 * R * d - d * d));
       const deflection = state.verticalDeflectionM;
-      placeTyreContactShadow(c.shadow, _contact, normal, _left, _forward, halfLength, tyre.halfWidthM, deflection);
+      placeTyreContactShadow(c.shadow, _contact, normal, _left, _forward, halfLength, tyre.halfWidthM * scale, deflection);
     } else {
       c.shadow.visible = false;
     }
@@ -555,6 +606,9 @@ export function updateCorners(
   speedMs?: number
 ): void {
   if (wheels) _carQInv.copy(wheels.quaternion).invert();
+  // The rig's corners on their body, for `measureArchRoom` (the arch limits' generator: scripts/render/arch-room-table.mjs)
+  const body = corners[0]?.steer.parent;
+  if (body && body.userData.lcRigCorners !== corners) body.userData.lcRigCorners = corners;
   let detail = wheels?.detail ?? 2;
   if (
     !cornerRigWebGPU &&
@@ -573,7 +627,10 @@ export function updateCorners(
       c.steer.rotation.y = roadWheelRad * (inside ? ACKERMANN_INSIDE : ACKERMANN_OUTSIDE);
     }
     const state = wheels?.tyres?.[i];
-    const radius = c.tyre?.unloadedRadiusM ?? 0.33;
+    // Drawn at the physics' tyre size where it runs another than the model's (V4's real tyre: `r0M`)
+    const scale = c.tyre ? drawnTyreScale(c.tyre.unloadedRadiusM, state?.r0M) : 1;
+    if (c.steer.scale.x !== scale) c.steer.scale.setScalar(scale);
+    const radius = (c.tyre?.unloadedRadiusM ?? 0.33) * scale;
     // Each wheel by its own tyre's spin on a car drawn at its physics' pose (`hubs`); a replay hands over the live car's
     // tyres, held, so it (and a car without them) turns every wheel by the car's spin
     const own = wheels?.hubs ? state : undefined;
@@ -589,7 +646,7 @@ export function updateCorners(
     // The physics' hub, on a car drawn at its physics pose
     const hubY =
       wheels.hubs && state && c.tyre && wheels.tyres
-        ? physicsHubHeight(c, wheels.tyres, state, c.tyre.unloadedRadiusM, wheels.leadS ?? 0)
+        ? physicsHubHeight(c, wheels.tyres, state, c.tyre.unloadedRadiusM * scale, wheels.leadS ?? 0)
         : Number.NaN;
     const roadY = cornerRoadHeight(c, wheels, _normal, !Number.isNaN(hubY));
     if (!state || !c.tyre) {
@@ -602,6 +659,8 @@ export function updateCorners(
     // The ground under the corner, or else the physics' own contact on the road there
     const roadFound = _normal.lengthSq() > 0 || state.onRoad;
     if (_normal.lengthSq() === 0) contactsNormal(c, wheels.tyres, _normal);
-    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound);
+    const arch = wheels.archRoom ? (c.isFront ? wheels.archRoom.front : wheels.archRoom.rear) : null;
+    const standing = speedMs !== undefined && Math.abs(speedMs) < STANDING_MS;
+    seatTyre(c, c.tyre, state, wheels, roadY, _normal, detail, cornerSpin, hubY, roadFound, scale, arch ? drawnHubLimit(arch, c.isLeft, radius) : Number.NaN, standing);
   }
 }

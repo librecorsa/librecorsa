@@ -25,6 +25,7 @@ const PREFERRED_BASES: readonly VehicleModelId[] = [
   "mtr-496r",
   "lc-lmdh",
   "copa-montana",
+  "legends-car",
   "bmw-m1-procar",
   "vw-scirocco-gtx",
   "cat04",

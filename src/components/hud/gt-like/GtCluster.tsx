@@ -32,11 +32,14 @@ const MONO = "lc-mono leading-none font-semibold whitespace-nowrap";
 const REV_SEGMENTS = 22;
 const SEG_INDEX = Array.from({ length: REV_SEGMENTS }, (_, i) => i);
 
+/** A turbo's boost over the atmosphere (bar): the telemetry's is absolute, 1 without a turbo; 0 where there is no reading */
+const boostOf = (t: CarTelemetry): number => (Number.isFinite(t.turboBoostBar) ? t.turboBoostBar - 1 : 0);
+
 /** Whether the car has shown a turbo's boost this run (an engine without one reads zero throughout) */
 function useHasTurbo(t: CarTelemetry): boolean {
   const run = `${t.runId ?? 0}:${t.f12026?.carId ?? ""}`;
   const [seen, setSeen] = useState({ run, turbo: false });
-  const spooled = Math.abs(t.turboBoostBar) > 0.05;
+  const spooled = Math.abs(boostOf(t)) > 0.05;
   useEffect(() => {
     if (seen.run !== run) setSeen({ run, turbo: spooled });
     else if (spooled && !seen.turbo) setSeen({ run, turbo: true });
@@ -131,7 +134,7 @@ const PowerCell: React.FC<{ t: CarTelemetry; revFull: number; w: GtWords }> = ({
   const frac = Math.min(1, Math.max(0, t.rpm / Math.max(1, revFull)));
   const rpmColor = atShiftPoint(t.rpm, revFull) ? HUD_SHIFT : frac >= 0.94 ? HUD_RED : undefined;
   // Boost from −1 (full vacuum) to +2.5 bar: the bar's zero sits at its first quarter-ish
-  const boost = t.turboBoostBar;
+  const boost = boostOf(t);
   const boostFrac = Math.min(1, Math.max(0, (boost + 1) / 3.5));
   const zeroAt = 1 / 3.5;
   const soc = Math.min(1, Math.max(0, t.ersBatteryPercent / 100));

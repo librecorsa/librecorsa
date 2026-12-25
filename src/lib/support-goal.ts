@@ -59,13 +59,31 @@ export interface SupporterCode {
   credit: boolean;
 }
 
+export interface SupporterStatus {
+  /** "LC-7K2M9Q" if a code was already issued for this key, else null */
+  code: string | null;
+  /** This driver key's names already wear the Supporter badge */
+  supporter: boolean;
+  /** And a monthly or yearly subscription is running */
+  monthly: boolean;
+  /** This player asked to be thanked by name in the credits */
+  credit: boolean;
+}
+
 const CODE_RE = /^LC-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 
-export function parseSupporterCode(body: unknown): SupporterCode | null {
+export function parseSupporterStatus(body: unknown): SupporterStatus | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;
-  if (b.ok !== true || typeof b.code !== "string" || !CODE_RE.test(b.code)) return null;
-  return { code: b.code, supporter: b.supporter === true, monthly: b.monthly === true, credit: b.credit === true };
+  if (b.ok !== true) return null;
+  const code = b.code === null ? null : typeof b.code === "string" && CODE_RE.test(b.code) ? b.code : undefined;
+  if (code === undefined) return null;
+  return { code, supporter: b.supporter === true, monthly: b.monthly === true, credit: b.credit === true };
+}
+
+export function parseSupporterCode(body: unknown): SupporterCode | null {
+  const status = parseSupporterStatus(body);
+  return status && status.code !== null ? { ...status, code: status.code } : null;
 }
 
 /** POST /api/support/code with this browser's driver key; null with no online side or no answer */
@@ -74,6 +92,14 @@ export async function fetchSupporterCode(driverKey: string): Promise<SupporterCo
   if (!url) return null;
   const res = await requestJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ driverKey }) });
   return res && res.status === 200 ? parseSupporterCode(res.body) : null;
+}
+
+/** POST /api/support/code with create: false — checks badge standing without minting a code row */
+export async function fetchSupporterStatus(driverKey: string): Promise<SupporterStatus | null> {
+  const url = onlineUrl("/support/code");
+  if (!url) return null;
+  const res = await requestJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ driverKey, create: false }) });
+  return res && res.status === 200 ? parseSupporterStatus(res.body) : null;
 }
 
 /** POST /api/support/credit: thanked by name in the credits, or not. The answer's word, or null with none */

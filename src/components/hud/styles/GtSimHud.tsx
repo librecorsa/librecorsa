@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useSyncExternalStore } from "react";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { DEFAULT_GT_SIM_HUD, GT_SIM_RADAR_SCALE, gtSimOwnsNotices } from "@/lib/settings/gt-sim-hud";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
 import { DamageWidget } from "../DamageWidget";
@@ -124,7 +125,7 @@ export const GtSimHud: React.FC<HudDesignProps> = ({
       {/* Top left: timing, the relative list (a race's), then the shared panels (the lap board, a challenge's target) */}
       {topLeft ? (
         <div className="absolute flex w-[340px] flex-col items-start gap-2.5" style={{ top: EDGE, left: EDGE, ...atTopLeft }}>
-          {show.timing ? <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} /> : null}
+          {show.timing && !onFreeRoamMap() ? <TimingPlate t={t} deltaS={deltaS} lapInvalid={lapInvalid} w={w} /> : null}
           {show.relative && race ? (
             <RelativeList t={t} lengthM={map.lengthM} mode={cfg.list} gaps={towerGaps === "leader" ? "leader" : "interval"} carClass={carClass} w={w} />
           ) : null}

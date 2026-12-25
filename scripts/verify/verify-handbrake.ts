@@ -186,7 +186,7 @@ const lap = (t: number): Partial<ControlInputs> => ({
 const withHandbrake = VEHICLE_MODEL_IDS.filter((id) => (TC_CARS[id](track).config.brakes.handbrakeTorqueNm ?? 0) > 0);
 check(
   'the cars with a handbrake are the road and classic cars and the Zonda',
-  [...withHandbrake].sort().join() === ['bmw-m1-procar', 'liana', 'porsche-934-rsr', 'vw-scirocco-gtx', 'zonda-c12r'].join(),
+  [...withHandbrake].sort().join() === ['bmw-m1-procar', 'lamborghini-diablo-se30-jota', 'liana', 'porsche-934-rsr', 'vw-scirocco-gtx', 'zonda-c12r'].join(),
   withHandbrake.join(', '),
 );
 for (const id of VEHICLE_MODEL_IDS) {

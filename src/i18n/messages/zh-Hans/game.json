@@ -44,14 +44,6 @@
     "assistedHint": "系统会在发车位锁定车辆，直到灯灭起跑",
     "manualHint": "踩住离合器并控制转速，灯灭时放开（抢跑加罚 +5 s／+10 s）"
   },
-  "realism": {
-    "casual": "休闲",
-    "casualDetail": "无轮胎磨损、宽松胎温、较温和雨势",
-    "standard": "标准",
-    "standardDetail": "开启轮胎磨损、缓和胎温、多数雨天效果",
-    "full": "完全",
-    "fullDetail": "完整轮胎与雨天模型，出车库时为冷胎与冷刹车"
-  },
   "raceRules": {
     "auto": "自动",
     "openWheel": "方程式规则",
@@ -170,6 +162,8 @@
       "gainsTooFast": "赛车加速快过它的能力所及",
       "banned": "此车手无法发布到线上排行榜",
       "impliedSpeed": "位置纪录显示速度超过 420 km/h",
+      "lapTooFast": "这一圈快过任何赛车所能跑出的速度",
+      "lapTooShort": "这一圈没有跑完整条赛道",
       "nameTakenApp": "这个名称已被使用。如果它是你在 librecorsa.org 的名称，请在那里保存车手密钥，再到这里的“圈速纪录”加载，或登录持有密钥的账号。也可以改用其他名称比赛",
       "serverProblem": "圈速榜出现问题，请稍后再试",
       "tooManyRequests": "请求次数过多，请稍后再试",
@@ -179,6 +173,7 @@
       "trialLimits": "这一圈超出了赛道边界",
       "trialWall": "这一圈因碰触护栏而被删除",
       "wallHit": "这一圈猛烈撞墙，因此不会计入在线圈速榜",
+      "slowSim": "这一圈在本设备上运行得比真实时间慢，因此不计入在线排行榜",
       "trialAutopilot": "这一圈有一部分由自动驾驶完成"
     }
   },
@@ -255,6 +250,7 @@
   },
   "physicsCheck": {
     "amgGt3": "其物理模型已对照真实 GT3 Evo 的遥测数据校验。",
+    "lcGt3": "其物理模型遵循 FIA GT3 规则与性能平衡，基于对照真实 GT3 Evo 遥测数据校验的平台打造。",
     "lc26": "其物理模型已对照建模所依据的参考数据校验。",
     "lc25": "其物理模型遵循 2025 年 FIA 一级方程式规则，并已对照 2025 年排位赛遥测数据校验。",
     "f12026": "其物理模型已对照 2026 年开轮赛车应有的性能范围校验。",
@@ -282,7 +278,7 @@
     "proto": "原型赛车",
     "protoDetail": "封闭轮赛车 · 高下压力 · TC",
     "stock": "Stock Car 赛车",
-    "stockDetail": "管架车身 · V8 · 光头胎",
+    "stockDetail": "管架车身 · 后轮驱动",
     "classic": "经典 GT 与房车",
     "classicDetail": "运动原型车、Group 4、Group A 与 JGTC · 1966–1998",
     "road": "市售车",
@@ -308,7 +304,8 @@
     "permanent": "常设赛道",
     "street": "街道赛道",
     "oval": "椭圆赛道",
-    "hillclimb": "爬山赛"
+    "hillclimb": "爬山赛",
+    "freeroam": "自由漫游"
   },
   "livery": {
     "grid2026": "2026 赛季涂装",
@@ -355,12 +352,19 @@
     "replay": "即时重播",
     "mfdPage": "下一个 MFD 页面",
     "mfd": "开启／关闭 MFD",
+    "mfdUp": "MFD 向上（上一行）",
+    "mfdDown": "MFD 向下（下一行）",
+    "mfdPrev": "MFD 向左（数值 −）",
+    "mfdNext": "MFD 向右（数值 +）",
     "hud": "显示／隐藏 HUD",
     "board": "开启／关闭圈速榜",
     "gtSimList": "ACC-Like 列表：前后车距／场上排名",
     "headlights": "开启／关闭头灯",
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
+    "towToPit": "拖回维修区（按住）",
+    "backOnRoad": "返回道路（自由漫游）",
+    "quickMenu": "快捷菜单（自由漫游）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -397,6 +401,9 @@
     "headlights": "头灯（轻按：闪灯，长按：开／关）",
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
+    "towToPit": "拖回维修区（按住）",
+    "backOnRoad": "返回道路（自由漫游）",
+    "quickMenu": "快捷菜单（自由漫游）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -463,6 +470,8 @@
     "formulaDetail": "赛事名次栏、计时标签、能量表盘、车况",
     "gtSim": "ACC-Like",
     "gtSimDetail": "计时面板、前后车距、雷达、仪表、轮胎",
+    "simTelemetry": "遥测",
+    "simTelemetryDetail": "两侧显示物理数据：轮胎、赛车、混动、辅助、圈速",
     "tinypedalDetail": "遥测条、踏板曲线、相对间距与燃油网格",
     "irdashiesDetail": "排名、单圈计时、操作输入与换档指示灯",
     "racevisionDetail": "排名、前后车距、操作输入条与曲线图",
@@ -542,6 +551,8 @@
     "gearSet": "齿比组合",
     "frontThirdPacker": "前第三弹簧垫片",
     "rearThirdPacker": "后第三弹簧垫片",
+    "frontThirdInerter": "前第三惯容器",
+    "rearThirdInerter": "后第三惯容器",
     "frontBrakeDucts": "前刹车导风口",
     "rearBrakeDucts": "后刹车导风口",
     "radiatorOpening": "散热器开度",
@@ -553,6 +564,8 @@
     "rearRebound": "后回弹阻尼",
     "frontFastRebound": "前高速回弹",
     "rearFastRebound": "后高速回弹",
+    "frontDamperKnee": "前减震器拐点",
+    "rearDamperKnee": "后减震器拐点",
     "frontThirdSpring": "前第三弹簧",
     "rearThirdSpring": "后第三弹簧",
     "frontThirdBump": "前第三压缩",
@@ -592,6 +605,8 @@
     "diffMidCorner": "弯中差速器",
     "diffPower": "加速差速锁止",
     "diffCoast": "减速差速锁止",
+    "diffPowerRamp": "加速差速坡道角",
+    "diffCoastRamp": "减速差速坡道角",
     "finalDrive": "主减速比",
     "rearSprocket": "后链轮齿数",
     "turboBoost": "涡轮增压值",
@@ -769,6 +784,10 @@
       "more": "过路肩后车轮回落较慢",
       "less": "车轮迅速回落贴地"
     },
+    "damperKnee": {
+      "more": "过颠簸与路肩时更硬，车身支撑更强",
+      "less": "过路肩时较早变软，车身支撑较弱"
+    },
     "ductFront": {
       "more": "前刹车温度较低，风阻增加",
       "less": "前刹车温度较高，风阻减少"
@@ -792,6 +811,10 @@
     "heavePacker": {
       "more": "触及垫片前的悬吊行程较长",
       "less": "垫片更早撑住底板高度"
+    },
+    "heaveInerter": {
+      "more": "过颠簸与路肩时平台更稳，反应较慢",
+      "less": "平台反应更快，底板起伏较大"
     },
     "cornerPacker": {
       "more": "较快触及限位，过弯更平稳",
@@ -828,6 +851,14 @@
     "diffCoast": {
       "more": "制动与收油更稳，入弯阻力增大",
       "less": "入弯更犀利，车尾更活跃"
+    },
+    "diffRampPower": {
+      "more": "加速锁止减弱，出弯更自由，内侧轮可能空转",
+      "less": "加速锁止增强，驱动力更强，可能推头"
+    },
+    "diffRampCoast": {
+      "more": "收油锁止减弱，入弯更灵敏，车尾更松",
+      "less": "收油锁止增强，入弯稳定，不易转向"
     },
     "finalDrive": {
       "more": "齿比更密：加速更快，极速更低",
@@ -897,11 +928,14 @@
     "lapDeleted": "单圈已取消",
     "wallDeleted": "擦墙 · 单圈已取消",
     "touchedBarrierBeforeLine": "冲线前碰触护栏",
+    "startBackedUp": "已倒车 · 本趟不计成绩",
+    "startFromSpot": "请重新停在起点，或重新开始",
     "limitsDeleted": "超出赛道边界 · 单圈已取消",
     "offBeforeLine": "冲线前驶离赛道",
     "nextLapToo": "下一圈亦无效",
     "offTrack": "驶离赛道",
     "touchedBarrier": "碰触护栏",
+    "freezeNoStrike": "不予处罚：游戏卡顿",
     "positionHandedBack": "已归还名次",
     "advantageGivenBack": "已归还优势",
     "noFurtherAction": "不予处分",
@@ -953,6 +987,10 @@
     "openingLapGhost": "第 1 圈：无碰撞",
     "openingLapGhostDetail": "第 2 圈开始前车辆会互相穿透",
     "openingLapGhostDetailKm": "前 {km} 公里车辆会互相穿透",
+    "openingLapGhostEnding": "{seconds} 秒后开启碰撞",
+    "openingLapGhostEndingDetail": "车辆将不再相互穿透",
+    "openingLapGhostEnded": "碰撞已开启",
+    "openingLapGhostEndedDetail": "现在起车辆之间会发生碰撞",
     "disqualified": "已取消资格",
     "carDisqualified": "{car} 已取消资格",
     "reasonIncidentLimit": "碰撞次数过多",
@@ -1055,7 +1093,8 @@
     "passwordUnsupported": "房间密码需要通过游戏的安全（https）地址使用。请从该地址打开游戏，或不设密码游玩。",
     "passwordNeedsServer": "房间密码需要房间服务器，但服务器目前不可用。请稍后再试，或不设密码游玩。",
     "roomPasswordNeeded": "房间 {code} 设有密码。请输入密码后按「加入」。",
-    "roomPasswordWrong": "房间 {code} 的密码不正确。"
+    "roomPasswordWrong": "房间 {code} 的密码不正确。",
+    "passwordCaseSensitive": "密码区分大小写，请检查大写字母。"
   },
   "downloads": {
     "windowsZipNote": "解压缩至任何可写入的位置（请勿放在 Program Files），并执行 LibreCorsa 文件夹内的 LibreCorsa.exe。在通过 SignPath Foundation 申请的代码签名核准前，SmartScreen 可能会跳出警告：请点选「其他信息」，再按「仍要执行」。",
@@ -1127,14 +1166,18 @@
     "launchTouch": "按住油门起跑",
     "launchKey": "按住 {key} 起跑 · Esc 菜单",
     "noRacesOnHillClimb": "爬山赛不开放竞速赛事",
+    "noRacesInFreeRoam": "自由漫游不开放竞速赛事",
     "backToRaces": "返回赛事列表",
     "backToCareer": "返回生涯模式",
     "restartMulligan": "{count, plural, other {将使用一次重赛机会：剩 # 次}}",
     "carAutoSwitched": "已切换至 {car}：大厅已锁定为 {rule}",
     "carBlockedByLobby": "在此大厅期间车辆已锁定为 {rule}",
+    "carChangedTo": "车辆已更换为 {name}",
     "racingLineHeld": "房主已为本房间设定赛车线",
     "webgpuFallback": "极致无法在此启动 WebGPU，暂时改用高画质",
     "webgpuFirefox": "极致的 WebGPU 暂不支持 Firefox，因此改用高画质",
+    "slowDevice": "此设备无法应付这么多车辆。降低画质可能有帮助。",
+    "slowDeviceCustom": "此设备无法应付这么多车辆。请减少参赛车辆。",
     "preparingLights": "正在为新的天气条件准备灯光…",
     "preparingCar": "正在准备赛车…",
     "preparingGraphics": "正在准备新的画面设置…",
@@ -1145,10 +1188,10 @@
     "soundOnFirstInput": "按下第一个按键、点击、触碰或手柄按钮后就会开始播放声音。",
     "fixedRace": "本场比赛固定",
     "setupFixedRace": "本场比赛使用车辆原厂调校。比赛结束后再应用此调校",
-    "trialEndedForFixedRace": "计时赛结束：本场联机比赛会换上车辆原厂调校与比赛燃油",
     "saveAllSaved": "已保存。文件内含你的车手密钥：任何拿到它的人都能以你的名义上传成绩。",
     "saveAllBlocked": "此浏览器阻止保存文件",
-    "trialEndedForRace": "计时赛结束：多人游戏时，你自己的调校与燃油已回到车上"
+    "trialEndedForRace": "计时赛结束：多人游戏时，你自己的调校与燃油已回到车上",
+    "trialEndedForFixedRace": "计时赛结束：本场联机比赛会换上车辆原厂调校与比赛燃油"
   },
   "telemetryHud": {
     "menu": "菜单",
@@ -1171,6 +1214,7 @@
     "weakGpu": "已根据这张显卡将画质设为「低」并开启自动画质，可在设置中更改。",
     "loadFailedStaying": "赛道加载失败，维持在 {circuit}。",
     "loadFailedDefault": "赛道加载失败，已加载默认赛道 {circuit}。",
+    "freeRoamDevice": "自由漫游需要电脑。这座城市占用的内存超出了手机、平板和头显所能提供的范围。",
     "loadCrashedDefault": "{failed} 未能完成加载，已改用 {circuit}。",
     "loadCrashedLow": "上次加载意外中断，画质已设为「低」。",
     "noCircuitsTitle": "此副本中没有赛道",
@@ -1210,7 +1254,8 @@
   },
   "playError": {
     "title": "模拟器已停止运作",
-    "body": "WebGL 或物理引擎启动失败。更新浏览器或显示卡驱动程序，或开启硬件加速，通常即可解决。",
+    "body": "游戏因意外错误而停止。请按「重新启动模拟器」返回；如果再次发生，请附上灰色框中的文字送出回报。",
+    "translated": "浏览器的翻译功能更改了页面，游戏无法继续运行。请为 librecorsa.org 关闭翻译，然后刷新页面。",
     "detail": "错误详情",
     "restart": "重新启动模拟器"
   },

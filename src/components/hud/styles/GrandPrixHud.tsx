@@ -13,6 +13,8 @@ import React, { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import { upper } from "@/i18n/runtime";
 import type { CarTelemetry, TireCompound } from "@/types/f1";
+import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { TEMPERATURE_LABEL, temperatureIn } from "@/lib/settings/units";
 import {
@@ -39,6 +41,8 @@ import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { ersButtons } from "../ers-buttons";
 import { ProximityRadar } from "../ProximityRadar";
 import { anchor, formatOnce, gearLabel, MiniMap, type HudDesignProps } from "./hud-style-parts";
+import { StreetMap } from "./StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import palette from "./grand-prix.module.css";
 import { HaloCluster } from "./grand-prix-halo";
 import { useDisplayLap } from "./third-party-parts";
@@ -46,6 +50,9 @@ import { usePitGap } from "../pit-clock";
 
 import { raceClockText } from "@/components/hud/race-clock";
 const EDGE = "clamp(14px,2.2cqw,24px)";
+
+/** A free-roam map's streets, over the whole of the circuit's plate */
+const GP_STREETS: StreetMapLook = { ...STREET_COLOURS, w: 204, h: 170, corner: 4, acrossM: 320, carAt: 0.66 };
 const TOUCH_TOP = 68;
 
 
@@ -120,6 +127,7 @@ function sessionLabel(t: CarTelemetry, w: GrandPrixWords): string {
     return out ? upper(out) : w.sessionFinished;
   }
   if (t.qualifying) return w.sessionQualifying;
+  if (onFreeRoamMap()) return upper(untimedLapWord(""));
   if (t.outLap) return w.sessionOutLap;
   return upper(sessionWord(t));
 }
@@ -459,6 +467,23 @@ const TyreWearCard: React.FC<{
  * MAIN COMPONENT
  * ============================================================================ */
 
+/** The circuit on the layout's plate, so the line reads over a bright sky or grandstand; on a free-roam map, its streets */
+const MapPlate: React.FC<Pick<HudDesignProps, "map" | "t">> = ({ map, t }) => {
+  const streets = streetMapNet();
+  if (streets) {
+    return (
+      <div className={`${palette.plate} overflow-hidden rounded-lc-nub`}>
+        <StreetMap net={streets} look={GP_STREETS} />
+      </div>
+    );
+  }
+  return (
+    <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
+      <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
+    </div>
+  );
+};
+
 export const GrandPrixHud: React.FC<HudDesignProps> = ({
   t,
   deltaS,
@@ -494,6 +519,8 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
   const teamColor = me?.teamColorHex ?? "#22d3ee";
   const comp = compoundMeta(me?.compound ?? compound);
   const sess = sessionLabel(t, w);
+  // No lap times on a free-roam map: the cards keep the driver and the session, and the timing card goes
+  const roam = onFreeRoamMap();
   const aero = aeroReadout(t);
 
   const hasErs = channels?.hasErs ?? t.liveTuner?.hasErs ?? false;
@@ -534,7 +561,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   GP
                 </span>
                 <span className="text-[10px] font-bold tracking-[0.12em] text-lc-slate">
-                  {clock ?? w.towerLap(lap, totalLaps ?? 0)}
+                  {roam ? null : (clock ?? w.towerLap(lap, totalLaps ?? 0))}
                 </span>
               </div>
               <div className={palette.tvSessionBar}>{sess}</div>
@@ -571,7 +598,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                     <span className={`${palette.tvPos} ${palette.tvPosLead}`}>1</span>
                     <span className="h-3.5 rounded-full" style={{ backgroundColor: teamColor }} />
                     <span className={palette.tvCode}>{driverCode}</span>
-                    <span className={palette.tvGap}>{formatLapTime(t.bestLapTimeMs)}</span>
+                    <span className={palette.tvGap}>{roam ? null : formatLapTime(t.bestLapTimeMs)}</span>
                     <span className={palette.tvTyre} style={{ color: comp.color }}>
                       {comp.letter}
                     </span>
@@ -627,7 +654,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
               </span>
             </div>
             <div className={palette.driverCardAccent} style={{ backgroundColor: teamColor }} />
-            <div className={palette.driverCardBody}>
+            {roam ? null : <><div className={palette.driverCardBody}>
               <span
                 className={palette.driverCardPrimary}
                 style={{
@@ -657,16 +684,13 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span>S{idx + 1}</span>
                 </div>
               ))}
-            </div>
+            </div></>}
           </div>
         </div>
 
         {/* Top-right: Larger track layout (always top-right) + weather/extra if present */}
         <div className="absolute flex flex-col items-end gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
-          {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-          <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
-            <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
-          </div>
+          <MapPlate map={map} t={t} />
           {rightExtra}
         </div>
 
@@ -712,10 +736,10 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
             </span>
             <span className={palette.stdSessionTitle}>{sess}</span>
           </div>
-          <div className={palette.stdLapStrip}>
+          {roam ? null : <div className={palette.stdLapStrip}>
             <span>{clock ?? w.stripLap(lap, totalLaps ?? 0)}</span>
             <span className="text-lc-slate">{race ? `P${myPos}` : ""}</span>
-          </div>
+          </div>}
           <div>
             {race?.standings.length ? (
               compactStandings(race.standings).map(({ e, i }) => {
@@ -747,16 +771,18 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
                   <span className="font-black" style={{ color: comp.color }}>
                     {comp.letter}
                   </span>
-                  <span className={palette.mono}>{formatLapTime(t.bestLapTimeMs)}</span>
+                  <span className={palette.mono}>{roam ? null : formatLapTime(t.bestLapTimeMs)}</span>
                 </div>
-                <div className={palette.stdRow}>
-                  <span className="text-lc-slate">2</span>
-                  <span className="truncate text-lc-fog">{w.lastLap}</span>
-                  <span className="font-black" style={{ color: comp.color }}>
-                    {comp.letter}
-                  </span>
-                  <span className={palette.mono}>{formatLapTime(t.lastLapTimeMs)}</span>
-                </div>
+                {roam ? null : (
+                  <div className={palette.stdRow}>
+                    <span className="text-lc-slate">2</span>
+                    <span className="truncate text-lc-fog">{w.lastLap}</span>
+                    <span className="font-black" style={{ color: comp.color }}>
+                      {comp.letter}
+                    </span>
+                    <span className={palette.mono}>{formatLapTime(t.lastLapTimeMs)}</span>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -770,15 +796,12 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
         className="absolute flex flex-col items-end gap-2"
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}
       >
-        {/* On the layout's plate, so the line reads over a bright sky or grandstand */}
-        <div className={`${palette.plate} h-[156px] w-[206px] rounded-lc-nub p-2`}>
-          <MiniMap map={map} t={t} sectors stroke={24} className="size-full" />
-        </div>
+        <MapPlate map={map} t={t} />
         {rightExtra}
       </div>
 
       {/* Bottom-left: Lap Time, Sectors & Delta Bar (always bottom-left) */}
-      {!touch ? (
+      {!touch && !roam ? (
         <div
           data-hud-avoid
           className="absolute"

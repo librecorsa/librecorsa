@@ -1,0 +1,144 @@
+{
+  "about": "The cross-target V4 world scenario: 4 cars (LC26 player, AMG GT3, LC26, AMG GT3) on flat ground under the default V4 physics, two LCS4 setups moving every V4 slider (heave inerters, damper knees, diff ramps, wing clicks; one before its car is spawned, one after), the live track evolution on a 1500 m lap at 30 °C, 0.45 mm of standing water, then 12 step_500hz calls of 25 fixed steps (300 steps, 0.6 s): flat out with an upshift, braking with downshifts, then throttle, the aero toggle, upshifts and a steering weave. Read by crates/lc-wasm/tests/world_determinism.rs (native) and scripts/verify-wasm-determinism.mjs (lc-sim-st, lc-sim-mt) on WasmSimWorld.new(), which must reach the hashes in expect.",
+  "ops": [
+    {
+      "op": "setup",
+      "car": 0,
+      "lcs4": "4c43533401003d003122aedf0000000000004040000000c0000040c0000000000000c0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020420000f0c10000c841000070c10000c040000080c0"
+    },
+    {
+      "op": "spawn",
+      "car": 0,
+      "vehicle": 0,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0,
+      "yaw": 0.0,
+      "speed": 52.0
+    },
+    {
+      "op": "spawn",
+      "car": 1,
+      "vehicle": 1,
+      "x": 0.5,
+      "y": 0.0,
+      "z": 11.0,
+      "yaw": 0.0,
+      "speed": 40.0
+    },
+    {
+      "op": "spawn",
+      "car": 2,
+      "vehicle": 0,
+      "x": -3.0,
+      "y": 0.0,
+      "z": -8.0,
+      "yaw": 0.01,
+      "speed": 50.0
+    },
+    {
+      "op": "spawn",
+      "car": 3,
+      "vehicle": 1,
+      "x": 3.2,
+      "y": 0.0,
+      "z": 4.0,
+      "yaw": -0.015,
+      "speed": 44.0
+    },
+    {
+      "op": "setup",
+      "car": 1,
+      "lcs4": "4c43533401003d003122aedf00000000000080c00000a04000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0c100000c42000048420000a0410000a0c000000041"
+    },
+    {
+      "op": "evolution",
+      "length_m": 1500.0,
+      "base_c": 30.0
+    },
+    {
+      "op": "water",
+      "mm": 0.45
+    }
+  ],
+  "steps_per_call": 25,
+  "commands": [
+    {
+      "throttle": 1.0,
+      "brake": 0.0,
+      "steer": 0.0,
+      "flags": 0
+    },
+    {
+      "throttle": 1.0,
+      "brake": 0.0,
+      "steer": 0.02,
+      "flags": 1
+    },
+    {
+      "throttle": 0.0,
+      "brake": 0.8,
+      "steer": 0.03,
+      "flags": 2
+    },
+    {
+      "throttle": 0.0,
+      "brake": 1.0,
+      "steer": 0.05,
+      "flags": 2
+    },
+    {
+      "throttle": 0.0,
+      "brake": 0.6,
+      "steer": -0.04,
+      "flags": 0
+    },
+    {
+      "throttle": 0.6,
+      "brake": 0.0,
+      "steer": -0.06,
+      "flags": 0
+    },
+    {
+      "throttle": 1.0,
+      "brake": 0.0,
+      "steer": 0.04,
+      "flags": 32
+    },
+    {
+      "throttle": 1.0,
+      "brake": 0.0,
+      "steer": -0.03,
+      "flags": 1
+    },
+    {
+      "throttle": 0.8,
+      "brake": 0.0,
+      "steer": 0.06,
+      "flags": 0
+    },
+    {
+      "throttle": 1.0,
+      "brake": 0.0,
+      "steer": -0.05,
+      "flags": 1
+    },
+    {
+      "throttle": 0.7,
+      "brake": 0.0,
+      "steer": 0.07,
+      "flags": 0
+    },
+    {
+      "throttle": 0.5,
+      "brake": 0.0,
+      "steer": 0.06,
+      "flags": 0
+    }
+  ],
+  "expect": {
+    "state_sha256": "e75d33477ac3b2d2b476ffae24d01ed6e0cd12b373af777d1adf0e492feedada",
+    "sab_sha256": "bbae3395b0dfc8a13a50442b291e2cdb8efffacccab81450c43a2c9b8acfb75a",
+    "sab_chain_sha256": "e2c550aa6a369437c62bdead69c257d8611cafe8fda98611e5fece1de8a692c8"
+  }
+}

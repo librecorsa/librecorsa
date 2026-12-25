@@ -3,6 +3,7 @@ import { PROBES } from "./lighting-look";
 import {
   bounceSteps,
   coversSky,
+  dropProbeGrid,
   openGridData,
   planProbeGrid,
   runProbeBake,
@@ -40,6 +41,25 @@ function halfTexture(data: Float32Array, nx: number, nz: number): THREE.DataText
 
 const _sunNow = new THREE.Vector3();
 
+/**
+ * A grid's uniforms before there is a grid: open sky everywhere, strength 0 (the shader skips it). The player's car is
+ * in the garage before the circuit has arrived: patched with these from its first compile, its programs are the ones
+ * the circuit's grid needs too, and the grid only fills them in (ProbeGrid's `uniforms`). Patched when the grid came,
+ * every material of the car on screen was built a second time, in the one frame that showed it
+ */
+export function openProbeUniforms(): ProbeGridUniforms {
+  const open = () => halfTexture(new Float32Array([1, 0, 0, 0]), 1, 1);
+  return {
+    uLcProbeA: { value: open() },
+    uLcProbeB: { value: open() },
+    uLcProbeBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uLcProbeCell: { value: 1 },
+    uLcProbeStrength: { value: 0 },
+    uLcProbeLamp: { value: new THREE.Color(PROBES.lampColor).multiplyScalar(PROBES.lampIrradiance) },
+    uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
+  };
+}
+
 /** The layers a default Raycaster tests: shadow-only stand-ins (other layers) aren't cover */
 const DEFAULT_LAYERS = new THREE.Layers();
 /** How long one step of the bake's main-thread gathering (prepareSteps) runs at most before it yields (ms) */
@@ -61,8 +81,10 @@ export class ProbeGrid {
   private fade = 0;
   private enabled = true;
 
-  constructor(lines: readonly CorridorLine[]) {
+  /** `canyon`: the streets of a city (probe-grid.ts). `opened`: uniforms already on the cars, taken over by this grid */
+  constructor(lines: readonly CorridorLine[], canyon = false, opened: ProbeGridUniforms | null = null) {
     this.layout = planProbeGrid(lines);
+    if (canyon) this.layout.canyon = true;
     this.data = openGridData(this.layout);
     const { minX, minZ, cellM, nx, nz } = this.layout;
     this.uniforms = {
@@ -74,6 +96,13 @@ export class ProbeGrid {
       uLcProbeLamp: { value: new THREE.Color(PROBES.lampColor).multiplyScalar(PROBES.lampIrradiance) },
       uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
     };
+    if (opened) {
+      // The materials hold the opened entries themselves: the grid's values go into those
+      opened.uLcProbeA.value.dispose();
+      opened.uLcProbeB.value.dispose();
+      for (const k of Object.keys(this.uniforms) as (keyof ProbeGridUniforms)[]) (opened[k] as { value: unknown }).value = this.uniforms[k].value;
+      this.uniforms = opened;
+    }
   }
 
   /**
@@ -95,7 +124,8 @@ export class ProbeGrid {
       if (!obj.visible) continue;
       const mesh = obj as THREE.Mesh;
       // Not the objects drifting high over the circuit (drifting-objects.ts), nor shadow-only stand-ins
-      if (mesh.isMesh && !mesh.geometry.getAttribute("_drift") && mesh.layers.test(DEFAULT_LAYERS)) meshes.push(mesh);
+      // (a city's merged buildings are one of those, and are the cover its streets have)
+      if (mesh.isMesh && !mesh.geometry.getAttribute("_drift") && (mesh.userData.skyCover === true || mesh.layers.test(DEFAULT_LAYERS))) meshes.push(mesh);
       for (let i = obj.children.length - 1; i >= 0; i--) stack.push(obj.children[i]);
       if ((++walked & 255) === 0 && due()) {
         yield;
@@ -250,6 +280,16 @@ export class ProbeGrid {
       }
       this.worker = worker;
       let settled = false;
+      const clearCancel = () => {
+        if (this.cancelBake === cancel) this.cancelBake = null;
+      };
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        clearCancel();
+        reject(new Error("probe bake cancelled"));
+      };
+      this.cancelBake = cancel;
       const stop = () => {
         worker.terminate();
         if (this.worker === worker) this.worker = null;
@@ -265,27 +305,41 @@ export class ProbeGrid {
         }
         if (!followSun || reply.kind === "error") stop();
         if (reply.kind === "error") {
+          clearCancel();
           if (!settled) reject(new Error(reply.error));
           else console.warn("[probes] the sun's bounce re-bake failed: the bake's bounce stays", reply.error);
           settled = true;
           return;
         }
+        if (settled) return;
         settled = true;
+        clearCancel();
         this.land(reply, sunDir, followSun);
         resolve(reply.stats);
       };
       worker.onerror = (e) => {
         stop();
+        clearCancel();
         if (!settled) reject(new Error(e.message || "probe bake worker failed"));
         settled = true;
       };
       const transfer: Transferable[] = [job.tris.buffer, job.groundY.buffer, ...job.shapes.flatMap((sh) => [sh.tris.buffer, sh.matrices.buffer])];
       const request: ProbeWorkerRequest = { kind: "bake", job, keep: followSun };
-      worker.postMessage(request, transfer);
+      try {
+        worker.postMessage(request, transfer);
+      } catch (e) {
+        stop();
+        clearCancel();
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      }
     });
   }
 
   private worker: Worker | null = null;
+  private cancelBake: (() => void) | null = null;
   /** Where no worker could start: the bake's record, kept on this thread for the bounce's re-bakes (bakeSteps) */
   private localBaker: BounceBaker | null = null;
   /** A re-bake on this thread under way: its steps, and the sun it is for */
@@ -449,16 +503,20 @@ export class ProbeGrid {
 
   /** Cancels any in-flight bake or bounce worker without freeing the grid's textures (e.g. player switched to Low) */
   cancelWorker(): void {
+    const cancel = this.cancelBake;
+    this.cancelBake = null;
     this.worker?.terminate();
     this.worker = null;
     this.localResun = null;
     this.resun = null;
     this.resunFade = null;
+    cancel?.();
   }
 
   dispose(): void {
     this.cancelWorker();
     this.localBaker = null;
+    dropProbeGrid(this.uniforms);
     this.uniforms.uLcProbeA.value.dispose();
     this.uniforms.uLcProbeB.value.dispose();
   }

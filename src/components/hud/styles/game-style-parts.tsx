@@ -241,6 +241,12 @@ export function onFinalLap(t: Pick<CarTelemetry, "race">): boolean {
   return finalLapState(t.race).player;
 }
 
+/**
+ * The lap counter's tone through the player's own last lap: caution amber from the line to the flag, in every layout
+ * that says "Final lap" (`onFinalLap`). The flag slot's word gives way to a yellow or a blue flag; the counter does not
+ */
+export const FINAL_LAP_TONE = "text-lc-caution";
+
 /** A point on a circle (centre cx, cy; radius r) at `deg` clockwise from straight up */
 export function polar(cx: number, cy: number, r: number, deg: number): [number, number] {
   const a = (deg * Math.PI) / 180;

@@ -40,6 +40,11 @@ export interface CircuitNightSpec {
    */
   mode: CircuitNightMode;
   lamps: readonly CircuitLampGroup[];
+  /**
+   * A floodlit circuit's masts against the standard (1, the default): its key light is multiplied by it. A stronger
+   * `pool` can't do it, the floodlit band being at 0.85 of the light already
+   */
+  keyScale?: number;
 }
 
 const SODIUM = 0xffc27a;
@@ -63,6 +68,17 @@ const SACHSENRING: CircuitNightSpec = {
   mode: "lamps",
   // The pit garages' strip lights
   lamps: [{ materials: ["GarageLampNeonTube"], color: COOL_WHITE, glowMaterial: true, glow: 4, pool: 0.45, glowSizeM: 0 }],
+};
+const LUSAIL: CircuitNightSpec = {
+  mode: "floodlit",
+  // The real race is lit almost like day: its road as bright as the brightest of the other night circuits
+  keyScale: 1.2,
+  lamps: [
+    // The floodlight heads on the masts round the lap
+    { materials: ["LIGHTGLOW_01"], color: COOL_WHITE, glowMaterial: true, glow: 6, pool: 1, glowSizeM: 3.4 },
+    // Light strips of the buildings: they glow, without a pool of their own
+    { materials: ["LIGHTGLOW_03", "LIGHTGLOW_04"], color: COOL_WHITE, glowMaterial: true, glow: 3, pool: 0, glowSizeM: 0 },
+  ],
 };
 
 /** Circuit id (and layouts sharing its model) to its night lighting */
@@ -116,6 +132,7 @@ const CIRCUIT_NIGHT_SPECS: Readonly<Record<string, CircuitNightSpec>> = {
   },
   sachsenring: SACHSENRING,
   sachsenring_short: SACHSENRING,
+  lusail: LUSAIL,
   las_vegas: {
     mode: "floodlit",
     lamps: [

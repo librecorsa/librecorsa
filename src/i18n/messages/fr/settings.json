@@ -2,23 +2,18 @@
   "screen": {
     "title": "Paramètres",
     "dialogLabel": "Paramètres",
-    "detailLabel": "Nombre de paramètres à afficher",
-    "simple": "Simple",
-    "advanced": "Avancé",
     "close": "Fermer",
     "categoriesLabel": "Catégories de paramètres",
     "sectionsLabel": "Sections de {category}",
     "paneLabel": "{category} : {tab}",
-    "noAdvancedHere": "Aucun paramètre avancé sur cette page",
-    "moreInAdvanced": "Plus de paramètres dans Avancé",
-    "steeringInAdvanced": "L’aide à la direction est dans Avancé",
     "categories": {
       "driving": "Conduite",
       "controls": "Commandes",
       "ffb": "Force Feedback",
       "display": "Affichage",
       "audio": "Audio",
-      "profile": "Profil et données"
+      "profile": "Profil et données",
+      "wheel": "Volant et FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Modifier",
       "tabs": "Onglets",
       "resetRow": "Réinitialiser la ligne",
-      "showAdvanced": "Afficher Avancé",
-      "showSimple": "Afficher Simple",
       "back": "Retour"
-    }
+    },
+    "search": "Rechercher un réglage",
+    "instruments": "Instruments",
+    "timing": "Chronos et données",
+    "presentation": "Présentation de la course",
+    "performance": "Performances",
+    "imageQuality": "Qualité d’image",
+    "steeringPedals": "Direction et pédales",
+    "desktopLayouts": "Dispositions sur ordinateur",
+    "touchHud": "ATH tactile"
   },
   "field": {
     "resetRow": "Réinitialiser {setting} à la valeur par défaut",
@@ -67,8 +69,7 @@
     "resetTitle": "Réinitialiser {card} ?",
     "resetConfirm": "Réinitialiser",
     "resetBody": "Remet {what} par défaut.",
-    "resetBodyDefault": "Remet ces paramètres par défaut.",
-    "showAdvanced": "Afficher Avancé"
+    "resetBodyDefault": "Remet ces paramètres par défaut."
   },
   "values": {
     "off": "Désactivé",
@@ -82,7 +83,16 @@
     "triggerPedals": "Nécessite des pédales sur gâchettes",
     "touchScreen": "Nécessite un écran tactile",
     "mouseSteer": "Nécessite la direction à la souris",
-    "mousePedals": "Nécessite les pédales à la souris"
+    "mousePedals": "Nécessite les pédales à la souris",
+    "keysAndTouchButtons": "Touches et boutons tactiles seulement",
+    "carsOwnAids": "Pas avec TC et ABS « {preset} »",
+    "tcOff": "Agit avec le TC coupé",
+    "absOff": "Agit avec l’ABS coupé",
+    "tcOrAbsOff": "Agit avec le TC ou l’ABS coupé",
+    "needsPedalHelp": "Nécessite {throttle} ou {brake}",
+    "padStickOnly": "Stick de la manette seulement",
+    "phoneTiltSteers": "L’inclinaison du téléphone dirige",
+    "needsPadAssist": "Nécessite {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Gère l’embrayage pour vous, et le moteur ne cale jamais · Désactivé : embrayage manuel. Les anciennes voitures de course à pédale d’embrayage calent dès que vous vous arrêtez en prise sans débrayer",
       "off": {
         "gearbox": "Nécessite la boîte manuelle",
-        "wheel": "Assignez l’embrayage dans Commandes > Volant",
+        "wheel": "Assignez l’embrayage dans Volant et FFB > Volant",
         "controller": "Assignez l’embrayage dans Commandes > Manette",
         "touch": "Indisponible avec les commandes tactiles",
         "keyboard": "Assignez l’embrayage dans Commandes > Clavier"
       },
       "overridden": {
         "gearbox": "Forcé temporairement (nécessite la boîte manuelle) ; activez pour restaurer la valeur par défaut",
-        "wheel": "Forcé temporairement (assignez l’embrayage dans commandes > volant) ; activez pour restaurer la valeur par défaut",
+        "wheel": "Forcé temporairement (assignez l’embrayage dans Volant et FFB > Volant) ; activez pour restaurer la valeur par défaut",
         "controller": "Forcé temporairement (assignez l’embrayage dans commandes > manette) ; activez pour restaurer la valeur par défaut",
         "touch": "Forcé temporairement (indisponible avec les commandes tactiles) ; activez pour restaurer la valeur par défaut",
         "keyboard": "Forcé temporairement (assignez l’embrayage dans commandes > clavier) ; activez pour restaurer la valeur par défaut"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Aide à la direction (manette)",
-      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades"
+      "hint": "Limite le braquage à l’adhérence des pneus avant et rattrape les glissades. Coupée : seulement moins de braquage quand la vitesse monte"
     },
     "exitAssist": {
       "label": "Aide à l’accélérateur",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Aide au freinage",
       "hint": "Module le frein au blocage (clavier, ABS off)"
-    },
-    "realism": {
-      "label": "Réalisme de la simulation"
     },
     "launch": {
       "label": "Lancement"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "Retour de la direction"
     },
+    "steerSensitivity": {
+      "label": "Sensibilité de la direction",
+      "hint": "Plus bas : braquage plus doux sur un appui bref"
+    },
     "halfThrottle": {
       "label": "Demi-accélérateur"
     },
@@ -309,8 +320,17 @@
       "label": "Courbe d’accélérateur",
       "hint": "Au-dessus de 1, adoucit les faibles entrées"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Courbe de frein",
+      "hintCar": "Adaptée aux freins de cette voiture",
+      "hintStandard": "La courbe standard pour toutes les voitures",
+      "options": {
+        "car": "Voiture",
+        "custom": "Personnalisée"
+      }
+    },
+    "brakeGamma": {
+      "label": "Courbe de frein personnalisée",
       "hint": "Au-dessus de 1, adoucit le freinage léger"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "Nécessite la Qualité automatique"
     },
     "driverBody": {
-      "label": "Corps du pilote",
-      "hint": "Dans les vues depuis l’intérieur de la voiture. De l’extérieur, dans les replays et sur la TV piste, le pilote est toujours visible."
+      "label": "Mains du pilote",
+      "hint": "Affiche les mains et les bras du pilote sur le volant dans les vues depuis l’intérieur de la voiture. De l’extérieur, dans les replays et sur la TV piste, le pilote est toujours visible."
     },
     "carMirrors": {
       "label": "Rétroviseurs",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "Cartes d’événements de course",
       "hint": "En course contre l’IA : une carte du pilote quand une voiture gagne, prend la tête, signe le tour le plus rapide, s’arrête au stand ou abandonne, et un bandeau sur une bagarre serrée avec sa prévision."
+    },
+    "noticeSize": {
+      "label": "Alertes de course",
+      "hint": "Compact affiche les alertes de limites de piste, de drapeaux et de pénalités sur une seule ligne fine, sans la ligne de détail.",
+      "options": {
+        "full": "Complet",
+        "compact": "Compact"
+      }
+    },
+    "raceMessages": {
+      "label": "Messages de course",
+      "hint": "Pénalités seules masque les alertes de drapeau jaune et vert, « Piste dégagée » et l’alerte hors piste. Les pénalités, avertissements, drapeaux bleus et disqualifications restent toujours affichés.",
+      "options": {
+        "all": "Tous",
+        "penalties": "Pénalités seules"
+      }
     },
     "boardWidget": {
       "label": "Classement",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "Musique des résultats et du replay"
     },
+    "uiSound": {
+      "label": "Sons de l'interface",
+      "hint": "Des sons doux quand vous parcourez les menus. Jamais pendant la conduite.",
+      "off": "Les sons de l'interface sont désactivés"
+    },
+    "uiSoundSet": {
+      "label": "Jeu de sons",
+      "options": {
+        "felt": "Piano doux",
+        "desk": "Bureau",
+        "marimba": "Marimba",
+        "synth": "Synthé"
+      },
+      "details": {
+        "felt": "Un vrai piano droit, joué doucement",
+        "desk": "Tapotements, clics et interrupteurs, sans notes",
+        "marimba": "Un vrai marimba joué avec des mailloches douces",
+        "synth": "De douces cloches de verre, créées par le jeu lui-même"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Volume de l'interface"
+    },
     "autoUpload": {
       "label": "Envoi auto des meilleurs tours"
     },
@@ -881,9 +940,15 @@
       "label": "Événements d’entrée de la manette",
       "hint": "Lit les manettes via les événements d’entrée de Chrome quand il les propose (derrière un flag ou un essai). Mêmes valeurs, parfois plus récentes."
     },
-    "showFps": {
-      "label": "Compteur d’images par seconde",
-      "hint": "Images par seconde en haut à droite pendant la conduite"
+    "perfOverlay": {
+      "label": "Indicateur de performances",
+      "hint": "Images par seconde et temps par image pendant la conduite ; Moyen ajoute un graphique, Avancé montre où passe le temps",
+      "options": {
+        "off": "Non",
+        "basic": "Simple",
+        "medium": "Moyen",
+        "advanced": "Avancé"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "Son",
+    "interfaceSound": "Sons de l'interface",
     "music": "Musique",
     "musicSource": "Toute la musique est faite d’enregistrements classiques du domaine public (CC0 ou œuvres du gouvernement américain), vous pouvez donc la laisser dans vos streams et vidéos. Les contrôles automatiques de droits d’auteur peuvent quand même confondre un morceau avec un autre enregistrement de la même œuvre.",
     "menuTracks": "Pistes des menus",
@@ -1440,7 +1506,8 @@
       "createHint": "Aucune autre connexion nécessaire",
       "create": "Créer",
       "needsBrowserCode": "La connexion avec {providers} nécessite un navigateur. Connectez-vous sur librecorsa.org/account, choisissez Afficher un code et saisissez-le ici.",
-      "needsBrowser": "La connexion avec {providers} nécessite un navigateur."
+      "needsBrowser": "La connexion avec {providers} nécessite un navigateur.",
+      "ageNote": "Les comptes sont réservés aux joueurs âgés de 13 ans et plus (ou ayant l’âge minimal de consentement numérique dans votre pays)."
     },
     "signedIn": {
       "yourAccount": "Votre compte",

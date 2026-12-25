@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CARS } from "../../src/lib/cars/car-registry";
 import { portedCarRoot, tyreAxle } from "../../src/lib/ported-car-model";
 import { hasFile, noteSkip } from "../lib/hosted-files";
@@ -57,7 +58,8 @@ function textureless(buf: Buffer): ArrayBuffer {
 
 const load = (url: string) =>
   new Promise<THREE.Group>((resolve, reject) =>
-    new GLTFLoader().parse(textureless(readFileSync(`public${url}`)), "", (g) => resolve(g.scene), reject)
+    // With the decoder the game's loader has: a car packed with meshopt (the LC-GT3) is read as it is in the browser
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(textureless(readFileSync(`public${url}`)), "", (g) => resolve(g.scene), reject)
   );
 
 async function main(): Promise<void> {

@@ -106,3 +106,15 @@ export class PlayerDamageFeed {
     if (at) at.version = damage.version;
   }
 }
+
+/**
+ * The crew's repair (a pit stop, a tow): every damage the page judges the car with is as new (practice damage and an
+ * online race's; an AI race's is its field's), the car drops what the damage cost it, and the feed hands the damage
+ * over again from here. Without the reset an online race's damage was handed back to the car on the next frame, so a
+ * car put out stayed out after its repair (playtest, Dec 2026)
+ */
+export function repairPlayerDamage(car: DamagedCar, feed: PlayerDamageFeed, damages: readonly (CarDamage | null | undefined)[]): void {
+  for (const d of damages) d?.reset();
+  car.setDamageEffects?.(null);
+  feed.restart(car.telemetry);
+}

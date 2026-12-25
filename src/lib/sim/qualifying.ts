@@ -65,6 +65,16 @@ export class QualifyingSession {
     return this.state;
   }
 
+  /**
+   * The lap readings now come from the other car (V4's and the TS one hand over): their lap counters and clocks are
+   * not the same, so the next frame completes no lap, and the lap under way, driven partly by the other car, is not timed
+   */
+  handOver(): void {
+    this.seenLapCount = null;
+    this.seenLapTimeMs = null;
+    this.tainted = true;
+  }
+
   /** One frame of driving (the clock stands still while paused or in the menus: not called then) */
   update(dtS: number, f: QualifyingFrame): QualifyingState {
     if (this.state === "done") return this.state;

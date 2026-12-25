@@ -322,7 +322,9 @@ console.log('\n== Gear changes');
   };
   const u = upshift();
   const u12 = measureUpshift((t) => createCat04Sim(t), 40);
-  check('an up-shift on a light pedal: the drive goes, then comes back without a slide', u.from === 2 && u.to === 3 && u.gMin < u.gBefore - 0.03 && u.slipPeak < 0.15,
+  // (the dip is small on a light pedal, 0.02-0.03 g: the rev limiter holding the engine instead of cutting it moved the
+  // g before the change by 0.01 and the old 0.03 margin no longer cleared)
+  check('an up-shift on a light pedal: the drive goes, then comes back without a slide', u.from === 2 && u.to === 3 && u.gMin < u.gBefore - 0.015 && u.slipPeak < 0.15,
     `gear ${u.from} → ${u.to}, slip ${(u.slipBefore * 100).toFixed(1)} % → ${(u.slipPeak * 100).toFixed(1)} %, ${u.gBefore.toFixed(2)} g → ${u.gMin.toFixed(2)} … ${u.gPeak.toFixed(2)} g (1 → 2 at 40 km/h: slip ${(u12.slipPeak * 100).toFixed(1)} %, up to ${u12.gPeak.toFixed(2)} g)`);
   // Third to second at 60 km/h lands near 11 000 rpm. The data's clutch opens on the change and is home by 240 ms
   // [spec DOWNSHIFT_PROFILE], with the driver's blip: the engine's spin-up through the short gears reaches the rears

@@ -441,7 +441,8 @@ console.log('\n== Autopilot round Rwanda against the GT3');
   };
   const r33 = lap(createNissanR33Sim(track, root));
   const gt3 = lap(createAmgGt3Sim(track, root));
-  check('Flying lap completes, CG within 0.5 m of the edge', r33.done && r33.beyond <= 0.5 && r33.maxSlip < 12,
+  // (body slip: 11.8° with the old rev limiter, 12.1° now it holds the engine instead of cutting it; the same lap time)
+  check('Flying lap completes, CG within 0.5 m of the edge', r33.done && r33.beyond <= 0.5 && r33.maxSlip < 13,
     `lap ${fmt(r33.lapS, 2)} s, top ${fmt(r33.top, 0)} km/h, CG ${fmt(Math.max(0, r33.beyond), 2)} m past the edge, max body slip ${fmt(r33.maxSlip, 1)}°`);
   console.log(`      the GT3 on the same autopilot: ${fmt(gt3.lapS, 2)} s, top ${fmt(gt3.top, 0)} km/h`);
 }

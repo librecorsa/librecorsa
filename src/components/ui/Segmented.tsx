@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { focusOnHover, useMoveHandler } from "@/components/menu/useFocusNav";
+import { focusOnHover, pushStartedIn, useMoveHandler } from "@/components/menu/useFocusNav";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
-import { CHOSEN_PILL, CURSOR_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
+import { useSlidingIndicator } from "./sliding-indicator";
+import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, CURSOR_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
 
 export interface SegmentedOption<T extends string> {
   id: T;
@@ -45,6 +46,9 @@ export interface SegmentedProps<T extends string> extends ControlA11yProps {
  * Pill segmented control: the option it is set to is chosen (white), the cursor is volt. It is a radio group: left /
  * right (keys or D-pad) move to the next option and choose it, and stop at the ends instead of leaving the row;
  * a click chooses; entering the group lands on the chosen option.
+ *
+ * The chosen fill is one marker that glides to a new choice made by a click or from outside (useSlidingIndicator); a
+ * key or pad move puts it there at once, under the cursor.
  */
 export function Segmented<T extends string>({
   options,
@@ -61,6 +65,12 @@ export function Segmented<T extends string>({
   const { disabled, navDefault, a11y } = useRowControl(a11yProps);
   const groupRef = useRef<HTMLDivElement>(null);
   const hasChosen = options.some((o) => o.id === value);
+  const { indicatorRef, ready } = useSlidingIndicator(
+    groupRef,
+    '[role="radio"][aria-checked="true"]',
+    value,
+    options.map((o) => o.id).join("|"),
+  );
 
   /** Chooses and focuses the next usable option that way; true when the focus is in this group */
   const step = (sign: 1 | -1): boolean => {
@@ -91,7 +101,12 @@ export function Segmented<T extends string>({
   }, [value]);
 
   // A D-pad left / right never reaches the keydown handler: the navigation asks this first
-  useMoveHandler((dir) => (dir === "left" ? step(-1) : dir === "right" ? step(1) : false));
+  useMoveHandler((dir) => {
+    if (dir !== "left" && dir !== "right") return false;
+    // Right to left the options run the other way on screen
+    const rtl = groupRef.current !== null && getComputedStyle(groupRef.current).direction === "rtl";
+    return step((dir === "right") !== rtl ? 1 : -1);
+  });
 
   return (
     <div
@@ -100,16 +115,24 @@ export function Segmented<T extends string>({
       {...a11y}
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        // A held arrow that only arrived here changes nothing
+        if (e.repeat && !pushStartedIn(e.currentTarget)) return void e.preventDefault();
         // Right to left the options run the other way on screen
         const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
         if (step((e.key === "ArrowRight") !== rtl ? 1 : -1)) e.preventDefault();
       }}
       className={cx(
-        "flex rounded-full bg-lc-void p-1 inset-ring inset-ring-lc-line",
+        "relative flex rounded-lc-track bg-lc-void p-1 inset-ring inset-ring-lc-line inset-shadow-lc-groove",
         stretch ? undefined : cx("max-w-full min-w-0", fill ? "w-full" : "w-fit"),
         className,
       )}
     >
+      <span
+        ref={indicatorRef}
+        aria-hidden
+        data-chosen=""
+        className={cx("lc-indicator rounded-lc-pill", CHOSEN_MARK, ready ? undefined : "invisible")}
+      />
       {options.map((o, i) => {
         const chosen = o.id === value;
         const off = disabled || o.disabled;
@@ -130,13 +153,13 @@ export function Segmented<T extends string>({
               if (!off && !chosen) onChange(o.id);
             }}
             className={cx(
-              "inline-flex min-w-0 cursor-pointer items-center justify-center gap-2 rounded-full px-3.5 leading-tight font-semibold",
+              "relative inline-flex min-w-0 cursor-pointer items-center justify-center gap-2 rounded-lc-pill px-3.5 leading-tight font-semibold",
               "pointer-coarse:min-h-11 phone:px-2 phone:text-[13px] [&_svg]:size-4 [&_svg]:shrink-0",
               size === "md" ? "min-h-10 text-[14px]" : "min-h-9 text-[13px]",
               fill || stretch ? (byContent ? "flex-auto px-3" : "flex-1") : undefined,
               MOTION,
               DISABLED,
-              chosen ? CHOSEN_PILL : cx("text-lc-slate", HOVER_PILL),
+              chosen ? (ready ? CHOSEN_INK : CHOSEN_PILL) : cx("text-lc-slate", HOVER_PILL),
               PRESSED_PILL,
               CURSOR_PILL,
             )}

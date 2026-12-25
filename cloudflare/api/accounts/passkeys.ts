@@ -113,6 +113,7 @@ const COULD_NOT_CHECK = "The passkey could not be checked. Try again";
 
 export async function passkeyVerify(ctx: Ctx): Promise<Response> {
   const { deps } = ctx;
+  if (await overLimit(deps.authLimit, ctx.request)) return failWith(ctx, "Too many tries, wait a minute", 429);
   const read = await jsonBody(ctx.request, MAX_VERIFY_BYTES);
   if (!read.ok) return failWith(ctx, read.error, read.status);
   const { challengeId, response } = read.body;

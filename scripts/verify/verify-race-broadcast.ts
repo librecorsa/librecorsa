@@ -5,7 +5,7 @@
  * (one at a time, the most important first, a newer one of the same news replacing the waiting one, held while race
  * control speaks, old news dropped), the battle forecast (two laps of history, attacking, closing with the laps to
  * catch, pulling away, stable), the battle picked (the player's own first, else the closest in the top ten, on and off,
- * another one next, over when the two part), the player's pit stop on their own line, the towers' pit clock, and the
+ * another one next, over when the two part; only the player's own while they drive), the player's pit stop on their own line, the towers' pit clock, and the
  * last lap (the race's from the leader, the player's own a lap down too, and the notice's timing).
  * Run: npx tsx scripts/verify/verify-race-broadcast.ts
  */
@@ -26,6 +26,7 @@ import {
   BATTLE_SETTLE_MS,
   BattleTracker,
   battleForecast,
+  playerDriving,
 } from "../../src/lib/broadcast/battle";
 import { withPlayerPit } from "../../src/lib/broadcast/player-pit";
 import { FINAL_LAP_NOTICE_MS, FinalLapCue, finalLapState } from "../../src/lib/broadcast/final-lap";
@@ -264,6 +265,23 @@ console.log("battle");
   check("…then another battle (for P1)", next?.position === 1, JSON.stringify(next && next.position));
   const t0 = BATTLE_SETTLE_MS + BATTLE_ON_MS + BATTLE_OFF_MS;
   check("a battle whose cars part is over early", noPlayer(t0 + 1000, 2, [0, 2.5, 0.4, 3, 5]) === null);
+
+  // While the player drives, only their own battle shows: the cars fighting far up the road are not their business
+  const own = new BattleTracker();
+  const driving = { playerOnly: true };
+  own.update(field(2, [0, 0.9, 0.4, 3, 5]), 0, driving);
+  check("driving, the player in no battle: none shown (not the one for P2)", own.update(field(2, [0, 0.9, 0.4, 3, 5]), BATTLE_SETTLE_MS, driving) === null);
+  own.update(field(2, [0, 0.9, 0.4, 3, 0.8]), BATTLE_SETTLE_MS + 1000, driving);
+  const mine = own.update(field(2, [0, 0.9, 0.4, 3, 0.8]), 2 * BATTLE_SETTLE_MS + 1000, driving);
+  check("…the player's own once they are in one, with no pause owed", mine?.position === 4 && mine.behind.isPlayer && mine.id === 1, JSON.stringify(mine && { p: mine.position, id: mine.id }));
+  // The player out of the race (retired, finished, watching): the closest battle again
+  const out = new BattleTracker();
+  out.update(field(2, [0, 0.9, 0.4, 3, 5]), 0);
+  const other = out.update(field(2, [0, 0.9, 0.4, 3, 5]), BATTLE_SETTLE_MS);
+  check("not driving: the closest battle, as before", other?.position === 2);
+  const taken = out.update(field(2, [0, 0.9, 0.4, 3, 5]), BATTLE_SETTLE_MS + 1000, driving);
+  check("a battle of others on screen as the player takes the wheel: off at once", taken === null);
+  check("who drives: the player running, not retired, finished or watching", playerDriving(field(2, [0, 1, 1, 1, 1])) && !playerDriving(field(2, [0, 1, 1, 1, 1], 4, { 4: { retired: true } })) && !playerDriving(field(2, [0, 1, 1, 1, 1], 4, { 4: { finished: true } })) && !playerDriving({ ...field(2, [0, 1, 1, 1, 1]), spectating: true }) && !playerDriving(field(2, [0, 1, 1, 1, 1], -1)));
 
   // The forecast from the lap lines while the pair stays together
   const f = new BattleTracker();

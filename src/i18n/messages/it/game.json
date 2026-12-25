@@ -44,14 +44,6 @@
     "assistedHint": "Ferma in griglia fino allo spegnimento dei semafori",
     "manualHint": "Tieni la frizione e porta su i giri, rilascia allo spegnimento dei semafori (falsa partenza: +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "Nessuna usura gomme, temperature gomme permissive, pioggia più lieve",
-    "standard": "Standard",
-    "standardDetail": "Usura gomme attiva, temperature gomme attenuate, effetti pioggia quasi completi",
-    "full": "Completo",
-    "fullDetail": "Modello completo di gomme e bagnato, gomme e freni freddi in uscita dal box"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monoposto",
@@ -170,6 +162,8 @@
       "gainsTooFast": "L'auto prende velocità più in fretta di quanto possa",
       "banned": "Questo pilota non può pubblicare nelle classifiche online",
       "impliedSpeed": "Le posizioni indicano una velocità superiore a 420 km/h",
+      "lapTooFast": "Questo giro è più veloce di quanto qualsiasi auto possa percorrerlo",
+      "lapTooShort": "Questo giro non copre l'intero circuito",
       "nameTakenApp": "Questo nome è già preso. Se è il tuo su librecorsa.org, salva lì la tua chiave del pilota e caricala qui in Tempi sul giro, oppure accedi all’account che la contiene. Oppure corri con un altro nome",
       "serverProblem": "La classifica ha avuto un problema. Riprova tra un momento",
       "tooManyRequests": "Troppe richieste, riprova più tardi",
@@ -179,6 +173,7 @@
       "trialLimits": "Questo giro ha superato i limiti della pista",
       "trialWall": "Questo giro è stato cancellato per aver toccato la barriera",
       "wallHit": "Questo giro ha colpito forte un muro, quindi resta fuori dalle classifiche online",
+      "slowSim": "Su questo dispositivo il giro è andato più piano del tempo reale, quindi resta fuori dalle classifiche online",
       "trialAutopilot": "Il pilota automatico ha guidato parte di questo giro"
     }
   },
@@ -255,6 +250,7 @@
   },
   "physicsCheck": {
     "amgGt3": "La sua fisica è verificata sulla telemetria di una vera GT3 Evo.",
+    "lcGt3": "La sua fisica segue il regolamento FIA GT3 e il Balance of Performance su una piattaforma verificata sulla telemetria di una vera GT3 Evo.",
     "lc26": "La sua fisica è verificata sui dati di riferimento da cui è stata costruita.",
     "lc25": "La sua fisica segue il regolamento FIA di Formula 1 del 2025 ed è verificata sulla telemetria delle qualifiche 2025.",
     "f12026": "La sua fisica è verificata sull’intervallo in cui dovrebbe rientrare una monoposto del 2026.",
@@ -282,7 +278,7 @@
     "proto": "Prototipi",
     "protoDetail": "Ruote coperte · alta deportanza · TC",
     "stock": "Stock Car",
-    "stockDetail": "Telaio tubolare · V8 · slick",
+    "stockDetail": "Telaio tubolare · trazione posteriore",
     "classic": "GT e Turismo classiche",
     "classicDetail": "Prototipi sport, Gruppo 4, Gruppo A e JGTC · 1966–1998",
     "road": "Auto stradali",
@@ -308,7 +304,8 @@
     "permanent": "Permanente",
     "street": "Cittadino",
     "oval": "Ovale",
-    "hillclimb": "Cronoscalata"
+    "hillclimb": "Cronoscalata",
+    "freeroam": "Guida libera"
   },
   "livery": {
     "grid2026": "Griglia 2026",
@@ -355,12 +352,19 @@
     "replay": "Replay istantaneo",
     "mfdPage": "Pagina MFD successiva",
     "mfd": "Apri / chiudi MFD",
+    "mfdUp": "MFD su (riga precedente)",
+    "mfdDown": "MFD giù (riga successiva)",
+    "mfdPrev": "MFD sinistra (valore −)",
+    "mfdNext": "MFD destra (valore +)",
     "hud": "Mostra / nascondi HUD",
     "board": "Apri / chiudi classifica",
     "gtSimList": "Lista ACC-Like: relativo / classifica",
     "headlights": "Fari accesi / spenti",
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
+    "towToPit": "Rimorchio ai box (tieni premuto)",
+    "backOnRoad": "Torna in strada (guida libera)",
+    "quickMenu": "Menu rapido (guida libera)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -397,6 +401,9 @@
     "headlights": "Fari (tocco: lampeggio, pressione lunga: accesi / spenti)",
     "headlightFlash": "Lampeggia fari (tieni premuto)",
     "pitLimiter": "Limitatore box",
+    "towToPit": "Rimorchio ai box (tieni premuto)",
+    "backOnRoad": "Torna in strada (guida libera)",
+    "quickMenu": "Menu rapido (guida libera)",
     "tearOff": "Pellicola a strappo della visiera",
     "extraA": "Interruttore extra A",
     "extraB": "Interruttore extra B",
@@ -463,6 +470,8 @@
     "formulaDetail": "Torre di gara, tempi, quadrante dell’energia, stato dell’auto",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Tempi, relativo, radar, strumenti e gomme",
+    "simTelemetry": "Telemetria",
+    "simTelemetryDetail": "Dati fisici ai bordi: gomme, auto, ibrido, aiuti, giro",
     "tinypedalDetail": "Barre telemetria, grafico tracciato, relativo e carburante",
     "irdashiesDetail": "Classifica, cronometro, comandi e luci di cambiata",
     "racevisionDetail": "Classifica, relativo, indicatore dei comandi e grafico",
@@ -542,6 +551,8 @@
     "gearSet": "Set di rapporti",
     "frontThirdPacker": "Distanziale terza molla anteriore",
     "rearThirdPacker": "Distanziale terza molla posteriore",
+    "frontThirdInerter": "Inerter terza molla anteriore",
+    "rearThirdInerter": "Inerter terza molla posteriore",
     "frontBrakeDucts": "Condotti freni anteriori",
     "rearBrakeDucts": "Condotti freni posteriori",
     "radiatorOpening": "Apertura radiatore",
@@ -553,6 +564,8 @@
     "rearRebound": "Estensione posteriore",
     "frontFastRebound": "Estensione rapida anteriore",
     "rearFastRebound": "Estensione rapida posteriore",
+    "frontDamperKnee": "Ginocchio ammortizzatore anteriore",
+    "rearDamperKnee": "Ginocchio ammortizzatore posteriore",
     "frontThirdSpring": "Terza molla anteriore",
     "rearThirdSpring": "Terza molla posteriore",
     "frontThirdBump": "Compressione terza molla ant.",
@@ -592,6 +605,8 @@
     "diffMidCorner": "Diff. centro curva",
     "diffPower": "Diff. tiro",
     "diffCoast": "Diff. rilascio",
+    "diffPowerRamp": "Rampa diff. tiro",
+    "diffCoastRamp": "Rampa diff. rilascio",
     "finalDrive": "Rapporto finale",
     "rearSprocket": "Corona posteriore",
     "turboBoost": "Pressione turbo",
@@ -769,6 +784,10 @@
       "more": "La ruota torna a terra più lentamente dopo i cordoli",
       "less": "La ruota ricade subito"
     },
+    "damperKnee": {
+      "more": "Più rigido su buche e cordoli, più sostegno",
+      "less": "Cede prima sui cordoli, meno sostegno"
+    },
     "ductFront": {
       "more": "Freni anteriori più freddi, più resistenza",
       "less": "Freni anteriori più caldi, meno resistenza"
@@ -792,6 +811,10 @@
     "heavePacker": {
       "more": "Più corsa prima del distanziale",
       "less": "Il distanziale sostiene prima il fondo"
+    },
+    "heaveInerter": {
+      "more": "Piattaforma più calma su buche e cordoli, reagisce più lenta",
+      "less": "Piattaforma più reattiva, il fondo si muove di più"
     },
     "cornerPacker": {
       "more": "I tamponi arrivano prima, più piatta in curva",
@@ -828,6 +851,14 @@
     "diffCoast": {
       "more": "Stabile in frenata e rilascio, frena l'inserimento",
       "less": "Inserimento più rapido, posteriore più libero"
+    },
+    "diffRampPower": {
+      "more": "Meno bloccaggio in tiro, uscite più libere, la ruota interna può pattinare",
+      "less": "Più bloccaggio in tiro, più trazione, può sottosterzare"
+    },
+    "diffRampCoast": {
+      "more": "Meno bloccaggio in rilascio, inserimento più pronto, retro più libero",
+      "less": "Più bloccaggio in rilascio, ingresso stabile, inserimento più lento"
     },
     "finalDrive": {
       "more": "Marce corte: più ripresa, meno velocità massima",
@@ -897,11 +928,14 @@
     "lapDeleted": "Giro cancellato",
     "wallDeleted": "Contatto con il muro · giro cancellato",
     "touchedBarrierBeforeLine": "Barriera toccata prima della linea",
+    "startBackedUp": "Retromarcia · la salita non conterà",
+    "startFromSpot": "Fermati di nuovo al punto di partenza o ricomincia",
     "limitsDeleted": "Limiti della pista · giro cancellato",
     "offBeforeLine": "Fuori pista prima della linea",
     "nextLapToo": "Anche il giro successivo",
     "offTrack": "Fuori pista",
     "touchedBarrier": "Barriera toccata",
+    "freezeNoStrike": "Nessuna penalità: il gioco si è bloccato",
     "positionHandedBack": "Posizione restituita",
     "advantageGivenBack": "Vantaggio restituito",
     "noFurtherAction": "Nessun ulteriore provvedimento",
@@ -953,6 +987,10 @@
     "openingLapGhost": "Giro 1: nessun contatto",
     "openingLapGhostDetail": "Le auto si attraversano fino al giro 2",
     "openingLapGhostDetailKm": "Le auto si attraversano per i primi {km} km",
+    "openingLapGhostEnding": "Contatti attivi tra {seconds}",
+    "openingLapGhostEndingDetail": "Le auto smettono di attraversarsi",
+    "openingLapGhostEnded": "Contatti attivi",
+    "openingLapGhostEndedDetail": "Da qui le auto possono toccarsi",
     "disqualified": "Squalificato",
     "carDisqualified": "{car} squalificato",
     "reasonIncidentLimit": "Troppe collisioni",
@@ -1055,7 +1093,8 @@
     "passwordUnsupported": "Le password delle stanze richiedono l’indirizzo sicuro (https) del gioco. Aprilo da lì, oppure gioca senza password.",
     "passwordNeedsServer": "Le password delle stanze richiedono il server delle stanze, che al momento non è disponibile. Riprova più tardi, oppure gioca senza password.",
     "roomPasswordNeeded": "La stanza {code} richiede una password. Inseriscila e premi Unisciti.",
-    "roomPasswordWrong": "La password inserita per la stanza {code} non è corretta."
+    "roomPasswordWrong": "La password inserita per la stanza {code} non è corretta.",
+    "passwordCaseSensitive": "Le password distinguono maiuscole e minuscole: controlla le maiuscole."
   },
   "downloads": {
     "windowsZipNote": "Estrailo in una cartella in cui puoi scrivere (non Program Files) ed esegui LibreCorsa.exe nella cartella LibreCorsa. Finché la firma del codice tramite SignPath Foundation non viene approvata, SmartScreen può bloccarlo: fai clic su «Ulteriori informazioni», poi su «Esegui comunque».",
@@ -1127,14 +1166,18 @@
     "launchTouch": "Tieni premuto l’acceleratore per partire",
     "launchKey": "Tieni premuto {key} per partire · Esc Menu",
     "noRacesOnHillClimb": "Niente gare in una cronoscalata",
+    "noRacesInFreeRoam": "Niente gare in guida libera",
     "backToRaces": "Torna alle gare",
     "backToCareer": "Torna alla carriera",
     "restartMulligan": "{count, plural, one {Usa un mulligan: ne resta #} other {Usa un mulligan: ne restano #}}",
     "carAutoSwitched": "Passaggio a {car}: lobby limitata a {rule}",
     "carBlockedByLobby": "In questa lobby l’auto è limitata a {rule}",
+    "carChangedTo": "Auto cambiata in {name}",
     "racingLineHeld": "L’host ha impostato la traiettoria ideale per questa stanza",
     "webgpuFallback": "Ultra non è riuscito ad avviare WebGPU qui, quindi per ora è attiva Alta",
     "webgpuFirefox": "Il WebGPU di Ultra non funziona ancora su Firefox, quindi è attiva Alta",
+    "slowDevice": "Questo dispositivo non regge così tante auto. Abbassare la grafica può aiutare.",
+    "slowDeviceCustom": "Questo dispositivo non regge così tante auto. Corri con meno auto.",
     "preparingLights": "Preparazione delle luci per le nuove condizioni…",
     "preparingCar": "Preparazione dell'auto…",
     "preparingGraphics": "Preparazione della nuova grafica…",
@@ -1145,10 +1188,10 @@
     "soundOnFirstInput": "Il suono parte con il tuo primo tasto, clic, tocco o pulsante del controller.",
     "fixedRace": "Fisso per questa gara",
     "setupFixedRace": "Questa gara usa il setup di serie dell’auto. Applica questo dopo la gara",
-    "trialEndedForFixedRace": "Prova a tempo finita: questa gara monta il setup di serie dell’auto e il carburante di gara per il multiplayer",
     "saveAllSaved": "Salvato. Il file contiene la tua chiave del pilota: chiunque lo abbia può pubblicare tempi a tuo nome.",
     "saveAllBlocked": "Questo browser blocca il salvataggio del file",
-    "trialEndedForRace": "Prova a tempo finita: il tuo setup e il tuo carburante tornano sull’auto per il multigiocatore"
+    "trialEndedForRace": "Prova a tempo finita: il tuo setup e il tuo carburante tornano sull’auto per il multigiocatore",
+    "trialEndedForFixedRace": "Prova a tempo finita: questa gara monta il setup di serie dell’auto e il carburante di gara per il multiplayer"
   },
   "telemetryHud": {
     "menu": "Menu",
@@ -1171,6 +1214,7 @@
     "weakGpu": "Grafica impostata su Bassa con Qualità automatica per questa scheda grafica. Puoi cambiarla nelle Impostazioni.",
     "loadFailedStaying": "Caricamento della pista non riuscito. Resti su {circuit}.",
     "loadFailedDefault": "Caricamento della pista non riuscito. Caricato {circuit}.",
+    "freeRoamDevice": "La guida libera richiede un computer. La città usa più memoria di quanta ne abbiano per lei telefoni, tablet e visori.",
     "loadCrashedDefault": "Impossibile completare il caricamento di {failed}. Aperto {circuit} al suo posto.",
     "loadCrashedLow": "Grafica impostata su Bassa dopo l’interruzione imprevista dell’ultimo caricamento.",
     "noCircuitsTitle": "Nessuna pista in questa copia",
@@ -1210,7 +1254,8 @@
   },
   "playError": {
     "title": "Il simulatore si è fermato",
-    "body": "WebGL o la fisica non sono riusciti ad avviarsi. Di solito si risolve aggiornando il browser o il driver grafico, oppure attivando l’accelerazione hardware.",
+    "body": "Il gioco si è fermato per un errore imprevisto. Premi «Riavvia il simulatore» per tornare indietro; se succede di nuovo, invia una segnalazione con il testo del riquadro grigio.",
+    "translated": "La traduzione del browser ha modificato la pagina e il gioco non è riuscito a proseguire. Disattiva la traduzione per librecorsa.org e ricarica la pagina.",
     "detail": "Dettaglio dell’errore",
     "restart": "Riavvia il simulatore"
   },

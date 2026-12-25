@@ -20,9 +20,11 @@
 import * as THREE from 'three';
 import { text as tx } from '@/lib/text';
 import { DEFAULT_TRACK_ID } from '@/lib/track-data';
+import { onFreeRoamMap } from '@/lib/free-roam';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
+import { roomSimRevision, v4PhysicsRequested } from './v4-realism';
 import type { GroundQuery } from './f12026-car/TrackColliderQuery';
 import { getOnlineConfig, onlineApiBase, onlineSocketUrl, readOnlineConfig } from '@/lib/net/online-config';
 import { EntryList, entryFields, numberHolder, type Entry } from '@/lib/net/entry-list';
@@ -35,6 +37,7 @@ import {
   isBundle,
   MAX_BUNDLE_BYTES,
   MAX_ROOM_AI,
+  MAX_START_COUNTDOWN_MS,
   MAX_STATE_PACKETS_PER_S,
   MIN_QUALIFYING_LAP_MS,
   MP_QUALIFYING_MINUTES,
@@ -91,8 +94,11 @@ import type { FinishMessage, ResultMessage } from '@/lib/net/official-result';
 import { RACE_SCHEDULE_VERSION, START_GRID_MS } from '@/lib/net/race-schedule';
 import { parseScheduledRace, type ScheduledRaceInfo } from '@/lib/net/race-results';
 import { StateRelay } from '@/lib/net/state-relay';
+import { type CityHit, isTrafficPacket } from '@/lib/net/traffic-codec';
+import type { TrafficPeer } from '@/lib/traffic/room-traffic';
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, roomKeyFor } from '@/lib/net/room-key';
 import { maxCarsOn } from '@/lib/net/grid-slots';
+import { loadRoomConfig, saveRoomConfig } from '@/lib/net/room-config';
 import { timedRaceLapEstimate } from './race-length';
 
 // What goes over the wire, and the checks on it, live in a module of their own (the race server reads them too)
@@ -183,7 +189,12 @@ export interface InterpolatedPeerState {
    * pose as it does the player's, so the body keeps its heave (a replayed AI car, without tyres, rests its wheels on
    * the road). Absent (remote players, the ghost): the wheels stay on the car frame's origin plane.
    */
-  wheels?: { tyres?: readonly TyreVisualState[]; ground: GroundQuery | null };
+  wheels?: {
+    tyres?: readonly TyreVisualState[];
+    ground: GroundQuery | null;
+    /** The car's drawn hubs are held under its model's arches (`SimulatorCar.drawnArchClamp`: a V4 car) */
+    archClamp?: boolean;
+  };
   /**
    * From the AI field, per wheel (FR, FL, RR, RL), for the track's state map (render/track-state-map.ts): the skid
    * mark the tyre lays (0..1, `tyreMarkLevel`) and what it stands on (`wheelSurfaceCode`, -1 off the ground). Visual
@@ -303,7 +314,26 @@ export interface P2PConnectionStatus {
   passwordRefused?: 'needed' | 'wrong';
   /** The room that asked for the password, to join again with it */
   passwordRoom?: string;
+  /**
+   * Why this player is out of a room or a race, until dismissed (`dismissLeft`) or the next room or race is hosted or
+   * joined: the Multiplayer panel shows it as a dialog
+   */
+  left?: LeftNotice;
 }
+
+/**
+ * Why a player is out: taken out of a room by its host; taken out of a race by race control (`rule`: the
+ * auto-moderation rule, src/lib/net/steward/auto-moderation.ts, or another call); another version of the game than the
+ * host's or the race server's; the connection to the host lost; this device's graphics context lost
+ */
+export type LeftReason =
+  | { why: 'kicked' }
+  | { why: 'race_control'; rule: 'wrong_way' | 'blocking' | 'other' }
+  | { why: 'version' }
+  | { why: 'lost_host' }
+  | { why: 'graphics' };
+/** A reason with a number of its own (a later one is a new notice) */
+export type LeftNotice = LeftReason & { id: number };
 
 /** Where this player stands with the scheduled races (the race server, cloudflare/api/race.ts) */
 export interface ScheduledRaceStatus {
@@ -344,6 +374,17 @@ interface PeerSnapshotBuffer {
   gapMins: { sec: number; gapMs: number }[];
   /** Newest sender timestamp accepted (ms, the sender's clock): older packets arrived out of order */
   lastSenderTimestampMs: number;
+  /**
+   * Candidate sender clock restart (e.g. a guest tab reload keeping peerId in sessionStorage):
+   * consecutive strictly increasing timestamps on a lower timeline within CLOCK_RESTART_WINDOW_MS.
+   */
+  clockRestart: {
+    lastTs: number;
+    lastSeq: number;
+    count: number;
+    firstArrivalMs: number;
+    lastArrivalMs: number;
+  } | null;
   renderedState: InterpolatedPeerState;
   /** Present-time prediction (human peers): the blended-out correction, the newest snapshot used, the last frame */
   predict: {
@@ -405,6 +446,8 @@ const RELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['hello', '
 const DELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['lobby', 'start', 'abort', 'result', 'steward']);
 /** A spectator's late queue never holds more than this (a minute of 60 Hz bundles and the race's messages) */
 const WATCH_QUEUE_MAX = 6000;
+/** A guest whose link holds more than this unsent is not handed more free-roam traffic (bytes) */
+const TRAFFIC_BACKLOG_MAX = 32 * 1024;
 /** A guest follows a different host only after its own has sent no lobby for this long (ms) */
 const HOST_SILENT_MS = 8000;
 /** How long a WebRTC connection may sit in `disconnected` (often a brief ICE blip) before the peer is dropped */
@@ -484,6 +527,18 @@ const REJOIN_ANSWER_MS = 2000;
 
 const BROKER_UNREACHABLE = () => tx('game.connection.roomServerUnreachable');
 
+/** A room's host pressed Start: everyone in the lobby is told the race is starting for this long first (ms) */
+export const LAUNCH_COUNTDOWN_MS = 5000;
+
+/**
+ * What a guest is told when a room refused its join for the password: it needs one, or the one typed is wrong. A
+ * wrong one also says passwords are case-sensitive (room-key.ts hashes the password as typed), the usual slip
+ */
+export function roomPasswordRefusalText(wrong: boolean, roomCode: string): string {
+  if (!wrong) return tx('game.connection.roomPasswordNeeded', { code: roomCode });
+  return `${tx('game.connection.roomPasswordWrong', { code: roomCode })} ${tx('game.connection.passwordCaseSensitive')}`;
+}
+
 const GOOGLE_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -501,6 +556,12 @@ const TIMING_SLEW_MS_PER_S = 5;
 const TIMING_SNAP_MS = 40;
 /** A mapping this far (ms) from the last is a clock step: the snapshots stamped on the old one are dropped */
 const CLOCK_OFFSET_SNAP_MS = 250;
+/** Arrival window (ms) within which consecutive increasing lower-timeline packets confirm a sender clock restart */
+const CLOCK_RESTART_WINDOW_MS = 1000;
+/** Minimum arrival spacing (ms) between candidate packets so a stall burst arriving together cannot confirm a restart */
+const CLOCK_RESTART_MIN_STEP_MS = 10;
+/** Maximum outbound seq treated as a freshly restarted sequence (higher seqs on lower timestamps are stall/OOO packets) */
+const CLOCK_RESTART_MAX_SEQ = 120;
 /**
  * Remote players are drawn and collided where they are now: the newest packet carried forward by its age, with its
  * acceleration up to `PREDICT_ACCEL_MAX_S` and constant velocity up to `PREDICT_MAX_S` (s). Past it the packets are
@@ -545,6 +606,16 @@ const PREDICT_MAX_CATCHUP_MS = 24;
 const PREDICT_SNAP_M = 3;
 const PREDICT_HARD_SNAP_M = 15;
 const PREDICT_GRACE_MS = 400;
+/**
+ * Between two of its packets the car went further than it can have driven: it was put somewhere else. Asked in free roam
+ * alone, where a car goes back on the road from a few metres off it (back-on-road.ts): gliding there, it would be drawn
+ * sliding sideways through a wall
+ */
+const wasPutElsewhere = (from: NetworkVehiclePacket, to: NetworkVehiclePacket): boolean => {
+  const speedMs = Math.max(Math.hypot(...from.linVel), Math.hypot(...to.linVel));
+  const movedM = Math.hypot(to.pos[0] - from.pos[0], to.pos[1] - from.pos[1], to.pos[2] - from.pos[2]);
+  return movedM > (speedMs * Math.max(0, to.timestampMs - from.timestampMs)) / 1000 + PREDICT_SNAP_M;
+};
 /**
  * A room's standing start: everyone is put on their grid slot and held there this long before the lights (ms), the
  * scheduled races' grid phase (issue #222)
@@ -669,6 +740,9 @@ export class MultiplayerSyncManager {
   public onRaceResult?: (result: ResultMessage) => void;
   /** This guest was taken out of a private room by its host */
   public onKicked?: () => void;
+  /** This player is out of a room or a race, with the reason (`status.left` carries it too) */
+  public onLeft?: (left: LeftNotice) => void;
+  private leftSeq = 0;
   /** A race control call (src/lib/net/steward), from the race server or the room's host */
   public onSteward?: (msg: Extract<ControlMessage, { type: 'steward' }>) => void;
   /** A room's host: a car's contact report, for its race control */
@@ -701,6 +775,8 @@ export class MultiplayerSyncManager {
   private aiLimits = new Map<string, number>();
   /** Host: members whose game knows timed races (their hello said so): a timed race takes no other */
   private timedAware = new Set<string>();
+  /** Host: members whose game shows the host's free-roam traffic (their hello said so) */
+  private trafficAware = new Set<string>();
   /** Host: each AI car's state stream (its own packet counter and slow-field schedule) */
   private botSends = new Map<string, { seq: number; infoJson: string; infoMs: number; repeats: number }>();
   /** Host: when the AI cars' next state packets are due (ms, the clock `publishBots` is given) */
@@ -725,6 +801,12 @@ export class MultiplayerSyncManager {
   private lapsedMembers = new Map<string, LobbyPlayer>();
   /** Host: its private room's entry list (entry-list.ts), read when first needed */
   private entryListStore: EntryList | null = null;
+  /**
+   * Host: how long the lobby says "Race starting" before `startSession` launches (ms; LAUNCH_COUNTDOWN_MS). 0: at once
+   */
+  public launchCountdownMs = LAUNCH_COUNTDOWN_MS;
+  /** Host: Start was pressed and the countdown runs: when it ends (this clock, ms) and its timer */
+  private pendingLaunch: { atMs: number; timer: ReturnType<typeof setTimeout> } | null = null;
   private lobbySettings: LobbySettings = withLobbyDefaults({ trackId: DEFAULT_TRACK_ID, laps: 5, collisions: 'ghost_lap1', carClass: 'any' });
   /** Host: the start was picked by hand in this room, so picking a class no longer sets it (`setLobbySettings`) */
   private startTypePicked = false;
@@ -820,6 +902,36 @@ export class MultiplayerSyncManager {
     this.onStatusChange?.({ ...this.status });
   }
 
+  /**
+   * Notes why this player is out (`status.left`). A reason already showing is not replaced by the same one said again
+   * (a kick comes from the host and from the room server), nor by the link closing after it: a kicked or refused
+   * guest's connection goes next, which is no news
+   */
+  private noteLeft(reason: LeftReason): void {
+    const showing = this.status.left;
+    if (showing && (showing.why === reason.why || reason.why === 'lost_host')) return;
+    const left: LeftNotice = { ...reason, id: ++this.leftSeq };
+    this.emitStatus({ left });
+    this.onLeft?.(left);
+  }
+
+  /** The game says why this player is out when only it knows (the graphics context lost, drive-session.ts) */
+  public reportLeft(reason: LeftReason): void {
+    this.noteLeft(reason);
+  }
+
+  /** The player has read why they are out */
+  public dismissLeft(): void {
+    if (this.status.left) this.emitStatus({ left: undefined });
+  }
+
+  /** Race control took this player's car out of the race (a call that is news, not one sent again for the log) */
+  private noteStewardCall(msg: Extract<ControlMessage, { type: 'steward' }>): void {
+    if (msg.replay || msg.call.kind !== 'removed' || msg.call.peer !== this.localPeerId) return;
+    const reason = msg.call.reason;
+    this.noteLeft({ why: 'race_control', rule: reason === 'wrong_way' || reason === 'blocking' ? reason : 'other' });
+  }
+
   private initTransports(): void {
     if (typeof window === 'undefined') return;
 
@@ -830,7 +942,10 @@ export class MultiplayerSyncManager {
           const data = ev.data as Partial<ControlEnvelope> & Partial<NetworkVehiclePacket>;
           // In a scheduled race only its server counts: another tab's lobby or cars would read as a second host
           if (!data || typeof data !== 'object' || this.inScheduledRace) return;
-          if (data.ctl) {
+          const traffic = ev.data as { traffic?: unknown; to?: unknown };
+          if (traffic.traffic instanceof Uint8Array) {
+            if (!this.isHost && this.rtcPeers.size === 0 && traffic.to === this.localPeerId) this.onTraffic?.(traffic.traffic);
+          } else if (data.ctl) {
             this.handleEnvelope(data as ControlEnvelope, null);
           } else {
             const pkt = sanitizePacket(data);
@@ -896,6 +1011,7 @@ export class MultiplayerSyncManager {
       roomCode,
       state: 'signaling',
       statusText: tx('game.connection.openingRoom', { code: roomCode }),
+      left: undefined,
       passwordRefused: undefined,
       passwordRoom: undefined,
     });
@@ -1204,6 +1320,7 @@ export class MultiplayerSyncManager {
       roomCode,
       state: 'signaling',
       statusText: tx('game.connection.joiningRoom', { code: roomCode }),
+      left: undefined,
       passwordRefused: undefined,
       passwordRoom: undefined,
     });
@@ -1356,7 +1473,7 @@ export class MultiplayerSyncManager {
           this.emitStatus({
             state: 'error',
             roomCode: '',
-            statusText: tx(wrong ? 'game.connection.roomPasswordWrong' : 'game.connection.roomPasswordNeeded', { code: roomCode }),
+            statusText: roomPasswordRefusalText(wrong, roomCode),
             passwordRefused: wrong ? 'wrong' : 'needed',
             passwordRoom: roomCode,
           });
@@ -1688,6 +1805,7 @@ export class MultiplayerSyncManager {
     } else if (!this.isHost) {
       // A guest's one connection is to its host, and nothing dials it again: say so rather than wait forever
       this.emitStatus({ state: 'error', statusText: tx('game.connection.lostHost') });
+      this.noteLeft({ why: 'lost_host' });
     } else if (this.status.mode === 'room_host') {
       const code = this.status.roomCode;
       const up = this.signalingWs !== null && this.signalingWs.readyState === WebSocket.OPEN;
@@ -1773,6 +1891,11 @@ export class MultiplayerSyncManager {
     dc.onmessage = (ev) => {
       // Binary only: text is an older version's state, and its sender was refused at its hello
       if (!(ev.data instanceof ArrayBuffer) || ev.data.byteLength > MAX_BUNDLE_BYTES) return;
+      // The host's free-roam traffic, for a guest
+      if (isTrafficPacket(ev.data)) {
+        if (!this.isHost) this.onTraffic?.(new Uint8Array(ev.data));
+        return;
+      }
       // A guest sends its own car, one packet at a time: a bundle is a relay's, which a guest never is
       if (this.isHost && isBundle(ev.data)) return;
       for (const bytes of statePacketsOf(ev.data)) this.takePeerState(remoteId, bytes);
@@ -1831,6 +1954,15 @@ export class MultiplayerSyncManager {
         const taken = this.peers.get(pkt.peerId)?.lastSenderTimestampMs ?? -Infinity;
         const merged = pkt.timestampMs > waiting.pkt.timestampMs && waiting.pkt.timestampMs > taken ? 1 : 0;
         this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: waiting.merged + merged });
+      } else if (
+        waiting.pkt.timestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS &&
+        typeof pkt.seq === 'number' &&
+        Number.isFinite(pkt.seq) &&
+        pkt.seq <= CLOCK_RESTART_MAX_SEQ &&
+        pkt.seq < (waiting.pkt.seq ?? 0)
+      ) {
+        // Single-frame reload overlap: a reloaded guest's clock and seq restarted near 0 under the same peerId
+        this.serverInbox.set(pkt.peerId, { pkt, atMs: this.clock(), merged: 0 });
       }
       if (passOn) this.p2pRelay.put('server', pkt, decoded.info !== undefined);
     }
@@ -1992,7 +2124,8 @@ export class MultiplayerSyncManager {
 
   /** This game's physics revision: players on another one can't race together */
   private simVersion(): number {
-    return carPhysicsVersion('lc26');
+    // (V4's revision on a V4 page, which is every page: a room or an open race never mixes two revisions)
+    return roomSimRevision(carPhysicsVersion('lc26'), typeof window !== 'undefined' && v4PhysicsRequested(window.location?.search));
   }
 
   private helloMessage(): ControlMessage {
@@ -2006,6 +2139,7 @@ export class MultiplayerSyncManager {
       ai: true,
       aiMax: MAX_ROOM_AI,
       timed: true,
+      traffic: true,
       ...(this.localWatch ? { watch: true as const } : {}),
     };
   }
@@ -2083,6 +2217,7 @@ export class MultiplayerSyncManager {
     this.closeSignaling();
     this.becomeGuest();
     this.emitStatus({ state: 'error', roomCode: '', statusText: tx('game.connection.kickedByHost') });
+    this.noteLeft({ why: 'kicked' });
     this.onKicked?.();
   }
 
@@ -2115,6 +2250,7 @@ export class MultiplayerSyncManager {
     this.closeSignaling();
     this.becomeGuest();
     this.emitStatus({ state: 'error', roomCode: '', statusText: VERSION_MISMATCH() });
+    this.noteLeft({ why: 'version' });
   }
 
   /** Active vehicle/class restriction for the current room or race, or null when unrestricted / offline */
@@ -2212,7 +2348,11 @@ export class MultiplayerSyncManager {
       // A new room: its start follows the class picked until the host picks a start themselves
       this.startTypePicked = false;
       this.raceAi = null;
+      this.restoreRoomConfig();
     }
+    // Another room, or this one opened again: a start still counted down was the last one's
+    if (this.pendingLaunch) clearTimeout(this.pendingLaunch.timer);
+    this.pendingLaunch = null;
     this.isHost = true;
     this.hostId = this.localPeerId;
     this.clockOffsetMs = 0;
@@ -2221,6 +2361,21 @@ export class MultiplayerSyncManager {
     this.broadcastLobby();
     if (droppedQuali) this.onQualifyingEnd?.(droppedQuali.id);
     if (dropped) this.onRaceAbort?.(dropped.id);
+  }
+
+  /**
+   * Host, opening a new room: the settings of the last room this player hosted (room-config.ts) are its defaults. The
+   * class rule is kept only while the host's own car is in it (never locked out of their own room), and the AI
+   * drivers are held to what this device runs
+   */
+  private restoreRoomConfig(): void {
+    const saved = loadRoomConfig();
+    if (!saved) return;
+    const next = sanitizeLobbySettings({ ...this.lobbySettings, ...saved.settings, raceMinutes: saved.settings.raceMinutes }, 'private');
+    if (!isVehicleAllowed(this.localVehicle, next, { allowUnspecified: true })) next.carClass = 'any';
+    if ((next.aiDrivers ?? 0) > this.roomAiCap) next.aiDrivers = this.roomAiCap;
+    this.lobbySettings = withLobbyDefaults(next);
+    this.startTypePicked = saved.startPicked;
   }
 
   private becomeGuest(): void {
@@ -2243,6 +2398,8 @@ export class MultiplayerSyncManager {
     this.lapsedMembers.clear();
     this.rejoinAnsweredMs.clear();
     this.pendingRejoin = null;
+    if (this.pendingLaunch) clearTimeout(this.pendingLaunch.timer);
+    this.pendingLaunch = null;
     this.raceAi = null;
     this.aiLimits.clear();
     this.timedAware.clear();
@@ -2268,7 +2425,7 @@ export class MultiplayerSyncManager {
   public hostLocal(): void {
     // A room left on the broker would keep retrying and write its own status over this one
     this.closeSignaling();
-    this.emitStatus({ mode: 'local', state: 'connected', statusText: tx('game.connection.hostingTabs') });
+    this.emitStatus({ mode: 'local', state: 'connected', statusText: tx('game.connection.hostingTabs'), left: undefined });
     this.becomeHost();
   }
 
@@ -2322,6 +2479,8 @@ export class MultiplayerSyncManager {
       }
     }
     this.sendRoomServer({ t: 'settings', settings: this.lobbySettings });
+    // Kept for the next room this player hosts (room-config.ts); a scheduled race has no host
+    if (!this.inScheduledRace) saveRoomConfig(this.lobbySettings, this.startTypePicked);
     this.broadcastLobby();
   }
 
@@ -2378,6 +2537,39 @@ export class MultiplayerSyncManager {
    */
   public startSession(countdownMs?: number): RaceStartInfo | RoomSessionInfo | null {
     if (!this.isHost) return null;
+    // Already counting down to it (Start pressed again)
+    if (this.pendingLaunch) return null;
+    // Guests in the lobby are told first, for LAUNCH_COUNTDOWN_MS, and the host can cancel (`abortRace`). A host alone
+    // has nobody to warn, and a start given its own lights delay is launched as asked
+    if (countdownMs === undefined && !this.inScheduledRace && this.launchCountdownMs > 0 && this.members.size > 0) {
+      const ms = Math.min(MAX_START_COUNTDOWN_MS, this.launchCountdownMs);
+      const timer = setTimeout(() => {
+        if (this.pendingLaunch?.timer !== timer) return;
+        this.pendingLaunch = null;
+        if (this.isHost) this.launchSession(undefined);
+      }, ms);
+      this.pendingLaunch = { atMs: this.clock() + ms, timer };
+      this.broadcastLobby();
+      return null;
+    }
+    return this.launchSession(countdownMs);
+  }
+
+  /** Host: the countdown to the session's start is on (the lobby says so, `startingInMs`) */
+  public get startPending(): boolean {
+    return this.pendingLaunch !== null;
+  }
+
+  /** Host: calls the start off while it is still counted down; false when none was */
+  public cancelStart(): boolean {
+    if (!this.pendingLaunch) return false;
+    clearTimeout(this.pendingLaunch.timer);
+    this.pendingLaunch = null;
+    if (this.isHost) this.broadcastLobby();
+    return true;
+  }
+
+  private launchSession(countdownMs: number | undefined): RaceStartInfo | RoomSessionInfo | null {
     if (!this.inScheduledRace && !this.activeQualifying && (this.lobbySettings.qualifyingMinutes ?? 0) > 0) {
       return this.startQualifying();
     }
@@ -2463,6 +2655,9 @@ export class MultiplayerSyncManager {
     notifyServer = true,
   ): RaceStartInfo | null {
     if (!this.isHost) return null;
+    // Started another way meanwhile (qualifying ran out, the room server's restore): the countdown is over
+    if (this.pendingLaunch) clearTimeout(this.pendingLaunch.timer);
+    this.pendingLaunch = null;
     const players = this.eligibleLobbyPeerIds();
     // The AI drivers line up after the players (at the back unless qualifying or the grid order puts them elsewhere)
     this.raceAi = null;
@@ -2530,6 +2725,8 @@ export class MultiplayerSyncManager {
   /** Host: ends the race (or qualifying) for everyone (back to the lobby) */
   public abortRace(): void {
     if (!this.isHost) return;
+    // Still counting down to the start: that is called off, and nothing under way is ended
+    if (this.cancelStart()) return;
     if (this.activeQualifying) {
       this.abortQualifying();
       return;
@@ -2563,7 +2760,10 @@ export class MultiplayerSyncManager {
 
   /** A room's host: a race control call, to everyone (or, sent again to a player who came in late, to `to`) */
   public sendSteward(msg: Extract<ControlMessage, { type: 'steward' }>, to?: string): void {
-    if (this.isHost) this.sendControl(msg, to);
+    if (!this.isHost) return;
+    // The host's own car is judged by its own race control: a call about it never comes back over the wire
+    if (to === undefined) this.noteStewardCall(msg);
+    this.sendControl(msg, to);
   }
 
   /**
@@ -2716,6 +2916,83 @@ export class MultiplayerSyncManager {
     return localNowMs + this.clockOffsetMs;
   }
 
+  // ---- A free-roam room's traffic (traffic/room-traffic.ts is the other side of these)
+
+  /** Guest: a packet of the host's traffic */
+  public onTraffic: ((bytes: Uint8Array) => void) | null = null;
+  /** Host: a guest's car met one of the traffic's */
+  public onCityHit: ((peerId: string, hit: CityHit) => void) | null = null;
+
+  /** A guest whose link to its host is gone */
+  public get hostGone(): boolean {
+    return !this.isHost && this.status.left?.why === 'lost_host';
+  }
+
+  /** Host: the guests who can show its traffic, connected now */
+  public trafficGuests(): { peerId: string; viaTurn: boolean }[] {
+    const out: { peerId: string; viaTurn: boolean }[] = [];
+    if (!this.isHost) return out;
+    for (const e of this.rtcPeers.values()) {
+      if (!e.refused && e.dc?.readyState === 'open' && e.gamePeerId && this.trafficAware.has(e.gamePeerId)) out.push({ peerId: e.gamePeerId, viaTurn: e.viaTurn === true });
+    }
+    // Other tabs of this browser (a room hosted without a server)
+    if (this.rtcPeers.size === 0 && this.status.mode === 'local') {
+      for (const peerId of this.members.keys()) if (peerId !== this.localPeerId && this.trafficAware.has(peerId)) out.push({ peerId, viaTurn: false });
+    }
+    return out;
+  }
+
+  public sendTraffic(peerId: string, bytes: Uint8Array<ArrayBuffer>): void {
+    for (const e of this.rtcPeers.values()) {
+      if (e.gamePeerId !== peerId || e.refused) continue;
+      // A spectator who sees the room late gets the streets as late
+      if (this.watchDelayOf(e) > 0) this.queueWatch(e, { atMs: this.clock(), dc: bytes.buffer });
+      else if (e.dc?.readyState === 'open' && e.dc.bufferedAmount < TRAFFIC_BACKLOG_MAX) {
+        try {
+          e.dc.send(bytes);
+        } catch {
+          // Ignore send failure
+        }
+      }
+      return;
+    }
+    if (this.rtcPeers.size === 0) this.channel?.postMessage({ traffic: bytes, to: peerId });
+  }
+
+  /** Guest: tells the host of a hit */
+  public sendCityHit(hit: CityHit): void {
+    if (!this.isHost && this.hostId !== null) this.sendControl({ type: 'city_hit', ...hit }, this.hostId);
+  }
+
+  /** Every other player's car, where the newest word of it has it now */
+  public trafficPeers(): TrafficPeer[] {
+    const out: TrafficPeer[] = [];
+    const now = this.clock();
+    for (const buffer of this.peers.values()) {
+      const pkt = buffer.snapshots[buffer.snapshots.length - 1];
+      if (!pkt) continue;
+      const [x, y, z, w] = pkt.quat;
+      const fx = 2 * (x * z + w * y);
+      const fz = 1 - 2 * (x * x + y * y);
+      const long = Math.hypot(fx, fz) || 1;
+      const age = Math.min(Math.max(now - pkt.timestampMs, 0), 300) / 1000;
+      out.push({
+        peerId: buffer.peerId,
+        trackId: pkt.trackId,
+        x: pkt.pos[0] + pkt.linVel[0] * age,
+        z: pkt.pos[2] + pkt.linVel[2] * age,
+        dirX: fx / long,
+        dirZ: fz / long,
+        vx: pkt.linVel[0],
+        vz: pkt.linVel[2],
+        yawRate: pkt.angVel[1],
+        vehicle: pkt.vehicle,
+        flash: pkt.fl === true,
+      });
+    }
+    return out;
+  }
+
   /**
    * A spectator who sees the room late (LobbySettings.watchDelayS, not a race director): the host sends it the cars and
    * the race's messages this late (ms), so its race runs this far behind the host's clock. 0 for everyone else
@@ -2794,6 +3071,7 @@ export class MultiplayerSyncManager {
       session: this.activeQualifying ? { ...this.activeQualifying } : undefined,
     };
     if (this.raceFlag && this.activeRace && this.raceFlag.id === this.activeRace.id) lobby.raceFlag = { ...this.raceFlag };
+    if (this.pendingLaunch) lobby.startingInMs = Math.max(0, Math.round(this.pendingLaunch.atMs - this.clock()));
     const ai = this.lobbyAi();
     if (ai.length > 0) lobby.ai = ai.map((a) => ({ ...a }));
     this.setLobby(lobby);
@@ -2905,6 +3183,7 @@ export class MultiplayerSyncManager {
           // Another version of the game (an older one says none): told so, and nothing more taken from it. So is a
           // build from before a room's AI drivers while this room runs them (it would race them as players gone), and one
           // that takes fewer than the room runs (a build from before #328 drops all but two of them from its grid)
+          // (the physics revision is part of the version: a page on another one reloads, `version`)
           if (msg.proto !== PROTOCOL_VERSION || msg.sim !== this.simVersion()) {
             this.refuseVersion(from, via);
             break;
@@ -2918,6 +3197,8 @@ export class MultiplayerSyncManager {
           // (and a build from before timed races while this room runs one: it would race to the estimate's laps)
           if (msg.timed) this.timedAware.add(from);
           else this.timedAware.delete(from);
+          if (msg.traffic) this.trafficAware.add(from);
+          else this.trafficAware.delete(from);
           if (!msg.timed && this.lobbySettings.raceMinutes !== undefined) {
             this.refuseVersion(from, via);
             break;
@@ -3022,10 +3303,14 @@ export class MultiplayerSyncManager {
         if (this.hostId !== null && from !== this.hostId && nowMs - this.lastHostLobbyMs < HOST_SILENT_MS) break;
         // A host on another version of the game (an older one says none; the race server says no physics revision)
         if (msg.lobby.proto !== PROTOCOL_VERSION || (msg.lobby.sim !== undefined && msg.lobby.sim !== this.simVersion())) {
-          if (this.inScheduledRace) this.failRace(tx(RACE_REFUSALS.update));
-          else this.leaveForVersion();
+          if (this.inScheduledRace) {
+            this.failRace(tx(RACE_REFUSALS.update));
+            this.noteLeft({ why: 'version' });
+          } else this.leaveForVersion();
           break;
         }
+        // Heard from the host again: a connection said to be lost is back
+        if (this.status.left?.why === 'lost_host') this.dismissLeft();
         this.lastHostLobbyMs = nowMs;
         if (via) via.gamePeerId = from;
         let dropped: RaceStartInfo | null = null;
@@ -3085,6 +3370,7 @@ export class MultiplayerSyncManager {
       case 'steward':
         // As the result: race control is the host's (or the race server's) alone
         if (this.isHost || from !== this.hostId || (!via && this.rtcPeers.size > 0)) break;
+        this.noteStewardCall(msg);
         this.onSteward?.(msg);
         break;
       case 'contact':
@@ -3115,6 +3401,10 @@ export class MultiplayerSyncManager {
         if (this.pendingRejoin?.id !== msg.id || this.activeRace?.id !== msg.id) break;
         this.pendingRejoin = null;
         this.onRaceResume?.(msg);
+        break;
+      case 'city_hit':
+        // A guest's own car against the traffic this host runs: only a driver of the room's
+        if (this.isHost && this.members.get(from)?.spectator !== true && this.members.has(from)) this.onCityHit?.(from, msg);
         break;
       case 'quali_lap':
         if (this.isHost && this.activeQualifying && msg.id === this.activeQualifying.id) {
@@ -3242,7 +3532,7 @@ export class MultiplayerSyncManager {
     crypto.getRandomValues(bytes);
     this.raceToken = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     this.raceIndex = null;
-    this.emitStatus({ mode: 'race_server', roomCode: '', state: 'signaling', statusText: tx('game.connection.joiningRace') });
+    this.emitStatus({ mode: 'race_server', roomCode: '', state: 'signaling', statusText: tx('game.connection.joiningRace'), left: undefined });
     this.emitRaceStatus({ state: 'joining', startsMs: null, text: '' });
     this.openRaceServer('next', 0);
   }
@@ -3312,7 +3602,7 @@ export class MultiplayerSyncManager {
       }
       const url = config.races
         ? // (`timed=1`, `pits=1`: this build runs timed races, with its pit crew, so the hourly long race takes it)
-          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`)
+          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`)
         : null;
       if (!url) {
         this.failRace(tx('game.connection.racesOff'));
@@ -3385,11 +3675,19 @@ export class MultiplayerSyncManager {
             // The server's start time on this device's clock (off by the trip here, which a countdown doesn't show)
             this.emitRaceStatus({ state: 'joined', startsMs: data.startsMs - data.now + Date.now(), text: '' });
             this.emitStatus({ mode: 'race_server', state: 'connected', statusText: tx('game.connection.inNextRace') });
+            // A socket opened again (the last one was lost): the server keeps a car's name with its socket and makes
+            // its grid from the cars that have one, and the lobby's host is the same, so nothing else says hello again
+            if (this.hostId !== null) {
+              this.sendControl(this.helloMessage());
+              this.sendControl({ type: 'identify', driverKey: getOrCreateDriverKey() });
+            }
           } else if (data.t === 'error' && data.code === 'car_class_mismatch') {
             const s = sanitizeLobbySettings({ carClass: data.requiredClass, vehicle: data.requiredVehicle });
             this.onRoomCarRule?.({ carClass: s.carClass, vehicle: s.vehicle }, this.lobby?.settings.trackId);
           } else if (data.t !== 'welcome') {
             this.failRace(raceRefusal(String(data.t)));
+            // Turned away for its version: said with what to do about it
+            if (data.t === 'update') this.noteLeft({ why: 'version' });
           }
           return;
         }
@@ -3411,6 +3709,8 @@ export class MultiplayerSyncManager {
           return;
         }
         this.failRace(welcomed ? tx('game.connection.raceLost') : tx('game.connection.raceServerUnreachable'));
+        // Out of a race it was in (never for one it didn't get into: the Races card says that)
+        if (welcomed) this.noteLeft({ why: 'lost_host' });
       };
     }).catch((err: unknown) => {
       // The read or the socket's setup threw: said as the server out of reach, never left on "joining"
@@ -3662,6 +3962,7 @@ export class MultiplayerSyncManager {
         mapHadRtt: false,
         gapMins: [],
         lastSenderTimestampMs: -Infinity,
+        clockRestart: null,
         renderedState: {
           peerId: pkt.peerId,
           driverCode: pkt.driverCode,
@@ -3693,13 +3994,62 @@ export class MultiplayerSyncManager {
       this.peers.set(pkt.peerId, buffer);
     }
 
-    const prevSenderTs = buffer.lastSenderTimestampMs;
+    let prevSenderTs = buffer.lastSenderTimestampMs;
     let syncedTimestampMs = now;
     if (Number.isFinite(pkt.timestampMs)) {
-      // Drop out-of-order packets: judged on the sender's own clock, which the mapping cannot reorder. However old: a
-      // stall delivers what it held all at once and in any order, and the sender's clock never restarts under the same
-      // id (a reloaded page is a new peer)
-      if (pkt.timestampMs <= buffer.lastSenderTimestampMs) return;
+      // Drop out-of-order packets: judged on the sender's own clock, which the mapping cannot reorder. However, a
+      // reloaded guest keeps its peerId in sessionStorage while performance.now() and seq restart near 0; confirm a
+      // restart after consecutive strictly increasing packets on the new timeline within CLOCK_RESTART_WINDOW_MS.
+      if (pkt.timestampMs <= buffer.lastSenderTimestampMs) {
+        const hasSeq = typeof pkt.seq === 'number' && Number.isFinite(pkt.seq);
+        const seqReset =
+          hasSeq && buffer.lastSeq >= 0 && pkt.seq! < buffer.lastSeq && pkt.seq! <= CLOCK_RESTART_MAX_SEQ;
+        const backJump = buffer.lastSenderTimestampMs - pkt.timestampMs > CLOCK_OFFSET_SNAP_MS;
+        // A restart always steps the sender's clock back past the snap threshold: anything nearer is a reordered packet
+        // on the unordered, unretransmitted state channel (a session shorter than that catches up on its own). With
+        // seq on both old and new packets, a real reload also resets seq near 0: a high seq on a lower timestamp is an
+        // out-of-order / stall packet, never a clock restart.
+        const eligible = backJump && (seqReset || !hasSeq || buffer.lastSeq < 0);
+        if (!eligible) {
+          buffer.clockRestart = null;
+          return;
+        }
+        let cand = buffer.clockRestart;
+        if (cand && now - cand.firstArrivalMs <= CLOCK_RESTART_WINDOW_MS) {
+          if (pkt.timestampMs > cand.lastTs && (!hasSeq || pkt.seq! > cand.lastSeq)) {
+            if (now - cand.lastArrivalMs >= CLOCK_RESTART_MIN_STEP_MS) {
+              cand.lastTs = pkt.timestampMs;
+              cand.lastSeq = hasSeq ? pkt.seq! : -1;
+              cand.lastArrivalMs = now;
+              cand.count += 1;
+            }
+          } else {
+            cand = {
+              lastTs: pkt.timestampMs,
+              lastSeq: hasSeq ? pkt.seq! : -1,
+              count: 1,
+              firstArrivalMs: now,
+              lastArrivalMs: now,
+            };
+            buffer.clockRestart = cand;
+          }
+        } else {
+          cand = {
+            lastTs: pkt.timestampMs,
+            lastSeq: hasSeq ? pkt.seq! : -1,
+            count: 1,
+            firstArrivalMs: now,
+            lastArrivalMs: now,
+          };
+          buffer.clockRestart = cand;
+        }
+        const requiredCount = seqReset ? 2 : 3;
+        if (cand.count < requiredCount) return;
+        this.resetPeerBufferForClockRestart(buffer, now);
+        prevSenderTs = -Infinity;
+      } else {
+        buffer.clockRestart = null;
+      }
       buffer.lastSenderTimestampMs = pkt.timestampMs;
       if (this.timingOracle) buffer.mapMs = this.timingOracle(pkt.peerId, pkt.timestampMs) - pkt.timestampMs;
       else this.updateTiming(buffer, pkt, now);
@@ -3771,6 +4121,32 @@ export class MultiplayerSyncManager {
     if (buffer.snapshots.length > 12) {
       buffer.snapshots.shift();
     }
+  }
+
+  /**
+   * Re-anchors a peer's snapshot buffer after a confirmed sender clock restart (e.g. a guest reloading its tab while
+   * keeping its peerId in sessionStorage). Clears stale timing, sequence, and prediction state so the car reappears
+   * immediately with clean contact grace instead of waiting for the 5 s silence eviction timer.
+   */
+  private resetPeerBufferForClockRestart(buffer: PeerSnapshotBuffer, now: number): void {
+    buffer.snapshots.length = 0;
+    buffer.mapMs = null;
+    buffer.mapAtMs = now;
+    buffer.mapHadRtt = false;
+    buffer.gapMins.length = 0;
+    buffer.lastSenderTimestampMs = -Infinity;
+    buffer.lastSeq = -1;
+    buffer.seqWindow = { received: 0, expected: 0, startMs: now };
+    buffer.lossPct = 0;
+    buffer.hasArrivalSample = false;
+    buffer.jitterMs = 0;
+    buffer.clockRestart = null;
+    buffer.predict.primed = false;
+    buffer.predict.hidden = false;
+    buffer.predict.overStall = false;
+    buffer.predict.newestTs = -Infinity;
+    buffer.predict.corrPos.set(0, 0, 0);
+    buffer.predict.corrQuat.identity();
   }
 
   /**
@@ -4165,7 +4541,7 @@ export class MultiplayerSyncManager {
       const shown = this.tempVec1.copy(out.position).addScaledVector(out.linearVelocity, frameS);
       p.corrPos.copy(shown).sub(rawPos);
       const corrLen = p.corrPos.length();
-      if (corrLen > PREDICT_HARD_SNAP_M) {
+      if (corrLen > PREDICT_HARD_SNAP_M || (s0 && onFreeRoamMap() && wasPutElsewhere(s0, s1))) {
         p.corrPos.set(0, 0, 0);
         p.corrQuat.identity();
         p.graceUntilMs = nowMs + PREDICT_GRACE_MS;

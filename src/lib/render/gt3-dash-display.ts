@@ -3,81 +3,10 @@ import type { CarTelemetry } from "@/types/f1";
 import { planarUvGeometry } from "./planar-uv";
 import { backlit, backlitColor } from "./cabin-backlight";
 import type { GlassPatch } from "./wing-mirrors";
-import { perLanguage } from "@/lib/per-language";
-import { text as tx, upperText } from "@/lib/text";
+import { resolveDashBanner } from "./dash-banner";
+import { LcGt3DashPage, LcGt3WheelPage } from "./lc-gt3-displays";
 
-/** In-car dash banner labels, once per language (the dash is drawn every frame) */
-const dashWords = perLanguage(() => ({
-  yellowFlag: tx("game.dash.yellowFlag"),
-  terminalDamage: tx("game.dash.terminalDamage"),
-  puncture: tx("game.dash.puncture"),
-  steeringDamage: tx("game.dash.steeringDamage"),
-  suspensionDamage: tx("game.dash.suspensionDamage"),
-  aeroDamage: tx("game.dash.aeroDamage"),
-  damage: tx("game.dash.damage"),
-}));
-
-/** Corner codes in `PlayerDamageStatus` wheel order (FR, FL, RR, RL) */
-const DAMAGE_CORNER_CODES = ["FR", "FL", "RR", "RL"] as const;
-
-export type DashBannerTone = "critical" | "warning" | "yellow";
-
-export interface DashBanner {
-  text: string;
-  tone: DashBannerTone;
-}
-
-/**
- * Resolves the highest-priority in-car dash banner for AMG GT3, BMW M4 GT3, and LC-LMDH displays:
- * 1. Terminal damage / tyre puncture (red critical)
- * 2. Race-control track-limits message (penalty = red, warning = yellow)
- * 3. Yellow flag (yellow)
- * 4. Active handling / suspension / aero damage (amber warning, escalating to red when severe)
- */
-export function resolveDashBanner(t: CarTelemetry): DashBanner | null {
-  const words = dashWords();
-  const damage = t.race?.damage ?? t.practiceDamage;
-
-  if (damage?.terminal) {
-    return { text: upperText(words.terminalDamage), tone: "critical" };
-  }
-  if (damage?.punctured.some(Boolean)) {
-    const puncturedCorners = DAMAGE_CORNER_CODES.filter((_, i) => damage.punctured[i]);
-    const label =
-      puncturedCorners.length === 1
-        ? tx("game.dash.punctureCorner", { corner: puncturedCorners[0] })
-        : words.puncture;
-    return { text: upperText(label), tone: "critical" };
-  }
-
-  const message = t.trackLimits?.message;
-  if (message) {
-    return { text: upperText(message.text), tone: message.kind === "penalty" ? "critical" : "yellow" };
-  }
-  if (t.race?.yellow) {
-    return { text: upperText(words.yellowFlag), tone: "yellow" };
-  }
-
-  if (damage) {
-    const frontSusp = Math.max(damage.suspension[0] ?? 0, damage.suspension[1] ?? 0);
-    const rearSusp = Math.max(damage.suspension[2] ?? 0, damage.suspension[3] ?? 0);
-    const aero = Math.max(damage.front, damage.rear, damage.left, damage.right);
-    const severe = damage.overall >= 0.55 || frontSusp >= 0.55 || rearSusp >= 0.55 || aero >= 0.55;
-    if (frontSusp >= 0.15) {
-      return { text: upperText(words.steeringDamage), tone: severe ? "critical" : "warning" };
-    }
-    if (rearSusp >= 0.15) {
-      return { text: upperText(words.suspensionDamage), tone: severe ? "critical" : "warning" };
-    }
-    if (aero >= 0.18) {
-      return { text: upperText(words.aeroDamage), tone: severe ? "critical" : "warning" };
-    }
-    if (damage.overall >= 0.06) {
-      return { text: upperText(words.damage), tone: severe ? "critical" : "warning" };
-    }
-  }
-  return null;
-}
+export { resolveDashBanner, type DashBanner, type DashBannerTone } from "./dash-banner";
 
 /**
  * Live dash screens for the GT3 bodies, whose models only carry a still photo of a page.
@@ -143,7 +72,7 @@ const BLUE = "#2f7bff";
 const TC_LIT = "#add8e6";
 const ABS_LIT = "#ffe600";
 
-interface Box {
+export interface Box {
   x: number;
   y: number;
   w: number;
@@ -171,10 +100,10 @@ function formatDelta(ms: number): string {
   return `${sign}${(Math.abs(ms) / 1000).toFixed(2)}`;
 }
 
-type AidKind = "tc" | "abs" | "map" | "bias";
+export type AidKind = "tc" | "abs" | "map" | "bias";
 
 /** What the pages remember between frames: the lap's fuel, the last lap's moment, a changed aid's pop-up */
-class DashState {
+export class DashState {
   fuelPerLapL: number | null = null;
   lastLapUntilMs = 0;
   popup: { kind: AidKind; value: number; untilMs: number } | null = null;
@@ -221,7 +150,7 @@ class DashState {
 }
 
 /** Canvas drawing in page units (the page's own grid, scaled onto the canvas) */
-class Painter {
+export class Painter {
   constructor(
     readonly ctx: CanvasRenderingContext2D,
     readonly revRange: readonly [number, number]
@@ -353,11 +282,17 @@ class Painter {
 }
 
 /** A page: its grid, the canvas it is drawn on, and how it is drawn */
-interface PageSpec {
+export interface PageSpec {
   width: number;
   height: number;
   canvasW: number;
   canvasH: number;
+  /** How often it may be redrawn (ms); REDRAW_INTERVAL_MS without */
+  redrawMs?: number;
+  /** Smaller copies of the picture for a screen seen small: small letters stay whole instead of losing strokes */
+  mipmaps?: boolean;
+  /** Reads what the page shows now, as text: while it stays the same nothing is drawn or uploaded */
+  read?(t: CarTelemetry, extra: Gt3DashExtra, nowMs: number, s: DashState, revRange: readonly [number, number]): string;
   draw(p: Painter, t: CarTelemetry | null, deltaMs: number | null, nowMs: number, s: DashState): void;
 }
 
@@ -653,8 +588,10 @@ function evoSurface(root: THREE.Object3D): Surface | null {
   };
 }
 
-/** The LC-GT3's dash screen: a 4:3 quad in the binnacle beside the wheel (scripts/cars/lc_gt3_v2/lc_gt3_cockpit.py) */
+/** The LC-GT3's dash screen: a 4:3 quad in the binnacle beside the wheel (scripts/cars/lc_gt3_v3/cabin_dash.py) */
 export const LC_GT3_DASH_SCREEN_MATERIAL = "dash_lcd_page";
+/** The one on its steering wheel */
+const LC_GT3_WHEEL_SCREEN_MATERIAL = "INT_DISPLAY";
 
 /**
  * UVs in a flat screen's own plane, for a screen turned and tilted towards the driver (a projection on the model's
@@ -822,6 +759,8 @@ class LiveScreen {
   private readonly painter: Painter;
   private readonly state = new DashState();
   private lastDrawMs = -Infinity;
+  /** What a page with `read` showed when it was last drawn */
+  private shown = "";
 
   static create(surface: Surface | null, page: PageSpec, revRange: readonly [number, number]): LiveScreen | null {
     if (!surface || typeof document === "undefined") return null;
@@ -846,8 +785,8 @@ class LiveScreen {
     // As the steering-wheel screens: a linear-format upload (the sRGB decode happens in the shader), no mipmaps
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.NoColorSpace;
-    texture.generateMipmaps = false;
-    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = page.mipmaps ?? false;
+    texture.minFilter = page.mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
     texture.premultiplyAlpha = true;
     texture.anisotropy = 4;
     this.texture = texture;
@@ -872,11 +811,16 @@ class LiveScreen {
     this.draw(null, null, 0);
   }
 
-  update(t: CarTelemetry, nowMs: number, deltaMs: number | null): void {
+  update(t: CarTelemetry, nowMs: number, extra: Gt3DashExtra = {}): void {
     this.state.track(t, nowMs);
-    if (nowMs - this.lastDrawMs < REDRAW_INTERVAL_MS && nowMs >= this.lastDrawMs) return;
+    if (nowMs - this.lastDrawMs < (this.page.redrawMs ?? REDRAW_INTERVAL_MS) && nowMs >= this.lastDrawMs) return;
     this.lastDrawMs = nowMs;
-    this.draw(t, deltaMs, nowMs);
+    if (this.page.read) {
+      const now = this.page.read(t, extra, nowMs, this.state, this.painter.revRange);
+      if (now === this.shown) return;
+      this.shown = now;
+    }
+    this.draw(t, extra.deltaMs ?? null, nowMs);
   }
 
   dispose(): void {
@@ -1022,9 +966,31 @@ export function createLmdhWheelScreen(steer: THREE.Object3D, revRange: readonly 
   const screen = LiveScreen.create(lmdhSurface(steer), LMDH_PAGE, revRange);
   if (!screen) return null;
   return {
-    update: (t, nowMs, extra) => screen.update(t, nowMs, extra?.deltaMs ?? null),
+    update: (t, nowMs, extra) => screen.update(t, nowMs, extra),
     dispose: () => screen.dispose(),
   };
+}
+
+/** Creates the LC-GT3's own page on its steering wheel's screen (`INT_DISPLAY` under `STEER`; lc-gt3-displays.ts) */
+export function createLcGt3WheelScreen(steer: THREE.Object3D, revRange: readonly [number, number]): LiveWheelScreen | null {
+  const mesh = findMesh(steer, LC_GT3_WHEEL_SCREEN_MATERIAL);
+  const base = mesh?.material as THREE.MeshStandardMaterial | undefined;
+  const geometry = mesh && base?.isMeshStandardMaterial ? screenUvs(mesh.geometry) : null;
+  if (!mesh || !base || !geometry) return null;
+  const originalGeometry = mesh.geometry;
+  const surface: Surface = {
+    geometry,
+    base,
+    attach: (material) => {
+      mesh.geometry = geometry;
+      mesh.material = material;
+    },
+    detach: () => {
+      mesh.geometry = originalGeometry;
+      mesh.material = base;
+    },
+  };
+  return LiveScreen.create(surface, new LcGt3WheelPage(), revRange);
 }
 
 export type DashPageId = "ddu" | "bmw" | "lmdh";
@@ -1054,17 +1020,20 @@ export class Gt3DashDisplay {
 
   /** `revRange`: where the shift lights start and the shift point (rpm), `revRangeFor` the car's vehicle model */
   constructor(root: THREE.Object3D, revRange: readonly [number, number]) {
-    // The Evo's screen and the LC-GT3's run the DDU page (both 4:3); the BMW's photo patch its own
-    const ddu = evoSurface(root) ?? lcGt3Surface(root);
-    this.screen = ddu
-      ? LiveScreen.create(ddu, DDU_PAGE, revRange)
-      : LiveScreen.create(bmwSurface(root), BMW_PAGE, revRange);
+    // The Evo's screen runs the DDU page, the LC-GT3's its own (lc-gt3-displays.ts), the BMW's photo patch the BMW's
+    const evo = evoSurface(root);
+    const lcGt3 = evo ? null : lcGt3Surface(root);
+    this.screen = evo
+      ? LiveScreen.create(evo, DDU_PAGE, revRange)
+      : lcGt3
+        ? LiveScreen.create(lcGt3, new LcGt3DashPage(), revRange)
+        : LiveScreen.create(bmwSurface(root), BMW_PAGE, revRange);
     this.lights = ShiftLights.from(root, revRange);
     this.found = this.screen !== null || this.lights !== null;
   }
 
   update(t: CarTelemetry, nowMs: number, extra: Gt3DashExtra = {}): void {
-    this.screen?.update(t, nowMs, extra.deltaMs ?? null);
+    this.screen?.update(t, nowMs, extra);
     this.lights?.update(Number.isFinite(t.rpm) ? t.rpm : 0, nowMs);
   }
 

@@ -290,7 +290,8 @@ export const ElectricMotorBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
 
   const pct = Math.max(0, Math.min(100, t.ersBatteryPercent));
   const mguKw = Math.round(t.mgukPowerKw);
-  const totKw = Math.round(t.totalPowerKw);
+  // (a dash where there is no reading of the engine's power)
+  const totKw = Number.isFinite(t.totalPowerKw) ? String(Math.round(t.totalPowerKw)) : "--";
   const mguColor = mguKw < -2 ? "var(--tpd-batt-regen)" : mguKw > 2 ? "var(--tpd-batt-deploy)" : "var(--tpd-ink-dim)";
   const mode = t.overtakeInUse ? "OVT" : t.ersBoostActive || t.manualOverrideActive ? "BST" : (t.liveTuner?.ersMode ?? "BAL");
 

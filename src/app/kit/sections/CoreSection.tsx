@@ -110,7 +110,7 @@ function DemoKey({ children, label }: { children: React.ReactNode; label?: strin
   return (
     <span
       aria-label={label}
-      className="lc-chip-text inline-flex h-5.5 min-w-5.5 shrink-0 items-center justify-center rounded-full bg-lc-void px-1.5 text-[10px] leading-none text-lc-chalk inset-ring inset-ring-lc-keyline [&_svg]:size-3"
+      className="lc-chip-text inline-flex h-5.5 min-w-5.5 shrink-0 items-center justify-center rounded-lc-cap bg-lc-void px-1.5 text-[10px] leading-none text-lc-chalk inset-ring inset-ring-lc-keyline [&_svg]:size-3"
     >
       {children}
     </span>
@@ -240,7 +240,7 @@ function ButtonGroup() {
         </Sheet>
       </Scene>
       <div className="flex flex-wrap items-center gap-3">
-            <Button variant="primary" size="lg" prompt={<DemoKey>Enter</DemoKey>}>
+            <Button variant="primary" size="lg" prompt={<DemoKey>Enter</DemoKey>} data-sound="start">
               Drive
             </Button>
             <Button variant="secondary">Car setup</Button>
@@ -881,7 +881,7 @@ const CATEGORIES: readonly CategoryDef[] = [
             title: "View",
             rows: [
               { kind: "slider", id: "fov", label: "Field of view", hint: "For every car; each car keeps its own offset", def: 75, min: 40, max: 110, step: 1, format: deg },
-              { kind: "toggle", id: "driverBody", label: "Driver body", hint: "Arms on the wheel and a body in the seat, in cars that have them", def: true },
+              { kind: "toggle", id: "driverBody", label: "Driver hands", hint: "Hands and arms on the wheel in in-car views", def: true },
               {
                 kind: "segmented",
                 id: "headMove",

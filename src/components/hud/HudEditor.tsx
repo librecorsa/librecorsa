@@ -53,6 +53,8 @@ const HANDLE: Record<HudPartId, Dir> = {
   "bottom-left": { x: 1, y: -1 },
   "bottom-center": { x: 1, y: -1 },
   "bottom-right": { x: -1, y: -1 },
+  "input-trace": { x: 1, y: -1 },
+  performance: { x: -1, y: 1 },
 };
 /** A touch cluster grows from its bottom corner on its side: the handle is on the top corner away from it */
 const touchHandle = (side: "left" | "right" | undefined): Dir => ({ x: side === "right" ? -1 : 1, y: -1 });
@@ -106,6 +108,18 @@ function panelBox(el: HTMLElement): Box | null {
   if (!Number.isFinite(l)) take(el.getBoundingClientRect());
   if (!Number.isFinite(l) || r - l < 20 || b - t < 16) return null;
   return { left: Math.round(l), top: Math.round(t), width: Math.round(r - l), height: Math.round(b - t) };
+}
+
+/**
+ * A part that places itself stands off its corner by a CSS `translate` (the performance overlay, use-perf-place.ts):
+ * that move as an offset (% of the window's height), for a drag to start from where the part is seen. Null otherwise
+ */
+function selfPlaced(root: HTMLElement | null, id: HudPartId): { el: HTMLElement; y: number } | null {
+  for (const el of Array.from(root?.querySelectorAll<HTMLElement>("[style*='--lc-hud-part']") ?? [])) {
+    if (!el.style.translate || el.style.getPropertyValue("--lc-hud-part").trim() !== id) continue;
+    return { el, y: (parseFloat(el.style.translate.split(" ")[1] ?? "0") / window.innerHeight) * 100 };
+  }
+  return null;
 }
 
 /** Every corner group on screen, by part (a layout may anchor more than one block to a corner: their union) */
@@ -234,6 +248,7 @@ const BUTTON_LABEL: Record<TouchButtonId, "activeAero" | "boost" | "overtake" | 
 export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel }: HudEditorProps) {
   const tx = useTranslations("hud.hudEditor");
   const tb = useTranslations("hud.touchControls");
+  const ti = useTranslations("hud.inputTrace");
   const [boxes, setBoxes] = useState<Partial<Record<HudPartId, Box>>>({});
   const [active, setActive] = useState<string | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
@@ -363,7 +378,12 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
         if (d.tap) setSelected(d.target);
       }
       if (d.target.kind === "hud") {
-        const part = d.part as HudPart;
+        let part = d.part as HudPart;
+        const placed = d.mode === "move" && part.x === 0 && part.y === 0 ? selfPlaced(hudRootRef.current, d.target.id) : null;
+        if (placed) {
+          part = d.part = { ...part, y: placed.y };
+          placed.el.style.translate = "";
+        }
         // The window, or the centre screen of three (the panels' boxes are in window pixels)
         const vw = uiViewportWidth();
         const left = d.box.left - (uiFrame()?.x ?? 0);
@@ -643,7 +663,8 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
   const describe = (t: Target) => {
     if (t.kind === "hud") {
       const part = parts[t.id];
-      return { name: tx(`parts.${t.id}`), scale: (part ?? NO_HUD_PART).scale, changed: part !== undefined, hidden: hudPartHidden(part, t.id) };
+      const name = t.id === "input-trace" ? ti("region") : tx(`parts.${t.id}`);
+      return { name, scale: (part ?? NO_HUD_PART).scale, changed: part !== undefined, hidden: hudPartHidden(part, t.id) };
     }
     const part = touchParts?.[t.id];
     const name = isTouchButtonId(t.id) ? tb(BUTTON_LABEL[t.id]) : tx(`touchParts.${t.id as Exclude<TouchPartId, TouchButtonId>}`);
@@ -739,7 +760,7 @@ export function HudEditor({ parts, hudRootRef, onChange, touch, onDone, onCancel
   const coarseHit = "pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 pointer-coarse:before:content-['']";
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[120] touch-none select-none">
+    <div className="pointer-events-auto fixed inset-0 z-(--z-lc-menu) touch-none select-none">
       {/* Each frame sits on its panel in window pixels: the layer keeps left as left whatever the language. A press on
           no frame lets the picked one go. */}
       <div

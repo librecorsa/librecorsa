@@ -44,14 +44,6 @@
     "assistedHint": "Held on the grid until lights out",
     "manualHint": "Hold clutch and revs, release at lights out (+5 s / +10 s jump penalty)"
   },
-  "realism": {
-    "casual": "Casual",
-    "casualDetail": "No tyre wear, forgiving tyre temperatures, milder rain",
-    "standard": "Standard",
-    "standardDetail": "Tyre wear on, gentler tyre temperatures, slightly reduced rain",
-    "full": "Full",
-    "fullDetail": "Complete tyre and wet-weather model, cold tyres and brakes out of the garage"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Open-wheel",
@@ -170,6 +162,8 @@
       "gainsTooFast": "The car accelerated faster than possible",
       "banned": "This driver can't post to the online boards",
       "impliedSpeed": "Recorded positions imply a speed over 420 km/h",
+      "lapTooFast": "This lap is faster than any car can drive it",
+      "lapTooShort": "This lap doesn't cover the whole circuit",
       "nameTakenApp": "This name is taken. If it's yours on librecorsa.org, sign in to that account, or export your driver key there and import it under Lap times. Otherwise, pick another name",
       "serverProblem": "The online board ran into a problem. Try again in a moment",
       "tooManyRequests": "Too many requests. Try again later",
@@ -179,6 +173,7 @@
       "trialLimits": "This lap exceeded track limits",
       "trialWall": "This lap was deleted for touching a barrier",
       "wallHit": "Heavy wall contact: this lap isn't eligible for the online boards",
+      "slowSim": "This device ran slower than real time: this lap isn't eligible for the online boards",
       "trialAutopilot": "Autopilot was active during part of this lap"
     }
   },
@@ -283,7 +278,7 @@
     "proto": "Prototypes",
     "protoDetail": "Closed-wheel · high downforce · TC",
     "stock": "Stock Car",
-    "stockDetail": "Tube frame · V8 · slicks",
+    "stockDetail": "Tube frame · rear-wheel drive",
     "classic": "Classic GT & Touring",
     "classicDetail": "Sports prototypes, Group 4, Group A and JGTC · 1966–1998",
     "road": "Road cars",
@@ -309,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Street",
     "oval": "Oval",
-    "hillclimb": "Hill climb"
+    "hillclimb": "Hill climb",
+    "freeroam": "Free roam"
   },
   "livery": {
     "grid2026": "2026 Grid",
@@ -356,12 +352,19 @@
     "replay": "Instant replay",
     "mfdPage": "Next MFD page",
     "mfd": "Open / close MFD",
+    "mfdUp": "MFD up (previous row)",
+    "mfdDown": "MFD down (next row)",
+    "mfdPrev": "MFD left (value −)",
+    "mfdNext": "MFD right (value +)",
     "hud": "Show / hide HUD",
     "board": "Open / close lap board",
     "gtSimList": "ACC-Like list: relative / standings",
     "headlights": "Headlights on / off",
     "headlightFlash": "Flash headlights (hold)",
     "pitLimiter": "Pit speed limiter",
+    "towToPit": "Tow to pit (hold)",
+    "backOnRoad": "Back on the road (free roam)",
+    "quickMenu": "Quick menu (free roam)",
     "tearOff": "Visor tear-off",
     "extraA": "Extra switch A",
     "extraB": "Extra switch B",
@@ -398,6 +401,9 @@
     "headlights": "Headlights (tap: flash, hold: on / off)",
     "headlightFlash": "Flash headlights (hold)",
     "pitLimiter": "Pit speed limiter",
+    "towToPit": "Tow to pit (hold)",
+    "backOnRoad": "Back on the road (free roam)",
+    "quickMenu": "Quick menu (free roam)",
     "tearOff": "Visor tear-off",
     "extraA": "Extra switch A",
     "extraB": "Extra switch B",
@@ -464,6 +470,8 @@
     "formulaDetail": "Race tower, timing pills, energy dial, car status",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Timing plate, relative, radar, cluster, and tyres",
+    "simTelemetry": "Telemetry",
+    "simTelemetryDetail": "Physics readings on the edges: tyres, car, hybrid, aids, lap",
     "tinypedalDetail": "Telemetry bars, trailing trace, relative, and fuel",
     "irdashiesDetail": "Standings, lap timer, inputs and shift lights",
     "racevisionDetail": "Standings, relative, input pill and graph",
@@ -543,6 +551,8 @@
     "gearSet": "Gear set",
     "frontThirdPacker": "Front third packer",
     "rearThirdPacker": "Rear third packer",
+    "frontThirdInerter": "Front third inerter",
+    "rearThirdInerter": "Rear third inerter",
     "frontBrakeDucts": "Front brake ducts",
     "rearBrakeDucts": "Rear brake ducts",
     "radiatorOpening": "Radiator opening",
@@ -554,6 +564,8 @@
     "rearRebound": "Rear rebound",
     "frontFastRebound": "Front fast rebound",
     "rearFastRebound": "Rear fast rebound",
+    "frontDamperKnee": "Front damper knee",
+    "rearDamperKnee": "Rear damper knee",
     "frontThirdSpring": "Front third spring",
     "rearThirdSpring": "Rear third spring",
     "frontThirdBump": "Front third bump",
@@ -593,6 +605,8 @@
     "diffMidCorner": "Diff mid-corner",
     "diffPower": "Diff power",
     "diffCoast": "Diff coast",
+    "diffPowerRamp": "Diff power ramp",
+    "diffCoastRamp": "Diff coast ramp",
     "finalDrive": "Final drive",
     "rearSprocket": "Rear sprocket",
     "turboBoost": "Turbo boost",
@@ -770,6 +784,10 @@
       "more": "Wheel extends more slowly after kerbs",
       "less": "Wheel drops back quickly"
     },
+    "damperKnee": {
+      "more": "Firmer over bumps and kerbs, more body support",
+      "less": "Softens sooner over kerbs, less body support"
+    },
     "ductFront": {
       "more": "Cooler front brakes, more drag",
       "less": "Hotter front brakes, less drag"
@@ -793,6 +811,10 @@
     "heavePacker": {
       "more": "More travel before the packer",
       "less": "Packer engages sooner to support the floor"
+    },
+    "heaveInerter": {
+      "more": "Calmer platform over bumps and kerbs, slower to react",
+      "less": "Quicker platform response, more floor movement"
     },
     "cornerPacker": {
       "more": "Hits stops sooner, flatter in corners",
@@ -829,6 +851,14 @@
     "diffCoast": {
       "more": "Stable under braking and lift, resists turn-in",
       "less": "Turns in sharper on entry, looser rear"
+    },
+    "diffRampPower": {
+      "more": "Less lock on power, freer exits, inside wheel can spin",
+      "less": "More lock on power, stronger drive, can push"
+    },
+    "diffRampCoast": {
+      "more": "Less lock off throttle, sharper turn-in, looser rear",
+      "less": "More lock off throttle, stable entry, resists turn-in"
     },
     "finalDrive": {
       "more": "Shorter gears: quicker acceleration, lower top speed",
@@ -898,11 +928,14 @@
     "lapDeleted": "Lap deleted",
     "wallDeleted": "Wall contact · lap deleted",
     "touchedBarrierBeforeLine": "Touched a barrier before the line",
+    "startBackedUp": "Backed up · run won't count",
+    "startFromSpot": "Stop at the start spot again, or restart",
     "limitsDeleted": "Track limits · lap deleted",
     "offBeforeLine": "Off before the line",
     "nextLapToo": "Next lap too",
     "offTrack": "Off the track",
     "touchedBarrier": "Touched a barrier",
+    "freezeNoStrike": "No penalty: the game froze",
     "positionHandedBack": "Position handed back",
     "advantageGivenBack": "Advantage given back",
     "noFurtherAction": "No further action",
@@ -954,6 +987,10 @@
     "openingLapGhost": "Lap 1: no contact",
     "openingLapGhostDetail": "Cars pass through each other until lap 2",
     "openingLapGhostDetailKm": "Cars pass through each other for the first {km} km",
+    "openingLapGhostEnding": "Contact on in {seconds}",
+    "openingLapGhostEndingDetail": "Cars stop passing through each other",
+    "openingLapGhostEnded": "Contact on",
+    "openingLapGhostEndedDetail": "Cars can touch each other from here",
     "disqualified": "Disqualified",
     "carDisqualified": "{car} disqualified",
     "reasonIncidentLimit": "Too many collisions",
@@ -1056,7 +1093,8 @@
     "passwordUnsupported": "Room passwords need the game's secure (https) address. Open it from there, or play without a password.",
     "passwordNeedsServer": "Room passwords need the room server, which isn't available right now. Try again later, or play without a password.",
     "roomPasswordNeeded": "Room {code} has a password. Enter it and press Join.",
-    "roomPasswordWrong": "That password is wrong for room {code}."
+    "roomPasswordWrong": "That password is wrong for room {code}.",
+    "passwordCaseSensitive": "Passwords are case-sensitive: check the capital letters."
   },
   "downloads": {
     "windowsZipNote": "Unzip to any writable folder (not Program Files) and run LibreCorsa.exe inside the LibreCorsa folder. Until SignPath Foundation code signing is approved, SmartScreen may warn you: click More info, then Run anyway.",
@@ -1128,14 +1166,18 @@
     "launchTouch": "Hold throttle to launch",
     "launchKey": "Hold {key} to launch · Esc Menu",
     "noRacesOnHillClimb": "Races aren't available on hill climbs",
+    "noRacesInFreeRoam": "Races aren't available in free roam",
     "backToRaces": "Back to races",
     "backToCareer": "Back to career",
     "restartMulligan": "{count, plural, one {Uses a mulligan: # left} other {Uses a mulligan: # left}}",
     "carAutoSwitched": "Switched to {car}: lobby locked to {rule}",
     "carBlockedByLobby": "Car locked to {rule} while in this lobby",
+    "carChangedTo": "Car changed to {name}",
     "racingLineHeld": "Racing line is controlled by the room host",
     "webgpuFallback": "WebGPU couldn't start for Ultra quality: using High instead",
     "webgpuFirefox": "WebGPU for Ultra quality isn't supported on Firefox yet: using High instead",
+    "slowDevice": "This device can't keep up with this many cars. Lower graphics can help.",
+    "slowDeviceCustom": "This device can't keep up with this many cars. Race with fewer cars.",
     "preparingLights": "Updating lighting for new conditions…",
     "preparingCar": "Preparing car…",
     "preparingGraphics": "Applying graphics settings…",
@@ -1172,6 +1214,7 @@
     "weakGpu": "Graphics set to Low (Automatic quality) for this GPU. You can change this in Settings.",
     "loadFailedStaying": "Track load failed. Staying on {circuit}.",
     "loadFailedDefault": "Track load failed. Loaded {circuit}.",
+    "freeRoamDevice": "Free roam needs a computer. The city uses more memory than phones, tablets and headsets have for it.",
     "loadCrashedDefault": "{failed} failed to load. Opened {circuit} instead.",
     "loadCrashedLow": "Graphics set to Low after the previous load stopped unexpectedly.",
     "noCircuitsTitle": "No circuits in this copy",
@@ -1211,7 +1254,8 @@
   },
   "playError": {
     "title": "Simulator stopped",
-    "body": "WebGL or the physics engine failed to start. Updating your browser or graphics driver, or enabling hardware acceleration, usually fixes this.",
+    "body": "The game stopped on an unexpected error. Press Restart to go back; if it happens again, send a report with the text in the grey box.",
+    "translated": "Your browser's translation changed the page and the game couldn't continue. Turn off translation for librecorsa.org and reload.",
     "detail": "Error detail",
     "restart": "Restart simulator"
   },

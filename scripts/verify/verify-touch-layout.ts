@@ -8,6 +8,7 @@
  *
  *   node scripts/verify/run-verify.mjs touch-layout
  */
+import { phoneHudLayout } from '../../src/lib/settings/phone-hud';
 import {
   TOUCH_CHROME,
   TOUCH_NOTE_MIN,
@@ -225,6 +226,12 @@ for (const screen of [screenNamed('13"'), screenNamed('11"')]) {
 }
 
 // ---- Distance from edge and height: as far as they go, and no further
+
+{
+  const hud = phoneHudLayout(568, 320, 1.5, true);
+  check('at maximum size a short phone has room for two compact decisions above the shift buttons',
+    hud.noticeWidth >= 248 * hud.noticeScale && hud.noticeTop + 62 * hud.noticeScale <= 124);
+}
 
 for (const screen of [screenNamed('phone 844'), screenNamed('13"'), screenNamed('11"')]) {
   const c: Case = { ...screen, layout: 'sliders', size: 1.2 };

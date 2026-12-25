@@ -38,6 +38,7 @@ type Entry = AutoEntry & {
   physicsNodeOverrides?: [string, string][];
   physicsOverridesFirst?: boolean;
   kn5Placements?: { file: string; position: number[]; rotation: number[] }[];
+  modelledKerbs?: boolean;
   _auto: AutoEntry["_auto"] & { facts: { key: string; value: unknown; from: string }[]; models: string[]; placed?: string[] };
 };
 
@@ -102,6 +103,10 @@ WAV=grass.wav
 KEY=BOX
 FRICTION=0.95
 IS_PITLANE=1
+[SURFACE_6]
+KEY=CORDOLO
+FRICTION=0.95
+IS_VALID_TRACK=1
 `,
   );
   write(
@@ -134,7 +139,9 @@ IS_PITLANE=1
     check("its own surface keys: a paved shoulder is road, OFFTRACK run-off", override(r, "SHLDR") === "road" && override(r, "OFFTRACK") === "runoff");
     check("... grass by its sound, a pit box by its flag", override(r, "PEN") === "grass" && override(r, "BOX") === "pit");
     check("... CARPET, a kerb by the shared names, is run-off by its own values, read first", override(r, "CARPET") === "runoff" && r.physicsOverridesFirst === true);
+    check("... CORDOLO in surfaces.ini is read as kerb", override(r, "CORDOLO") === "kerb");
     check("ROAD, which the shared names know, gets no override", override(r, "ROAD") === undefined);
+    check("modded tracks keep the mod's own kerb shapes by default", r.modelledKerbs === true && guessed(r, "modelledKerbs"), String(r.modelledKerbs));
     check("the credit: its author, version and link", r.credit.author === "J. Doe" && r._auto.version === "v2.1" && r.credit.url === "https://example.org/ring");
     check("the entry's credit: unknown, personal use only, until the mod tool reads its licence", r.credit.license === "unknown" && r.credit.note === PERSONAL_USE_NOTE);
     const lic = trackLicence(ring, "", undefined);
@@ -143,9 +150,9 @@ IS_PITLANE=1
 
   // Overrides merged over it: a licence the modder names is their record of the author's permission
   const overrides = join(tmp, "ring-overrides.json");
-  write(overrides, JSON.stringify({ baseAltitudeM: 120, layout: "Grand Prix", credit: { license: "Used with permission" } }));
+  write(overrides, JSON.stringify({ baseAltitudeM: 120, layout: "Grand Prix", modelledKerbs: false, credit: { license: "Used with permission" } }));
   const { entry: ro } = entryOf("autotest_ring", ["--src", ring, "--settings", overrides]);
-  check("--settings: merged over the entry, the credit key by key", ro?.baseAltitudeM === 120 && ro.layout === "Grand Prix" && ro.credit.author === "J. Doe" && ro.credit.license === "Used with permission");
+  check("--settings: merged over the entry, the credit key by key", ro?.baseAltitudeM === 120 && ro.layout === "Grand Prix" && ro.modelledKerbs === false && ro.credit.author === "J. Doe" && ro.credit.license === "Used with permission");
   check("... a licence in the settings lifts the personal-use note", !!ro && !trackLicence(ring, "", ro.credit).personal && trackLicence(ring, "", ro.credit).fromSettings);
 
   // Several layouts, models INI files, an open licence
@@ -198,6 +205,240 @@ IS_PITLANE=1
     { cwd: REPO_ROOT, encoding: "utf8" },
   );
   check("a hand-written entry's models INI: the folder's own models alone", porter.stdout.trim().split("\n").at(-1) === '["testtrav.kn5", "extension/heli.kn5", "sub/ok.kn5"]', porter.stdout.trim().split("\n").at(-1) ?? porter.stderr.slice(-200));
+
+  // --settings overrides and port_ac_track.py sinks: reject '..', absolute and symlinked paths outside the track folder
+  const outsideIni = join(tmp, "outside.ini");
+  const outsideTex = join(tmp, "outside.png");
+  const outsideDir = join(tmp, "outside_skin");
+  write(outsideIni, "[DYNAMIC_OBJECT_0]\nFILE=testtrav.kn5\n");
+  write(outsideTex, "png");
+  write(join(outsideDir, "a.dds"), "dds");
+  symlinkSync(outsideIni, join(trav, "linked.ini"));
+  symlinkSync(outsideTex, join(trav, "linked.png"));
+  symlinkSync(outsideDir, join(trav, "linked_skin"));
+  write(
+    join(trav, "drift_trav.ini"),
+    [
+      "[DYNAMIC_OBJECT_0]\nFILE=../outside.kn5\n",
+      `[DYNAMIC_OBJECT_1]\nFILE=${outside}\n`,
+      "[DYNAMIC_OBJECT_2]\nFILE=linked.kn5\n",
+      "[DYNAMIC_OBJECT_3]\nFILE=sub/ok.kn5\n",
+    ].join("\n"),
+  );
+
+  // Batch --settings containment checks in one Python process for speed
+  const settingsCheckScript = `
+import json, os, sys, tempfile
+sys.path.insert(0, 'scripts/tracks')
+import ac_mod_entry as e
+import port_ac_track as p
+
+trav, outside_kn5, outside_ini, outside_tex, outside_dir = sys.argv[1:6]
+failures = []
+
+def run_settings(label, payload, expect_ok):
+    fd, sp = tempfile.mkstemp(suffix='.json')
+    os.close(fd)
+    try:
+        with open(sp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f)
+        try:
+            e.auto_entry('autotest_trav', trav, None, sp, p.classify_physics_node)
+            if not expect_ok:
+                failures.append(f'settings {label}: expected rejection, got ok')
+        except e.EntryError:
+            if expect_ok:
+                failures.append(f'settings {label}: expected ok, got EntryError')
+    finally:
+        os.remove(sp)
+
+bad_kn5 = ['../outside.kn5', outside_kn5, 'linked.kn5']
+bad_ini = ['../outside.ini', outside_ini, 'linked.ini']
+bad_tex = ['../outside.png', outside_tex, 'linked.png']
+bad_dir = ['../outside_skin', outside_dir, 'linked_skin']
+
+for v in bad_ini:
+    run_settings(f'models_ini={v}', {'models_ini': v}, False)
+    run_settings(f'driftingObjects={v}', {'driftingObjects': v}, False)
+for v in bad_kn5:
+    run_settings(f'extraModels={v}', {'extraModels': [{'kn5': v, 'nodes': '.*'}]}, False)
+    run_settings(f'markersKn5={v}', {'markersKn5': v}, False)
+    run_settings(f'kn5_files={v}', {'kn5_files': [v]}, False)
+    run_settings(f'kn5Placements={v}', {'kn5Placements': [{'file': v, 'position': [0, 0, 0], 'rotation': [0, 0, 0]}]}, False)
+for v in bad_tex:
+    run_settings(f'emissiveMap={v}', {'nightEmissiveMaterials': [{'match': '.*', 'emissiveMap': v}]}, False)
+for v in bad_dir:
+    run_settings(f'skinDir={v}', {'skinDir': v}, False)
+    run_settings(f'layout_dir={v}', {'layout_dir': v}, False)
+
+# Valid relative paths, empty layout_dir, and emissiveMap keywords remain accepted
+run_settings('valid_overrides', {
+    'layout_dir': '',
+    'models_ini': 'models.ini',
+    'kn5_files': ['testtrav.kn5', 'sub/ok.kn5'],
+    'extraModels': [{'kn5': 'sub/ok.kn5', 'nodes': '.*'}],
+    'driftingObjects': 'drift_trav.ini',
+    'markersKn5': 'testtrav.kn5',
+    'nightEmissiveMaterials': [
+        {'match': 'a', 'emissiveMap': None},
+        {'match': 'b', 'emissiveMap': False},
+        {'match': 'c', 'emissiveMap': ''},
+        {'match': 'd', 'emissiveMap': 'diffuse'},
+        {'match': 'e', 'emissiveMap': 'txEmissive'},
+        {'match': 'f', 'emissiveMap': 'sub/em.dds'},
+    ],
+}, True)
+
+# Direct port_ac_track.py sink checks
+def expect_reject(label, fn):
+    try:
+        fn()
+        failures.append(f'sink {label}: expected EntryError')
+    except e.EntryError:
+        pass
+
+for v in bad_ini:
+    expect_reject(f'get_kn5_list(models_ini={v})', lambda v=v: p.get_kn5_list({'base_dir': trav, 'models_ini': v}))
+    expect_reject(f'get_kn5_transforms(models_ini={v})', lambda v=v: p.get_kn5_transforms({'base_dir': trav, 'models_ini': v}))
+    expect_reject(f'drifting_object_items(ini={v})', lambda v=v: p.drifting_object_items({'base_dir': trav, 'driftingObjects': v}, {}, [], {}))
+for v in bad_kn5:
+    expect_reject(f'get_kn5_list(kn5_files={v})', lambda v=v: p.get_kn5_list({'base_dir': trav, 'kn5_files': [v]}))
+    expect_reject(f'extra_model_items({v})', lambda v=v: p.extra_model_items({'base_dir': trav, 'extraModels': [{'kn5': v, 'nodes': '.*'}]}, {}, [], {}))
+    expect_reject(f'p2p_loop(markersKn5={v})', lambda v=v: p.p2p_loop({'markersKn5': v}, trav, None, None, None, None, None, None))
+
+# drifting_object_items skips '../', absolute, and symlinked DYNAMIC_OBJECT_n FILE= entries
+seen_drift = []
+orig_read = p.read_kn5_full
+def fake_read(path):
+    seen_drift.append(os.path.relpath(path, trav).replace('\\\\', '/'))
+    return {}, [], []
+p.read_kn5_full = fake_read
+try:
+    p.drifting_object_items({'base_dir': trav, 'driftingObjects': 'drift_trav.ini'}, {}, [], {})
+finally:
+    p.read_kn5_full = orig_read
+if seen_drift != ['sub/ok.kn5']:
+    failures.append(f'drifting_object_items read {seen_drift}, expected [sub/ok.kn5]')
+
+# write_ac_glb rejects escaping emissiveMap but preserves keywords and existing tex_pool keys
+import numpy as np
+tri_item = {
+    'name': 'm', 'pos': np.zeros((3, 3), np.float32), 'nrm': np.tile([0, 1, 0], (3, 1)).astype(np.float32),
+    'uv': np.zeros((3, 2), np.float32), 'idx': np.array([0, 1, 2], np.uint32),
+    'mat': 0, 'transparent': False, 'physics': None, 'matName': 'sign',
+}
+mat = {'name': 'sign', 'shader': 'ksPerPixel', 'blend': 0, 'alpha_tested': False, 'maps': {'txDiffuse': 'diff.png'}, 'props': {}}
+for v in bad_tex:
+    expect_reject(f'write_ac_glb(emissiveMap={v})', lambda v=v: p.write_ac_glb(
+        [tri_item], {}, [mat], {}, 1.0, np.zeros(3), [], os.path.join(trav, 'out.glb'),
+        cfg={'base_dir': trav, 'nightEmissiveMaterials': [{'match': 'sign', 'emissiveMap': v}]},
+    ))
+
+# tex_pool key matching emissiveMap is preserved without filesystem lookup
+from PIL import Image
+import io
+buf = io.BytesIO()
+Image.new('RGBA', (4, 4), (255, 255, 255, 255)).save(buf, 'PNG')
+png_bytes = buf.getvalue()
+glb_out = os.path.join(trav, 'ok_emissive.glb')
+for emap in (None, False, '', 'diffuse', 'txEmissive', 'in_pool.png'):
+    p.write_ac_glb(
+        [tri_item], {'diff.png': png_bytes, 'in_pool.png': png_bytes}, [mat], {}, 1.0, np.zeros(3), [], glb_out,
+        cfg={'base_dir': trav, 'nightEmissiveMaterials': [{'match': 'sign', 'emissiveMap': emap}]},
+    )
+
+print(json.dumps(failures))
+`;
+  const travSinks = spawnSync(
+    "uv",
+    ["run", "--python", "3.14", "--no-project", "--with-requirements", "scripts/tracks/requirements.txt", "python", "-P", "-c",
+      settingsCheckScript, trav, outside, outsideIni, outsideTex, outsideDir],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  const sinkFailures: string[] = travSinks.status === 0 ? (JSON.parse(travSinks.stdout.trim().split("\n").at(-1) || "[]") as string[]) : [travSinks.stderr.slice(-400)];
+  check(
+    "--settings overrides and port_ac_track.py sinks reject escaping paths and driftingObjects FILE=",
+    travSinks.status === 0 && sinkFailures.length === 0,
+    sinkFailures.join("; "),
+  );
+
+  // build_modelled_kerb_mesh: keeps true 3D kerb shape (visible 1KERB and kerb-named visual mesh over flat hidden 1KERB)
+  const kerbCheckScript = `
+import json, sys
+import numpy as np
+sys.path.insert(0, 'scripts/tracks')
+import port_ac_track as p
+
+# Straight 40 m road at y = 0 in mod coords; converted road shifted up by +0.12 m
+shift = 0.12
+n = 9
+xz = np.column_stack([np.zeros(n), np.linspace(0.0, 40.0, n)])
+tan2 = np.tile([0.0, 1.0], (n, 1))
+rgt2 = np.tile([1.0, 0.0], (n, 1))
+width = np.full(n, 10.0)
+ds = 5.0
+off = np.zeros(3)
+
+def quad_tris(x0, x1, z0, z1, y0, y1):
+    a = [x0, y0, z0]; b = [x1, y1, z0]; c = [x1, y1, z1]; d = [x0, y0, z1]
+    return np.array([[a, c, b], [a, d, c]], dtype=np.float64)
+
+phys_road = [quad_tris(-6.0, 6.0, 0.0, 40.0, 0.0, 0.0)]
+conv_road_tris = quad_tris(-6.0, 6.0, 0.0, 40.0, shift, shift)
+conv_pos = conv_road_tris.reshape(-1, 3).astype(np.float32)
+conv_idx = np.arange(len(conv_pos), dtype=np.uint32)
+extra = [('Track_Surface_Road', conv_pos, conv_idx, {'surface': 'road'})]
+
+# 1KERB physics mesh: flat inner strip [5.0..6.0] at y=0.015 and bevelled peak [6.0..6.5] at y=0.045
+k_phys_inner = quad_tris(5.0, 6.0, 5.0, 25.0, 0.015, 0.045)
+k_phys_flat = quad_tris(5.0, 6.0, 26.0, 35.0, 0.0, 0.0)
+phys_kerb = [np.concatenate([k_phys_inner, k_phys_flat], axis=0)]
+
+# Visual item 1: visible 1KERB mesh with exact 3D ridge profile (0.015 -> 0.045 m)
+v1_pos = k_phys_inner.reshape(-1, 3).astype(np.float32)
+v1_idx = np.arange(len(v1_pos), dtype=np.uint32)
+it_vis_kerb = {'name': '1KERB_R', 'matName': 'kerb_main', 'physics': 'kerb', 'pos': v1_pos.copy(), 'idx': v1_idx}
+
+# Visual item 2: kerb-named 3D visual mesh rising 0.09 m above flat hidden 1KERB at z=[26..35]
+v2_tris = quad_tris(5.0, 6.0, 26.0, 35.0, 0.03, 0.09)
+v2_pos = v2_tris.reshape(-1, 3).astype(np.float32)
+v2_idx = np.arange(len(v2_pos), dtype=np.uint32)
+it_sep_kerb = {'name': 'kerb_visual_01', 'matName': 'kerb_green', 'physics': None, 'pos': v2_pos.copy(), 'idx': v2_idx}
+
+# Visual item 3: unrelated asphalt mesh (must not get keepShape)
+v3_pos = phys_road[0].reshape(-1, 3).astype(np.float32)
+v3_idx = np.arange(len(v3_pos), dtype=np.uint32)
+it_road = {'name': '1ROAD_0', 'matName': 'asphalt', 'physics': 'road', 'pos': v3_pos.copy(), 'idx': v3_idx}
+
+ok = p.build_modelled_kerb_mesh(phys_kerb, phys_road, xz, tan2, rgt2, width, ds, off, extra, [it_vis_kerb, it_sep_kerb, it_road])
+errs = []
+if not ok:
+    errs.append('build_modelled_kerb_mesh returned False')
+if not it_vis_kerb.get('keepShape'):
+    errs.append('1KERB_R missing keepShape')
+if not it_sep_kerb.get('keepShape'):
+    errs.append('kerb_visual_01 missing keepShape (9 cm above flat hidden 1KERB)')
+if it_road.get('keepShape'):
+    errs.append('1ROAD_0 unexpectedly got keepShape')
+err_v1 = float(np.max(np.abs((it_vis_kerb['pos'][:, 1] - shift) - v1_pos[:, 1])))
+err_v2 = float(np.max(np.abs((it_sep_kerb['pos'][:, 1] - shift) - v2_pos[:, 1])))
+if err_v1 > 1e-4:
+    errs.append(f'1KERB_R shape drifted by {err_v1:.5f} m')
+if err_v2 > 1e-4:
+    errs.append(f'kerb_visual_01 shape drifted by {err_v2:.5f} m')
+print(json.dumps(errs))
+`;
+  const kerbCheck = spawnSync(
+    "uv",
+    ["run", "--python", "3.14", "--no-project", "--with-requirements", "scripts/tracks/requirements.txt", "python", "-P", "-c", kerbCheckScript],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  const kerbErrs: string[] = kerbCheck.status === 0 ? (JSON.parse(kerbCheck.stdout.trim().split("\n").at(-1) || "[]") as string[]) : [kerbCheck.stderr.slice(-400)];
+  check(
+    "build_modelled_kerb_mesh preserves true 3D kerb shapes and tags keepShape (including raised visual kerbs)",
+    kerbCheck.status === 0 && kerbErrs.length === 0,
+    kerbErrs.join("; "),
+  );
 
   // NoDerivatives: a conversion is an adaptation, so it can't be shared
   write(join(park, "LICENSE.txt"), "Licensed CC BY-NC-ND 4.0.\n");

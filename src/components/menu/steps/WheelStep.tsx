@@ -31,10 +31,10 @@ import {
   type WheelSettings,
   type WheelType,
 } from "@/lib/input/device-input";
-import { canTestDirection, type FfbStatus, webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
+import { canTestDirection, diagnoseWheelFfb, type FfbStatus, webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { BRIDGE_SHELLS, bridgeCommands, type BridgeShell, defaultBridgeShell, NODE_DOWNLOAD_URL, PROJECT_ZIP_URL } from "@/lib/input/bridge-commands";
 import { launcherRunsFfb } from "@/lib/mods/launcher-imports";
-import { captureWheelButton, parseRotation, ROTATION_MAX_DEG, ROTATION_MIN_DEG, wheelTypePatch } from "@/lib/input/wheel-setup";
+import { captureWheelButton, parseRotation, ROTATION_MAX_DEG, ROTATION_MIN_DEG, wheelNotInOwnMode, wheelTypePatch } from "@/lib/input/wheel-setup";
 import { DISCONNECTED_MESSAGE, isFatalHidStatus, NONE_SELECTED_MESSAGE, PAIR_MESSAGE, type WebHidFfbStatus } from "@/lib/input/webhid-ffb";
 import { bridgeDrivesWheel, hidPlatform, isHidOpenRefusal, udevCommands, type HidPlatform } from "@/lib/input/hid-platform";
 import { SUPPORT_LABEL, type SupportLevel, WHEEL_SUPPORT, WHEEL_SUPPORT_SUMMARY } from "@/lib/input/wheel-support";
@@ -61,7 +61,7 @@ import { padPressTracker, suspendMenuNav, useGamepads, type PadState } from "../
 import { RetiredAppNotice } from "../RetiredAppNotice";
 import { useFfbBrowserBlock } from "../useFfbBrowserBlock";
 import { CAPTURE_TIMEOUT_S, useButtonCapture } from "./button-capture";
-import { Hint, StatusPill, TrackMeter } from "./setup-ui";
+import { Hint, LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
 import { WheelSupportLine } from "@/components/support/WheelSupportLine";
 
 type CalTarget = "steer" | "throttle" | "brake" | "clutch" | "handbrake";
@@ -232,6 +232,7 @@ const STEER_LOCK_CLASSES = [
   { name: "GT3", models: ["amg-gt3"] },
   { name: "BMW M6 GT3", models: ["bmw-m6-gt3"] },
   { name: "Mazda MX-5 NE GT4", models: ["mx5-gt4"] },
+  { name: "Global Mazda MX-5 Cup", models: ["mx5-cup"] },
   { name: "Aston Martin V8 Vantage GTE", models: ["aston-vantage-gte"] },
   { name: "Porsche 911 RSR", models: ["porsche-911-rsr"] },
   { name: "Ferrari 488 GTE Evo", models: ["ferrari-488-gte"] },
@@ -251,10 +252,14 @@ const STEER_LOCK_CLASSES = [
   { name: "Chaparral 2D", models: ["chaparral-2d", "chaparral-2d-67"] },
   { name: "Porsche 934", models: ["porsche-934-rsr"] },
   { name: "Chevrolet Copa Montana", models: ["copa-montana"] },
-  // The two road cars turn through different locks
+  { name: "Euro NASCAR", models: ["euronascar"] },
+  // The road cars turn through different locks
   { name: "Suzuki Liana", models: ["liana"] },
   { name: "VW Scirocco", models: ["vw-scirocco-gtx"] },
+  { name: "Lamborghini Diablo", models: ["lamborghini-diablo-se30-jota"] },
   { name: "CAT04", models: ["cat04"] },
+  { name: "McLaren MP4-13", models: ["mclaren-mp4-13"] },
+  { name: "Formula Renault 3.5", models: ["fr35-2014"] },
 ] as const;
 
 
@@ -481,7 +486,7 @@ function CopyCommands({ commands }: { commands: string }) {
     <div className="flex w-full flex-col items-start gap-1.5">
       <pre
         dir="ltr"
-        className="lc-mono m-0 w-full overflow-x-auto whitespace-pre rounded-lc-nub border border-lc-line bg-lc-well p-2 text-[11px] leading-snug text-lc-chalk select-all"
+        className="lc-mono m-0 w-full overflow-x-auto whitespace-pre rounded-lc-nub border border-lc-line bg-lc-well p-2 text-lc-micro leading-snug text-lc-chalk select-all"
       >
         {commands}
       </pre>
@@ -516,7 +521,7 @@ function CopyHidDiagnostics() {
     setState({ kind: "busy" });
     let report: string;
     try {
-      report = await webHidFfb.diagnose();
+      report = await diagnoseWheelFfb();
     } catch (e) {
       // The report goes into a bug report: it stays in English
       report = `LibreCorsa WebHID diagnostics failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -543,7 +548,7 @@ function CopyHidDiagnostics() {
             rows={8}
             aria-label={tx("text")}
             onFocus={(e) => e.currentTarget.select()}
-            className="lc-mono w-full resize-y rounded-lc-nub border border-lc-line bg-lc-well p-2 text-[11px] leading-snug text-lc-fog"
+            className="lc-mono w-full resize-y rounded-lc-nub border border-lc-line bg-lc-well p-2 text-lc-micro leading-snug text-lc-fog"
           />
         </div>
       ) : null}
@@ -813,8 +818,10 @@ export function WheelSetup({ first }: { first?: boolean }) {
         <Button
           size="sm"
           variant="secondary"
+          className={calibrating === target ? LISTENING : undefined}
           data-nav-default={nav ? "" : undefined}
-          disabled={noWheel !== null || capturing !== null || (calibrating !== null && calibrating !== target)}
+          disabledReason={noWheel ?? undefined}
+          disabled={capturing !== null || (calibrating !== null && calibrating !== target)}
           onClick={() => setMode(calibrating === target ? IDLE : { kind: "calibrating", target, all: false })}
         >
           {calibrating === target ? tx("calibrating") : bound ? tx("recalibrate") : tx("calibrate")}
@@ -832,6 +839,8 @@ export function WheelSetup({ first }: { first?: boolean }) {
   const presetRotation = (WHEEL_ROTATION_PRESETS as readonly number[]).includes(w.rotationDeg);
   const customActive = customRotation || !presetRotation;
   const anyButton = PAD_ACTIONS.some(({ id }) => w.buttons[id]);
+  // The steering device, or any wheel plugged in, still on the id it shows before its driver switches it (#337)
+  const startupWheel = (w.steer ? wheelNotInOwnMode(w.steer.padId) : null) ?? pads.map((p) => wheelNotInOwnMode(p.id)).find((m) => m !== null) ?? null;
 
   return (
     <>
@@ -855,12 +864,20 @@ export function WheelSetup({ first }: { first?: boolean }) {
           <Button
             size="sm"
             variant="secondary"
-            disabled={noWheel !== null || mode.kind !== "idle"}
+            disabledReason={noWheel ?? undefined}
+            disabled={mode.kind !== "idle"}
             onClick={() => setMode({ kind: "calibrating", target: "steer", all: true })}
           >
             {tx("calibrateAll")}
           </Button>
         </SettingRow>
+        {startupWheel ? (
+          <div className="px-2 pb-1" data-wheel-mode={startupWheel.mode}>
+            <StatusLine tone="warn" state={tx("startupMode")}>
+              {tx("startupModeLine", { device: startupWheel.name })}
+            </StatusLine>
+          </div>
+        ) : null}
         {calRow(
           "steer",
           tx("steering"),
@@ -962,16 +979,27 @@ export function WheelSetup({ first }: { first?: boolean }) {
             <SettingRow
               key={id}
               label={label}
-              hint={id === "neutral" && !b ? tb("neutralPaddles") : undefined}
-              className={listening ? "bg-lc-volt/6" : undefined}
+              // Listening, the row says what it waits for (a live hint), instead of a box appearing under the table
+              hint={
+                listening
+                  ? capturing === "neutral" && paddleRefused
+                    ? tb("paddleForNeutral")
+                    : tb("capturing", { seconds: CAPTURE_TIMEOUT_S })
+                  : id === "neutral" && !b
+                    ? tb("neutralPaddles")
+                    : undefined
+              }
+              hintLive="polite"
+              className={listening ? LISTENING_ROW : undefined}
               disabled={noWheel !== null && !b}
               disabledReason={noWheel !== null && !b ? noWheel : undefined}
             >
               <Button
                 size="sm"
                 variant={listening ? "primary" : "secondary"}
-                className="min-w-28"
-                disabled={noWheel !== null || calibrating !== null}
+                className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
+                disabledReason={noWheel ?? undefined}
+                disabled={calibrating !== null}
                 aria-label={
                   listening
                     ? tb("pressFor", { action: label })
@@ -1018,13 +1046,7 @@ export function WheelSetup({ first }: { first?: boolean }) {
           );
         })}
         </div>
-        {capturing ? (
-          <div className="pt-2">
-            <StatusPill tone="live">
-              {capturing === "neutral" && paddleRefused ? tb("paddleForNeutral") : tb("capturing", { seconds: CAPTURE_TIMEOUT_S })}
-            </StatusPill>
-          </div>
-        ) : buttonNotice ? (
+        {!capturing && buttonNotice ? (
           <div className="pt-2">
             <StatusPill>
               {buttonNotice.binding.hat
@@ -1074,7 +1096,7 @@ function RotationField({ value, onCommit }: { value: number; onCommit: (deg: num
       onKeyDown={(e) => {
         if (e.key === "Enter") commit();
       }}
-      trailing={<span className="lc-data text-[13px] text-lc-slate">°</span>}
+      trailing={<span className="lc-data text-lc-ui-sm text-lc-slate">°</span>}
     />
   );
 }

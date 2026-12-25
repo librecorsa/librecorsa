@@ -3,6 +3,7 @@
 import React, { createContext, useContext } from "react";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import type { CarId } from "@/lib/cars/car-registry";
+import type { BrakeSetup } from "@/lib/input/v4-brake-map";
 import type { VehicleModelId } from "@/types/f1";
 import type { MpRacingLineRule } from "@/lib/net/wire";
 import type { SettingsCategory } from "./SettingsScreen";
@@ -19,6 +20,8 @@ export interface SettingsEnv {
    * Weekly Challenge"); null or absent when they are the player's to change
    */
   rulesFixed?: string | null;
+  /** V4 is the physics (`?sim=v4`): the realism is fixed at Full (v4-realism.ts) */
+  v4Physics?: boolean;
   /**
    * A private room's racing line rule (room-racing-line.ts): anything but 'player' holds the line's switch and what it
    * shows ("Set by the room's host"); absent out of a room
@@ -31,6 +34,10 @@ export interface SettingsEnv {
   steerLockDeg?: number;
   carId: CarId;
   vehicleModel: VehicleModelId;
+  /** The car's traction control and ABS levels now, which Pedal help steps aside for; absent: the preset's own */
+  carAids?: { tc: number; abs: number };
+  /** The driven car's brake pressure and bias, which the controller's brake curve on V4 follows; absent: the car's own */
+  brakeSetup?: BrakeSetup;
   /** A car's name from its vehicle model id (the per-car force feedback list) */
   vehicleLabel?: (vehicle: string) => string;
   /** The car's own driver's-eye field of view (degrees) */
@@ -56,7 +63,7 @@ export interface SettingsEnv {
   onOpenSeatPanel?: () => void;
   /**
    * Opens the live layout editor (the HUD's panels, and the touch controls where they are up) in place of Settings,
-   * which comes back on `back` after (Display > HUD without one). Absent where there is no HUD to show, as in setup.
+   * which comes back on `back` after (HUD > Layout without one). Absent where there is no HUD to show, as in setup.
    */
   onEditHudLayout?: (back?: { category: SettingsCategory; tab: string }) => void;
   /** Opens first-run setup again */

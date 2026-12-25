@@ -346,33 +346,48 @@ def acd_reads(files):
     file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
     car = lower.get('car.ini')
-    if car is None or not re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M):
+    if car is None:
+        return False
+    car_clean = car.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
+    if not re.search(r'^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|//).*)?\r?$', car_clean, re.M):
         return False
 
     def sealed(text):
+        text = text.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         return bool(lines) and all(re.match(r'^;\s*[\w$+/=-]{64,}$', ln) for ln in lines)
 
     if any(f in lower and sealed(lower[f]) for f in ('car.ini', 'engine.ini', 'drivetrain.ini', 'suspensions.ini', 'tyres.ini')):
         return False
-    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car, re.M | re.I))
+    return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car_clean, re.M | re.I))
 
 
 def read_acd(acd, car_dir):
     """A data.acd's files, decoded with the key Assetto Corsa makes from the car folder's name"""
     key = [ord(c) for c in acd_key(os.path.basename(os.path.normpath(car_dir)))]
-    d = open(acd, 'rb').read()
+    with open(acd, 'rb') as fh:
+        d = fh.read()
     out, o = {}, 0
     while o < len(d):
+        if o + 4 > len(d):
+            return {}
         nl = struct.unpack_from('<i', d, o)[0]
         o += 4
         if nl < 0:  # versioned archives start with a header word
+            if o + 4 > len(d):
+                return {}
             o += 4
             continue
+        if o + nl > len(d):
+            return {}
         name = d[o:o + nl].decode('latin1')
         o += nl
+        if o + 4 > len(d):
+            return {}
         dl = struct.unpack_from('<i', d, o)[0]
         o += 4
+        if dl < 0 or o + dl * 4 > len(d):
+            return {}
         raw = np.frombuffer(d, np.uint8, dl * 4, o)[::4].astype(np.int32)
         o += dl * 4
         keys = np.resize(np.array(key, np.int32), dl)
@@ -777,6 +792,13 @@ AUTO_EXTRAS = {
         maps_alpha_coverage=True,
     ),
     'ib13_copa_montana': dict(maps_alpha_coverage=True),
+    # Pessio Garage's Euro NASCAR: four bodies on one chassis, each a folder of its own whose liveries go into one
+    # entry's skins folder (`euronascar`), so each livery's id names its body
+    **{folder: dict(skin_ids={n: f'{body}-{n}' for n in numbers})
+       for folder, body, numbers in (('pg_euronascar', 'chevrolet', ('48', '54', '8', '88', '89')),
+                                     ('pg_euronascarford', 'ford', ('18', '23', '4', '56', '64', '69')),
+                                     ('pg_euronascarfj', 'fj', ('2', '3', '5')),
+                                     ('pg_euronascarshadow', 'shadow', ('17', '42')))},
     'ib13_ligier_jsp4': dict(maps_alpha_coverage=True),
     # iballobar13's Audi R8 Hypercar in the High Downforce kit its physics runs (setup.ini WING_0 at 0, aero.ini
     # MAP_0): the rear element at its default 42 of 0-60 (aero.ini WING_5 ANGLE, wing_animations.ini ANIMATION_2),
@@ -806,8 +828,25 @@ AUTO_EXTRAS = {
     # (Rim_Detail.dds) as well as the bodywork. Its Skin_MAP's alpha is 1 on the UV islands and 0 off them, which
     # marks no chrome
     'etseibmotorsport_cat04': dict(skin_flats=True, maps_alpha_coverage=True),
+    # PedroW.C's Global Mazda MX-5 Cup: the number plate (EXT_PLATE) is left out with the broken glass; a cup car
+    # races without one
+    'ks_mazda_mx5_cup_pwc': dict(skip_materials={'DAMAGE_GLASS', 'EXT_PLATE'}),
+    # David125_ITA's Legends '34 Ford coupe: an engine of some 150 000 triangles behind the bonnet and grille, and a
+    # rear lamp of 81 lenses, each a few mm across, in 69 000
+    'legends_cars_2026': dict(default_skin='82_Kumpula', paint=('maali',),
+                              # The bumpers' own detail tile bakes to within a grey level of the body's paint
+                              shares_paint=('maali_metalli',),
+                              simplify_nodes={'CP3_ENGINE_ROOT': 0.016, 'FOG_LED_ASSEMBLY': 0.004}),
     # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
     'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
+    # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit
+    # under the belts-off node and are left out (with the automatic preset's own two)
+    'vsf1_mclaren-mp413': dict(
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'CINTURE_OFF_SUB5', 'CINTURE_OFF_SUB6', 'CINTURE_OFF_SUB7', 'CINTURE_OFF_SUB8'),
+    ),
+    # A3DR's Lamborghini Diablo SE30 Jota: its rear number plate (the License node) is left out; every livery's plate
+    # carries a stock registration
+    'a3dr_lambo_diablo_se30_jota': dict(skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'License')),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',
@@ -1439,7 +1478,7 @@ def auto_spec(m, stats, preset, by_name=None):
     # A multimap whose own detail is another texture than the paint's takes its colour from that detail, not from the
     # paint's: the Zonda C12R's accents (#0044CC) and carbon draw on the paint's AO atlas with details of their own, and
     # in the paint's bake (#001133) they were near black
-    if paint_of and det:
+    if paint_of and det and name not in preset.get('shares_paint', ()):
         pm = by_name[paint_of]
         own_det = pm['maps'].get('txDetail') if 'MultiMap' in pm['shader'] and pm['props'].get('useDetail', 0) >= 0.5 else None
         if own_det and det.lower() != own_det.lower():
@@ -1945,13 +1984,7 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
             own.append(fname)
             written += 1
         paint = image(next(k for f, k in files if f == paint_file), src)
-        ui = {}
-        ui_path = os.path.join(car_dir, 'skins', skin, 'ui_skin.json')
-        if os.path.isfile(ui_path):
-            try:
-                ui = json.loads(open(ui_path, 'rb').read().decode('utf-8-sig', 'replace'))
-            except ValueError:
-                ui = {}
+        ui = read_loose_json(os.path.join(car_dir, 'skins', skin, 'ui_skin.json'))
         entry = {'id': sid, 'name': str(ui.get('skinname', '')).strip(), 'number': str(ui.get('number', '')),
                  'swatch': paint_swatch(paint), 'files': own}
         if preset.get('generated'):
@@ -1976,6 +2009,28 @@ def world_mesh(node):
     if np.linalg.det(R) < 0:
         tris = tris[:, ::-1]
     return pos, nrm, me['uv'].astype(np.float32).copy(), tris
+
+
+def cluster_mesh(pos, nrm, uv, tris, cell):
+    """The mesh with its vertices merged within `cell`-metre cubes (those facing different ways kept apart, so a sheet's
+    two sides and a box's edges survive) and the triangles that collapse or repeat dropped: a preset's `simplify_nodes`,
+    for parts far finer than the game can show"""
+    face = np.argmax(np.abs(nrm), 1) * 2 + (nrm[np.arange(len(nrm)), np.argmax(np.abs(nrm), 1)] < 0)
+    key = np.column_stack([np.floor(pos / cell).astype(np.int64), face])
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.reshape(-1)
+    count = np.bincount(inv)[:, None]
+    mean_pos, mean_nrm = np.zeros((len(first), 3)), np.zeros((len(first), 3))
+    np.add.at(mean_pos, inv, pos)
+    np.add.at(mean_nrm, inv, nrm)
+    mean_pos /= count
+    mean_nrm /= np.maximum(np.linalg.norm(mean_nrm, axis=1), 1e-12)[:, None]
+    t = inv[tris]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    _, keep = np.unique(np.sort(t, 1), axis=0, return_index=True)
+    t = t[np.sort(keep)]
+    used, t = np.unique(t, return_inverse=True)
+    return mean_pos[used], mean_nrm[used], uv[first][used], t.reshape(-1, 3).astype(np.uint32)
 
 
 def merge(parts):
@@ -2301,19 +2356,57 @@ def default_compound(data):
 
 
 def extension_texture(car_dir, ref):
-    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds` under the game's extension/textures, or a loose
-    file there), or None"""
+    """The bytes of an extension texture reference (`cars\\pack.zip::file.dds`, or a loose file) under the game's (or the
+    mod archive's) extension/textures, `car_dir/../../../extension/textures`, else under `car_dir/extension/textures` or
+    `car_dir/extension`, or None. The file must resolve inside the car folder or one of the archive's extension folders
+    (`ac_ext_config.allowed_roots`)"""
     import zipfile
-    root = os.path.normpath(os.path.join(car_dir, '..', '..', '..', 'extension', 'textures'))
-    path, _, member = ref.replace('\\', '/').partition('::')
-    full = os.path.join(root, path)
-    if not os.path.isfile(full):
+    if not ref or not isinstance(ref, str) or '\x00' in ref:
         return None
-    if not member:
-        return open(full, 'rb').read()
-    with zipfile.ZipFile(full) as z:
-        name = next((n for n in z.namelist() if n.lower() == member.lower()), None)
-        return z.read(name) if name else None
+    raw = ref.strip().strip('"\'').strip()
+    if not raw or '\x00' in raw:
+        return None
+    path_part, sep, member = raw.partition('::')
+    if sep:
+        member_parts = ac_ext_config._clean_rel_parts(member)
+        if not member_parts:
+            return None
+        member_norm = '/'.join(member_parts).lower()
+    else:
+        member_norm = None
+
+    if not car_dir:
+        return None
+    ext_roots = ac_ext_config.archive_extension_roots(car_dir)
+    roots = [car_dir, *ext_roots.values()]
+    archive_tex = ext_roots.get('textures')
+    bases = [
+        *([archive_tex] if archive_tex else []),
+        os.path.join(car_dir, 'extension', 'textures'),
+        os.path.join(car_dir, 'extension'),
+    ]
+    full = None
+    for base_dir in bases:
+        full = ac_ext_config.resolve_contained_file(roots, path_part, base_dir=base_dir)
+        if full:
+            break
+    if not full:
+        return None
+    if not sep:
+        try:
+            with open(full, 'rb') as f:
+                return f.read()
+        except OSError:
+            return None
+    try:
+        with zipfile.ZipFile(full) as z:
+            for n in z.namelist():
+                n_parts = ac_ext_config._clean_rel_parts(n)
+                if n_parts and '/'.join(n_parts).lower() == member_norm:
+                    return z.read(n)
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return None
 
 
 def apply_extension_tyres(car_dir, data, textures, materials, nodes, cfg=None):
@@ -2517,13 +2610,33 @@ _BROKEN_GLASS = re.compile(r'damage.?glass|glass.?damage|broken.?glass', re.I)
 _BLUR = re.compile(r'blur', re.I)
 
 
+_JSON_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*')
+
+
+def _decode_mod_text(raw):
+    """Decode mod text bytes: UTF-16 by BOM, UTF-8 (with or without BOM), else Windows-1252"""
+    if raw[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return raw.decode('utf-16', errors='replace')
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252', errors='replace')
+
+
+def _strip_json_comments(text):
+    """Strip // line comments outside double-quoted JSON strings (preserving URLs like https://...)"""
+    return _JSON_STRING_OR_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else '', text)
+
+
 def read_loose_json(path):
-    """A JSON file as mods write them: a byte-order mark, raw line breaks in strings and trailing commas are let pass
-    ({} when it still can't be read)"""
+    """A JSON file as mods write them: a byte-order mark, UTF-16/CP1252 encoding, // comments, raw line breaks in
+    strings and trailing commas are let pass ({} when it still can't be read)"""
     if not os.path.isfile(path):
         return {}
-    text = open(path, 'rb').read().decode('utf-8-sig', 'replace')
-    for attempt in (text, re.sub(r',\s*([}\]])', r'\1', text)):
+    with open(path, 'rb') as fh:
+        text = _decode_mod_text(fh.read()).removeprefix('\ufeff')
+    no_comments = _strip_json_comments(text)
+    for attempt in (text, no_comments, re.sub(r',\s*([}\]])', r'\1', no_comments)):
         try:
             out = json.loads(attempt, strict=False)
             return out if isinstance(out, dict) else {}
@@ -3168,7 +3281,15 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
             dropped[mat] = dropped.get(mat, 0) + 1
             continue
         part = part_of.get(i) if kind == 'body' else None
-        entry_part = [kind, corner, mat, *world_mesh(n), n['name'], part]
+        mesh = world_mesh(n)
+        cells = preset.get('simplify_nodes')
+        if cells:
+            cell = next((cells[a] for a in (n['name'], *ancestors(nodes, i)) if a in cells), None)
+            if cell:
+                mesh = cluster_mesh(*mesh, cell)
+                if not len(mesh[3]):
+                    continue
+        entry_part = [kind, corner, mat, *mesh, n['name'], part]
         parts.append(entry_part)
         part_kn5_idx[id(entry_part)] = i
         if kind == 'rim' and f'RIM_{corner}' in [n['name'], *ancestors(nodes, i)]:
@@ -3253,6 +3374,12 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     ext_anim_meshes = ext_anim_plan['animatedMeshes']
     ext_preserved_nodes = ac_ext_config.preserved_node_names(ext_fx)
     ext_preserved_mats = ac_ext_config.preserved_material_names(ext_fx)
+    # A screen the game draws on keeps its own material and UVs: on the palette its flat colour is one texel, and the
+    # page drawn over it shows as one colour
+    for d in (ext_fx or {}).get('displays', ()):
+        drawn = set(d.get('nodes', ()))
+        ext_preserved_mats |= {materials[n['mesh']['mat']]['name'] for n in nodes
+                               if n['name'] in drawn and n['mesh'] is not None}
     ext_pivot_nodes = set()
     if ext_fx:
         for a in ext_fx.get('animations', ()):

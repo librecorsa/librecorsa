@@ -40,9 +40,9 @@ export interface CardProps extends Omit<DivProps, "title"> {
 }
 
 /**
- * Content inside a sheet: carbon at 80 %, a white 7 % hairline, no blur, no shadow. Never a card in a card: a group
- * inside a card is a `Well`. Rows go in as children; they sit 4 px apart and bleed 8 px into the padding, so a
- * row's label lines up with the title.
+ * Content inside a sheet: carbon at 82 %, a white 9 % hairline, a faint lit top edge, no blur, no shadow. Never a card
+ * in a card: a group inside a card is a `Well`. Rows go in as children; they sit 4 px apart and bleed 8 px into the
+ * padding, so a row's label lines up with the title.
  */
 export function Card({ title, titleAs = "h3", action, description, bodyClassName, className, children, ...rest }: CardProps) {
   const titleId = useId();
@@ -51,7 +51,7 @@ export function Card({ title, titleAs = "h3", action, description, bodyClassName
       {...rest}
       aria-labelledby={title ? titleId : rest["aria-labelledby"]}
       className={cx(
-        "flex min-w-0 flex-col gap-3 rounded-lc-card border border-white/9 bg-lc-carbon/82 p-4.5 text-lc-chalk phone:p-3.5",
+        "flex min-w-0 flex-col gap-3 rounded-lc-card border border-white/9 bg-lc-carbon/82 p-4.5 text-lc-chalk inset-shadow-lc-edge phone:p-3.5",
         className,
       )}
     >
@@ -69,10 +69,10 @@ export function Card({ title, titleAs = "h3", action, description, bodyClassName
   );
 }
 
-/** An inset well inside a card: inputs, stat tiles, read-outs */
+/** An inset well inside a card: inputs, stat tiles, read-outs. Recessed: a soft shade along its top edge */
 export function Well({ className, children, ...rest }: DivProps) {
   return (
-    <div {...rest} className={cx("rounded-lc-row border border-lc-line bg-lc-well", className)}>
+    <div {...rest} className={cx("rounded-lc-row border border-lc-line bg-lc-well inset-shadow-lc-groove", className)}>
       {children}
     </div>
   );

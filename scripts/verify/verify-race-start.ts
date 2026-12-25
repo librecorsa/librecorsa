@@ -141,12 +141,73 @@ console.log('\n== Jump starts');
   // Measured from the spot round the line: a grid slot 2 m before the line, the car 3 m up the road past it
   const wrap = new JumpStartWatch();
   wrap.update(1 / 60, true, 0, 6, 5338, 5340);
-  wrap.update(1 / 60, true, 3, 6, 1, 5340);
+  // (driven there at 3 m/s, a frame at a time: a move of 3 m in one frame would be a placement, below)
+  for (let i = 1; i <= 60; i++) wrap.update(1 / 60, true, 3, 6, (5338 + i * 0.05) % 5340, 5340);
   check('the distance from the spot is read across the line', wrap.jumped && wrap.big, `${wrap.penaltyS} s`);
   const back = new JumpStartWatch();
   back.update(1 / 60, true, 0, 6, 100, 5340);
   back.update(1 / 60, true, -1, 6, 97, 5340);
   check('rolling back off the spot is no jump start', !back.jumped);
+  // --- A clean start that must not be called (playtest, Dec 2026: +5 s for what looked like a clean start) ---
+  const L = 5340;
+  /** A held car's lap distance frame by frame, then the lights out and a launch; the calls made */
+  const trace = (dists: number[], speeds: (i: number) => number = () => 0) => {
+    const j = new JumpStartWatch();
+    const out: string[] = [];
+    dists.forEach((d, i) => {
+      const c = j.update(1 / 60, true, speeds(i), 6, ((d % L) + L) % L, L);
+      if (c) out.push(c);
+    });
+    // Lights out: away at 4 m/s more each frame
+    let d = dists[dists.length - 1];
+    for (let i = 1; i <= 30; i++) {
+      d += (i * 4) / 60;
+      const c = j.update(1 / 60, false, i * 4, 6, ((d % L) + L) % L, L);
+      if (c) out.push(c);
+    }
+    return { j, out };
+  };
+  const n = 13 * 60;
+  // The car settling on its springs as the hold arms and rolling to rest against the brakes on a sloped grid: 0.3 m
+  const settle = trace(Array.from({ length: n }, (_, i) => 5300 + 0.3 * (1 - Math.exp(-i / 40))), (i) => (0.3 / 40) * 60 * Math.exp(-i / 40));
+  check('settling 0.3 m down a sloped grid as the hold arms: no jump start', !settle.j.jumped && settle.out.length === 0, settle.out.join(','));
+  const creepDown = trace(Array.from({ length: n }, (_, i) => 5300 + Math.min(0.45, i * 0.001)), () => 0.06);
+  check('creeping 0.45 m against the brakes over the lights: still on its spot', !creepDown.j.jumped);
+  const creepFar = trace(Array.from({ length: n }, (_, i) => 5300 + Math.min(0.8, i * 0.002)), () => 0.12);
+  check('... 0.8 m is off it: +5 s (the rule stands)', creepFar.j.jumped && creepFar.j.penaltyS === 5);
+  // Lap-distance noise: the projection onto the centreline wandering 0.2 m either way with the car's yaw and roll
+  const noise = trace(Array.from({ length: n }, (_, i) => 5300 + 0.2 * Math.sin(i * 0.37) + 0.05 * Math.sin(i * 1.9)), (i) => 0.2 * 0.37 * 60 * Math.cos(i * 0.37));
+  check('lap distance wandering ±0.25 m on the spot: no jump start', !noise.j.jumped);
+  // A slot right on the line: the lap distance flickering between the lap's end and its start
+  const onLine = trace(Array.from({ length: n }, (_, i) => L - 0.05 + 0.12 * Math.sin(i * 0.5)), () => 0.1);
+  check('a slot on the start line, the distance flickering across the wrap: no jump start', !onLine.j.jumped);
+  // The grid slot arriving after the hold armed: a race in the worker shows the page's own stand-in on the slot it can
+  // guess, and the worker's car on its real slot comes a frame or two later (worker-ai-field.ts `startRace`); or a
+  // room's car put on its slot as the lights' phase begins. Put there, not driven there
+  for (const [name, moveM] of [['one grid row up (8 m)', 8], ['its own slot, 1.2 m on', 1.2], ['half a lap on', L / 2 - 10]] as [string, number][]) {
+    const placed = trace(Array.from({ length: n }, (_, i) => 5200 + (i >= 2 ? moveM : 0)));
+    check(`the car placed ${name} two frames into the hold, then still: no jump start`, !placed.j.jumped && placed.out.length === 0, `${placed.j.penaltyS} s ${placed.out.join(',')}`);
+  }
+  // Issue #550 (career: a jump start called at once, the car standing at 0 km/h, before the lights). A race in the
+  // worker with a qualifying result: the page's stand-in car is put on the slot the setup's grid choice names (the
+  // back row by default, worker-ai-field.ts `startRace`), the worker's car on the slot the qualifying gave it
+  // (ai-opponents.ts `assignGrid`), which reaches the page a frame or two into the hold. Qualified third of eight on
+  // a grid 8 m a row: 40 m "up the road" without turning a wheel
+  const career = trace(Array.from({ length: n }, (_, i) => 5200 + (i >= 2 ? 5 * 8 : 0)));
+  check("issue #550: qualified 3rd, shown on the back row for two frames, standing at 0 km/h: no jump start", !career.j.jumped && career.j.penaltyS === 0 && career.out.length === 0, `${career.j.penaltyS} s ${career.out.join(",")}`);
+  const placedThenGone = trace(Array.from({ length: n }, (_, i) => 5200 + (i >= 2 ? 8 : 0) + (i > 300 ? Math.min(3, (i - 300) * 0.02) : 0)), (i) => (i > 300 && i < 450 ? 1.2 : 0));
+  check('... and a jump start driven from the new spot is still called (+10 s for 3 m)', placedThenGone.j.jumped && placedThenGone.j.big);
+  // The same placement as the hold releases (the worker's car taking over at lights out) is after the hold: nothing
+  const releaseFix = new JumpStartWatch();
+  for (let i = 0; i < n; i++) releaseFix.update(1 / 60, true, 0, 6, 5200, L);
+  const atRelease = releaseFix.update(1 / 60, false, 0, 6, 5201.5, L);
+  check('a position correction on the frame the hold releases: nothing', atRelease === null && !releaseFix.jumped);
+  // Driven in big steps is not "placed": a car at 9 m/s on a 30 fps screen moves 0.3 m a frame
+  const slowScreen = new JumpStartWatch();
+  slowScreen.update(1 / 30, true, 0, 6, 5200, L);
+  for (let i = 1; i <= 10; i++) slowScreen.update(1 / 30, true, 9, 6, 5200 + i * 0.3, L);
+  check('a real jump start seen at 30 frames a second is not mistaken for a placement', slowScreen.jumped && slowScreen.big);
+
   const clean = calls([...many(300, [1 / 60, true, 0]), ...many(60, [1 / 60, false, 30])]);
   check('a clean start: no call, no time', clean.out.length === 0 && clean.j.penaltyS === 0);
   check('the clutch out in gear on the throttle pulls away', pullsAway(true, 0, 0.6));

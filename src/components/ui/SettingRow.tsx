@@ -1,11 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useId } from "react";
+import React, { createContext, useContext, useId } from "react";
 import { useTranslations } from "use-intl/react";
 import { IconButton } from "./Button";
 import { Icon } from "./icons/Icon";
 import { LiveRegion, type LivePoliteness } from "./LiveRegion";
 import { cx } from "./styles";
+import { Tooltip } from "./Tooltip";
+import { useChangedSinceMount } from "./use-changed";
 
 /**
  * What a row tells the control inside it: the id its label points at, the ids that name and describe it, whether it
@@ -36,18 +38,6 @@ export const SettingsDetailProvider: React.FC<{ value: SettingsDetail; children:
 );
 
 export const useSettingsDetail = (): SettingsDetail => useContext(DetailContext);
-
-/**
- * Tells the screen above that a setting only Advanced shows is on the page, in either mode, so Simple can say that
- * more is there and the switch never looks as if it did nothing. The provider's value is called once per such
- * setting and returns its undo.
- */
-const AdvancedPresenceContext = createContext<(() => () => void) | null>(null);
-export const AdvancedPresenceProvider = AdvancedPresenceContext.Provider;
-export function useReportAdvanced(present: boolean): void {
-  const report = useContext(AdvancedPresenceContext);
-  useEffect(() => (present && report ? report() : undefined), [present, report]);
-}
 
 /** Props every control of the standard takes to name itself when it is used outside a row */
 export interface ControlA11yProps {
@@ -91,7 +81,7 @@ export interface SettingRowProps {
   hintLive?: LivePoliteness;
   /** The control: Toggle, Slider, Segmented, Stepper, Select, a Button */
   children: React.ReactNode;
-  /** Hidden in Simple mode (`SettingsDetailProvider`) */
+  /** Omitted from first-run setup (`SettingsDetailProvider`) */
   advanced?: boolean;
   /** Greys the control out; it stays reachable so the reason can be read */
   disabled?: boolean;
@@ -107,6 +97,8 @@ export interface SettingRowProps {
   navDefault?: boolean;
   /** Always put the control under the label (wide controls: a long segmented row, option tiles) */
   stacked?: boolean;
+  /** Row definition used to focus a search result. */
+  settingId?: string;
   /** The control's id (generated when left out) */
   id?: string;
   /** Shows the cursor ring without the focus (the kit's state sheets) */
@@ -133,6 +125,7 @@ export function SettingRow({
   navDefault = false,
   stacked,
   id,
+  settingId,
   forceCursor,
   className,
 }: SettingRowProps) {
@@ -143,16 +136,17 @@ export function SettingRow({
   const labelId = `${autoId}-label`;
   const shownHint = disabled && disabledReason ? disabledReason : hint;
   const hintId = shownHint ? `${autoId}-hint` : undefined;
-  useReportAdvanced(Boolean(advanced));
+  // The changed dot springs in when a change makes it, and simply stands on a screen that opens with it
+  const freshChange = useChangedSinceMount(Boolean(changed));
   if (advanced && detail === "simple") return null;
   return (
     <RowContext.Provider value={{ controlId, labelId, hintId, disabled, navDefault }}>
       <div
         data-cursor={forceCursor ? "" : undefined}
-        data-setting-row=""
+        data-setting-row={settingId ?? ""}
         data-advanced={advanced ? "" : undefined}
         className={cx(
-          "lc-row-ring -mx-2 flex min-h-13 items-center gap-x-4 gap-y-2.5 rounded-lc-row px-2 py-2 transition-[background-color] duration-200 ease-lc hover:bg-white/4",
+          "lc-row-ring -mx-2 flex min-h-13 items-center gap-x-4 gap-y-2.5 rounded-lc-row px-2 py-2 transition-[background-color] duration-lc-base ease-lc hover:bg-white/4",
           stacked ? "flex-wrap" : "phone:flex-wrap",
           className,
         )}
@@ -167,10 +161,13 @@ export function SettingRow({
               {label}
             </label>
             {changed ? (
-              <span className="inline-flex shrink-0 items-center" title={tx("changed")}>
-                <span aria-hidden className="size-1.5 rounded-full bg-lc-cyan" />
-                <span className="sr-only">{tx("changed")}</span>
-              </span>
+              // Its word under the pointer or a held finger (its own text says it to a screen reader)
+              <Tooltip content={tx("changed")} describe={false}>
+                <span className="inline-flex shrink-0 items-center">
+                  <span aria-hidden className={cx("size-1.5 rounded-full bg-lc-cyan", freshChange ? "lc-pop-spring" : undefined)} />
+                  <span className="sr-only">{tx("changed")}</span>
+                </span>
+              </Tooltip>
             ) : null}
           </span>
           {hintLive ? (

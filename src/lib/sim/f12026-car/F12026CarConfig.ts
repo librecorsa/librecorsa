@@ -67,6 +67,18 @@ export function carCompoundSlots(slots: CarPhysicsConfig['compoundSlots']): Comp
   return COMPOUND_SLOT_ORDER.filter((c) => slots[c] !== undefined);
 }
 
+/**
+ * The slot a car starts on when V4 drives it. A car on GT or prototype slicks (its medium slot a `GT3_` or `Proto_`
+ * compound) whose medium is another compound than its softest starts on the medium: those series run one dry compound
+ * an event, and the family's soft is not it. Any other car (F1, road, kart, or one whose slots all hold the same
+ * compound) starts on its softest dry slot, as it does without V4
+ */
+export function v4StartCompoundSlot(slots: CarPhysicsConfig['compoundSlots']): CompoundSlot {
+  const softest = carCompoundSlots(slots)[0];
+  const gtOrProto = /^PhysicsTyreCompound_(GT3|Proto)_/.test(slots.medium);
+  return gtOrProto && slots.medium !== compoundForSlot(slots, softest) ? 'medium' : softest;
+}
+
 /** The physics compound a slot asks for on a car: a slot the car lacks (a super soft) takes its soft */
 export function compoundForSlot(slots: CarPhysicsConfig['compoundSlots'], slot: CompoundSlot): PhysicsTyreCompound {
   return slots[slot] ?? slots.soft;
@@ -213,6 +225,8 @@ export interface EngineData {
   wetPedalMap?: boolean;
   /** Turbocharger; absent: naturally aspirated */
   turbo?: TurboData;
+  /** Additional turbochargers (twin/quad-turbo setups): each spools independently and adds to total boost */
+  extraTurbos?: TurboData[];
   /**
    * A regulated limit on the power the driven axle's shafts carry, engine and hybrid motor together, as the torque
    * sensors on an LMDh car's driveshafts enforce it: `curve` is that power against engine speed (rpm → kW after the
@@ -234,7 +248,13 @@ export interface EngineData {
   idleRpm: number;
   /** Crank + flywheel + MGU-K/H rotor inertia reflected to the crank (kg·m²) */
   inertia: number;
-  /** Ignition cut held after the limiter trips (s) */
+  /**
+   * One cycle of the rev limiter (s), 1 / its frequency (an Assetto Corsa car's LIMITER_HZ). The limiter holds the
+   * engine at `gears.redline_rpm` by tapering the combustion away just under it (`REV_LIMITER_BAND` in
+   * VehiclePhysics.ts) with the throttle left open: it no longer shuts the throttle for this long, which put the whole
+   * overrun drag on the car at every cut. What this sets now: how long the limiter counts as at work after the engine
+   * last ran in its band, for which the MGU-H's harvest and the 2026 torque arbitration stay off
+   */
   limiterCutS: number;
   /**
    * Share of a change in air density that reaches the engine's torque (0.1: a tenth less air costs 1 %), against the
@@ -587,6 +607,13 @@ export interface AwdData {
      * in the low gears than the high ones (an Assetto Corsa car's ctrl_awd2.ini). Absent: `maxTorqueNm` in every gear
      */
     maxTorqueByGear?: LutPoints;
+    /**
+     * The most torque the coupling carries the other way off the throttle (Nm at the axles): with the primary axle's
+     * wheels held back by the engine (a lift, a down-shift) and running behind the secondary's, it hands the secondary
+     * axle that much of the engine braking at the same `rampNmPerRadS`, on the brakes too, so the primary axle's tyres
+     * don't take all of it. Absent or 0: the coupling lets go off the throttle (it works one way only)
+     */
+    overrunTorqueNm?: number;
   };
   /** The secondary axle's differential: locking = preload + power / coast × the torque the coupling hands it */
   secondaryDiff: DifferentialSettingsUnits;
@@ -808,6 +835,27 @@ export interface DeliveryStage {
   filterS?: number;
 }
 
+/** One axle's brake disc, as V4's iron-disc heat model reads it (`BrakesData.discGeometry`). */
+export interface BrakeDiscSize {
+  /** Outside diameter (mm) */
+  diameterMm: number;
+  /** Thickness new (mm) */
+  thicknessMm: number;
+  /** Internally vented (vanes between two friction rings) rather than one solid ring */
+  vented: boolean;
+  /**
+   * The air its brake duct delivers against a lossless ram duct's (0..1; 0: no duct, as on a road car, a kart or a
+   * Formula Student car). V4's iron discs read this, not `ductShare` / `rearDuctShare`. Absent: 1
+   */
+  duct?: number;
+}
+
+/** The discs' size, front and rear (`BrakesData.discGeometry`). */
+export interface BrakeDiscGeometry {
+  front: BrakeDiscSize;
+  rear: BrakeDiscSize;
+}
+
 export interface BrakesData {
   /** Brake torque at full pedal before the bias split (Nm per wheel pair-equivalent) */
   maxTorqueNm: number;
@@ -844,15 +892,23 @@ export interface BrakesData {
   /**
    * The cooling air the rear discs get against the front's (0..1), on top of the garage's duct setting: rear ducts
    * blanked down on a car whose MGU-K takes most of the rear axle's braking, so the rear discs keep the heat of the
-   * little work left to them. Absent: 1, the front's airflow
+   * little work left to them. V4's iron discs don't read it (their duct is `discGeometry`'s). Absent: 1, the front's
+   * airflow
    */
   rearDuctShare?: number;
   /**
    * The cooling air both axles' discs get against the material's own ducts (0..1, on top of the garage's duct setting
    * and `rearDuctShare`): a car with smaller ducts than the ones the material's model is set for, so its discs run in
-   * the temperature range its pads are made for. Absent: 1
+   * the temperature range its pads are made for. V4's iron discs don't read it (their duct is `discGeometry`'s).
+   * Absent: 1
    */
   ductShare?: number;
+  /**
+   * The discs' size, front and rear, for V4's iron-disc heat model (V3 and the TS physics do not read it): its heat
+   * capacity, the convection off its faces and through its vanes, and the air its duct delivers. Absent: a GT3's
+   * discs (390 × 36 mm front, 355 × 32 mm rear, both vented, each on a lossless ram duct)
+   */
+  discGeometry?: BrakeDiscGeometry;
   /**
    * Brake-by-wire migration: the bias moves forward by `amount` at full pedal, starting at `rampStart` of the pedal
    * travel (BRAKE_MIGRATION + BMIG_RAMP), along the pedal's share past the ramp raised to `exponent` (default 1, a

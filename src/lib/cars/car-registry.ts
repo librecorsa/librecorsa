@@ -6,6 +6,7 @@ import { LC25_SOUND } from "@/lib/sim/f12025-car/Lc25Sim";
 import { AMG_GT3_SOUND } from "@/lib/sim/gt3/AmgGt3Sim";
 import { BMW_M6_GT3_SOUND } from "@/lib/sim/gt3/BmwM6Gt3Sim";
 import { MX5_GT4_SOUND } from "@/lib/sim/gt3/Mx5Gt4Sim";
+import { MX5_CUP_SOUND } from "@/lib/sim/gt3/Mx5CupSim";
 import { ASTON_VANTAGE_GTE_SOUND } from "@/lib/sim/gt3/AstonVantageGteSim";
 import { PORSCHE_911_RSR_SOUND } from "@/lib/sim/gt3/Porsche911RsrSim";
 import { FERRARI_488_GTE_SOUND } from "@/lib/sim/gt3/Ferrari488GteSim";
@@ -19,14 +20,20 @@ import { AUDI_R8_HIT_SOUND } from "@/lib/sim/proto/AudiR8HitSim";
 import { ORECA_07_SOUND } from "@/lib/sim/proto/Oreca07Sim";
 import { VANWALL_680_SOUND } from "@/lib/sim/proto/Vanwall680Sim";
 import { LC_LMDH_SOUND } from "@/lib/sim/proto/LcLmdhSim";
+import { LEGENDS_CAR_SOUND } from "@/lib/sim/stock/LegendsCarSim";
+import { LEGENDS_CAR_SKINS } from "./legends-car-skins";
 import { NISSAN_R33_SOUND } from "@/lib/sim/classic/NissanR33Sim";
 import { NISSAN_R32_SOUND } from "@/lib/sim/classic/NissanR32Sim";
 import { BMW_M1_PROCAR_SOUND } from "@/lib/sim/classic/BmwM1ProcarSim";
 import { PORSCHE_934_RSR_SOUND } from "@/lib/sim/classic/Porsche934RsrSim";
 import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
+import { EURO_NASCAR_SOUND } from "@/lib/sim/stock/EuroNascarSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
+import { DIABLO_SE30_JOTA_SOUND } from "@/lib/sim/road/DiabloSe30JotaSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
+import { MCLAREN_MP4_13_SOUND } from "@/lib/sim/formula/McLarenMp413Sim";
+import { FR35_SOUND } from "@/lib/sim/formula/Fr35Sim";
 import { CAT04_SOUND } from "@/lib/sim/fs/Cat04Sim";
 import { KA100_KART_SOUND } from "@/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SKINS, NISSAN_R33_SKINS } from "./classic-skins";
@@ -35,10 +42,12 @@ import { CHAPARRAL_2D_67_SKINS, CHAPARRAL_2D_SKINS } from "./chaparral-skins";
 import { F1_2007_SKINS, f12007BodyUrl } from "./f1-2007-skins";
 import { AMG_GT3_SKINS, BMW_M4_GT3_SKINS, BMW_M6_GT3_SKINS, PORSCHE_911_RSR_SKINS, FERRARI_488_GTE_SKINS } from "./gt3-skins";
 import { ORECA_07_SKINS } from "./oreca-07-skins";
+import { DIABLO_SE30_JOTA_SKINS } from "./lamborghini-diablo-se30-jota-skins";
 import { LC_LMDH_SKINS } from "./lmdh-skins";
 import { LIANA_SKINS } from "./liana-skins";
 import { LC_GT3_SKINS } from "./lc-gt3-skins";
 import type { PortedSkin } from "@/lib/car-builder-2026";
+import type { PaintMapLivery } from "@/lib/render/paint-map-livery";
 import { overtakingRulesForSeason, type OvertakingRules } from "@/lib/sim/overtaking-rules";
 import { carListed, HOSTED_CONTENT } from "@/lib/hosted-content";
 import type { ModOrigin } from "@/lib/track-registry";
@@ -139,6 +148,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "lc-gt3": "lcGt3",
   "bmw-m6-gt3": "modRelease",
   "mx5-gt4": "modRelease",
+  "mx5-cup": "modRelease",
   "aston-vantage-gte": "modRelease",
   "porsche-911-rsr": "modRelease",
   "ferrari-488-gte": "modRelease",
@@ -158,11 +168,16 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "nissan-r32-jtcc": "modRelease",
   "bmw-m1-procar": "modRelease",
   "vw-scirocco-gtx": "modRelease",
+  "lamborghini-diablo-se30-jota": "modRelease",
   "chaparral-2d": "modRelease",
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
   "copa-montana": "modRelease",
+  euronascar: "modRelease",
+  "legends-car": "modRelease",
   "f1-2007": "modReleaseTeams",
+  "mclaren-mp4-13": "modRelease",
+  "fr35-2014": "modRelease",
   cat04: "modRelease",
   ka100: "kart",
 };
@@ -222,6 +237,13 @@ export interface CarSkin {
   atlas?: string;
   /** Paint finish profile for an atlas livery (absent: "gloss") */
   finish?: LiveryFinish;
+  /**
+   * The atlas draws the rear wing's top in a panel of its own (the car's `wingPanel` rect, `ported-procedural-livery.ts`),
+   * so the wing and the boot lid below it, which share the top panel's texels, can each wear their own design
+   */
+  wingPanel?: boolean;
+  /** A livery on the car's own paint map (`paint-map-livery.ts`, the LC-GT3's) */
+  paint?: PaintMapLivery;
   /** Explicitly keeps the GLB's built-in factory paint (even when this skin is not `skins[0]`) */
   useModelPaint?: boolean;
   /** Where its files are, when not beside the car's model (a mod package's livery: `/mods/<package>/…`) */
@@ -300,6 +322,71 @@ const CIMMERIAN_ITER_F1_2007: CarCredit = {
   licenseUrl: CIMMERIAN_ITER_URL,
 };
 
+/**
+ * Virtua Simulazioni's cars, model, liveries, sound and physics, used with the author's permission (CREDITS.md): David
+ * Dominguez, the team's physics lead, gave it. The team's site is the source; each car's readme names everyone whose
+ * work is in it, which the car card shows with the source
+ */
+const VIRTUA_SIMULAZIONI_URL = "http://www.virtuasimulazioni.com/";
+const virtuaSimulazioni = (title: string, note: string): CarCredit => ({
+  title,
+  author: "Virtua Simulazioni",
+  url: VIRTUA_SIMULAZIONI_URL,
+  authorUrl: VIRTUA_SIMULAZIONI_URL,
+  note,
+  license: "Used with the author's permission",
+  licenseUrl: VIRTUA_SIMULAZIONI_URL,
+});
+
+/**
+ * The MP4-13's five liveries, from the mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the GLB's
+ * own Häkkinen car first, which changes nothing. The mod's three liveries in tobacco paint are left out, and the two
+ * small tobacco logos its no-tobacco cars kept on the engine cover are painted over in their textures
+ */
+const MCLAREN_MP4_13_SKINS: readonly CarSkin[] = [
+  { id: "1998_hakkinen_nt", name: "#8 Häkkinen 1998", swatch: ["#080818", "#888888"], files: [] },
+  { id: "1998_coulthard_nt", name: "#7 Coulthard 1998", swatch: ["#080818", "#888888"], files: ["material_001_testi_png.jpg", "paint.png"] },
+  {
+    id: "test_1998_hakkinen",
+    name: "#8 Häkkinen launch livery",
+    swatch: ["#e86808", "#984808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "test_1998_coulthard",
+    name: "#7 Coulthard launch livery",
+    swatch: ["#e86808", "#883808"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+  {
+    id: "virtua_simulazioni",
+    name: "#99 Virtua Simulazioni",
+    swatch: ["#384838", "#181818"],
+    files: ["material_001_testi_png.jpg", "paint.png", "rim.jpg", "wing_wing.jpg", "wing_wing_png.jpg"],
+  },
+];
+
+/** The FR3.5's sixteen liveries: the 2014 field's, and Virtua Simulazioni's own, from the mod's skins
+ * [scripts/cars/port_ac_car.py --skins-out skins.json]: the GLB's own DAMS car first, which changes nothing */
+const FR35_SKINS: readonly CarSkin[] = [
+  { id: "2014_01dams_redbull", name: "#1 DAMS Red Bull", swatch: ["#080818", "#c80818"], files: [] },
+  { id: "2014_02dams", name: "#2 Dams Racing", swatch: ["#e8b808", "#f80808"], files: ["body.jpg"] },
+  { id: "2014_04fortec", name: "#4 Fortec Motorsports", swatch: ["#e8e8e8", "#c80818"], files: ["body.jpg"] },
+  { id: "2014_05draco", name: "#5 International Draco Racing", swatch: ["#888888", "#181818"], files: ["body.jpg"] },
+  { id: "2014_07arden_redbull", name: "#7 Arden Redbull Racing", swatch: ["#080818", "#f8b818"], files: ["body.jpg"] },
+  { id: "2014_08arden", name: "#8 Arden Motorsport", swatch: ["#181818", "#c80808"], files: ["body.jpg"] },
+  { id: "2014_09techone", name: "#9 Tech 1 Racing", swatch: ["#080818", "#0878f8"], files: ["body.jpg"] },
+  { id: "2014_10techone", name: "#10 Tech 1 Racing", swatch: ["#f82808", "#f8f8f8"], files: ["body.jpg"] },
+  { id: "2014_11strakka", name: "#11 Strakka Racing", swatch: ["#585858", "#181818"], files: ["body.jpg"] },
+  { id: "2014_15lotus", name: "#15 Lotus Racing", swatch: ["#181818", "#d80808"], files: ["body.jpg"] },
+  { id: "2014_17isr", name: "#17 ISR Racing", swatch: ["#d8d8d8", "#08a8d8"], files: ["body.jpg"] },
+  { id: "2014_19avf", name: "#19 AV Formula", swatch: ["#f83808", "#e8e8e8"], files: ["body.jpg"] },
+  { id: "2014_22zetacorse", name: "#22 Zeta Corse", swatch: ["#e80818", "#181818"], files: ["body.jpg"] },
+  { id: "2014_25pons", name: "#25 Pons Racing", swatch: ["#e8e8e8", "#181818"], files: ["body.jpg"] },
+  { id: "2014_27comtec", name: "#27 Comtec Racing", swatch: ["#181818", "#1848c8"], files: ["body.jpg"] },
+  { id: "bonus_35virtua", name: "#35 Virtua Simulazioni", swatch: ["#383838", "#787878"], files: ["body.jpg"] },
+];
+
 /** The 496R's 20 skins, the GLB's own MTR Green first [scripts/cars/port_ac_car.py --skins-out skins.json] */
 const MTR_496R_SKINS: readonly CarSkin[] = [
   { id: "04_mtrgreen_metallic", name: "#4 MTR Green", swatch: ["#085848", "#081818"] },
@@ -357,6 +444,104 @@ const MX5_GT4_SKINS: readonly CarSkin[] = [
   { id: "67_mazdaspeed", name: "#67 Mazdaspeed", swatch: ["#f8f8f8", "#080868"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
   { id: "70_mazdaspeed", name: "#70 Mazdaspeed", swatch: ["#780808", "#f8f8f8"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
   { id: "77_katayama", name: "#77 Katayama", swatch: ["#f8d808", "#08a858"], files: ["body.jpg", "numplate.png", "rw.jpg"] },
+];
+
+/**
+ * The MX-5 Cup's 16 liveries, from PedroW.C's mod's own skins [scripts/cars/port_ac_car.py --skins-out skins.json]: the
+ * GLB's own #55 first, which changes nothing
+ */
+const MX5_CUP_SKINS: readonly CarSkin[] = [
+  { id: "00_official", name: "Official #55", swatch: ["#680808", "#e8e8e8"], files: [] },
+  {
+    id: "01_cup_07",
+    name: "#07 Cup",
+    swatch: ["#f8f8f8", "#888888"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "02_cup_23",
+    name: "#23 Cup",
+    swatch: ["#180818", "#383838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "03_cup_24",
+    name: "#24 Cup",
+    swatch: ["#080808", "#383838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "04_cup_29",
+    name: "#29 Cup",
+    swatch: ["#082828", "#186868"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "05_cup_36",
+    name: "#36 Cup",
+    swatch: ["#f83808", "#781808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "06_cup_55",
+    name: "#55 Cup",
+    swatch: ["#f8f8f8", "#080818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg"],
+  },
+  {
+    id: "07_cup_56",
+    name: "#56 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "08_cup_57",
+    name: "#57 Cup",
+    swatch: ["#a8a8a8", "#181818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "09_cup_58",
+    name: "#58 Cup",
+    swatch: ["#f88808", "#784808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "10_cup_60",
+    name: "#60 Cup",
+    swatch: ["#68c808", "#386808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "11_cup_61",
+    name: "#61 Cup",
+    swatch: ["#887858", "#181808"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "12_cup_62",
+    name: "#62 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "13_cup_70",
+    name: "#70 Cup",
+    swatch: ["#f8f8f8", "#787878"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "14_cup_87",
+    name: "#87 Cup",
+    swatch: ["#f8f8f8", "#181818"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png"],
+  },
+  {
+    id: "15_speedsource_71",
+    name: "#71 SpeedSource",
+    swatch: ["#f8f8f8", "#384838"],
+    files: ["ext_carpaint.jpg", "ext_glass_banner.jpg", "ext_glass_banner.png", "ext_plastic_black.jpg", "int_occ_carpaint.jpg", "number.png", "t1.jpg"],
+  },
 ];
 
 /**
@@ -480,6 +665,34 @@ const COPA_MONTANA_SKINS: readonly CarSkin[] = [
   { id: "89", name: "#89 Max Power Racing", swatch: ["#1868a8", "#f8f808"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
   { id: "90", name: "#90 W2 Racing", swatch: ["#f8f8f8", "#484848"], files: ["banner.png", "body_paint.jpg", "carbon.jpg"] },
   { id: "98", name: "#98 Carlos Alves Competições", swatch: ["#f8f8f8", "#a8a8a8"], files: ["banner.png", "body_paint.jpg", "carbon.jpg", "rims.jpg"] },
+];
+
+/** One of the Euro NASCAR's other three bodies (`public/cars/euronascar/model/euronascar-<body>.glb`) */
+const euroNascarBodyUrl = (body: "ford" | "fj" | "shadow"): string => `/cars/euronascar/model/euronascar-${body}.glb`;
+
+/**
+ * The Euro NASCAR's 16 liveries, from Pessio Garage's mod's own skins [scripts/cars/port_ac_car.py --skins-out
+ * skins.json, one run per body]. The mod's four bodies share one chassis, so each is a livery here: the Chevrolet
+ * Camaro's first, which changes nothing, then each other body's first in that body's own paint (`useModelPaint`), and
+ * the rest with the files they change. Each is named by its number and team (where the skin names one) and its body
+ */
+const EURO_NASCAR_SKINS: readonly CarSkin[] = [
+  { id: "chevrolet-48", name: "#48 Chevrolet Camaro", swatch: ["#0878a8", "#982808"], files: [] },
+  { id: "chevrolet-54", name: "#54 CAAL Racing · Chevrolet Camaro", swatch: ["#f8b808", "#f8f8f8"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-8", name: "#8 Chevrolet Camaro", swatch: ["#a80808", "#f8f8f8"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-88", name: "#88 Chevrolet Camaro", swatch: ["#f8f8f8", "#181818"], files: ["body.jpg", "bodyint.jpg", "rollbar.jpg", "w_num.png"] },
+  { id: "chevrolet-89", name: "#89 Chevrolet Camaro", swatch: ["#181818", "#e83808"], files: ["body.jpg", "w_num.png"] },
+  { id: "ford-18", name: "#18 Hendriks Motorsport · Ford Mustang", swatch: ["#d80808", "#f8f8f8"], modelUrl: euroNascarBodyUrl("ford"), useModelPaint: true },
+  { id: "ford-23", name: "#23 Iceboys with DF1 Racing · Ford Mustang", swatch: ["#f8f8f8", "#083888"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-4", name: "#4 Iceboys · Ford Mustang", swatch: ["#282828", "#c8c8c8"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-56", name: "#56 CAAL Racing · Ford Mustang", swatch: ["#f8b808", "#b88808"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-64", name: "#64 Speedhouse · Ford Mustang", swatch: ["#c8c8c8", "#989898"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "ford-69", name: "#69 Team Bleekemolen · Ford Mustang", swatch: ["#0848a8", "#c8c8c8"], modelUrl: euroNascarBodyUrl("ford"), files: ["body.jpg", "w_num.png"] },
+  { id: "fj-2", name: "#2 Academy Motorsport · FJ 2020", swatch: ["#084838", "#c8d808"], modelUrl: euroNascarBodyUrl("fj"), useModelPaint: true },
+  { id: "fj-3", name: "#3 RDV Competition · FJ 2020", swatch: ["#f8f8f8", "#c8c8c8"], modelUrl: euroNascarBodyUrl("fj"), files: ["body.jpg", "w_num.png"] },
+  { id: "fj-5", name: "#5 Academy Motorsport · FJ 2020", swatch: ["#084838", "#c8d808"], modelUrl: euroNascarBodyUrl("fj"), files: ["body.jpg", "w_num.png"] },
+  { id: "shadow-17", name: "#17 42 Racing · Shadow DNM8", swatch: ["#e8e8e8", "#b8b8b8"], modelUrl: euroNascarBodyUrl("shadow"), useModelPaint: true },
+  { id: "shadow-42", name: "#42 42 Racing · Shadow DNM8", swatch: ["#c8c8c8", "#989898"], modelUrl: euroNascarBodyUrl("shadow"), files: ["aero.png", "body.jpg", "w_num.png"] },
 ];
 
 /**
@@ -680,6 +893,36 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: F12007_SOUND,
   },
   {
+    ...CAR_META_BY_ID["mclaren-mp4-13"],
+    classId: "f1",
+    sub: "1998 season · 3.0 L V10 · grooved tyres",
+    badge: "MP4-13",
+    quality: "own",
+    credit: virtuaSimulazioni(
+      "McLaren MP4-13",
+      "Physics by David Dominguez, physics testing and web content by Eduard Mallorquí, sound by NeverKrash, 3D by Andrea Isgro and Jormapaappa1235, 2D by SimonTek, Rickne and Niels Tieman, textures by Garry Vale, community by Joel Rautavaraa, expert advice by Filippo Tocco."
+    ),
+    year: 1998,
+    modelUrl: "/cars/mclaren-mp4-13/model/mclaren-mp4-13.glb",
+    skins: MCLAREN_MP4_13_SKINS,
+    sound: MCLAREN_MP4_13_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["fr35-2014"],
+    classId: "f1",
+    sub: "2014 season · 3.4 L V8 · paddle shift",
+    badge: "FR 3.5",
+    quality: "own",
+    credit: virtuaSimulazioni(
+      "Formula Renault 3.5 2014",
+      "Physics by David Dominguez, physics testing by Eduard Mallorquí, sound by NeverKrash, 3D by Yagami93 and Jormapaappa12355, 2D by Rickne and Simontek27 with Juandi Sanchez, btk150 and DOC, textures by Garry Vale, community by Jrv01, expert advice by Filippo94."
+    ),
+    year: 2014,
+    modelUrl: "/cars/fr35-2014/model/fr35-2014.glb",
+    skins: FR35_SKINS,
+    sound: FR35_SOUND,
+  },
+  {
     ...CAR_META_BY_ID["cat04"],
     classId: "fs",
     // The data names no engine [spec ui_car.json, engine.ini]: its power and its motorcycle's gearbox
@@ -788,6 +1031,27 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: MX5_GT4_SOUND,
   },
   {
+    ...CAR_META_BY_ID["mx5-cup"],
+    classId: "gt3",
+    sub: "2026 · 2.0 L four · Cup",
+    badge: "MX-5 Cup",
+    quality: "own",
+    // PedroW.C's mod: model, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Global Mazda MX-5 Cup",
+      author: "PedroW.C",
+      url: "https://www.overtake.gg/downloads/mazda-mx-5-cup-%E2%80%94-revamped.87654/",
+      authorUrl: "https://www.overtake.gg/members/pedrocomqueijo.3466697/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/mazda-mx-5-cup-%E2%80%94-revamped.87654/",
+    },
+    // The mod's year [spec ui_car.json]
+    year: 2026,
+    modelUrl: "/cars/mx5-cup/model/mx5-cup.glb",
+    skins: MX5_CUP_SKINS,
+    sound: MX5_CUP_SOUND,
+  },
+  {
     ...CAR_META_BY_ID["aston-vantage-gte"],
     classId: "gt3",
     // A naturally aspirated V8 in the front driving the rears [spec ui_car.json, engine.ini (no turbo), drivetrain.ini]
@@ -878,22 +1142,33 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: NISSAN_GTR_GT1_SOUND,
   },
   {
-    // Until its body, sound and liveries are in: preview flag lives in CAR_META_BY_ID (reached only by ?car=lc-gt3)
     ...CAR_META_BY_ID["lc-gt3"],
     classId: "gt3",
     sub: "GT3 · 5.4 L V8 · front-engine, rear-wheel drive",
     badge: "LC-GT3",
     quality: "own",
-    // LibreCorsa's own design, body and sound made for the game (docs/cars/lc-gt3.md)
+    // LibreCorsa's own design: the body built in the repository, the sound mixed from two modders' recorded engines
+    // (docs/cars/lc-gt3.md, CREDITS.md)
     credit: {
       title: "LC-GT3",
-      author: "LibreCorsa",
+      author: "Alp Yalay",
       url: "https://github.com/librecorsa/librecorsa",
       license: "AGPL-3.0",
       licenseUrl: "https://github.com/librecorsa/librecorsa/blob/main/LICENSE",
+      note: "LibreCorsa's own car: its body, liveries and physics are the project's.",
     },
+    // The engine's voice is mixed from two modders' recordings, hosted with the car (CREDITS.md)
+    ...(HOSTED_CONTENT
+      ? {
+          soundCredit: {
+            author: "Pessio Garage and iballobar13",
+            url: "https://github.com/librecorsa/librecorsa/blob/main/CREDITS.md",
+            engineSound: "Euro NASCAR and Ligier JS P4 recordings",
+          },
+        }
+      : {}),
     year: 2026,
-    modelUrl: "/cars/lc-gt3/model/lc-gt3.glb",
+    modelUrl: "/cars/lc-gt3-r3/model/lc-gt3.glb",
     skins: LC_GT3_SKINS,
     sound: LC_GT3_SOUND,
   },
@@ -1120,6 +1395,28 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     sound: VW_SCIROCCO_SOUND,
   },
   {
+    ...CAR_META_BY_ID["lamborghini-diablo-se30-jota"],
+    classId: "road",
+    // The SE30 with its Jota kit: Lamborghini's 5.7 L V12, five speeds, rear-wheel drive [spec drivetrain.ini TRACTION
+    // TYPE RWD]
+    sub: "1995 · 5.7 L V12 · rear-wheel drive",
+    badge: "SE30 JOTA",
+    quality: "own",
+    // A3DR's car, model, liveries, sound and physics, used with the author's permission (CREDITS.md, issue #591)
+    credit: {
+      title: "Lamborghini Diablo SE30 Jota",
+      author: "A3DR",
+      url: "https://www.overtake.gg/downloads/lamborghini-diablo-se30-jota.15708/",
+      authorUrl: "https://www.overtake.gg/members/a3dr.235463/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://github.com/librecorsa/librecorsa/issues/591",
+    },
+    year: 1995,
+    modelUrl: "/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb",
+    skins: DIABLO_SE30_JOTA_SKINS,
+    sound: DIABLO_SE30_JOTA_SOUND,
+  },
+  {
     ...CAR_META_BY_ID["chaparral-2d"],
     classId: "classic",
     sub: "1966 · 5.4 L V8 · two speeds on a torque converter",
@@ -1179,6 +1476,59 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/copa-montana/model/copa-montana.glb",
     skins: COPA_MONTANA_SKINS,
     sound: COPA_MONTANA_SOUND,
+  },
+  {
+    // The mod's four bodies under one entry: the Chevrolet Camaro, and the Ford Mustang, FJ 2020 and Shadow DNM8 with
+    // their liveries (`CarSkin.modelUrl`), all four on the one chassis the mod gives them
+    ...CAR_META_BY_ID["euronascar"],
+    classId: "stock",
+    sub: "2021 · V8 · four-speed manual",
+    badge: "Euro NASCAR",
+    quality: "own",
+    // Pessio Garage's car, models, liveries, sound and physics, used with the author's permission (CREDITS.md)
+    credit: {
+      title: "Euro NASCAR 2021",
+      author: "Pessio Garage",
+      url: "https://www.overtake.gg/downloads/euronascar-2021.48291/",
+      authorUrl: "https://pessiogarage.com/",
+      license: "Used with the author's permission",
+      licenseUrl: "https://www.overtake.gg/downloads/euronascar-2021.48291/",
+    },
+    year: 2021,
+    modelUrl: "/cars/euronascar/model/euronascar.glb",
+    skins: EURO_NASCAR_SKINS,
+    sound: EURO_NASCAR_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["legends-car"],
+    classId: "stock",
+    sub: "2026 · Yamaha triple · six-speed sequential · rear-wheel drive",
+    badge: "Legend",
+    quality: "own",
+    // David125_ITA's Legends Car mod, built on Juise's, used with the authors' permission (CREDITS.md): the physics
+    // credit leads, as the model is another author's
+    credit: {
+      label: "Physics by",
+      title: "Legends Car 2026",
+      author: "David125_ITA",
+      url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      authorUrl: "https://www.overtake.gg/members/david125_ita.1973644/",
+      license: "Used with the authors' permission",
+      licenseUrl: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+    },
+    modelSource: {
+      title: "Legends '34 Ford coupe",
+      author: "dauntless",
+      url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      license: "Used with the authors' permission",
+      licenseUrl: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/",
+      note: "David125_ITA's rework, physics and data, on the original physics by Juise (Juha Mikkola) and Eero Forsblom. Model by dauntless, engine sounds by Venom34, liveries by Shadow118, roq, dauntless, Huuhkaja, Pasi Kovanen and Nrde.",
+    },
+    soundCredit: { author: "Venom34", url: "https://www.overtake.gg/downloads/legends-car-coupe-2026-italy.88197/" },
+    year: 2026,
+    modelUrl: "/cars/legends-car/model/legends-car.glb",
+    skins: LEGENDS_CAR_SKINS,
+    sound: LEGENDS_CAR_SOUND,
   },
   // A preview, reached only by its link (`?car=ka100`): no class of its own yet, no online board (lap-types.ts
   // OFF_BOARD_VEHICLES), no liveries (its body's licence allows no changes to it), and the Liana's engine sound as a
@@ -1361,13 +1711,17 @@ export const carSkinBaseUrl = (id: CarId, skinId: string): string => `/cars/${id
 
 /**
  * Resolves a car's selected `CarSkin` into the `PortedSkin` consumed by `createPortedCarRig`:
+ * - Skins on the car's paint map return `{ baseUrl: "", paint }`
  * - Procedural skins (including procedural defaults such as BMW's `#33 Verstappen Racing`) return `{ baseUrl: "", procedural }`
  * - Skins marked `useModelPaint` (or traditional mod `skins[0]` without `procedural`) return `null` to keep the GLB's own paint
  * - File-based mod skins return their hosted folder URL, file list and optional part variant
  */
 export function portedSkinFor(id: CarId, skin: CarSkin | null | undefined): PortedSkin | null {
   if (!skin) return null;
-  if (skin.atlas) return { baseUrl: "", atlas: skin.atlas, finish: skin.finish, variant: skin.variant };
+  if (skin.atlas) {
+    return { baseUrl: "", atlas: skin.atlas, finish: skin.finish, variant: skin.variant, ...(skin.wingPanel ? { wingPanel: true } : {}) };
+  }
+  if (skin.paint) return { baseUrl: "", paint: skin.paint, variant: skin.variant };
   if (skin.procedural) return { baseUrl: "", procedural: skin.procedural, variant: skin.variant };
   // Another body's own paint: that body, no livery files over it
   if (skin.modelUrl && skin.useModelPaint) return { baseUrl: "", files: [], variant: skin.variant, modelUrl: skin.modelUrl };

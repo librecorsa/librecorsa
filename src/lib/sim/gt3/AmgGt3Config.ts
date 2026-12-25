@@ -661,8 +661,9 @@ function gt3Compound(
       pressureGripSensitivity: 1.0,
       // 0.25 % of grip per psi off the ideal [ref]
       pressureGripLossPerPsi: 0.0025,
-      // No tyre blankets [bop]: pressures set cold in the garage; mid-window (80 °C of its 70–85 °C peak) after a
-      // formation lap, or where the realism level warms them anyway
+      // No tyre blankets [bop]: pressures set cold in the garage; 80 °C after a formation lap, or where the realism
+      // level warms them anyway: inside the Soft's window (70–85 °C), at the foot of the Medium's (80–95 °C) and the
+      // Hard's (80–105 °C)
       coldRefC: 25,
       blanketC: 80,
     },

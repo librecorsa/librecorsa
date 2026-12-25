@@ -3,6 +3,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveTrackData } from "@/lib/track-data";
 import { activateTrack, DEFAULT_TRACK_ID } from "@/lib/track-registry";
+import { onFreeRoamMap } from "@/lib/free-roam";
+import { activeStreetEvents } from "@/lib/street-events/data";
+import { sprintLive, streetHud, type StreetHudState } from "@/lib/street-events/live";
+import { StreetEventsHud } from "@/components/hud/StreetEventsHud";
 import { useUiZoom } from "@/lib/ui-zoom";
 import { parseGtLikeSettings, type GtLikeSettings } from "@/lib/settings/gt-like-hud";
 import { DEFAULT_TINYPEDAL_HUD, parseTinyPedalHud, TINYPEDAL_PARTS, type TinyPedalHudSettings } from "@/lib/settings/tinypedal-hud";
@@ -29,7 +33,7 @@ import { HeadToHeadHud } from "@/components/hud/styles/HeadToHeadHud";
 import { RetroHud } from "@/components/hud/styles/RetroHud";
 import { BlocksHud } from "@/components/hud/styles/BlocksHud";
 import { GrandPrixHud } from "@/components/hud/styles/GrandPrixHud";
-import { PHONE_HUD_NOTICES, PhoneHud, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
+import { PhoneHud, usePhoneHudLayout, usePhoneLayout } from "@/components/hud/styles/PhoneHud";
 import { anchor, buildHudMap, revRangeOf, setActiveHudParts, type HudDesignProps, type HudStyleOptions } from "@/components/hud/styles/hud-style-parts";
 import { BladeHud, BLADE_STYLE } from "@/components/hud/styles/BladeHud";
 import { TracksideHud, TRACKSIDE_STYLE } from "@/components/hud/styles/TracksideHud";
@@ -42,9 +46,11 @@ import { GtCountdown } from "@/components/hud/gt-like/GtEvents";
 import { WAIT_TICKS } from "@/components/hud/gt-like/countdown";
 import { F1LikeHud } from "@/components/hud/styles/F1LikeHud";
 import { GT_SIM_STYLE, GtSimHud } from "@/components/hud/styles/GtSimHud";
+import { SIM_TELEMETRY_STYLE, SimTelemetryHud } from "@/components/hud/styles/SimTelemetryHud";
 import { HudPreview } from "@/components/settings/hud-preview";
 import { HUD_LAYOUTS, isHudPreset, ownsNotices, PHONE_HUD_ATTR, showsPhoneHud } from "@/lib/settings/hud-layouts";
 import { HUD_SCENARIOS, hudFixture, type HudScenario } from "./hud-fixture";
+import { runRoamFixture } from "./roam-fixture";
 import { LapSummary } from "@/components/hud/LapSummary";
 import { RaceControlBanner } from "@/components/hud/RaceControlBanner";
 import { RaceIncidentFeed } from "@/components/hud/RaceIncidentFeed";
@@ -65,11 +71,12 @@ const STYLES: Record<string, { component: React.FC<HudDesignProps>; options: Hud
   touring: { component: GtLikeHud, options: GT_LIKE_STYLE },
   formula: { component: F1LikeHud, options: { bottomClearance: 160, mfdFolded: true } },
   "gt-sim": { component: GtSimHud, options: GT_SIM_STYLE },
+  "sim-telemetry": { component: SimTelemetryHud, options: SIM_TELEMETRY_STYLE },
   // The third-party layouts, as F1TelemetryHud's HUD_STYLES gives them
   tinypedal: { component: TinyPedalHud, options: TINYPEDAL_STYLE },
   irdashies: { component: IrDashiesHud, options: { bottomClearance: 200, mfdFolded: true } },
   racevision: { component: RaceVisionHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 80 } },
-  h2h: { component: HeadToHeadHud, options: { bottomClearance: 200, mfdFolded: true } },
+  h2h: { component: HeadToHeadHud, options: { bottomClearance: 216, mfdFolded: true } },
   retro: { component: RetroHud, options: { bottomClearance: 292, mfdFolded: true, topClearance: 120 } },
   blocks: { component: BlocksHud, options: { bottomClearance: 200, mfdFolded: true, topClearance: 124 } },
   "grand-prix": { component: GrandPrixHud, options: { bottomClearance: 120, mfdFolded: true } },
@@ -325,6 +332,24 @@ function readTinyPedal(raw: string | null): TinyPedalHudSettings {
   return parseTinyPedalHud(out);
 }
 
+/** `street=`: a moment of a sprint or a speed trap, as the drive would have it (street-events/runtime.ts) */
+function showStreet(kind: string | null): void {
+  const sprint = activeStreetEvents()?.sprints[0];
+  if (!sprint) return;
+  const best = { timeS: 41.386, splits: [10.2, 20.9, 31.4] };
+  const last = kind === "last";
+  Object.assign(sprintLive, last ? { timeS: 38.952, leftM: 64, turnM: 0, turnDeg: null } : { timeS: 21.384, leftM: 412, turnM: 128, turnDeg: 90 });
+  const split = kind === "ahead" ? { index: 1, deltaS: -0.312 } : kind === "behind" || last ? { index: 1, deltaS: 1.204 } : null;
+  const shown: Record<string, Partial<StreetHudState>> = {
+    start: { sprint: { key: 1, sprint, best, split: null }, notice: { kind: "started", key: 2, sprint, best } },
+    trap: { notice: { kind: "trap", key: 2, name: "Midtown", kmh: 143.6, bestKmh: 151.2, newBest: false, autopilot: false } },
+    best: { notice: { kind: "trap", key: 2, name: "Midtown", kmh: 163.8, bestKmh: 151.2, newBest: true, autopilot: false } },
+    finish: { notice: { kind: "finished", key: 2, name: sprint.name, timeS: 40.974, bestS: 41.386, newBest: true, autopilot: false } },
+    ended: { notice: { kind: "ended", key: 2, name: sprint.name, why: "route" } },
+  };
+  streetHud.set((kind && shown[kind]) || { sprint: { key: 1, sprint, best: kind === "run" ? null : best, split } });
+}
+
 /** `gt=revCounter:analog,brakeCue:1,damage:always`: the GT-Like layout's settings, changed from their defaults */
 function readGtLike(raw: string | null): GtLikeSettings {
   const out: Record<string, unknown> = {};
@@ -352,6 +377,9 @@ function readGtLike(raw: string | null): GtLikeSettings {
  * `limits=1` race control's banner calling the lap deleted, `flag=blue|blueWarn|lapped` the blue flag (large for its
  * first seconds), after its warning, or a lapped car ahead, `pit=approach` the pit pill after a Box call on the way in.
  * `invalid=1` cuts the running lap for track limits, and `delta=none` draws the HUD before there is a lap to compare with; `aero=open` opens DRS / X-mode.
+ * `track=<id>` puts the HUD on that map; on a free-roam one it is drawn as the game draws it there (no lap being timed),
+ * its street map round a car in a street, or driving with `drive=50` (roam-fixture.ts).
+ * `street=start|run|ahead|behind|last|trap|best|finish|ended` puts one of its sprints or speed traps in the top centre.
  * `chrome=0` drops the page's own switcher, for screenshots; `?previews=1`
  * shows every layout's picker picture instead.
  */
@@ -360,11 +388,16 @@ export function HudHarness() {
   const [previews, setPreviews] = useState(false);
   useEffect(() => {
     setPreviews(new URLSearchParams(window.location.search).get("previews") === "1");
-    // The HUD stands on the default circuit, fetched as the game fetches it. Development runs this twice: the first
+    // The HUD stands on the default circuit (or `track=`), fetched as the game fetches it. Development runs this twice: the first
     // load is overtaken by the second, and only the one still wanted answers
     let wanted = true;
-    void activateTrack(DEFAULT_TRACK_ID, { remember: false }).then(
-      () => wanted && setQuery(readQuery()),
+    void activateTrack(new URLSearchParams(window.location.search).get("track") ?? DEFAULT_TRACK_ID, { remember: false }).then(
+      () => {
+        if (!wanted) return;
+        const street = new URLSearchParams(window.location.search).get("street");
+        if (street) showStreet(street);
+        setQuery(readQuery());
+      },
       (err) => wanted && console.error("HUD test: the default circuit didn't load:", err)
     );
     return () => {
@@ -392,7 +425,10 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const [strategy, setStrategy] = useState<PitStrategyState | null>(null);
   // A layout that calls race control and the pit entry itself (ownRaceControl, ownPit) reads the notices from the
   // telemetry, as in the race; the others get them in the shared column below
-  const own = STYLES[query.style]?.options;
+  const phoneSized = usePhoneLayout();
+  const phone = query.style === "phone" ||
+    (isHudPreset(query.style) ? showsPhoneHud(query.style, { phone: phoneSized, touchControls: Boolean(query.touch) }) : phoneSized);
+  const own = phone ? STYLES.phone.options : STYLES[query.style]?.options;
   const ownCalls = ownsNotices(own?.ownRaceControl, undefined);
   const ownPit = ownsNotices(own?.ownPit, undefined);
   // A moment that is a change (an overtake, laps run) draws the frames before it first, in turn, then this one
@@ -412,7 +448,11 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   }, [fixture]);
   const t = useMemo(() => {
     const frame = step < before.length ? before[step] : fixture.t;
-    const now = query.aeroOpen ? { ...frame, activeAeroMode: "X_MODE" as const } : frame;
+    // What the session gives on a free-roam map: always the out lap, no times and no track limits
+    const roam = onFreeRoamMap()
+      ? { ...frame, outLap: true, currentLapTimeMs: 0, lastLapTimeMs: null, bestLapTimeMs: null, trackLimits: undefined }
+      : frame;
+    const now = query.aeroOpen ? { ...roam, activeAeroMode: "X_MODE" as const } : roam;
     let withPit = now.pit && strategy ? { ...now, pit: { ...now.pit, strategy } } : now;
     if (ownCalls && query.limits && withPit.trackLimits) {
       withPit = { ...withPit, trackLimits: { ...withPit.trackLimits, message: { kind: "lap_invalid", text: "Track limits · lap deleted", detail: "Turn 4", atMs: 0 } } };
@@ -431,6 +471,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const onChangePitStrategy = (patch: Partial<PitStrategyState>) =>
     setStrategy((s) => (fixture.t.pit ? { ...(s ?? fixture.t.pit.strategy), ...patch } : s));
   const { tracker } = useLapDeltaTracker(fixture.t, track.totalLengthM);
+  useEffect(() => runRoamFixture(new URLSearchParams(window.location.search)), []);
   const startCue = startView(fixture.t.startNotice, { lightsPhase: fixture.t.race?.phase === "lights", launchCue: Boolean(fixture.t.start) });
   const zoom = useUiZoom();
   const frameRef = useRef<HTMLDivElement>(null);
@@ -438,12 +479,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   const [touchParts, setTouchParts] = useState<TouchParts>(query.touch?.parts ?? {});
   // As F1TelemetryHud does: the layout's corner groups read the parts while they render (`anchor`)
   setActiveHudParts(parts, query.edit);
-  // A phone-sized screen draws the Phone HUD whatever the layout, as the in-race HUD does, and so do the game's own
-  // layouts wherever the touch controls are up
-  const phoneSized = usePhoneLayout();
-  const phone =
-    query.style === "phone" ||
-    (isHudPreset(query.style) ? showsPhoneHud(query.style, { phone: phoneSized, touchControls: Boolean(query.touch) }) : phoneSized);
+  const phoneLayout = usePhoneHudLayout(frameRef, phone, zoom * query.size, Boolean(query.touch));
   // As F1TelemetryHud does: the notices under the Phone HUD drop their blur and take its glass
   useEffect(() => {
     if (!phone) return;
@@ -494,6 +530,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             compound={fixture.compound}
             revRange={revRangeOf(fixture.t)}
             scale={zoom * query.size}
+            phoneLayout={phoneLayout}
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}
@@ -502,7 +539,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             mapMode={query.map}
             weather={query.scenario === "lights" ? null : fixture.weather}
             leftExtra={leftExtra}
-            showDeltaBar
+            showDeltaBar={!onFreeRoamMap()}
             showRadar
             showTrace={query.trace}
             cameraMode="chase"
@@ -517,10 +554,11 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
         {/* The top centre's race notices, where the in-race HUD stacks them under the layout's own group */}
         <div
           data-touch-ignore=""
-          className={`absolute left-1/2 w-max -translate-x-1/2 ${phone ? PHONE_HUD_NOTICES : ""}`}
-          style={phone ? undefined : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
+          className="absolute left-1/2 w-max max-w-[calc(100cqw-2rem)] -translate-x-1/2"
+          style={phoneLayout ? { top: phoneLayout.noticeTop, maxWidth: phoneLayout.noticeWidth / phoneLayout.noticeScale } : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
         >
-          <div className="flex flex-col items-center gap-2" style={anchor(zoom * query.size, "top center")}>
+          <div className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(zoom * query.size, "top center")}>
+            {onFreeRoamMap() ? <StreetEventsHud compact={phoneSized} /> : null}
             {/* An online race's grid phase draws the lights' countdown and the launch tip, as the in-race HUD does */}
             {query.scenario === "grid" ? <StartLights race={t.race} ownLightsS={gtRing ? WAIT_TICKS : undefined} /> : null}
             {/* GT-Like's countdown ring, in the gantry's place as the in-race HUD draws it */}
@@ -529,6 +567,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             <FinalLapNotice race={t.race} hold />
             {query.limits && !ownCalls ? (
               <RaceControlBanner
+                compact={phoneSized}
                 status={{
                   ...t.trackLimits!,
                   message: { kind: "lap_invalid", text: "Track limits · lap deleted", detail: "Turn 4", atMs: 0 },
@@ -537,9 +576,13 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
                 race={Boolean(t.race)}
               />
             ) : null}
-            {query.flag && t.race && !ownCalls ? (
+            {t.race && !ownCalls ? (
               <RaceIncidentFeed
+                compact={phoneSized}
                 messages={t.race.raceControl}
+                vsc={t.race.vsc}
+                yellow={t.race.yellow}
+                doubleYellow={t.race.doubleYellow}
                 blueFlag={t.race.blueFlag}
                 blueFlagWarn={t.race.blueFlagWarn}
                 lappedAhead={t.race.lappedAhead}

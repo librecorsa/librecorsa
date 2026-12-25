@@ -65,6 +65,10 @@
     "ONLINE_LIVE": "on",
     "ONLINE_ACCOUNTS": "on",
     "ONLINE_CAREERS": "off",
+    // Cross-origin isolation staging (docs/architecture/coi-audit.md): "on" adds COEP report-only (require-corp) to what
+    // the Worker answers outside /api and takes the browsers' reports at POST /api/coep-report, logged without the
+    // address or user agent. "off": neither, as before
+    "COEP_REPORT_ONLY": "off",
     // Online race control in the open races (cloudflare/api/race.ts): "log" judges and logs incidents for review in
     // /admin and applies nothing; "enforce" applies its penalties, ghosts, pit trips and removals; "off" runs none.
     // SAFETY_GHOSTS "on" (with STEWARD_MODE "enforce") races a driver under the safety rating's ghost line as a ghost
@@ -109,7 +113,9 @@
     { "name": "AUTH_LIMIT", "namespace_id": "1008", "simple": { "limit": 20, "period": 60 } },
     { "name": "SAVE_LIMIT", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
     // Public stats reads per address per minute (/api/stats, /api/stats/circuit, /api/stats/popular, /api/stats/totals, /api/stats/public)
-    { "name": "STATS_LIMIT", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
+    { "name": "STATS_LIMIT", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } },
+    // COEP report POSTs per address per minute (COEP_REPORT_ONLY "on")
+    { "name": "COEP_REPORT_LIMIT", "namespace_id": "1011", "simple": { "limit": 30, "period": 60 } }
   ],
   // Every hour the usage reports waiting are added into the day's totals (usage.ts rollUpUsage) and expired
   // maintenance rows (lap_posts, old steward_incidents) are pruned off the hot path

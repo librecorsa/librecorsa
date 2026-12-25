@@ -1,16 +1,30 @@
 import type { CarSkin } from "./car-registry";
 
+/** Where the AMG GT3 Evo's painted atlas liveries are: beside the car's model on the hosted content (`carSkinBaseUrl`) */
+const amgAtlas = (skinId: string): string => `/cars/amg-gt3/skins/${skinId}/atlas.webp`;
+
 /**
  * Mercedes-AMG GT3 Evo liveries:
- * Default (`skins[0]`) is `#3 Verstappen Racing` using the GLB's own baked CC-BY-NC-SA texture,
- * followed by 7 current-grid procedural 2048px GT3 team liveries (`src/lib/render/gt3-livery-painter.ts`).
+ * Default (`skins[0]`) is the Verstappen Racing Red Bull Daytona livery by overwu (after Road Rhym's design), then
+ * Simon Getz's `#3 Team Verstappen Racing 24HN 2026`, both painted 2048px 5-panel atlases transferred from their ACC
+ * liveries (CREDITS.md; the 24HN one replaces the GLB's own baked paint, which stays as the fallback while an atlas
+ * loads or if it fails), then 7 current-grid procedural 2048px GT3 team liveries (`src/lib/render/gt3-livery-painter.ts`).
  */
 export const AMG_GT3_SKINS: readonly CarSkin[] = [
   {
+    id: "amg_verstappen_daytona",
+    name: "#03 Verstappen Racing Daytona",
+    swatch: ["#c8ccd2", "#1e3a8a", "#dc143c"],
+    atlas: amgAtlas("amg_verstappen_daytona"),
+  },
+  {
+    // Keeps the id of the model-paint livery it replaces, so a saved pick still finds it
     id: "verstappen_3",
-    name: "#3 Verstappen Racing",
+    name: "#3 Verstappen Racing 24HN",
     swatch: ["#0d1c45", "#dc143c", "#f6c915"],
-    useModelPaint: true,
+    atlas: amgAtlas("verstappen_3"),
+    // Its wing's AMG logo is drawn in the wing's own panel, so the boot lid below the wing stays navy
+    wingPanel: true,
   },
   {
     id: "amg_mamba_48",
@@ -479,6 +493,13 @@ export const PORSCHE_911_RSR_SKINS: readonly CarSkin[] = [
     swatch: ["#484858", "#181818"],
     files: ["ext_banner.png", "ext_carbon.jpg", "ext_carbon_heatshield.jpg", "ext_rim.jpg", "glass_and_lights_front.png", "sidelightnumber.png", "tyre_d.jpg", "vehicle_exterior_mm_ext.jpg"],
     variant: "lm24",
+  },
+  // ozim06's Manthey EMA "Grello" (2023 24h Nürburgring #911), redrawn onto this car's paint map
+  {
+    id: "manthey_grello",
+    name: "2023 #911 Manthey EMA Grello",
+    swatch: ["#d4dc1c", "#181818"],
+    files: ["sidelightnumber.png", "vehicle_exterior_mm_ext.jpg"],
   },
 ];
 

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { carTextureBudget } from "@/lib/render/car-texture-budget";
+import { lightCarMemory } from "@/lib/render/car-memory";
 import { sharpenCarMaps } from "@/lib/render/ported-car-materials";
 import { assetProgress, type AssetTaskId } from "@/lib/loading/asset-progress";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -18,8 +20,15 @@ import { brakeGlowIntensity, BRAKE_GLOW_COLOR, PHYSICS_TO_TELEMETRY } from "@/li
 import { markPerCarCopy } from "@/lib/render/car-pool-source";
 import { installVertexOcclusion } from "@/lib/render/vertex-occlusion";
 import { whenNodePatchesStart } from "@/lib/render/node-patches";
-import { createDriverFigure } from "@/lib/render/driver-figure";
+import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
 import { createDriverHelmet } from "@/lib/render/driver-helmet";
+import {
+  captureWheelPoseInFrame,
+  createSharedDriverHands,
+  loadSharedDriverTemplate,
+  type SharedDriverHands,
+} from "@/lib/render/shared-driver-hands";
+import { measureSteerRim } from "@/lib/render/steer-rim-measure";
 import { installShadowTwin, type ShadowTwin } from "@/lib/render/car-shadow-twin";
 import {
   installF1LiveryPaint,
@@ -112,7 +121,9 @@ export function loadLc26Template(modelUrl: string = LC26_MODEL_URL, task: AssetT
       const url = withBasePath(modelUrl);
       assetProgress.begin(task);
       try {
-        const gltf = await createGltfLoader().loadAsync(url, (event) => assetProgress.progress(task, event));
+        const loader = createGltfLoader();
+        if (lightCarMemory()) loader.register(carTextureBudget());
+        const gltf = await loader.loadAsync(url, (event) => assetProgress.progress(task, event));
         const scene = gltf.scene;
         // Per-compound tyre maps are stored as extra textures (index list in the root node extras)
         const tyreIdx = ((scene.getObjectByName("LC26") ?? scene.getObjectByName("VF26"))?.userData /* keep-old-id */?.tyreMaps ?? {}) as Record<string, number>;
@@ -473,17 +484,48 @@ export function attachLc26Model(
   const proceduralPaint = !liveryMask && liverySurfaces.length ? installF1LiveryPaint(liverySurfaces, { carId: options.carId }) : null;
 
   // A body without a driver of its own gets one: a helmet in the cockpit and, with a steering wheel to hold, the
-  // figure under it
+  // shared skinned F1 2007 hands/arms (with the procedural figure as an immediate/offline fallback)
+  let disposed = false;
+  let lastRimRad = 0;
+  let lastTelemetry: CarTelemetry | null = null;
+  let closeDetailsVisible = true;
   const driverHelmet = !driver && extras.helmet ? createDriverHelmet() : null;
   if (driverHelmet && extras.helmet) {
     driverHelmet.group.position.fromArray(extras.helmet.pos);
     bodyGroup.add(driverHelmet.group);
   }
-  const driverFigure =
+  let driverFigure: DriverFigure | null =
     driverHelmet && steerBase
       ? createDriverFigure({ helmet: driverHelmet.group.position, wheel: steerBase, frame: bodyGroup, coarse: options.opponent })
       : null;
   if (driverFigure) bodyGroup.add(driverFigure.group);
+  let sharedHands: SharedDriverHands | null = null;
+  if (driverHelmet && steerBase) {
+    const rim = measureSteerRim(steerBase);
+    const wheelPose = captureWheelPoseInFrame(steerBase, bodyGroup);
+    const helmetPos = driverHelmet.group.position.clone();
+    void loadSharedDriverTemplate().then((sharedTemplate) => {
+      if (!sharedTemplate || disposed) return;
+      const hands = createSharedDriverHands(sharedTemplate, {
+        helmet: helmetPos,
+        wheel: steerBase,
+        frame: bodyGroup,
+        rim,
+        wheelPose,
+        opponent: options.opponent,
+        openCockpit: true,
+      });
+      if (options.opponent) {
+        moveToDetailLayer(hands.group);
+        hands.group.visible = closeDetailsVisible;
+      }
+      bodyGroup.add(hands.group);
+      driverFigure?.dispose();
+      driverFigure = null;
+      sharedHands = hands;
+      if (closeDetailsVisible) hands.update(lastRimRad, lastTelemetry, 0);
+    });
+  }
 
   // The body's baked shading, where its porter made it
   installVertexOcclusion([bodyGroup, ...corners.map((c) => c.steer)]);
@@ -558,7 +600,6 @@ export function attachLc26Model(
   const opponentLod = options.opponent
     ? createOpponentLodController([bodyGroup, ...corners.map((c) => c.spin)], { microMeshes: opponentCloseDetails })
     : null;
-  let closeDetailsVisible = true;
 
   // Opponent cars cast through a 1-draw shadow proxy on SHADOW_PROXY_LAYER instead of ~60 high-poly meshes
   if (options.opponent) {
@@ -573,7 +614,15 @@ export function attachLc26Model(
   const ensureShadowTwin = () => {
     if (shadowTwin || options.opponent) return;
     const twinStartMs = performance.now();
-    const ownParts = new Set<THREE.Object3D | null | undefined>([steerBase, driver, helmet, harnessNode, driverFigure?.group, driverHelmet?.group]);
+    const ownParts = new Set<THREE.Object3D | null | undefined>([
+      steerBase,
+      driver,
+      helmet,
+      harnessNode,
+      driverFigure?.group,
+      sharedHands?.group,
+      driverHelmet?.group,
+    ]);
     shadowTwin = installShadowTwin(bodyGroup, {
       skip: (obj) => {
         if (ownParts.has(obj) || obj.userData?.aeroClosed || obj.userData?.arm) return true;
@@ -625,8 +674,16 @@ export function attachLc26Model(
       opponentLod.setLod(lod);
       closeDetailsVisible = lod === 0;
     }
-    if (!options.opponent && steerBase) steerBase.rotation.z = t.steering * lockRad;
-    if (closeDetailsVisible) driverFigure?.update(t.steering * lockRad, dtSeconds);
+    const rimRad = t.steering * lockRad;
+    lastRimRad = rimRad;
+    lastTelemetry = t;
+    if (!options.opponent && steerBase) steerBase.rotation.z = rimRad;
+    if (sharedHands) {
+      if (options.opponent) sharedHands.group.visible = closeDetailsVisible;
+      if (closeDetailsVisible) sharedHands.update(rimRad, t, dtSeconds);
+    } else if (closeDetailsVisible) {
+      driverFigure?.update(rimRad, dtSeconds);
+    }
     if (driverMixer && steerAction) {
       steerAction.time = steerFrame(steerTable, t.steering * steerSpec.lockDeg) / driverFps;
       driverMixer.update(0);
@@ -672,19 +729,28 @@ export function attachLc26Model(
   };
 
   const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     shadowTwin?.dispose();
     shadowTwin = null;
     proceduralPaint?.dispose?.();
     opponentLod?.dispose();
     driverMixer?.stopAllAction();
     driverHelmet?.dispose();
+    sharedHands?.dispose();
+    sharedHands = null;
     driverFigure?.dispose();
+    driverFigure = null;
     for (const g of ownMergedGeometries) g.dispose();
     for (const m of ownZone.values()) m.dispose();
     ownRimMat?.dispose();
+    for (const m of ledMats) m.dispose();
+    ledMats.length = 0;
     for (const h of liveTyreHandles) h.dispose();
     bodyGroup.removeFromParent();
     for (const c of corners) {
+      c.discMat?.dispose();
+      c.discMat = null;
       c.steer.removeFromParent();
       if (c.blur) disposeWheelBlur(c.blur);
     }

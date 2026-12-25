@@ -50,6 +50,18 @@
     "position": "Posisi {position}",
     "qualityDescription": ": {description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, other {Naik # posisi}}",
+    "placesLost": "{places, plural, other {Turun # posisi}}",
+    "placesHeld": "Tidak berubah",
+    "medal": "{place, select, 1 {Medali emas} 2 {Medali perak} other {Medali perunggu}}",
+    "locked": "Terkunci",
+    "medalLocked": "{place, select, 1 {Medali emas, terkunci} 2 {Medali perak, terkunci} other {Medali perunggu, terkunci}}",
+    "achievementLocked": "<title></title><sr>, terkunci</sr>",
+    "fastestLap": "Lap tercepat",
+    "streakHistory": "{kept} dari {total} terakhir tanpa putus",
+    "progress": "{done} dari {total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {Sama} faster {{seconds} detik lebih cepat} other {{seconds} detik lebih lambat}}{best, select, yes {, terbaik} other {}}",
     "best": "Terbaik"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "Tutup"
   },
+  "tooltip": {
+    "about": "Tentang {label}"
+  },
   "modderWork": {
     "physics": "{title} (fisika)",
     "tyres": "{title} (ban)",
     "engineSound": "{title} (suara mesin)",
     "sound": "{title} (suara)"
+  },
+  "notifications": {
+    "region": "Notifikasi",
+    "promptsRegion": "Saran",
+    "screenRegion": "Pesan di layar ini",
+    "dismiss": "Tutup",
+    "notNow": "Nanti saja",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {# kali}}"
+  },
+  "hold": {
+    "again": "Tekan lagi untuk konfirmasi",
+    "spoken": "Tahan untuk konfirmasi, atau tekan dua kali."
   }
 }

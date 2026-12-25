@@ -13,7 +13,6 @@ import {
   SettingRow,
   Slider,
   Toggle,
-  useReportAdvanced,
   useSettingsDetail,
 } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
@@ -35,7 +34,7 @@ interface RowBase<T> {
   id: string;
   label: string;
   hint?: Text;
-  /** Hidden in Simple mode */
+  /** Omitted from first-run setup */
   advanced?: boolean;
   /** Why the row cannot be used right now (missing hardware); null or undefined when it can */
   off?: (env: SettingsEnv) => string | null | undefined;
@@ -161,6 +160,7 @@ export function SettingField({ def, first }: { def: RowDef; first?: boolean }) {
   const { value, changed, reset } = rowState(def, env);
   const off = def.off?.(env) ?? null;
   const row = {
+    settingId: def.id,
     label: def.label,
     hint: textOf(def.hint, env),
     advanced: def.advanced,
@@ -266,7 +266,7 @@ export interface SettingsCardProps {
   rows?: readonly RowDef[];
   /** Where the cursor lands on the tab: the first visible row */
   first?: boolean;
-  /** The whole card is for Advanced */
+  /** Omit the whole card during first-run setup */
   advanced?: boolean;
   /** Content before / after the rows (lists, live meters, actions) */
   before?: React.ReactNode;
@@ -279,8 +279,7 @@ export interface SettingsCardProps {
 }
 
 /**
- * A titled card of settings with one Reset that asks first. In Simple mode a card whose rows are all advanced (or
- * that is marked advanced) is not drawn.
+ * A titled group with one Reset. Only the first-run wizard limits the controls it shows.
  */
 export function SettingsCard({
   title,
@@ -300,8 +299,6 @@ export function SettingsCard({
   const locale = useLocale();
   const [asking, setAsking] = useState(false);
   const advancedCard = Boolean(advanced) || (rows.length > 0 && rows.every((r) => r.advanced));
-  // Hidden in Simple with its rows unmounted, so the card itself says that Advanced has more here
-  useReportAdvanced(advancedCard);
   if (detail === "simple" && advancedCard) {
     return null;
   }
@@ -310,6 +307,7 @@ export function SettingsCard({
   return (
     <Card
       title={title}
+      data-settings-card=""
       description={description}
       className={className}
       action={
@@ -337,21 +335,5 @@ export function SettingsCard({
         {resetWhat !== undefined ? tx("resetBody", { what: resetWhat }) : tx("resetBodyDefault")}
       </ConfirmDialog>
     </Card>
-  );
-}
-
-/**
- * Simple mode's pointer to what it hides: one line and the switch. Alone on a tab whose settings are all advanced
- * (the cursor lands on it), or as the last card of a tab that has more in Advanced (`more`).
- */
-export function AdvancedOnly({ onShowAdvanced, what, more }: { onShowAdvanced: () => void; what: string; more?: boolean }) {
-  const tx = useTranslations("settings.field");
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lc-row border border-lc-line bg-lc-carbon/60 px-4 py-2.5">
-      <span className="lc-hint">{what}</span>
-      <Button variant="secondary" size="sm" onClick={onShowAdvanced} data-nav-default={more ? undefined : ""}>
-        {tx("showAdvanced")}
-      </Button>
-    </div>
   );
 }

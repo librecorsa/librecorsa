@@ -25,6 +25,7 @@ import {
   normalize,
   positionWorld,
   pow,
+  reference,
   select,
   sin,
   smoothstep,
@@ -57,6 +58,8 @@ const v3 = (c: readonly number[]) => vec3(c[0], c[1], c[2]);
 export function addNightSky(look: NodeSkyLook, out: V3, dir: V3, night: F, stars: F, pixelAngle: F): void {
   const h = dir.y;
   out.addAssign(mix(v3(look.nightHorizon), v3(look.nightZenith), smoothstep(-0.04, 0.55, h)).mul(night));
+  const town = reference("value", "vec3", look.nightTown) as unknown as V3;
+  out.addAssign(town.mul(float(0.34).add(exp(max(h, 0.0).mul(-4.5)).mul(0.66))).mul(night));
   If(stars.greaterThan(0.002).and(h.greaterThan(0.03)), () => {
     const cell = floor(dir.mul(360.0)).toVar();
     const rnd = fract(

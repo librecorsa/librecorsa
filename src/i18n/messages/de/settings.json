@@ -2,23 +2,18 @@
   "screen": {
     "title": "Einstellungen",
     "dialogLabel": "Einstellungen",
-    "detailLabel": "Wie viele Einstellungen angezeigt werden",
-    "simple": "Einfach",
-    "advanced": "Erweitert",
     "close": "Schließen",
     "categoriesLabel": "Einstellungskategorien",
     "sectionsLabel": "Bereiche von {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Hier keine erweiterten Einstellungen",
-    "moreInAdvanced": "Mehr Einstellungen unter Erweitert",
-    "steeringInAdvanced": "Lenkhilfe ist unter Erweitert",
     "categories": {
       "driving": "Fahren",
       "controls": "Steuerung",
       "ffb": "Force Feedback",
       "display": "Anzeige",
       "audio": "Audio",
-      "profile": "Profil"
+      "profile": "Profil",
+      "wheel": "Lenkrad & FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Ändern",
       "tabs": "Tabs",
       "resetRow": "Zeile zurücksetzen",
-      "showAdvanced": "Erweitert zeigen",
-      "showSimple": "Einfach zeigen",
       "back": "Zurück"
-    }
+    },
+    "search": "Einstellungen suchen",
+    "instruments": "Instrumente",
+    "timing": "Zeiten und Daten",
+    "presentation": "Rennpräsentation",
+    "performance": "Leistung",
+    "imageQuality": "Bildqualität",
+    "steeringPedals": "Lenkung und Pedale",
+    "desktopLayouts": "Desktop-Layouts",
+    "touchHud": "Touch-HUD"
   },
   "field": {
     "resetRow": "{setting} auf Standard zurücksetzen",
@@ -67,8 +69,7 @@
     "resetTitle": "{card} zurücksetzen?",
     "resetConfirm": "Zurücksetzen",
     "resetBody": "Setzt {what} auf Standard zurück.",
-    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück.",
-    "showAdvanced": "Erweitert zeigen"
+    "resetBodyDefault": "Setzt diese Einstellungen auf Standard zurück."
   },
   "values": {
     "off": "Aus",
@@ -82,7 +83,16 @@
     "triggerPedals": "Benötigt Trigger-Pedale",
     "touchScreen": "Benötigt einen Touchscreen",
     "mouseSteer": "Benötigt Mauslenkung",
-    "mousePedals": "Benötigt Mauspedale"
+    "mousePedals": "Benötigt Mauspedale",
+    "keysAndTouchButtons": "Nur für Tasten und Touch-Tasten",
+    "carsOwnAids": "Nicht mit TC & ABS „{preset}“",
+    "tcOff": "Wirkt bei ausgeschalteter TC",
+    "absOff": "Wirkt bei ausgeschaltetem ABS",
+    "tcOrAbsOff": "Wirkt ohne TC oder ABS",
+    "needsPedalHelp": "Benötigt {throttle} oder {brake}",
+    "padStickOnly": "Nur für den Controller-Stick",
+    "phoneTiltSteers": "Die Handy-Neigung lenkt",
+    "needsPadAssist": "Benötigt {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Kuppelt für dich, so geht der Motor nie aus · Aus: manuelle Kupplung. Ältere Rennautos mit Kupplungspedal würgen ab, sobald du mit eingelegtem Gang ohne Kupplung anhältst",
       "off": {
         "gearbox": "Benötigt Schaltgetriebe",
-        "wheel": "Kupplung belegen unter Steuerung > Lenkrad",
+        "wheel": "Kupplung belegen unter Lenkrad & FFB > Lenkrad",
         "controller": "Kupplung belegen unter Steuerung > Controller",
         "touch": "Mit Touch-Steuerung nicht verfügbar",
         "keyboard": "Kupplung belegen unter Steuerung > Tastatur"
       },
       "overridden": {
         "gearbox": "Vorübergehend überschrieben (benötigt Schaltgetriebe); zum Wiederherstellen des Standards einschalten",
-        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Lenkrad); zum Wiederherstellen des Standards einschalten",
+        "wheel": "Vorübergehend überschrieben (Kupplung belegen unter Lenkrad & FFB > Lenkrad); zum Wiederherstellen des Standards einschalten",
         "controller": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Controller); zum Wiederherstellen des Standards einschalten",
         "touch": "Vorübergehend überschrieben (mit Touch-Steuerung nicht verfügbar); zum Wiederherstellen des Standards einschalten",
         "keyboard": "Vorübergehend überschrieben (Kupplung belegen unter Steuerung > Tastatur); zum Wiederherstellen des Standards einschalten"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Controller-Lenkhilfe",
-      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab"
+      "hint": "Begrenzt den Einschlag auf den Grip der Vorderreifen und fängt Rutscher ab. Aus: nur weniger Einschlag, je schneller du fährst"
     },
     "exitAssist": {
       "label": "Gashilfe",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Bremshilfe",
       "hint": "Dosiert die Bremse beim Blockieren (Tastatur, ABS aus)"
-    },
-    "realism": {
-      "label": "Simulationsrealismus"
     },
     "launch": {
       "label": "Startmethode"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "Lenkrückstellung"
     },
+    "steerSensitivity": {
+      "label": "Lenkempfindlichkeit",
+      "hint": "Niedriger lenkt beim Antippen einer Taste sanfter ein"
+    },
     "halfThrottle": {
       "label": "Halbgas"
     },
@@ -309,8 +320,17 @@
       "label": "Gaskurve",
       "hint": "Über 1 werden kleine Eingaben weicher"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Bremskurve",
+      "hintCar": "Auf die Bremsen dieses Autos abgestimmt",
+      "hintStandard": "Die Standardkurve für alle Autos",
+      "options": {
+        "car": "Fahrzeug",
+        "custom": "Eigene"
+      }
+    },
+    "brakeGamma": {
+      "label": "Eigene Bremskurve",
       "hint": "Über 1 wird leichtes Bremsen weicher"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "Benötigt automatische Qualität"
     },
     "driverBody": {
-      "label": "Fahrerkörper",
-      "hint": "In den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
+      "label": "Fahrerhände",
+      "hint": "Zeigt Hände und Arme des Fahrers am Lenkrad in den Ansichten aus dem Auto. Von außen, im Replay und im Trackside-TV ist der Fahrer immer zu sehen."
     },
     "carMirrors": {
       "label": "Spiegel",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "Renn-Ereigniskarten",
       "hint": "In KI-Rennen: eine Fahrerkarte, wenn ein Auto gewinnt, die Führung übernimmt, die schnellste Runde fährt, an die Box kommt oder ausscheidet, und ein Balken zu einem engen Duell mit Prognose."
+    },
+    "noticeSize": {
+      "label": "Rennhinweise",
+      "hint": "Kompakt zeigt Hinweise zu Streckenlimits, Flaggen und Strafen als eine schmale Zeile ohne Detailzeile an.",
+      "options": {
+        "full": "Vollständig",
+        "compact": "Kompakt"
+      }
+    },
+    "raceMessages": {
+      "label": "Rennmeldungen",
+      "hint": "Nur Strafen blendet Hinweise zu gelben und grünen Flaggen, „Strecke frei“ sowie den Hinweis beim Verlassen der Strecke aus. Strafen, Verwarnungen, blaue Flaggen und Disqualifikationen werden immer angezeigt.",
+      "options": {
+        "all": "Alle",
+        "penalties": "Nur Strafen"
+      }
     },
     "boardWidget": {
       "label": "Bestenliste",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "Musik bei Ergebnis & Replay"
     },
+    "uiSound": {
+      "label": "Menü-Sounds",
+      "hint": "Leise Klänge beim Navigieren durch die Menüs. Nie während der Fahrt.",
+      "off": "Menü-Sounds sind aus"
+    },
+    "uiSoundSet": {
+      "label": "Sound-Set",
+      "options": {
+        "felt": "Sanftes Klavier",
+        "desk": "Schreibtisch",
+        "marimba": "Marimba",
+        "synth": "Synth"
+      },
+      "details": {
+        "felt": "Ein echtes Klavier, sanft gespielt",
+        "desk": "Tippen, Klicken und Schalter, keine Töne",
+        "marimba": "Eine echte Marimba mit weichen Schlägeln",
+        "synth": "Sanfte Glasglocken, vom Spiel selbst erzeugt"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "Menü-Lautstärke"
+    },
     "autoUpload": {
       "label": "Bestzeiten automatisch hochladen"
     },
@@ -881,9 +940,15 @@
       "label": "Controller-Eingabeereignisse",
       "hint": "Liest Controller über Chromes Eingabeereignisse, wo vorhanden (hinter einem Flag oder Test). Gleiche Werte, manchmal aktueller."
     },
-    "showFps": {
-      "label": "Bildratenanzeige",
-      "hint": "Bilder pro Sekunde oben rechts während der Fahrt"
+    "perfOverlay": {
+      "label": "Leistungsanzeige",
+      "hint": "Bildrate und Bildzeit während der Fahrt; Mittel zeigt zusätzlich einen Verlauf, Erweitert, wofür die Zeit gebraucht wird",
+      "options": {
+        "off": "Aus",
+        "basic": "Einfach",
+        "medium": "Mittel",
+        "advanced": "Erweitert"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "Sound",
+    "interfaceSound": "Menü-Sounds",
     "music": "Musik",
     "musicSource": "Die ganze Musik besteht aus gemeinfreien Klassikaufnahmen (CC0 oder Werke der US-Regierung), du kannst sie also in Streams und Videos anlassen. Automatische Urheberrechtsprüfungen können ein Stück trotzdem mit einer anderen Aufnahme desselben Werks verwechseln.",
     "menuTracks": "Menütitel",
@@ -1440,7 +1506,8 @@
       "createHint": "Keine andere Anmeldung nötig",
       "create": "Erstellen",
       "needsBrowserCode": "Die Anmeldung mit {providers} braucht einen Browser. Melde dich auf librecorsa.org/account an, wähle „Code anzeigen“ und gib ihn hier ein.",
-      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser."
+      "needsBrowser": "Die Anmeldung mit {providers} braucht einen Browser.",
+      "ageNote": "Konten sind für Spieler ab 13 Jahren gedacht (oder dem Mindestalter für digitale Einwilligung in deinem Land)."
     },
     "signedIn": {
       "yourAccount": "Dein Konto",

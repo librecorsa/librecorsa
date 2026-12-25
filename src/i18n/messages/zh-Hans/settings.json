@@ -2,23 +2,18 @@
   "screen": {
     "title": "设置",
     "dialogLabel": "设置",
-    "detailLabel": "显示设置的详细程度",
-    "simple": "精简",
-    "advanced": "进阶",
     "close": "关闭",
     "categoriesLabel": "设置分类",
     "sectionsLabel": "{category}分区",
     "paneLabel": "{category}：{tab}",
-    "noAdvancedHere": "此页面没有进阶设置",
-    "moreInAdvanced": "「进阶」模式提供更多设置",
-    "steeringInAdvanced": "转向辅助位于「进阶」模式中",
     "categories": {
       "driving": "驾驶",
       "controls": "控制",
       "ffb": "力反馈",
       "display": "显示",
       "audio": "音讯",
-      "profile": "文件与数据"
+      "profile": "文件与数据",
+      "wheel": "方向盘与力反馈"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "调整",
       "tabs": "切换分页",
       "resetRow": "重设此项",
-      "showAdvanced": "显示进阶",
-      "showSimple": "显示精简",
       "back": "返回"
-    }
+    },
+    "search": "搜索设置",
+    "instruments": "仪表",
+    "timing": "计时与数据",
+    "presentation": "比赛演示",
+    "performance": "性能",
+    "imageQuality": "画质",
+    "steeringPedals": "转向与踏板",
+    "desktopLayouts": "桌面布局",
+    "touchHud": "触控 HUD"
   },
   "field": {
     "resetRow": "将「{setting}」重设为默认值",
@@ -67,8 +69,7 @@
     "resetTitle": "要重设「{card}」吗？",
     "resetConfirm": "重设",
     "resetBody": "这会将「{what}」恢复为默认值。",
-    "resetBodyDefault": "这会将这些设置恢复为默认值。",
-    "showAdvanced": "显示进阶"
+    "resetBodyDefault": "这会将这些设置恢复为默认值。"
   },
   "values": {
     "off": "关闭",
@@ -82,7 +83,16 @@
     "triggerPedals": "需要将踏板设于扳机键",
     "touchScreen": "需要触控屏幕",
     "mouseSteer": "需要开启「鼠标转向」",
-    "mousePedals": "需要开启「鼠标踏板」"
+    "mousePedals": "需要开启「鼠标踏板」",
+    "keysAndTouchButtons": "仅适用于按键和触控按钮",
+    "carsOwnAids": "TC 与 ABS 为「{preset}」时无效",
+    "tcOff": "关闭 TC 时生效",
+    "absOff": "关闭 ABS 时生效",
+    "tcOrAbsOff": "关闭 TC 或 ABS 时生效",
+    "needsPedalHelp": "需要开启「{throttle}」或「{brake}」",
+    "padStickOnly": "仅适用于控制器摇杆",
+    "phoneTiltSteers": "正在用手机倾斜转向",
+    "needsPadAssist": "需要开启「{assist}」"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "替你操作离合器，引擎永不熄火 · 关闭：手动离合器。配备离合器踏板的老式赛车，挂着档停车而不踩离合器就会熄火",
       "off": {
         "gearbox": "需要手动变速箱",
-        "wheel": "请至「控制 > 方向盘」绑定离合器",
+        "wheel": "请至「方向盘与力反馈 > 方向盘」绑定离合器",
         "controller": "请至「控制 > 控制器」绑定离合器",
         "touch": "触控操作不支持此项",
         "keyboard": "请至「控制 > 键盘」绑定离合器"
       },
       "overridden": {
         "gearbox": "暂时被覆盖（需要手动变速箱）；开启即可恢复默认",
-        "wheel": "暂时被覆盖（请至「控制 > 方向盘」绑定离合器）；开启即可恢复默认",
+        "wheel": "暂时被覆盖（请至「方向盘与力反馈 > 方向盘」绑定离合器）；开启即可恢复默认",
         "controller": "暂时被覆盖（请至「控制 > 控制器」绑定离合器）；开启即可恢复默认",
         "touch": "暂时被覆盖（触控操作不支持此项）；开启即可恢复默认",
         "keyboard": "暂时被覆盖（请至「控制 > 键盘」绑定离合器）；开启即可恢复默认"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "控制器转向辅助",
-      "hint": "将转向角限制于前轮抓地力极限内，并协助救回打滑"
+      "hint": "将转向角限制于前轮抓地力极限内，并协助救回打滑。关闭后仅保留：车速越高，转向角越小"
     },
     "exitAssist": {
       "label": "油门辅助",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "刹车辅助",
       "hint": "车轮锁死时自动调节刹车（键盘、关闭 ABS 时生效）"
-    },
-    "realism": {
-      "label": "模拟拟真度"
     },
     "launch": {
       "label": "起步控制"
@@ -283,6 +290,10 @@
     "steerReturnS": {
       "label": "转向回正速度"
     },
+    "steerSensitivity": {
+      "label": "转向灵敏度",
+      "hint": "调低后轻按按键转向会更柔和"
+    },
     "halfThrottle": {
       "label": "半油门比例"
     },
@@ -309,8 +320,17 @@
       "label": "油门曲线",
       "hint": "大于 1 会使轻踩区段更柔和"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "刹车曲线",
+      "hintCar": "按这款车的刹车调校",
+      "hintStandard": "所有车款通用的标准曲线",
+      "options": {
+        "car": "车款",
+        "custom": "自定义"
+      }
+    },
+    "brakeGamma": {
+      "label": "自定义刹车曲线",
       "hint": "大于 1 会使轻煞区段更柔和"
     },
     "stickPedalDeadzone": {
@@ -573,8 +593,8 @@
       "off": "需要开启「自动画质」"
     },
     "driverBody": {
-      "label": "车手身体模型",
-      "hint": "适用于车内视角。在车外视角、重播与场边转播视角中，始终会显示车手。"
+      "label": "车手双手",
+      "hint": "在车内视角下显示方向盘上的车手双手和手臂。在车外视角、重播与场边转播视角中，始终会显示车手。"
     },
     "carMirrors": {
       "label": "后视镜",
@@ -615,6 +635,22 @@
     "raceEventCards": {
       "label": "赛事事件卡",
       "hint": "在 AI 赛事中：有车夺冠、取得领先、跑出最快单圈、进站或退赛时显示车手卡，出现激烈缠斗时则显示附带追近预测的对战信息条。"
+    },
+    "noticeSize": {
+      "label": "赛事提示",
+      "hint": "“精简”会将赛道边界、旗语和处罚提示以单行窄条显示，不显示详情行。",
+      "options": {
+        "full": "完整",
+        "compact": "精简"
+      }
+    },
+    "raceMessages": {
+      "label": "赛事消息",
+      "hint": "“仅处罚”会隐藏黄旗、绿旗提示、“赛道清空”以及驶出赛道提示。处罚、警告、蓝旗和取消资格始终显示。",
+      "options": {
+        "all": "全部",
+        "penalties": "仅处罚"
+      }
     },
     "boardWidget": {
       "label": "圈速榜",
@@ -774,6 +810,29 @@
     "replayMusic": {
       "label": "结算与重播音乐"
     },
+    "uiSound": {
+      "label": "界面音效",
+      "hint": "在菜单中移动时发出轻柔的声音。驾驶时绝不播放。",
+      "off": "界面音效已关闭"
+    },
+    "uiSoundSet": {
+      "label": "音效组",
+      "options": {
+        "felt": "柔和钢琴",
+        "desk": "桌面",
+        "marimba": "马林巴",
+        "synth": "合成器"
+      },
+      "details": {
+        "felt": "真实立式钢琴，轻柔弹奏",
+        "desk": "轻敲、点击和开关声，没有音符",
+        "marimba": "真实马林巴，用软槌敲击",
+        "synth": "由游戏自身生成的柔和玻璃铃声"
+      }
+    },
+    "uiSoundVolume": {
+      "label": "界面音量"
+    },
     "autoUpload": {
       "label": "自动上传最佳单圈"
     },
@@ -881,9 +940,15 @@
       "label": "控制器输入事件",
       "hint": "在 Chrome 提供时（需开启实验标志或参加试用），通过其输入事件读取控制器。数值相同，有时更新更及时。"
     },
-    "showFps": {
-      "label": "帧率计数器",
-      "hint": "驾驶时在右上角显示每秒帧数"
+    "perfOverlay": {
+      "label": "性能监视",
+      "hint": "驾驶时显示帧率和帧时间；“中等”增加曲线图，“高级”显示时间花在哪里",
+      "options": {
+        "off": "关",
+        "basic": "简洁",
+        "medium": "中等",
+        "advanced": "高级"
+      }
     },
     "gtLike": {
       "order": {
@@ -1287,6 +1352,7 @@
   },
   "audio": {
     "sound": "音效",
+    "interfaceSound": "界面音效",
     "music": "音乐",
     "musicSource": "所有音乐都是公有领域的古典录音（CC0 或美国政府作品），直播和视频中都可以放心开着。不过自动版权检测仍可能把某首曲子误认为同一作品的其他录音。",
     "menuTracks": "菜单曲目",
@@ -1440,7 +1506,8 @@
       "createHint": "不需要其他登录方式",
       "create": "建立",
       "needsBrowserCode": "{providers} 登录需要使用浏览器。请前往 librecorsa.org/account 登录，选择「显示代码」，再于此输入。",
-      "needsBrowser": "{providers} 登录需要使用浏览器。"
+      "needsBrowser": "{providers} 登录需要使用浏览器。",
+      "ageNote": "账号仅面向年满 13 周岁（或达到所在国家/地区最低数字同意年龄）的玩家。"
     },
     "signedIn": {
       "yourAccount": "你的账号",

@@ -244,6 +244,11 @@ def model_sources(cfg, path):
             log(f"  edge line {z['side']}: {sum(len(p) for p in pts)} points of {z['material']!r}")
 
     def write_glb(off, extra, out):
+        if cfg.get('wallLines'):
+            # the walls from the lines the model's own rails were drawn on (walls.py beside the model's sources)
+            sys.path.insert(0, os.path.dirname(cfg['wallLines']['code']))
+            import walls
+            extra = walls.make(extra, off, cfg['wallLines']['lines'], np.column_stack([xz0[:, 0], y0, xz0[:, 1]]))
         jj = json.loads(json.dumps(j))
         for n in jj['nodes']:
             if n.get('name', '').split('.')[0] in HELPERS:
@@ -277,7 +282,11 @@ def model_sources(cfg, path):
 def load_settings(tid, path):
     cfg = dict(DEFAULTS)
     if path and os.path.exists(path):
-        cfg.update(json.load(open(path, encoding='utf-8')))
+        with open(path, encoding='utf-8') as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            raise SystemExit(f'{path}: settings file must contain a JSON object')
+        cfg.update(raw)
     else:
         log(f'  no settings file at {path}: using defaults')
     cfg.setdefault('name', tid.replace('_', ' ').title())
@@ -289,6 +298,11 @@ def load_settings(tid, path):
     cfg['credit'] = credit
     if cfg.get('pointToPoint'):
         raise SystemExit('pointToPoint: a model in Blender can only be a closed circuit for now')
+    if cfg.get('lineMarginM') is not None:
+        try:
+            bt.validate_line_margin(cfg['lineMarginM'])
+        except ValueError as e:
+            raise SystemExit(str(e))
     return cfg
 
 

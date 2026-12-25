@@ -227,6 +227,19 @@ asCheck("a livery folder holding a symbolic link is refused", refuses(() => pack
   const oval = withCircuitDefaults({ type: "oval" });
   check("an oval also gets its banking, apron and banked walls", oval.maxCrossfall === 0.7 && oval.roadResidualM === 1.5 && oval.bankedWalls === true);
   check("... and its own crossfall wins", withCircuitDefaults({ maxCrossfall: 0.5 }, { oval: true }).maxCrossfall === 0.5);
+  check(
+    "lineMarginM accepts finite non-negative numbers and null/undefined",
+    withCircuitDefaults({ lineMarginM: 1.4 }).lineMarginM === 1.4 &&
+      withCircuitDefaults({ lineMarginM: 0 }).lineMarginM === 0 &&
+      withCircuitDefaults({ lineMarginM: null }).lineMarginM === null &&
+      withCircuitDefaults({ lineMarginM: undefined }).lineMarginM === undefined,
+  );
+  check(
+    "lineMarginM rejects strings, booleans, non-finite and negative values",
+    ["0.5; touch /tmp/canary #", "1.4", true, false, Number.NaN, Number.POSITIVE_INFINITY, -0.5].every(
+      (bad) => refuses(() => withCircuitDefaults({ lineMarginM: bad }), /lineMarginM/) === true,
+    ),
+  );
   const words = aiCheckWords([
     { car: "lc26", line: "f1", ok: true, physicsLapS: 93.7, planLapS: 92.1, wallHits: 0, offTrackFrames: 0, maxErrM: 0.9 },
     { car: "amg-gt3", line: "gt3", ok: false, physicsLapS: 111.1, planLapS: 110.9, wallHits: 2, offTrackFrames: 30, maxErrM: 1.2 },

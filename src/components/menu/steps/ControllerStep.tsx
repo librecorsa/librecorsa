@@ -29,12 +29,14 @@ import {
   type PadPedalSource,
   type RebindPadPedalResult,
 } from "@/lib/input/bindings";
+import { quickMenuButton } from "@/lib/quick-menu/pad";
 import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
+import { padBrakePedal } from "@/lib/input/pad-brake";
+import { v4BrakeTrial } from "@/lib/input/v4-brake-trial";
 import { Button, IconButton, SettingRow } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
-import type { PadButtonName } from "@/components/ui/prompts";
 import { useSettingsEnv } from "@/components/settings/env";
 import { choice, SettingsCard, type RowDef } from "@/components/settings/fields";
 import {
@@ -42,6 +44,7 @@ import {
   freeLookRows,
   gamepadEvents,
   steerStick,
+  tiltSteersOff,
   triggerRumble,
   triggerSlip,
   vibration,
@@ -52,8 +55,8 @@ import { useGamepads } from "../useMenuNav";
 import { CAPTURE_TIMEOUT_S, useButtonCapture, usePedalCapture } from "./button-capture";
 import { padButtonName, padFamilyOf, useInputMode } from "../input-mode";
 import { PedalCurveBars, StickCurve } from "./TuningSlider";
-import { PadMap } from "./PadMap";
-import { Hint, StatusPill, TrackMeter } from "./setup-ui";
+import { PAD_GLYPHS, PadMap } from "./PadMap";
+import { LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
 import { DualSenseCard, testDualSenseRumble } from "./DualSenseCard";
 import { GyroSteeringCard, useGyroLive } from "./GyroSteeringCard";
 import { PhoneTiltCard } from "./PhoneTiltCard";
@@ -61,7 +64,7 @@ import { combineStickAndGyro } from "@/lib/input/gyro-steer";
 import { gyroSource, isGyroPadId } from "@/lib/input/gyro-source";
 
 /** Standard-mapping buttons 0..11 as the glyphs name them */
-const GLYPH: readonly PadButtonName[] = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "view", "menu", "l3", "r3"];
+const GLYPH = PAD_GLYPHS;
 
 type VibratingPad = Gamepad & {
   vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> } | null;
@@ -97,11 +100,11 @@ export function InputCheckCard() {
     <SettingsCard title={tx("title")} description={pad ? undefined : tx("noController")}>
       {pad ? (
         <div className="flex flex-col gap-3 py-1">
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone="good" dot>
               {tx("connected")}
             </Badge>
-            <span className="lc-body truncate" title={padDisplayName(pad.id)}>{padDisplayName(pad.id)}</span>
+            <span className="lc-body min-w-0 [overflow-wrap:anywhere]">{padDisplayName(pad.id)}</span>
           </span>
           <TrackMeter label={tx("steer")} value={steer} color="var(--color-lc-info)" centered />
           <TrackMeter label={tx("throttle")} value={pedals?.throttle ?? 0} color="var(--lc-sem-throttle)" />
@@ -119,6 +122,8 @@ export function InputCheckCard() {
 export const steeringFeel = (label: string): RowDef => choice("tiles", {
   id: "padSensitivity",
   label,
+  // The feels set the stick's speed and dead zone, which the phone's tilt goes round
+  off: tiltSteersOff,
   // Read when drawn, so the feels' names are in the current language
   options: () =>
     (Object.keys(PAD_SENSITIVITY) as PadSensitivity[]).map((id) => ({
@@ -230,6 +235,14 @@ export function ControllerButtonsCard() {
     [capturing, sources, settings.padButtons, activeSteer, update, capture],
   );
   const refusedPedal = refused === null ? null : pedalOnButton(sources, refused);
+  const clutchListening = capturing?.kind === "pedal" && capturing.pedal === "clutch";
+  // What the pedal that listens is waiting for, or why the input it just saw was turned down
+  const pedalCaptureText =
+    pedalRefused?.kind === "steerStick"
+      ? tx(pedalRefused.stick === "right" ? "refusedSteerRight" : "refusedSteerLeft")
+      : pedalRefused?.kind === "pedal"
+        ? tx("refusedPedal", { pedal: pedalRefused.pedal })
+        : tx("capturingPedal", { seconds: CAPTURE_TIMEOUT_S });
   const onCancel = React.useCallback(() => capture(null), [capture]);
   useButtonCapture(capturing?.kind === "action" ? capturing.action : null, (b) => onActionButton(b.button), onCancel, { standardOnly: true });
   usePedalCapture(capturing?.kind === "pedal" ? capturing.pedal : null, onPedalSource, onCancel);
@@ -325,11 +338,17 @@ export function ControllerButtonsCard() {
           const listening = capturing?.kind === "pedal" && capturing.pedal === pedal;
           const sourceText = pedalChipLabel(sources[pedal]);
           return (
-            <SettingRow key={pedal} label={PAD_PEDAL_LABELS[pedal]} className={listening ? "bg-lc-volt/6" : undefined}>
+            <SettingRow
+              key={pedal}
+              label={PAD_PEDAL_LABELS[pedal]}
+              hint={listening ? pedalCaptureText : undefined}
+              hintLive="polite"
+              className={listening ? LISTENING_ROW : undefined}
+            >
               <Button
                 size="sm"
                 variant={listening ? "primary" : "secondary"}
-                className="min-w-28"
+                className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
                 aria-label={
                   listening
                     ? tx("pressForPedal", { pedal: PAD_PEDAL_LABELS[pedal] })
@@ -344,13 +363,14 @@ export function ControllerButtonsCard() {
         })}
         <SettingRow
           label={tx("clutch")}
-          hint={sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset")}
-          className={capturing?.kind === "pedal" && capturing.pedal === "clutch" ? "bg-lc-volt/6" : undefined}
+          hint={clutchListening ? pedalCaptureText : sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset")}
+          hintLive="polite"
+          className={clutchListening ? LISTENING_ROW : undefined}
         >
           <Button
             size="sm"
-            variant={capturing?.kind === "pedal" && capturing.pedal === "clutch" ? "primary" : "secondary"}
-            className="min-w-28"
+            variant={clutchListening ? "primary" : "secondary"}
+            className={clutchListening ? `min-w-28 ${LISTENING}` : "min-w-28"}
             aria-label={
               capturing?.kind === "pedal" && capturing.pedal === "clutch"
                 ? tx("pressForClutch")
@@ -374,38 +394,29 @@ export function ControllerButtonsCard() {
             </Button>
           ) : null}
         </SettingRow>
-        {capturing?.kind === "pedal" ? (
-          <div className="pt-1">
-            {pedalRefused?.kind === "steerStick" ? (
-              <StatusPill tone="live">
-                {tx(pedalRefused.stick === "right" ? "refusedSteerRight" : "refusedSteerLeft")}
-              </StatusPill>
-            ) : pedalRefused?.kind === "pedal" ? (
-              <StatusPill tone="live">{tx("refusedPedal", { pedal: pedalRefused.pedal })}</StatusPill>
-            ) : (
-              <StatusPill tone="live">{tx("capturingPedal", { seconds: CAPTURE_TIMEOUT_S })}</StatusPill>
-            )}
-          </div>
-        ) : null}
       </div>
       <div className="grid gap-x-8 gap-y-1 xl:grid-cols-2">
       {PAD_ACTIONS.map(({ id, label }) => {
         const listening = capturing?.kind === "action" && capturing.action === id;
         const button = settings.padButtons[id];
         const bound = button !== null && button !== undefined;
-        const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : null;
+        // Free roam's menu opens with a button left over where none is set for it
+        const chosen = !bound && id === "quickMenu" ? quickMenuButton(settings.padButtons, sources) : null;
+        const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : chosen !== null ? tx("automatic", { button: name(chosen) }) : null;
         return (
-          <SettingRow key={id} label={label} className={listening ? "bg-lc-volt/6" : undefined}>
+          <SettingRow key={id} label={label} className={listening ? LISTENING_ROW : undefined}>
             <Button
               size="sm"
               variant={listening ? "primary" : "secondary"}
-              className="min-w-28"
+              className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
               aria-label={
                 listening
                   ? tx("pressFor", { action: label })
                   : bound
                     ? tx("boundAria", { action: label, button: name(button) })
-                    : tx("unboundAria", { action: label })
+                    : buttonText !== null
+                      ? tx("boundAria", { action: label, button: buttonText })
+                      : tx("unboundAria", { action: label })
               }
               onClick={() => capture(listening ? null : { kind: "action", action: id })}
             >
@@ -434,7 +445,8 @@ export function ControllerButtonsCard() {
         ) : capturing?.kind === "action" ? (
           <StatusPill tone="live">{tx("capturing", { seconds: CAPTURE_TIMEOUT_S })}</StatusPill>
         ) : (
-          <Hint>{tx("hint")}</Hint>
+          // The same line idle, so listening changes its words and not the card's height
+          <StatusPill>{tx("hint")}</StatusPill>
         )}
         <Button size="sm" variant="ghost" onClick={() => setShowMap((v) => !v)} aria-expanded={showMap}>
           {showMap ? tx("hideMap") : tx("buttonMap")}
@@ -451,14 +463,19 @@ export function ControllerButtonsCard() {
 
 /** Dead zones, curves and trigger rumble, with the live stick and trigger curves beside them (advanced) */
 export function ControllerFineTuningCard() {
-  const { settings } = useSettingsEnv();
+  const { settings, v4Physics, vehicleModel, brakeSetup } = useSettingsEnv();
   const tx = useTranslations("setup.fineTuning");
   const t = settings.padTuning;
+  // The brake as the game reads it: on V4 the car's own curve with its setup as it is now (or one asked for by the address)
+  const carBrake = useMemo(
+    () => (v4Physics ? v4BrakeTrial(window.location.search).curve(vehicleModel, brakeSetup) : null),
+    [v4Physics, vehicleModel, brakeSetup]
+  );
   return (
     <SettingsCard title={tx("title")} rows={[...controllerFineTuning, triggerRumble, triggerSlip, gamepadEvents]}>
       <div className="grid gap-3 pt-2 sm:grid-cols-2">
         <StickCurve deadzone={t.deadzone} outerDeadzone={t.outerDeadzone} linearity={t.linearity} axis={padSteerAxis(t.steerStick)} />
-        <PedalCurveBars tuning={t} throttleGamma={t.throttleGamma} brakeGamma={t.brakeGamma} />
+        <PedalCurveBars tuning={t} throttle={(x) => Math.pow(x, t.throttleGamma)} brake={(x) => padBrakePedal(x, t, carBrake)} />
       </div>
     </SettingsCard>
   );

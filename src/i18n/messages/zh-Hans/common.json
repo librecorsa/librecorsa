@@ -50,6 +50,18 @@
     "position": "第 {position} 名",
     "qualityDescription": "：{description}"
   },
+  "standings": {
+    "placesGained": "{places, plural, other {上升 # 位}}",
+    "placesLost": "{places, plural, other {下降 # 位}}",
+    "placesHeld": "名次不变",
+    "medal": "{place, select, 1 {金牌} 2 {银牌} other {铜牌}}",
+    "locked": "未解锁",
+    "medalLocked": "{place, select, 1 {金牌，未解锁} 2 {银牌，未解锁} other {铜牌，未解锁}}",
+    "achievementLocked": "<title></title><sr>，未解锁</sr>",
+    "fastestLap": "最快单圈",
+    "streakHistory": "最近 {total} 次中保持 {kept} 次",
+    "progress": "{done}/{total}"
+  },
   "delta": {
     "spoken": "{trend, select, level {持平} faster {快 {seconds} 秒} other {慢 {seconds} 秒}}{best, select, yes {，最佳} other {}}",
     "best": "最佳"
@@ -144,10 +156,26 @@
   "dialog": {
     "close": "关闭"
   },
+  "tooltip": {
+    "about": "关于{label}"
+  },
   "modderWork": {
     "physics": "{title}（物理）",
     "tyres": "{title}（轮胎）",
     "engineSound": "{title}（引擎声）",
     "sound": "{title}（音效）"
+  },
+  "notifications": {
+    "region": "通知",
+    "promptsRegion": "提示",
+    "screenRegion": "此屏幕上的消息",
+    "dismiss": "关闭",
+    "notNow": "稍后再说",
+    "countShort": "×{count}",
+    "countSpoken": "{count, plural, other {# 次}}"
+  },
+  "hold": {
+    "again": "再按一次以确认",
+    "spoken": "长按以确认，或按两次。"
   }
 }

@@ -76,9 +76,16 @@ export interface ReplayBarProps {
   kept?: boolean;
   /** The run outlasted the replay's window: it holds the last this many minutes */
   windowMinutes?: number;
+  /** A flashback reaches back less than the replay does: this many minutes (absent: as far as the replay) */
+  flashbackReachMinutes?: number;
   /** The replay HUD (the followed car's speed, gear, place and inputs) is shown; with `onToggleHud`, its switch shows */
   hudShown?: boolean;
   onToggleHud?: () => void;
+  /** Music replay: the cameras cut in time with the replay's music; with `onToggleMusicReplay`, its switch shows */
+  musicReplay?: boolean;
+  onToggleMusicReplay?: () => void;
+  /** The replay's music is muted or at zero: Music replay has nothing to cut to, and its tooltip says so */
+  musicSilent?: boolean;
   /** The replay's highlights, marked on the timeline; with `onPlayHighlights`, the reel's button shows */
   highlights?: readonly ReplayHighlight[];
   /** The highlights reel playing: which one is on */
@@ -118,8 +125,12 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   clip,
   kept = false,
   windowMinutes,
+  flashbackReachMinutes,
   hudShown = false,
   onToggleHud,
+  musicReplay = false,
+  onToggleMusicReplay,
+  musicSilent = false,
   highlights = [],
   reel = null,
   onPlayHighlights,
@@ -174,6 +185,9 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
       lastRace: tx("lastRace"),
       showHud: tx("showHud"),
       hideHud: tx("hideHud"),
+      musicReplay: tx("musicReplay"),
+      musicReplayTitle: tx("musicReplayTitle"),
+      musicReplaySilentTitle: tx("musicReplaySilentTitle"),
       highlights: tx("highlights"),
       skipHighlight: tx("skipHighlight"),
       skipHighlightTitle: tx("skipHighlightTitle", { key: "N" }),
@@ -183,6 +197,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
     [tx]
   );
   const windowText = windowMinutes !== undefined ? tx("lastMinutes", { minutes: windowMinutes }) : null;
+  const reachText = flashbackReachMinutes !== undefined ? tx("flashbackReach", { minutes: flashbackReachMinutes }) : null;
   const markers = useMemo(
     () => lapMarkers.slice(0, 8).map((m) => ({ ...m, title: tx("jumpToLap", { lap: m.lap }), text: tx("lapMarker", { lap: m.lap }) })),
     [lapMarkers, tx]
@@ -297,7 +312,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
         <div
           role="toolbar"
           aria-label={L.region}
-          className={`lc-ui-zoom pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] z-40 inline-flex items-center gap-1.5 rounded-full p-1 text-lc-chalk ${HUD_GLASS}`}
+          className={`lc-ui-zoom pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] z-(--z-lc-overlay) inline-flex items-center gap-1.5 rounded-full p-1 text-lc-chalk ${HUD_GLASS}`}
         >
           <button
             type="button"
@@ -325,7 +340,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
         ref={barRef}
         role="toolbar"
         aria-label={L.region}
-        className={`lc-ui-zoom pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto z-40 flex max-w-240 flex-col rounded-lc-tile text-lc-chalk ${HUD_GLASS} ${
+        className={`lc-ui-zoom pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto z-(--z-lc-overlay) flex max-w-240 flex-col rounded-lc-tile text-lc-chalk ${HUD_GLASS} ${
           phone
             ? "bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] gap-1.5 px-2.5 py-1.5"
             : "bottom-[calc(env(safe-area-inset-bottom,0px)+3.5rem)] gap-2.5 px-3.5 py-3 sm:bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] short:bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] short:gap-1.5 short:py-1.5"
@@ -372,6 +387,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
                 <span>{formatReplayClock(elapsedS)}</span>
                 {kept ? <span className={REPLAY_TAG}>{L.lastRace}</span> : null}
                 {windowText && !reelCaption ? <span className={REPLAY_TAG}>{windowText}</span> : null}
+                {reachText && !reelCaption ? <span className={REPLAY_TAG}>{reachText}</span> : null}
                 {reelCaption ? (
                   <span role="status" className={`${REPLAY_TAG} min-w-0 truncate`}>
                     {reelCaption}
@@ -428,6 +444,20 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
             </div>
           </div>
 
+          {onToggleMusicReplay ? (
+            <button
+              type="button"
+              onClick={onToggleMusicReplay}
+              aria-pressed={musicReplay}
+              aria-label={L.musicReplay}
+              title={musicSilent ? L.musicReplaySilentTitle : L.musicReplayTitle}
+              className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lc-row border border-lc-line bg-lc-void ${HUD_CONTROL} ${
+                musicReplay ? HUD_CHOSEN : HUD_IDLE
+              } ${phone ? "size-7" : "size-9"}`}
+            >
+              <Icon name="music" size={phone ? "xs" : "sm"} />
+            </button>
+          ) : null}
           {onToggleHud ? (
             <button
               type="button"
@@ -563,7 +593,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
               </Button>
             ) : null}
 
-            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} compact={phone} onOpenChange={setClipOpen} /> : null}
+            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} cuts={musicReplay && !musicSilent && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
 
             <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
               {L.exit}
@@ -575,7 +605,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
 
       <div
         aria-hidden
-        className="lc-ui-zoom pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+18px)] left-1/2 z-40 hidden -translate-x-1/2 items-center gap-5 text-[13px] font-semibold whitespace-nowrap text-lc-fog sm:flex pointer-coarse:hidden short:hidden"
+        className="lc-ui-zoom pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+18px)] left-1/2 z-(--z-lc-overlay) hidden -translate-x-1/2 items-center gap-5 text-[13px] font-semibold whitespace-nowrap text-lc-fog sm:flex pointer-coarse:hidden short:hidden"
       >
         {inFreeCam ? (
           <span className="lc-mono text-[12px] text-lc-fog">

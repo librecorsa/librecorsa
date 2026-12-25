@@ -326,8 +326,57 @@ if (!hasFile('public/tracks/monaco/track_data.json') || !hasFile('public/tracks/
   }
 }
 
-if (failed) {
-  console.error(`\n${failed} check(s) failed`);
-  process.exit(1);
-}
-console.log('\nprobe grid: all checks passed');
+void (async () => {
+  console.log('worker cancellation');
+  const g = globalThis as { Worker?: unknown };
+  const prevWorker = g.Worker;
+  let terminated = 0;
+  g.Worker = class {
+    onmessage: ((ev: MessageEvent) => void) | null = null;
+    onerror: ((ev: ErrorEvent) => void) | null = null;
+    postMessage() {}
+    terminate() {
+      terminated++;
+    }
+  };
+  try {
+    const lines: CorridorLine[] = [{ xyz: [0, 0, 0, 0, 0, 40], halfWidth: 6, marginM: 6 }];
+    const makeJob = (grid: ProbeGrid): ProbeBakeJob => ({
+      layout: grid.layout,
+      tris: new Float32Array(0),
+      shapes: [],
+      groundY: new Float32Array(grid.layout.nx * grid.layout.nz).fill(NaN),
+      sun: [0, 1, 0],
+    });
+    const grid1 = new ProbeGrid(lines);
+    const p1 = grid1.bakeInWorker(makeJob(grid1), UP, false);
+    grid1.cancelWorker();
+    let err1 = '';
+    try {
+      await p1;
+    } catch (e) {
+      err1 = (e as Error).message;
+    }
+    check(terminated === 1 && err1.includes('cancelled'), `cancelWorker() terminates worker and rejects in-flight bake (${err1})`);
+
+    const grid2 = new ProbeGrid(lines);
+    const p2 = grid2.bakeInWorker(makeJob(grid2), UP, false);
+    grid2.dispose();
+    let err2 = '';
+    try {
+      await p2;
+    } catch (e) {
+      err2 = (e as Error).message;
+    }
+    check(terminated === 2 && err2.includes('cancelled'), `dispose() terminates worker and rejects in-flight bake (${err2})`);
+  } finally {
+    if (prevWorker === undefined) delete g.Worker;
+    else g.Worker = prevWorker;
+  }
+
+  if (failed) {
+    console.error(`\n${failed} check(s) failed`);
+    process.exit(1);
+  }
+  console.log('\nprobe grid: all checks passed');
+})();

@@ -843,9 +843,14 @@ export const NISSAN_R32_CONFIG = {
     halfshaft: { stiffnessNmPerRad: 10_500, dampingNmsPerRad: 42 },
   },
   // ATTESA E-TS: the centre coupling hands the fronts 100 Nm per rad/s the rears run ahead of them, up to 1000 Nm, and
-  // the front differential is all but open [spec AWD2 CENTRE_RAMP_TORQUE, CENTRE_MAX_TORQUE, FRONT_DIFF_*]
+  // the front differential is all but open [spec AWD2 CENTRE_RAMP_TORQUE, CENTRE_MAX_TORQUE, FRONT_DIFF_*]. Off the
+  // throttle it stays closed up to 400 Nm the other way, so the fronts take a share of the engine braking: with none (the
+  // data's coupling lets go off the throttle) all of it went through the rears, and a third-to-second down-shift at the
+  // box's limit on 55 % of the brake pedal with a little steering held them past 20 % of slip for a second. 400 Nm is
+  // where that stops helping: 300 leaves 17 % of slip there, 400 15 %, 600 no less [design, scripts/verify/
+  // verify-nissan-r32-jtcc.ts]
   awd: {
-    centre: { rampNmPerRadS: 100, maxTorqueNm: 1000 },
+    centre: { rampNmPerRadS: 100, maxTorqueNm: 1000, overrunTorqueNm: 400 },
     secondaryDiff: { power: 0.03, coast: 0.03, preload: 0, friction_faces: 1, power_ramp_deg: 45, coast_ramp_deg: 45 },
   },
   // Iron discs, 2800 Nm at full pedal, 70 % front, bias adjustable in 0.5 % steps; the pads' grip is 98.6 % cold, full
@@ -871,6 +876,13 @@ export const NISSAN_R32_CONFIG = {
       [1100, 0.992],
       [1200, 0.989],
     ],
+    // Vented 355.6 × 35.6 mm discs at the front, 304.8 × 25.4 mm at the rear, the Group A car's first homologated
+    // option, front and rear type A, both ducted [FIA homologation 5405, extension 02/01 VO, art. 803 g4, g5, g9;
+    // photos Z9-Z11]
+    discGeometry: {
+      front: { diameterMm: 355.6, thicknessMm: 35.6, vented: true },
+      rear: { diameterMm: 304.8, thicknessMm: 25.4, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

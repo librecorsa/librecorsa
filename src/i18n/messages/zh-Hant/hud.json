@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {午間 14:00} night {夜晚 21:30} other {固定時段}}",
     "grip": "{grip, select, natural {自然抓地力} other {固定賽道抓地力}}"
   },
+  "raceFuel": {
+    "on": "燃油消耗已開啟",
+    "offTank": "本場比賽不消耗燃油：需要 {need, number} kg，而 {car} 的油箱可裝 {tank, number} kg，足夠跑 {laps, plural, other {# 圈}}。",
+    "offUnmeasured": "本場比賽不消耗燃油：尚不清楚這輛車的油耗。"
+  },
   "seatPanel": {
     "dialog": "座椅與視角，{car}",
     "title": "座椅與視角",
@@ -215,6 +220,8 @@
       "setByQualifying": "由排位賽決定",
       "aiDrivers": "AI 車手",
       "aiDriversNone": "無",
+      "aiDriversOff": "暫時關閉",
+      "aiDriversOffHint": "線上房間暫時沒有 AI 賽車：換用新物理引擎後，它們在房間裡還無法運作。",
       "aiDriversHintMax": "僅參與正賽，不參與練習賽或排位賽。AI 在你的裝置上執行，最多 {max} 輛。",
       "aiDriversHintPhoneMax": "僅參與正賽，不參與練習賽或排位賽。AI 在你的裝置上執行，手機或平板上最多 {max} 輛。",
       "start": "起跑方式",
@@ -276,12 +283,20 @@
       "switchCircuit": "切換賽道",
       "wrongCar": "你的車輛不符合此房間組別（{class}）。",
       "wrongCarSwitch": "你的車輛不符合此房間組別（{class}）。請更換車輛：",
+      "changeCar": "更換車輛",
+      "changeCarHint": "此房間允許的車輛（{class}）：",
+      "changeCarPick": "請選擇車輛",
       "wrongCarReadyBlocked": "請先切換至允許的車輛（{class}）再準備就緒",
       "wrongCarStartBlocked": "請先切換至允許的車輛（{class}）再開始賽事",
       "raceInProgress": "賽事進行中",
       "startRaceNow": "立即開始正賽",
       "startQualifying": "開始 {minutes} 分鐘排位賽",
       "startRace": "開始賽事",
+      "raceStarting": "賽事將於 {seconds} 秒後開始",
+      "qualifyingStarting": "排位賽將於 {seconds} 秒後開始",
+      "startingHostHint": "房間內的所有人都會看到此倒數。",
+      "startingGuestHint": "請準備：房主即將帶大家進入賽道。",
+      "cancelStart": "取消",
       "endQualifying": "結束排位賽",
       "endRaceForEveryone": "為所有人結束賽事",
       "readyButton": "已就緒",
@@ -289,6 +304,7 @@
       "raceRunning": "賽事進行中。",
       "qualifyingRunning": "排位賽進行中。",
       "waitingForHost": "等待房主開始。",
+      "freeRoamHint": "這裡沒有比賽：每個人都可以隨時上路。",
       "confirmEndQualifying": "要結束排位賽嗎？",
       "confirmEndRace": "要為所有人結束賽事嗎？",
       "confirmEndQualifyingButton": "結束排位賽",
@@ -322,6 +338,8 @@
     "room": {
       "connected": "已連線 {count} 人",
       "connecting": "連線中",
+      "reconnecting": "重新連線中",
+      "waiting": "等待玩家加入",
       "notConnected": "未連線",
       "title": "私人房間",
       "codeAria": "房間代碼 {code}",
@@ -354,6 +372,7 @@
       "customCodeInvalid": "請使用 3 至 6 位字母或數字。",
       "password": "密碼（選填）",
       "passwordHint": "車手需輸入密碼才能加入，邀請連結中不包含密碼。",
+      "passwordCaseHint": "密碼區分大小寫。",
       "joinPassword": "房間密碼",
       "passwordSet": "此房間設有密碼。車手需要輸入密碼才能加入；密碼不包含在邀請連結中。",
       "watchOnly": "以觀眾身分加入",
@@ -390,6 +409,35 @@
       "clear": "清除",
       "turnPrefix": "位址必須以 turn: 或 turns: 開頭",
       "ownRelay": "正在使用你的自訂中繼伺服器"
+    },
+    "namePrompt": {
+      "title": "選擇你的車手名稱",
+      "body": "其他車手會在房間、賽道上與比賽結果中看到這個名稱。",
+      "label": "車手名稱",
+      "hint": "最多 16 個字元，隨時可在「設定」中更改。",
+      "continue": "繼續",
+      "keep": "保留此名稱",
+      "saving": "儲存中…"
+    },
+    "left": {
+      "ok": "確定",
+      "kickedTitle": "房主已將你移出房間",
+      "kickedBody": "房主已將你移出房間。在該房間保持開啟期間，你無法重新加入。",
+      "kickedDo": "如果你認為這是誤會，可以請房主建立新房間。你隨時都能自行建立房間或加入其他房間。",
+      "raceControlTitle": "賽事管制已將你移出比賽",
+      "raceControlWrongWay": "你的賽車逆向行駛超過 {seconds} 秒，且賽事管制先前已因相同違規將其送回維修區 {pits, plural, other {# 次}}。",
+      "raceControlBlocking": "你的賽車停在賽道上超過 {seconds} 秒，且賽事管制先前已因相同違規將其送回維修區 {pits, plural, other {# 次}}。",
+      "raceControlOther": "賽事管制已將你的賽車移出本場比賽。",
+      "raceControlDo": "你仍在房間內，可以參加下一場比賽。如果賽車受困或方向反了，請將車輛重設回賽道或駛離賽道。",
+      "versionTitle": "遊戲版本不同",
+      "versionBody": "此房間執行的 LibreCorsa 版本與目前頁面不同，因此無法一起比賽。",
+      "versionDo": "請重新整理此頁面以取得最新版本，然後再次加入。如果問題再次發生，房主也需要重新整理頁面。",
+      "lostHostTitle": "連線中斷",
+      "lostHostBody": "與房主或賽事伺服器的連線中斷，且遊戲無法重新恢復連線。",
+      "lostHostDo": "請檢查你的網路連線，然後使用房間代碼重新加入。如果房主已關閉遊戲，該房間就已結束：請對方建立新房間。",
+      "graphicsTitle": "此裝置的圖形渲染已停止",
+      "graphicsBody": "瀏覽器的圖形環境已中斷，因此遊戲將你移出比賽：無法繪製的賽車無法駕駛。",
+      "graphicsDo": "請重新載入賽道（或重新整理頁面），然後再次加入。如果問題持續發生，請在「設定」中調低畫質。"
     },
     "lastRace": {
       "title": "上一場賽事",
@@ -474,6 +522,7 @@
       "conditions": "賽道條件",
       "garage": "車庫",
       "corners": "彎道",
+      "map": "地圖",
       "multiplayer": "多人連線",
       "lapTimes": "圈速紀錄",
       "feedback": "意見回饋"
@@ -486,6 +535,8 @@
       "applyAndRestartDetail": "{start} · 套用你的變更",
       "pending": "待套用",
       "gridStart": "起跑格起步",
+      "backToStart": "返回起點",
+      "backOnRoad": "返回道路",
       "rollingStart": "動態起跑",
       "standingStart": "靜止起跑",
       "flyingLap": "飛行單圈",
@@ -548,7 +599,33 @@
       "skipTrack": "跳至下一首",
       "graphicsSettings": "畫面設定",
       "fullScreen": "全螢幕",
-      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕"
+      "fullScreenEsc": "Esc 仍可暫停；長按 Esc 離開全螢幕",
+      "traffic": {
+        "label": "車流",
+        "off": "關閉",
+        "light": "稀少",
+        "normal": "正常",
+        "heavy": "密集",
+        "time": "隨時間變化",
+        "timeDetail": "尖峰時段密集，夜間稀少",
+        "room": "房間的交通量由房主決定",
+        "autopilot": "自動駕駛期間沒有車流"
+      },
+      "damage": {
+        "label": "賽車損傷",
+        "off": "碰撞不會損壞你的車",
+        "reduced": "碰撞造成一半的損傷，「返回道路」即可修復",
+        "full": "碰撞造成與比賽相同的損傷，「返回道路」即可修復"
+      }
+    },
+    "map": {
+      "title": "地圖",
+      "mapLabel": "城市街道地圖，上方為北",
+      "you": "你",
+      "others": "其他車輛",
+      "sprint": "衝刺賽起點",
+      "trap": "測速點",
+      "finish": "終點"
     },
     "corners": {
       "title": "彎道",
@@ -562,6 +639,15 @@
     "pending": {
       "title": "重新開始以套用變更",
       "body": "你變更的賽事設定會從下次起跑開始生效。繼續駕駛則讓賽事維持原樣。"
+    },
+    "confirm": {
+      "restartTitle": "重新開始賽事？",
+      "restartBody": "賽事將從發車格重新開始，目前跑過的圈數會遺失。",
+      "restartBodyApply": "賽事將套用你的變更從發車格重新開始，目前跑過的圈數會遺失。",
+      "restartBodyOnline": "房間裡的所有人都將從發車格重新開始賽事。",
+      "quitTitle": "返回主選單？",
+      "quit": "返回選單",
+      "keepDriving": "繼續駕駛"
     },
     "madeBy": {
       "circuit": "賽道作者：<name>{author}</name>",
@@ -579,6 +665,7 @@
     "pb": "PB",
     "invalidWall": "無效：碰觸護欄",
     "invalidLimits": "無效：超出賽道邊界",
+    "invalidStart": "無效：非靜態起跑",
     "autopilot": "自動駕駛：不計排名",
     "personalBest": "個人最佳",
     "online": "線上",
@@ -668,6 +755,7 @@
       "wall_impact": "撞擊護欄",
       "suspension": "懸吊故障",
       "damage": "嚴重車損",
+      "fuel": "燃油耗盡",
       "disconnected": "連線中斷",
       "time_limit": "超過時限",
       "race_control": "賽事管制"
@@ -751,6 +839,7 @@
     "body": "捐款讓線上賽事和圈速榜持續運作，而車輛與賽道都出自模組作者之手。",
     "monthly": "按月贊助",
     "donate": "贊助",
+    "renewalNote": "按月贊助會在 Buy Me a Coffee 上每月自動續訂，直至取消。",
     "notNow": "稍後再說"
   },
   "podiumOverlay": {
@@ -792,11 +881,13 @@
     "copy": "複製",
     "copied": "已複製",
     "saveFile": "儲存檔案",
-    "saved": "已儲存"
+    "saved": "已儲存",
+    "copyLoad": "複製載入報告"
   },
   "qualityNotice": {
     "lowered": "已自動調降畫質",
-    "floor": "低 FPS · 可至「設定」啟用 30 fps 上限"
+    "floor": "低 FPS · 可至「設定」啟用 30 fps 上限",
+    "capTo30": "限制為 30 fps"
   },
   "f12026ChannelsPanel": {
     "region": "懸吊與空力遙測",
@@ -894,8 +985,12 @@
     "exit": "離開",
     "lastRace": "上一場賽事",
     "lastMinutes": "最後 {minutes} 分鐘",
+    "flashbackReach": "回溯：最後 {minutes} 分鐘",
     "showHud": "顯示重播 HUD",
     "hideHud": "隱藏重播 HUD",
+    "musicReplay": "音樂重播",
+    "musicReplayTitle": "音樂重播：視角隨音樂節奏切換",
+    "musicReplaySilentTitle": "音樂重播：開啟重播音樂後即可使用",
     "highlights": "精彩片段",
     "highlightsTitle": "連續播放 {count, plural, other {# 個精彩片段}}",
     "skipHighlight": "略過",
@@ -917,10 +1012,13 @@
       "buttonTitle": "將重播至此處存成影片",
       "title": "匯出片段",
       "intro": "從你正在觀看的鏡頭，錄下重播到暫停處為止的影片。",
+      "introCuts": "錄下重播到暫停處為止的影片，鏡頭依音樂重播切換。",
       "length": "片段長度",
       "sound": "聲音",
-      "soundNote": "重播中聽到的賽車聲音，不含音樂。",
+      "soundNote": "重播中聽到的賽車聲音。",
       "soundUnavailable": "這個瀏覽器無法在影片中加入聲音。",
+      "music": "音樂",
+      "musicNote": "重播中的音樂，按你聽到的方式混音。",
       "seconds": "{seconds} 秒",
       "minutes": "{minutes} 分鐘",
       "whole": "整段重播（{duration}）",
@@ -1079,6 +1177,7 @@
       "causingCollisionWith": "與 {driver} 造成碰撞",
       "trackLimits": "賽道邊界",
       "damage": "車損",
+      "outOfFuel": "燃油耗盡",
       "givePlaceBackTo": "將名次歸還給 {driver}",
       "overtakingUnderVsc": "VSC 期間超車 · {driver}",
       "overtakingUnderDoubleYellow": "雙黃旗期間超車 · {driver}",
@@ -1110,6 +1209,37 @@
   },
   "finalLapNotice": {
     "title": "最後一圈"
+  },
+  "lowFuelNotice": {
+    "low": "油量偏低",
+    "critical": "油量危急",
+    "lapsLeft": "剩餘 {laps} 圈"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · 尚無最佳成績",
+    "startedBest": "{length} · 最佳 {time}",
+    "best": "最佳 {value}",
+    "newBest": "刷新最佳",
+    "newBestBy": "刷新最佳 {delta}",
+    "nameBest": "{name} · 最佳 {value}",
+    "autopilot": "自動駕駛：不計入最佳成績",
+    "ended": {
+      "route": "衝刺結束：你離開了路線",
+      "moved": "衝刺結束：車輛被移動",
+      "car": "衝刺結束：你更換了車輛",
+      "standing": "衝刺結束：停車時間過長",
+      "quit": "已放棄衝刺賽"
+    }
+  },
+  "inputOffNotice": {
+    "freeCamera": "自由視角",
+    "freeCameraDetail": "轉向與踏板已停用 · {how}",
+    "freeCameraPress": "按 {control} 返回",
+    "freeCameraMenu": "從暫停選單退出",
+    "autopilot": "自動駕駛",
+    "autopilotDetail": "車輛自動行駛中 · {how}",
+    "autopilotPress": "按 {control} 接管",
+    "autopilotPedal": "踩下踏板接管"
   },
   "startCountdown": {
     "clock": "起跑倒數",
@@ -1158,6 +1288,9 @@
     "holdYourSpeed": "維持目前速度",
     "speedUp": "請加速",
     "slowDown": "請減速",
+    "holdLimit": "保持 {pace} {unit}",
+    "speedUpLimit": "加速至 {pace} {unit}",
+    "slowDownLimit": "請減速：限速 {pace} {unit}",
     "rollingSpeedLabel": "動態起跑：目前 {speed}，目標 {pace} {unit}",
     "rollingCountdownLabel": "動態起跑倒數：{count}",
     "holdPaceSkin": "維持配速 · <n>{pace}</n> {unit} 至起終點線",
@@ -1441,7 +1574,8 @@
       "center": "雷達",
       "bottom-left": "左下",
       "bottom-center": "下方中央",
-      "bottom-right": "右下"
+      "bottom-right": "右下",
+      "performance": "效能監視"
     },
     "touchParts": {
       "steer": "轉向",
@@ -1862,14 +1996,78 @@
       "laps": "{count, plural, other {# 圈}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "幀率"
+  "perf": {
+    "label": "效能",
+    "waiting": "測量中…",
+    "rows": {
+      "avg": "平均",
+      "low": "1% 最低",
+      "worst": "最慢影格",
+      "quality": "畫質",
+      "picture": "解析度",
+      "renderer": "算繪器",
+      "script": "頁面指令碼",
+      "scene": "場景",
+      "hud": "HUD",
+      "other": "其他",
+      "card": "顯示卡",
+      "step": "物理每步",
+      "load": "物理負載",
+      "delay": "物理延遲",
+      "draws": "繪製呼叫",
+      "triangles": "三角形",
+      "textures": "紋理",
+      "meshes": "網格",
+      "memory": "記憶體",
+      "screen": "螢幕更新率",
+      "limit": "幀率上限",
+      "auto": "自動畫質",
+      "ping": "Ping",
+      "loss": "封包遺失"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n}%",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "無",
+      "off": "關",
+      "full": "完整",
+      "steps": "{level}/{floor}"
+    }
   },
   "seatPrompt": {
     "text": "座椅太高、太遠，或視野太廣？按住 <b>{key}</b> 移動座椅並設定視野角度。",
     "adjust": "調整座椅",
     "dismiss": "稍後再說"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "車輛損毀",
+      "fuel": "燃油耗盡",
+      "stalled": "引擎熄火",
+      "stuck": "車輛受困",
+      "offRoad": "偏離賽道"
+    },
+    "detail": {
+      "collision": "碰撞後受損過重，無法行駛",
+      "wallImpact": "撞擊護欄後受損過重，無法行駛",
+      "suspension": "懸吊斷裂：車輛無法行駛",
+      "damage": "受損過重，無法行駛",
+      "fuel": "油箱已空",
+      "stuck": "車輛無法移動",
+      "offRoad": "停在賽道外"
+    },
+    "hold": "按住",
+    "tow": "拖回維修區 · {seconds} s",
+    "retire": "退賽並觀戰",
+    "retireConfirm": "確認：退賽",
+    "retireAsk": "確定要退賽嗎？請再操作一次以確認",
+    "towTitle": "拖吊",
+    "towing": "已進維修區，技師搶修中 · {seconds} s",
+    "recovering": "賽道工作人員正在救援車輛 · {seconds} s",
+    "road": "返回道路"
   },
   "stallPrompt": {
     "text": "老是熄火？<b>自動離合器</b>會替你操作離合器，引擎就不會熄火。",
@@ -2017,5 +2215,37 @@
       "almost": "即將校準完成",
       "ready": "已校準"
     }
+  },
+  "quickMenu": {
+    "title": "快捷選單",
+    "map": "街道地圖",
+    "sprintStart": "開始衝刺賽",
+    "sprintGiveUp": "放棄衝刺賽",
+    "sprintAway": "{name} · {distance}",
+    "camera": "視角",
+    "conditions": "時間與天氣",
+    "timeOfDay": "時段",
+    "weather": "天氣",
+    "music": "音樂",
+    "musicNext": "下一首",
+    "musicOn": "駕駛時播放",
+    "musicVolume": "音量",
+    "car": "更換車輛",
+    "carClass": "組別",
+    "carModel": "車輛",
+    "carDrive": "駕駛這輛車",
+    "carFromStart": "新車會從地圖的起點出發。",
+    "settings": "設定",
+    "on": "開",
+    "off": "關",
+    "back": "返回",
+    "close": "關閉",
+    "select": "選擇",
+    "change": "變更",
+    "move": "移動",
+    "zoom": "縮放",
+    "zoomIn": "放大",
+    "zoomOut": "縮小",
+    "mapMove": "移到標記上即可選取"
   }
 }

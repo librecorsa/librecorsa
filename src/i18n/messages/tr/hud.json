@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Erken öğleden sonra, 14:00} night {Gece, 21:30} other {Sabit saat}}",
     "grip": "{grip, select, natural {Doğal yol tutuşu} other {Sabit pist tutuşu}}"
   },
+  "raceFuel": {
+    "on": "Yakıt tüketimi açık",
+    "offTank": "Bu yarışta yakıt tüketimi yok: {need, number} kg yakıt gerekiyor, depo ise {tank, number} kg alıyor ({car}). Bu, {laps, plural, one {# tur} other {# tur}} için yeterli.",
+    "offUnmeasured": "Bu yarışta yakıt tüketimi yok: bu aracın ne kadar yakıt yaktığı henüz bilinmiyor."
+  },
   "seatPanel": {
     "dialog": "Koltuk ve kamera, {car}",
     "title": "Koltuk ve kamera",
@@ -215,6 +220,8 @@
       "setByQualifying": "Sıralama turlarıyla belirlenir",
       "aiDrivers": "Yapay zeka pilotları",
       "aiDriversNone": "Yok",
+      "aiDriversOff": "Şimdilik kapalı",
+      "aiDriversOffHint": "Çevrim içi odalarda şimdilik yapay zeka aracı yok: orada yeni fizikle henüz çalışmıyorlar.",
       "aiDriversHintMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: en fazla {max}.",
       "aiDriversHintPhoneMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: telefon veya tablette en fazla {max}.",
       "start": "Kalkış",
@@ -276,12 +283,20 @@
       "switchCircuit": "Pisti değiştir",
       "wrongCar": "Aracın bu odanın sınıfında değil ({class}).",
       "wrongCarSwitch": "Aracın bu odanın sınıfında değil ({class}). Araç değiştir:",
+      "changeCar": "Araç değiştir",
+      "changeCarHint": "Bu odada izin verilen araçlar ({class}):",
+      "changeCarPick": "Bir araç seç",
       "wrongCarReadyBlocked": "Hazır olmadan önce izin verilen bir araca ({class}) geç",
       "wrongCarStartBlocked": "Başlatmadan önce izin verilen bir araca ({class}) geç",
       "raceInProgress": "Yarış devam ediyor",
       "startRaceNow": "Yarışı şimdi başlat",
       "startQualifying": "{minutes} dk sıralama turlarını başlat",
       "startRace": "Yarışı başlat",
+      "raceStarting": "Yarış başlıyor: {seconds}",
+      "qualifyingStarting": "Sıralama başlıyor: {seconds}",
+      "startingHostHint": "Odadaki herkes bu geri sayımı görüyor.",
+      "startingGuestHint": "Hazırlan: kurucu herkesi piste çıkarıyor.",
+      "cancelStart": "İptal",
       "endQualifying": "Sıralamayı bitir",
       "endRaceForEveryone": "Yarışı herkes için bitir",
       "readyButton": "Hazır",
@@ -289,6 +304,7 @@
       "raceRunning": "Yarış devam ediyor.",
       "qualifyingRunning": "Sıralama turları devam ediyor.",
       "waitingForHost": "Oda kurucusunun başlatması bekleniyor.",
+      "freeRoamHint": "Burada yarış yok: herkes istediği zaman sürebilir.",
       "confirmEndQualifying": "Sıralama turları bitirilsin mi?",
       "confirmEndRace": "Yarış herkes için bitirilsin mi?",
       "confirmEndQualifyingButton": "Sıralamayı bitir",
@@ -322,6 +338,8 @@
     "room": {
       "connected": "{count} bağlı",
       "connecting": "Bağlanılıyor",
+      "reconnecting": "Yeniden bağlanılıyor",
+      "waiting": "Oyuncular bekleniyor",
       "notConnected": "Bağlı değil",
       "title": "Özel oda",
       "codeAria": "Oda kodu {code}",
@@ -354,6 +372,7 @@
       "customCodeInvalid": "3 ila 6 harf veya rakam kullan.",
       "password": "Parola (isteğe bağlı)",
       "passwordHint": "Pilotlar katılmak için bunu yazar. Davet bağlantısında yer almaz.",
+      "passwordCaseHint": "Parolalar büyük/küçük harfe duyarlıdır.",
       "joinPassword": "Oda parolası",
       "passwordSet": "Bu oda parolalı. Pilotların katılmak için parolayı girmesi gerekir; davet bağlantısında yer almaz.",
       "watchOnly": "İzleyici olarak katıl",
@@ -390,6 +409,35 @@
       "clear": "Temizle",
       "turnPrefix": "Adres turn: veya turns: ile başlamalı",
       "ownRelay": "Kendi aktarıcı sunucun kullanılıyor"
+    },
+    "namePrompt": {
+      "title": "Pilot adını seç",
+      "body": "Diğer pilotlar bu adı odada, pistte ve sonuçlarda görür.",
+      "label": "Pilot adı",
+      "hint": "En fazla 16 karakter. İstediğin zaman Ayarlar’dan değiştirebilirsin.",
+      "continue": "Devam",
+      "keep": "Bu adı koru",
+      "saving": "Kaydediliyor…"
+    },
+    "left": {
+      "ok": "Tamam",
+      "kickedTitle": "Kurucu seni odadan çıkardı",
+      "kickedBody": "Odanın kurucusu seni odadan çıkardı. Bu oda açık kaldığı sürece tekrar katılamazsın.",
+      "kickedDo": "Bunun bir hata olduğunu düşünüyorsan kurucudan yeni bir oda açmasını iste. İstediğin zaman kendi odanı kurabilir veya başka bir odaya katılabilirsin.",
+      "raceControlTitle": "Yarış yönetimi seni yarıştan çıkardı",
+      "raceControlWrongWay": "Aracın {seconds} saniyeden uzun süre ters yönde gitti. Yarış yönetimi aynı nedenle aracını daha önce {pits, plural, one {bir kez} other {# kez}} pite göndermişti.",
+      "raceControlBlocking": "Aracın {seconds} saniyeden uzun süre pistte hareketsiz kaldı. Yarış yönetimi aynı nedenle aracını daha önce {pits, plural, one {bir kez} other {# kez}} pite göndermişti.",
+      "raceControlOther": "Yarış yönetimi aracını bu yarıştan çıkardı.",
+      "raceControlDo": "Hâlâ odadasın ve bir sonraki yarışta yarışabilirsin. Aracın sıkışırsa veya ters dönerse piste sıfırla ya da yolun kenarına çek.",
+      "versionTitle": "Farklı oyun sürümü",
+      "versionBody": "Oda bu sayfadakinden farklı bir LibreCorsa sürümü kullanıyor, bu yüzden ikisi birlikte yarışamaz.",
+      "versionDo": "En son sürümü almak için bu sayfayı yenile, sonra tekrar katıl. Sorun tekrarlanırsa kurucunun da sayfayı yenilemesi gerekir.",
+      "lostHostTitle": "Bağlantı kesildi",
+      "lostHostBody": "Odanın kurucusuyla veya yarış sunucusuyla bağlantı koptu ve oyun bağlantıyı yeniden kuramadı.",
+      "lostHostDo": "İnternet bağlantını kontrol et, sonra oda koduyla tekrar katıl. Kurucu oyunu kapattıysa oda artık yoktur: ondan yeni bir oda iste.",
+      "graphicsTitle": "Bu cihazda grafikler durdu",
+      "graphicsBody": "Tarayıcı grafik bağlamını kaybetti, bu yüzden oyun seni yarıştan çıkardı: çizilemeyen bir araç sürülemez.",
+      "graphicsDo": "Pisti tekrar yükle (veya sayfayı yenile), sonra tekrar katıl. Bu sorun devam ederse Ayarlar’dan grafik kalitesini düşür."
     },
     "lastRace": {
       "title": "Son yarış",
@@ -474,6 +522,7 @@
       "conditions": "Koşullar",
       "garage": "Garaj",
       "corners": "Virajlar",
+      "map": "Harita",
       "multiplayer": "Çok Oyunculu",
       "lapTimes": "Tur zamanları",
       "feedback": "Geri Bildirim"
@@ -486,6 +535,8 @@
       "applyAndRestartDetail": "{start} · değişikliklerinle",
       "pending": "Bekliyor",
       "gridStart": "Grid kalkışı",
+      "backToStart": "Başlangıca dön",
+      "backOnRoad": "Yola dön",
       "rollingStart": "Hareketli kalkış",
       "standingStart": "Duran kalkış",
       "flyingLap": "Uçan tur",
@@ -548,7 +599,33 @@
       "skipTrack": "Parçayı atla",
       "graphicsSettings": "Grafik ayarları",
       "fullScreen": "Tam ekran",
-      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut"
+      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut",
+      "traffic": {
+        "label": "Trafik",
+        "off": "Kapalı",
+        "light": "Az",
+        "normal": "Normal",
+        "heavy": "Yoğun",
+        "time": "Günün saatine göre",
+        "timeDetail": "Sabah ve akşam yoğun, gece az",
+        "room": "Odanın trafiğini kurucu seçer",
+        "autopilot": "Otopilot sürerken trafik olmaz"
+      },
+      "damage": {
+        "label": "Araç hasarı",
+        "off": "Çarpmalar aracına zarar vermez",
+        "reduced": "Çarpmalar aracına yarı güçte hasar verir. “Yola dön” onu onarır",
+        "full": "Çarpmalar aracına yarıştaki gibi hasar verir. “Yola dön” onu onarır"
+      }
+    },
+    "map": {
+      "title": "Harita",
+      "mapLabel": "Şehrin sokak haritası, kuzey yukarıda",
+      "you": "Sen",
+      "others": "Diğer arabalar",
+      "sprint": "Sprint başlangıcı",
+      "trap": "Hız tuzağı",
+      "finish": "Bitiş"
     },
     "corners": {
       "title": "Virajlar",
@@ -562,6 +639,15 @@
     "pending": {
       "title": "Değişiklikleri uygulamak için yeniden başlat",
       "body": "Değiştirdiğin yarış ayarları bir sonraki kalkıştan itibaren geçerli. Devam Et yarışı olduğu gibi bırakır."
+    },
+    "confirm": {
+      "restartTitle": "Yarış yeniden başlatılsın mı?",
+      "restartBody": "Yarış gridden yeniden başlar ve şimdiye kadar atılan turlar kaybolur.",
+      "restartBodyApply": "Yarış değişikliklerinle gridden yeniden başlar ve şimdiye kadar atılan turlar kaybolur.",
+      "restartBodyOnline": "Yarış odadaki herkes için gridden yeniden başlar.",
+      "quitTitle": "Ana menüye çıkılsın mı?",
+      "quit": "Menüye çık",
+      "keepDriving": "Sürmeye devam et"
     },
     "madeBy": {
       "circuit": "Pist: <name>{author}</name>",
@@ -579,6 +665,7 @@
     "pb": "PB",
     "invalidWall": "Geçersiz: bariyere temas edildi",
     "invalidLimits": "Geçersiz: pist sınırları",
+    "invalidStart": "Geçersiz: durarak kalkış yapılmadı",
     "autopilot": "Otopilot: sıralamaya girmez",
     "personalBest": "Kişisel en iyi",
     "online": "Çevrimiçi",
@@ -668,6 +755,7 @@
       "wall_impact": "Bariyere çarpma",
       "suspension": "Süspansiyon arızası",
       "damage": "Ağır hasar",
+      "fuel": "Yakıt bitti",
       "disconnected": "Bağlantı koptu",
       "time_limit": "Süre doldu",
       "race_control": "Yarış yönetimi"
@@ -751,6 +839,7 @@
     "body": "Bağışlar çevrimiçi yarışları ve tur tablolarını ayakta tutar; araçlar ve pistler ise mod yapımcılarının eseri.",
     "monthly": "Aylık destek ol",
     "donate": "Bağış yap",
+    "renewalNote": "Aylık destek, iptal edilene kadar Buy Me a Coffee’de her ay otomatik olarak yenilenir.",
     "notNow": "Şimdi değil"
   },
   "podiumOverlay": {
@@ -792,11 +881,13 @@
     "copy": "Kopyala",
     "copied": "Kopyalandı",
     "saveFile": "Dosyayı kaydet",
-    "saved": "Kaydedildi"
+    "saved": "Kaydedildi",
+    "copyLoad": "Yükleme raporunu kopyala"
   },
   "qualityNotice": {
     "lowered": "Grafikler düşürüldü",
-    "floor": "Düşük FPS · Ayarlar’da 30 fps sınırı mevcut"
+    "floor": "Düşük FPS · Ayarlar’da 30 fps sınırı mevcut",
+    "capTo30": "30 fps ile sınırla"
   },
   "f12026ChannelsPanel": {
     "region": "Süspansiyon ve aero telemetrisi",
@@ -894,8 +985,12 @@
     "exit": "Çık",
     "lastRace": "Son yarış",
     "lastMinutes": "Son {minutes} dk",
+    "flashbackReach": "Flashback: son {minutes} dk",
     "showHud": "Tekrar HUD’unu göster",
     "hideHud": "Tekrar HUD’unu gizle",
+    "musicReplay": "Müzikli tekrar",
+    "musicReplayTitle": "Müzikli tekrar: kameralar müziğin ritmiyle değişir",
+    "musicReplaySilentTitle": "Müzikli tekrar: kullanmak için tekrar müziğini aç",
     "highlights": "Öne çıkanlar",
     "highlightsTitle": "{count, plural, one {# öne çıkan anı} other {# öne çıkan anı}} art arda oynat",
     "skipHighlight": "Atla",
@@ -917,10 +1012,13 @@
       "buttonTitle": "Tekrarı buraya kadar video olarak kaydet",
       "title": "Klip dışa aktar",
       "intro": "İzlediğin kameradan, tekrarın durdurduğun yere kadarki kısmının videosu.",
+      "introCuts": "Tekrarın durdurduğun yere kadarki kısmının videosu, Müzikli tekrarın kamera geçişleriyle.",
       "length": "Klip uzunluğu",
       "sound": "Ses",
-      "soundNote": "Arabalar tekrarda duyduğun gibi, müzik olmadan.",
+      "soundNote": "Arabalar tekrarda duyduğun gibi.",
       "soundUnavailable": "Bu tarayıcı videoya ses ekleyemiyor.",
+      "music": "Müzik",
+      "musicNote": "Tekrarın müziği, duyduğun gibi karıştırılmış.",
       "seconds": "{seconds} sn",
       "minutes": "{minutes} dk",
       "whole": "Tekrarın tamamı ({duration})",
@@ -1079,6 +1177,7 @@
       "causingCollisionWith": "{driver} ile çarpışmaya sebep olma",
       "trackLimits": "Pist sınırları",
       "damage": "Hasar",
+      "outOfFuel": "Yakıt bitti",
       "givePlaceBackTo": "Sırayı {driver}’a geri ver",
       "overtakingUnderVsc": "VSC altında geçiş · {driver}",
       "overtakingUnderDoubleYellow": "Çift sarı altında geçiş · {driver}",
@@ -1110,6 +1209,37 @@
   },
   "finalLapNotice": {
     "title": "Son tur"
+  },
+  "lowFuelNotice": {
+    "low": "Yakıt az",
+    "critical": "Yakıt kritik",
+    "lapsLeft": "{laps} tur kaldı"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · henüz en iyi yok",
+    "startedBest": "{length} · en iyi {time}",
+    "best": "En iyi {value}",
+    "newBest": "Yeni en iyi",
+    "newBestBy": "Yeni en iyi {delta}",
+    "nameBest": "{name} · en iyi {value}",
+    "autopilot": "Otopilot: en iyi olarak sayılmaz",
+    "ended": {
+      "route": "Sprint bitti: rotadan çıktın",
+      "moved": "Sprint bitti: araba taşındı",
+      "car": "Sprint bitti: araba değiştirdin",
+      "standing": "Sprint bitti: çok uzun süre durdun",
+      "quit": "Sprint bırakıldı"
+    }
+  },
+  "inputOffNotice": {
+    "freeCamera": "Serbest kamera",
+    "freeCameraDetail": "Direksiyon ve pedallar devre dışı · {how}",
+    "freeCameraPress": "Dönmek için {control}",
+    "freeCameraMenu": "Duraklatma menüsünden çık",
+    "autopilot": "Otopilot",
+    "autopilotDetail": "Araç kendi kendine gidiyor · {how}",
+    "autopilotPress": "Devralmak için {control}",
+    "autopilotPedal": "Devralmak için bir pedala bas"
   },
   "startCountdown": {
     "clock": "Yarış başlangıcına geri sayım",
@@ -1158,6 +1288,9 @@
     "holdYourSpeed": "Hızını koru",
     "speedUp": "Hızlan",
     "slowDown": "Yavaşla",
+    "holdLimit": "Hızı koru: {pace} {unit}",
+    "speedUpLimit": "Hızlan: {pace} {unit}",
+    "slowDownLimit": "Yavaşla: sınır {pace} {unit}",
     "rollingSpeedLabel": "Hareketli kalkış: {pace} {unit} hedefte {speed}",
     "rollingCountdownLabel": "Hareketli kalkış geri sayımı: {count}",
     "holdPaceSkin": "Tempoyu koru · çizgiye kadar <n>{pace}</n> {unit}",
@@ -1441,7 +1574,8 @@
       "center": "Radar",
       "bottom-left": "Sol alt",
       "bottom-center": "Orta alt",
-      "bottom-right": "Sağ alt"
+      "bottom-right": "Sağ alt",
+      "performance": "Performans göstergesi"
     },
     "touchParts": {
       "steer": "Direksiyon",
@@ -1862,14 +1996,78 @@
       "laps": "{count, plural, one {# tur} other {# tur}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Kare hızı"
+  "perf": {
+    "label": "Performans",
+    "waiting": "Ölçülüyor…",
+    "rows": {
+      "avg": "Ortalama",
+      "low": "%1 düşük",
+      "worst": "En yavaş",
+      "quality": "Grafik",
+      "picture": "Görüntü",
+      "renderer": "İşleyici",
+      "script": "Betikler",
+      "scene": "Sahne",
+      "hud": "HUD",
+      "other": "Diğer",
+      "card": "Ekran kartı",
+      "step": "Fizik adımı",
+      "load": "Fizik yükü",
+      "delay": "Fizik gecikme",
+      "draws": "Çizim çağrısı",
+      "triangles": "Üçgen",
+      "textures": "Doku",
+      "meshes": "Model",
+      "memory": "Bellek",
+      "screen": "Ekran hızı",
+      "limit": "Kare sınırı",
+      "auto": "Oto kalite",
+      "ping": "Ping",
+      "loss": "Paket kaybı"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "%{n}",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Yok",
+      "off": "Kapalı",
+      "full": "Tam",
+      "steps": "{level}/{floor}"
+    }
   },
   "seatPrompt": {
     "text": "Koltuk çok mu yüksek, çok mu uzak, ya da görüş çok mu geniş? Koltuğu kaydırmak ve görüş açısını ayarlamak için <b>{key}</b> tuşunu basılı tut.",
     "adjust": "Koltuğu ayarla",
     "dismiss": "Şimdi değil"
+  },
+  "recoveryPrompt": {
+    "title": {
+      "damage": "Araç devre dışı",
+      "fuel": "Yakıt bitti",
+      "stalled": "Motor stop etti",
+      "stuck": "Araç sıkıştı",
+      "offRoad": "Pist dışı"
+    },
+    "detail": {
+      "collision": "Çarpışma sonrası sürülemeyecek kadar hasarlı",
+      "wallImpact": "Bariyere çarptıktan sonra sürülemeyecek kadar hasarlı",
+      "suspension": "Süspansiyon kırıldı: araç sürülemez",
+      "damage": "Sürülemeyecek kadar hasarlı",
+      "fuel": "Depo boş",
+      "stuck": "Araç hareket etmiyor",
+      "offRoad": "Pist dışında durdu"
+    },
+    "hold": "Basılı tut",
+    "tow": "Pite çek · {seconds} s",
+    "retire": "Çekil ve izle",
+    "retireConfirm": "Onayla: çekil",
+    "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
+    "towTitle": "Çekici",
+    "towing": "Pitte, ekip çalışıyor · {seconds} s",
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s",
+    "road": "Yola dön"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",
@@ -2017,5 +2215,37 @@
       "almost": "Neredeyse kalibre",
       "ready": "Kalibre edildi"
     }
+  },
+  "quickMenu": {
+    "title": "Hızlı menü",
+    "map": "Sokak haritası",
+    "sprintStart": "Sprinti başlat",
+    "sprintGiveUp": "Sprinti bırak",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Görünüm",
+    "conditions": "Saat ve hava",
+    "timeOfDay": "Günün saati",
+    "weather": "Hava",
+    "music": "Müzik",
+    "musicNext": "Sıradaki parça",
+    "musicOn": "Sürerken çalsın",
+    "musicVolume": "Ses düzeyi",
+    "car": "Araba değiştir",
+    "carClass": "Sınıf",
+    "carModel": "Araba",
+    "carDrive": "Bu arabayı sür",
+    "carFromStart": "Yeni araba haritanın başladığı yerden başlar.",
+    "settings": "Ayarlar",
+    "on": "Açık",
+    "off": "Kapalı",
+    "back": "Geri",
+    "close": "Kapat",
+    "select": "Seç",
+    "change": "Değiştir",
+    "move": "Gez",
+    "zoom": "Yakınlaştır",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "mapMove": "Seçmek için bir işaretin üstüne gel"
   }
 }

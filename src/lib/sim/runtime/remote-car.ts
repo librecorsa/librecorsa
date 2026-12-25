@@ -83,6 +83,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   // The car's data, the same on the twin and the worker's car
   tyreCompounds: "local",
   qualifyingCompound: "local",
+  v4StartCompound: "local",
   trackLimitsMode: "config",
   trackLimitsHold: "config",
   gridHold: "config",
@@ -117,11 +118,15 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   rechargeInPits: "call",
   applyChassisSetup: "call",
   setLiveTuner: "call",
+  useV4Brakes: "call",
   setOvertakingRules: "call",
   setDamageEffects: "call",
   setSimRealism: "call",
   setRaceFuel: "call",
   setEnergySession: "call",
+  v4SessionState: "local",
+  v4CircuitRules: "local",
+  v4AirDensity27: "local",
   invalidateLap: "liveCall",
   setAeroWakeState: "liveCall",
   setTrackEvolutionSample: "liveCall",
@@ -151,6 +156,9 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   raceFuelLap: "localCall",
 
   renderLeadS: "own",
+  // (a V4 field car's: no worker car has one)
+  renderYawLeadRad: "local",
+  drawnArchClamp: "local",
   drawLapTimeS: "own",
   steeringAssist: "own",
   step: "own",
@@ -235,6 +243,11 @@ export interface RemoteCar {
    * worker not ready yet takes the car once it is, the twin held still meanwhile
    */
   placeTwin(place: (twin: SimulatorCar) => void): number;
+  /**
+   * Runs `use` on the twin alone, nothing sent: a change the worker made to its own car that the page's copy must
+   * share (an AI race's fuel load, which the twin reports to V4)
+   */
+  withTwin(use: (twin: SimulatorCar) => void): void;
 }
 
 const _forward = new THREE.Vector3();
@@ -268,7 +281,10 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   /** Preallocated scratch objects for zero-allocation SAB seqlock reads */
   const sabState = blankCarState();
   const sabMeta = createSharedStateMeta();
+  const sabSectors: [number, number, number] = [0, 0, 0];
   let lastSabSeq = 0;
+  /** Epoch whose SAB seqlock snapshot carried atomic lap/recorder telemetry (matched to `view.telemetryPose`) */
+  let sabLapEpoch = -1;
   /**
    * One-frame presses (paddles, neutral, the X-mode and Overtake buttons, Reverse/Drive) not sent yet: those of the frames
    * held back, and any a frame sent could not carry. A frame carries one of each kind, as each frame the page steps
@@ -312,6 +328,32 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     twinFresh = false;
   };
 
+  /** Applies the atomic lap-timing and lap-recorder channels from the last SAB snapshot (`sabMeta`) onto `view.telemetry` */
+  const applySabLapTelemetry = (): void => {
+    if (!sabMeta.hasLapTelemetry) return;
+    const t = view.telemetry;
+    t.lapCount = sabMeta.lapCount;
+    t.currentLapTimeMs = sabMeta.currentLapMs;
+    t.lastLapTimeMs = sabMeta.lastLapMs;
+    t.bestLapTimeMs = sabMeta.bestLapMs;
+    t.lapInvalid = sabMeta.lapInvalid;
+    t.lastLapValid = sabMeta.lastLapValid;
+    t.offTrack = sabMeta.offTrack;
+    t.outLap = sabMeta.outLap;
+    if (sabMeta.hasRecorderTelemetry) {
+      t.trackDistanceM = sabMeta.trackDistanceM;
+      t.speedKmh = sabMeta.speedKmh;
+      sabSectors[0] = sabMeta.sectorTimesMs[0];
+      sabSectors[1] = sabMeta.sectorTimesMs[1];
+      sabSectors[2] = sabMeta.sectorTimesMs[2];
+      t.sectorTimesMs = sabSectors;
+      t.throttle = sabMeta.throttle;
+      t.brake = sabMeta.brake;
+      t.steering = sabMeta.steering;
+      t.gear = sabMeta.gear;
+    }
+  };
+
   /** Pulls the newest SAB seqlock snapshot and FFB ring samples directly into `view` without waiting for `onmessage` */
   const syncShared = (): boolean => {
     const mem = link.sharedMemory;
@@ -340,14 +382,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     lastSabSeq = sabMeta.seq;
     view.apply(sabState);
     if (sabMeta.hasLapTelemetry) {
-      // Keep lap-critical counters in lockstep with pose so crossing S/F never wraps sMeters ahead of lapCount
-      const t = view.telemetry;
-      t.lapCount = sabMeta.lapCount;
-      t.currentLapTimeMs = sabMeta.currentLapMs;
-      t.lastLapTimeMs = sabMeta.lastLapMs;
-      t.bestLapTimeMs = sabMeta.bestLapMs;
-      t.lapInvalid = sabMeta.lapInvalid;
-      if (sabMeta.outLap !== undefined) t.outLap = sabMeta.outLap;
+      // Keep lap-critical & recorder channels AND `telemetryPose` atomically locked to this exact SAB snapshot
+      applySabLapTelemetry();
+      view.syncTelemetryPose();
+      sabLapEpoch = sabMeta.epoch;
+    } else if (sabLapEpoch === sabMeta.epoch) {
+      sabLapEpoch = -1;
     }
     stateEpoch = sabMeta.epoch;
     stateWallMs = sabMeta.wallMs;
@@ -362,17 +402,18 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
   };
 
   const step = (dtSeconds: number, inputs: Partial<ControlInputs>): unknown => {
+    const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
     if (!remote) {
       if (awaitingWorker && !failed) return twin.telemetry;
       twinFresh = false;
-      return twin.step(dtSeconds, inputs);
+      return twin.step(dt, inputs);
     }
     stepped = true;
     const ffbFrame = link.ffbFrame?.() ?? null;
     if (link.lockstep?.()) {
-      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dtSeconds <= MAX_HELD_S) {
+      if ((link.unanswered?.() ?? 0) > MAX_UNANSWERED_FRAMES && heldS + dt <= MAX_HELD_S) {
         // The worker is behind: this frame waits for the next one sent, which steps its time too
-        heldS += dtSeconds;
+        heldS += dt;
         heldFrames++;
         framesHeld++;
         heldInputs = inputs;
@@ -394,12 +435,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
                 dtS: Math.min(0.1, heldFfbDtS + (ffbFrame ? ffbFrame.dtS : 0)),
               }
             : null;
-        postFrame(withOwedPresses(inputs), heldS + dtSeconds, wallNowMs(), heldFrames, mergedFfb);
+        postFrame(withOwedPresses(inputs), heldS + dt, wallNowMs(), heldFrames, mergedFfb);
         heldS = 0;
         heldFrames = 0;
         heldFfbDtS = 0;
         hasHeldFfb = false;
-      } else postFrame(inputs, dtSeconds, wallNowMs(), 0, ffbFrame);
+      } else postFrame(inputs, dt, wallNowMs(), 0, ffbFrame);
     } else {
       sendHeld();
       link.post(ffbFrame ? { type: "inputs", inputs, ffbFrame } : { type: "inputs", inputs });
@@ -541,6 +582,12 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     }
     return wrapper;
   };
+  /**
+   * A method the game set on the car itself over one the worker is told of (v4-field-car.ts `followPlacements` wraps
+   * `restorePose`): the car answers with it, as a plain car would. The twin keeps its own, for this car's own
+   * placements of it (the page taking the car back, `syncTwinToWorker`), which are not the game's
+   */
+  const overrides = new Map<string, unknown>();
 
   const car = new Proxy(twin, {
     get(_target, key) {
@@ -552,7 +599,7 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         case "call":
         case "liveCall":
         case "place":
-          return wrapped(key as string, kind);
+          return overrides.get(key as string) ?? wrapped(key as string, kind);
         case "own":
           if (key === "step") return step;
           if (key === "steeringAssist") return steeringAssist;
@@ -569,6 +616,10 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
     },
     set(_target, key, value) {
       const kind = kindOf(key);
+      if ((kind === "call" || kind === "liveCall" || kind === "place") && typeof value === "function") {
+        overrides.set(key as string, value);
+        return true;
+      }
       // A setting written again with the value it has (the game sets several every frame) is not sent again; what
       // moves is always sent, the twin's own value of it being stale while the worker drives
       const unchanged = kind === "config" && twinMembers[key] === value;
@@ -609,6 +660,9 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
       pendingFfb = [];
       link.sharedMemory?.discardFfbSamples();
       return ++epoch;
+    },
+    withTwin(use) {
+      use(twin);
     },
     setRemote(on) {
       // The page keeping the car is the end of any wait for the worker
@@ -654,7 +708,14 @@ export function createRemoteCar(twin: SimulatorCar, link: RemoteCarLink, wallNow
         }
       } else if (event.type === "sabState" && event.epoch === epoch) {
         syncShared();
-        if (event.telemetry) view.applyTelemetry(event.telemetry);
+        if (event.telemetry) {
+          // If SAB already holds an atomic lap-telemetry snapshot from a different tick (e.g. a queued `sabState`
+          // arriving after a slow main-thread frame while the worker moved ahead), apply non-SAB channels without
+          // regressing lap counters or tearing `telemetryPose` away from `currentLapTimeMs`.
+          const keepSabLap = stateEpoch === epoch && sabLapEpoch === epoch && (event.seq === undefined || event.seq !== lastSabSeq);
+          view.applyTelemetry(event.telemetry, keepSabLap);
+          if (keepSabLap) applySabLapTelemetry();
+        }
       } else if (event.type === "state" && event.epoch === epoch) {
         view.apply(event.state);
         if (event.telemetry) view.applyTelemetry(event.telemetry);

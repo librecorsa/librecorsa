@@ -9,13 +9,18 @@ import { useTranslations } from "use-intl/react";
 import { day, whatsNewCommitsUrl, type WhatsNewDay } from "@/components/home/home-data";
 import { EmptyState } from "@/components/ui";
 import { Icon } from "@/components/ui/icons/Icon";
+import { withBasePath } from "@/lib/base-path";
 import { REPO_URL } from "@/lib/site";
+import { countSupportPress } from "@/lib/support-press";
+import { useStoreBuild } from "@/lib/use-store-build";
 import { focusOnHover, scrollPast, useMoveHandler } from "./useFocusNav";
 
 const linkClass = "text-lc-chalk underline decoration-lc-keyline underline-offset-2 hover:decoration-lc-chalk";
 
 export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = ({ days }) => {
   const tx = useTranslations("home.hub.whatsNew");
+  const th = useTranslations("home.hub.about.links");
+  const storeBuild = useStoreBuild();
   const topRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLOListElement | null>(null);
   // A day's notes run far taller than the screen: plain spatial moves would jump from one day's link past its notes (or
@@ -48,16 +53,30 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
     <div className="flex min-w-0 flex-col gap-3">
       <div ref={topRef} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
         <p className="lc-body m-0 text-lc-slate">{tx("intro")}</p>
-        <a
-          href={`${REPO_URL}/commits/main`}
-          target="_blank"
-          rel="noopener"
-          onPointerEnter={focusOnHover}
-          className={`inline-flex items-center gap-1 rounded-lc-nub text-[14px] ${linkClass}`}
-        >
-          {tx("commitLog")}
-          <Icon name="externalLink" />
-        </a>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {storeBuild ? null : (
+            <a
+              href={withBasePath("/support")}
+              target="_blank"
+              rel="noopener"
+              onClick={() => countSupportPress("whats-new", "page")}
+              onPointerEnter={focusOnHover}
+              className={`inline-flex items-center gap-1 rounded-lc-nub text-[14px] ${linkClass}`}
+            >
+              {th("support")}
+            </a>
+          )}
+          <a
+            href={`${REPO_URL}/commits/main`}
+            target="_blank"
+            rel="noopener"
+            onPointerEnter={focusOnHover}
+            className={`inline-flex items-center gap-1 rounded-lc-nub text-[14px] ${linkClass}`}
+          >
+            {tx("commitLog")}
+            <Icon name="externalLink" />
+          </a>
+        </div>
       </div>
       {days === null ? null : days.length === 0 ? (
         <EmptyState icon={<Icon name="info" size="lg" />}>{tx("empty")}</EmptyState>
@@ -90,7 +109,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
                 <h3 className="lc-title m-0 text-[17px] leading-snug text-lc-chalk">{entry.title}</h3>
                 <ul className="m-0 -mb-1.5 list-none p-0">
                   {entry.items.map((item) => (
-                    <li key={item} className="relative pb-1.5 ps-4 text-[14px] leading-relaxed text-lc-fog">
+                    <li key={item} className="relative pb-1.5 ps-4 text-lc-ui leading-relaxed text-lc-fog">
                       <span aria-hidden className="absolute top-[9px] start-0 size-1 rounded-full bg-lc-slate" />
                       {item}
                     </li>

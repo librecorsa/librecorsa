@@ -4,7 +4,7 @@ import { patchShader, type ShaderPatch } from "./shader-patch";
 import { chainShaderPatch } from "./venue-night-lighting";
 import { applyNodePatch } from "./node-patches";
 import { LOW_BEAM_LITE_GLSL } from "./headlight-profile";
-import { LOW_BEAM_GAIN } from "./car-headlights";
+import { BEAM_IRRADIANCE_MAX, LOW_BEAM_GAIN } from "./car-headlights";
 
 /*
  * The other cars' headlights on the road. The player's car lights the road with real SpotLights, but three.js walks
@@ -96,7 +96,9 @@ ${
 			float lcNdl = max( - dot( lcBeamN, lcRay ), 0.0 );
 			// as a SpotLight with decay 0.8: softer falloff offsets grazing N·L collapse on flat road
 			float lcWin = 1.0 - lcR * lcR * lcR * lcR;
-			irradiance += uLcBeamColor * ( lcI * lcSpot * lcNdl * lcWin * lcWin / pow( max( lcD, 0.1 ), 0.8 ) );
+			float lcE = lcI * lcSpot * lcNdl * lcWin * lcWin / pow( max( lcD, 0.1 ), 0.8 );
+			// what faces the beam eases towards a limit rather than burning out (car-headlights.ts BEAM_IRRADIANCE_MAX)
+			irradiance += uLcBeamColor * ( lcE / ( 1.0 + lcE * ${(1 / BEAM_IRRADIANCE_MAX).toFixed(4)} ) );
 		}
 	}
 	#endif
@@ -105,8 +107,11 @@ ${
 ];
 
 export interface OpponentBeams {
-  /** The beams this frame (any number; the nearest to `camera` are used), then the shaders' list is filled */
-  update(beams: readonly HeadlightBeam[], count: number, camera: THREE.Vector3): void;
+  /**
+   * The beams this frame (any number; the nearest to `camera` are used), then the shaders' list is filled. `strength`:
+   * the beams' share of their night strength (car-headlights.ts beamDaylightShare)
+   */
+  update(beams: readonly HeadlightBeam[], count: number, camera: THREE.Vector3, strength?: number): void;
   dispose(): void;
 }
 
@@ -184,7 +189,7 @@ export function createOpponentBeams(root: THREE.Object3D, maxBeams: number, colo
   const order: number[] = [];
   const dist: number[] = [];
   return {
-    update(beams, count, camera) {
+    update(beams, count, camera, strength = 1) {
       order.length = 0;
       for (let i = 0; i < count; i++) {
         const d = beams[i].pos.distanceTo(camera);
@@ -202,7 +207,7 @@ export function createOpponentBeams(root: THREE.Object3D, maxBeams: number, colo
             h.pos[k].w = 0;
             continue;
           }
-          h.pos[k].set(b.pos.x, b.pos.y, b.pos.z, b.intensity);
+          h.pos[k].set(b.pos.x, b.pos.y, b.pos.z, b.intensity * strength);
           h.dir[k].set(b.dir.x, b.dir.y, b.dir.z, Math.max(1, b.range));
           if (b.intensity > 0) lit++;
         }
