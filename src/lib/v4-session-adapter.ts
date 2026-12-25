@@ -387,8 +387,6 @@ export class V4PlaySession {
   private spawnedVehicle: VehicleModelId | null = null;
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
-  /** The AI track has been given to the sim (`lapTrack`): the world keeps it for the cars after */
-  private lapTrackSent = false;
   private respawnWanted = false;
   /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
   private trackLoad: Promise<void> | null = null;
@@ -1294,11 +1292,11 @@ export class V4PlaySession {
 
   /** The car's place on the lap for V4 (`lapTrack`), once; a sim that won't take it drives the car without */
   private async sendLapTrack(): Promise<void> {
-    if (this.lapTrackSent) return;
+    // (the world keeps one for the cars after; one a field sent has its lines after it, which a second would forget)
+    if (this.drive.aiTrackAsked) return;
     try {
       const json = this.opts.lapTrack?.() ?? null;
       if (json === null) return;
-      this.lapTrackSent = true;
       const sent = await this.drive.fieldCall("load_ai_track_json", [json]);
       if (!sent.applied) this.log.warn("[sim] V4: this sim takes no AI track; DRS and Straight Mode stay shut");
     } catch (err) {

@@ -7,6 +7,8 @@
  *  2. V4PlaySession sends it once, before the spawn; not for a car without; a sim that refuses it still spawns the car
  *  3. On the real st build and RISE Motordrome (skipped where either is missing): the world the session set up opens the
  *     LC26's Straight Mode and the LC25's DRS in a zone
+ *  4. A car changed to one with flaps while a field is placed: the session sends no second track, which would forget the
+ *     field's lines, so every AI car gets its driver
  *
  *   npx tsx scripts/verify/verify-v4-lap-place.ts
  */
@@ -19,10 +21,11 @@ import { carPhysics } from "../../src/lib/cars/f1-mod-physics";
 import { createVehicleSim, VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
 import { AERO_QUEUE_FLAG, HudFrame, INPUT_FLAG, InputCommand, InputCommandView, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_POSES_OFFSET, SAB_TOTAL_BYTES, SimSharedBufferView } from "../../src/lib/sim/transport/abi";
 import { applySessionInput, type V4SessionInput, type WasmSessionWorld } from "../../src/lib/sim/transport/session-inputs";
-import type { V4DriveController } from "../../src/lib/v4-drive-controller";
+import { V4DriveController } from "../../src/lib/v4-drive-controller";
 import { V4PlaySession } from "../../src/lib/v4-session-adapter";
 import { DEFAULT_TRACK_FILE, getActiveTrackData, type BuiltTrackData } from "../../src/lib/track-data";
-import { aiTrackJson } from "../../src/lib/v4-field-link";
+import type { V4FieldCar } from "../../src/lib/sim/v4-field-car";
+import { aiTrackJson, V4FieldLink } from "../../src/lib/v4-field-link";
 import type { VehicleModelId } from "@/types/f1";
 
 let failures = 0;
@@ -54,6 +57,14 @@ class Drive {
   sabHud = { setLapLength: () => undefined, setSessionSource: () => undefined, setTyreGrip: () => undefined };
   coordinator = { bridge: { poses: [{ valid: false }], fluxMeta: { sectorCount: 0 }, pollPoses: () => false, poseSeq: 0 }, trackFlux: null };
   refuseTrack = false;
+  aiTrackAsked = false;
+  /** The field's lines in the world, and the grid places whose driver went on */
+  lines = new Set<number>();
+  driven: number[] = [];
+  /** Run as a car is spawned, before the answer (to put one caller's calls between another's) */
+  spawning: ((idx: number) => Promise<void>) | null = null;
+  /** Holds the next setup back until it resolves */
+  setup: Promise<void> | null = null;
   private cmd = new InputCommandView(this.view.view, this.view.cmdOffset(0));
   constructor(readonly world: World | null = null) {}
   get transport() {
@@ -71,20 +82,36 @@ class Drive {
   async registerCarConfigJson(code: number, json: string) {
     this.world?.register_car_config_json(code, json);
   }
-  async applySetup() {}
+  async applySetup() {
+    await this.setup;
+  }
   async spawnCar(idx: number, code: number, p: { x: number; y: number; z: number; yawRad: number; speedMs: number }) {
-    this.calls.push("spawn");
+    this.calls.push(`spawn${idx || ""}`);
+    await this.spawning?.(idx);
     this.world?.spawn_car(idx, code, p.x, p.y, p.z, p.yawRad, p.speedMs);
   }
   async sessionInput(m: V4SessionInput) {
     return this.world ? applySessionInput(this.world, m) : true;
   }
-  async fieldCall(name: string, args: readonly unknown[]) {
-    if (name !== "load_ai_track_json") return { applied: false, result: null };
-    this.calls.push("aiTrack");
-    if (this.refuseTrack) throw new Error("track refused");
-    (this.world as unknown as Record<string, (...a: unknown[]) => void> | null)?.[name](...args);
-    return { applied: true, result: null };
+  /** The controller's own `fieldCall` (it notes a track as it is asked for), over `live()`'s */
+  fieldCall = V4DriveController.prototype.fieldCall;
+  /** As lc-ai's world takes them: a track forgets the field's lines, and no driver goes on a line not loaded */
+  live() {
+    return {
+      fieldCall: async (name: string, args: readonly unknown[]) => {
+        if (name === "load_ai_track_json") {
+          this.calls.push("aiTrack");
+          if (this.refuseTrack) throw new Error("track refused");
+          (this.world as unknown as Record<string, (...a: unknown[]) => void> | null)?.[name](...args);
+          this.lines.clear();
+        } else if (name === "load_ai_line") this.lines.add(args[0] as number);
+        else if (name === "enable_ai_driver") {
+          if (!this.lines.has(args[1] as number)) throw new Error(`AI driver: line ${String(args[1])} is not loaded`);
+          this.driven.push(args[0] as number);
+        } else return { applied: false, result: null };
+        return { applied: true, result: null };
+      },
+    };
   }
   async setDriverAids() {
     return false;
@@ -246,10 +273,37 @@ async function realChecks(): Promise<void> {
   }
 }
 
+// ---- 4. a field placed while the player's car changes
+
+async function fieldChecks(): Promise<void> {
+  const track = { id: "t", totalLengthM: 1000, pitLane: null, getSampleAtDistance: (s: number) => ({ position: { x: 0, y: 0, z: s }, binormal: { x: 1, y: 0, z: 0 }, width: 12, bankingRad: 0 }) } as unknown as BuiltTrackData;
+  const drive = new Drive();
+  const s = await setUp(drive, "mx5-cup", (v) => (v === "lc26" ? aiTrackJson(track) : null));
+  await s.configure();
+  // The change to the LC26: the session is at its setup while the new field sends its track, lines and cars
+  let setupDone = (): void => undefined;
+  drive.setup = new Promise<void>((r) => (setupDone = r));
+  s.car.vehicle = "lc26";
+  s.play.frame({}, 1 / 60, 0);
+  drive.spawning = async (idx) => {
+    if (idx === 1) {
+      setupDone();
+      await settle();
+    }
+  };
+  const link = new V4FieldLink(() => s.play, track, { info: () => undefined, warn: () => undefined });
+  const car = { vehicleId: "lc26", racingLineId: "f1", worldQuaternion: { x: 0, y: 0, z: 0, w: 1 }, worldPosition: { x: 0, y: 0, z: 10 }, vxMs: 0 } as unknown as V4FieldCar;
+  for (const slot of [1, 2, 3]) link.place(slot, car);
+  await settle(200);
+  check("4. a car changed while a field goes in: every AI car gets its driver", drive.driven.join() === "1,2,3", `driven ${drive.driven.join()}; ${drive.calls.join()}`);
+  check("4. the world has one track, the field's, so the new car has its place on the lap", drive.calls.filter((c) => c === "aiTrack").length === 1, drive.calls.join());
+}
+
 async function main(): Promise<void> {
   pageChecks();
   await sessionChecks();
   await realChecks();
+  await fieldChecks();
   console.log(failures === 0 ? "\nV4 lap place: all checks passed" : `\nV4 lap place: ${failures} check(s) failed`);
   process.exit(failures === 0 ? 0 : 1);
 }
