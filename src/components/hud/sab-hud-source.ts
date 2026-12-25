@@ -648,6 +648,10 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.lapClock = clock;
   }
   private lapClock: V4LapClock | null = null;
+  /** A lap clock times the laps (`setLapClock`) */
+  get hasLapClock(): boolean {
+    return this.lapClock !== null;
+  }
 
   /**
    * Where the page placed the car on the lap, for `placeOnLap`: [0] the distance along the lap (m), [1] the lateral
@@ -656,9 +660,18 @@ export class SabHudRuntime implements HotTelemetrySource {
   readonly lapPlace = new Float64Array(2);
 
   /**
-   * The car is where `lapPlace` says (the page's projection of the sim's pose onto the lap), at the last frame's sim
-   * time: the distance along the lap, the lap fraction and the lateral offset are that, and the lap clock (if any)
-   * takes it as its reading. Allocates nothing
+   * The lap clock's own reading for `placeOnLap`, from a page that gives one: [0] the sim's clock at the pose V4
+   * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The car `lapPlace` places is that
+   * pose carried ahead, and the last frame's clock is another moment's. `lapAtGiven` false: the clock takes the place
+   * in `lapPlace` at the last frame's time
+   */
+  readonly lapAt = new Float64Array(2);
+  lapAtGiven = false;
+
+  /**
+   * The car is where `lapPlace` says (the page's projection of the drawn car onto the lap): the distance along the lap,
+   * the lap fraction and the lateral offset are that, and the lap clock (if any) takes `lapAt` as its reading, or
+   * without one that place at the last frame's sim time. Allocates nothing
    */
   placeOnLap(): void {
     const m = this.mirror;
@@ -669,8 +682,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.lateralOffsetM = this.lapPlace[1];
     const clock = this.lapClock;
     if (clock === null) return;
-    clock.reading[0] = this.raw.simTimeS;
-    clock.reading[1] = sM;
+    clock.reading[0] = this.lapAtGiven ? this.lapAt[0] : this.raw.simTimeS;
+    clock.reading[1] = this.lapAtGiven ? this.lapAt[1] : sM;
     clock.reading[2] = m.speedMs;
     clock.step();
     this.lapFromClock(clock);

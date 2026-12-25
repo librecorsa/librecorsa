@@ -204,6 +204,7 @@ import { findHighlights, highlightWindows, MAX_HIGHLIGHTS, MAX_HIGHLIGHTS_PHONE,
 import { drivingInputOf, LAP_SAMPLE_STRIDE, lapConditionsNow, type LapInput, type LapRecording, type LapSummaryData, type ReplayCarState, type ReplayFrame } from "@/lib/sim/lap-types";
 import { V4LapClock, sectorStartsOf } from "@/lib/sim/v4-lap-clock";
 import { V4SimClock } from "@/lib/sim/v4-sim-clock";
+import { V4LapReading } from "@/lib/v4-lap-reading";
 import { SimPaceWatch } from "@/lib/sim/sim-pace-watch";
 import { V4FfbFeed, v4FfbWanted } from "@/lib/input/v4-ffb";
 import { padBrakePedal } from "@/lib/input/pad-brake";
@@ -2583,6 +2584,8 @@ export class DriveSession {
     const v4GridHold = new V4GridHold();
     /** V4's drawn pose projected onto the circuit's line each drawn frame (the HUD's place on the lap, the lap clock) */
     const v4OnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
+    /** What V4's lap is timed and recorded by: the pose it published, at its own time (the drawn car is ahead of it) */
+    const v4LapAt = new V4LapReading();
     /** V4's wheels' spin rates (rad/s) as the rig last drew its tyres, for the state packet; unset until then */
     const v4SpinRadS = new Float32Array(4);
     let v4SpinDrawn = false;
@@ -10809,12 +10812,12 @@ export class DriveSession {
       // (and every frame, the menus' too: a spawn before the drive takes it; the same as worked out before V4's command)
       v4DamageLevel = aiField ? aiField.damageLevel : mpRace ? (mpRace.start.rules?.damage ?? "off") : soloDamageOn() ? soloDamageLevel() : "off";
       // Laps: summary card, personal best (saved, and raced as the ghost) — practice only. While V4 drives the drawn car
-      // they are V4's (its lap clock, its pose, last frame's as drawn): the TS car under V4 is a shadow on the same
+      // they are V4's (its lap clock and the pose it published, of the last frame drawn): the TS car under V4 is a shadow on the same
       // inputs, off V4's line, and its laps are not the ones driven. No lap is recorded unless V4 drove it, and it is
       // marked so (`sim: "v4"`), which a board asks of every lap (`lapGoesOnBoards`). The first time V4 draws the car the
       // recorder starts over and V4's clock is on an out lap. While it draws none (the frames after a replay, or a car put
       // back) nothing is recorded: never the TS car's laps
-      const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null;
+      const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null && v4LapAt.has;
       const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
       if (lapsRun && v4DrewCar && !lapsFromV4) {
         lapsFromV4 = true;
@@ -10840,8 +10843,8 @@ export class DriveSession {
         const liveTunerNow = physics.telemetry.liveTuner ?? physics.getLiveTunerState?.();
         const done = lapRecorder.update({
           telemetry: v4CarTel!,
-          position: v4Pos,
-          quaternion: v4Quat,
+          position: v4LapAt.position,
+          quaternion: v4LapAt.quaternion,
           // Laps are ranked only against laps driven with the same assists, realism, surface and physics revision;
           // an autopilot lap never ranks
           conditions: {
@@ -11435,7 +11438,7 @@ export class DriveSession {
         // At the lap time of the instant the car is drawn, so the two move together (with Predict display time, the
         // recording's own pose that much later: exact, where the other cars are carried by their velocity)
         // (V4's own lap clock while it drives the car: the last drawn frame's, and this frame's time on it)
-        const lapNowS = v4Reads() ? v4CarTel!.currentLapTimeMs / 1000 + (driving ? drawDtS : 0) : (physics.drawLapTimeS ?? physics.telemetry.currentLapTimeMs / 1000);
+        const lapNowS = v4Reads() ? v4CarTel!.currentLapTimeMs / 1000 + (driving ? drawDtS : 0) + (v4Play?.drawnLeadS ?? 0) : (physics.drawLapTimeS ?? physics.telemetry.currentLapTimeMs / 1000);
         const g = ghost.sampleAt(lapNowS + displayLead);
         if (g) {
           const wheelRpm = wheelRpmAtSpeed(g.speedKmh);
@@ -11810,6 +11813,8 @@ export class DriveSession {
         if (v4Drawn && v4Play && track.projectWorldToTrackInto) {
           track.projectWorldToTrackInto(v4Pos.x, v4Pos.z, v4OnLap, Number.isFinite(v4OnLapHint) ? v4OnLapHint : undefined);
           v4OnLapHint = v4OnLap.s;
+          // (the lap's clock and its recorder take the pose as V4 published it, at its own time: v4-lap-reading.ts)
+          v4LapAt.take(v4Play, track, v4OnLap.s);
           v4Play.placeOnLap(v4OnLap);
           v4PitLane.follow(pitStop.lane, v4Pos.x, v4Pos.z, v4OnLap.s, v4OnLap.lateralOffset, v4OnLap.sample.width, physics.telemetry.pitLane != null);
         } else v4OnLapHint = NaN;
@@ -11832,6 +11837,8 @@ export class DriveSession {
           v4CarTel.bankingDeg = here.bankingRad * (180 / Math.PI);
           v4CarTel.slopePercent = here.slopeSin * 100;
           v4CarTel.pitLane = v4PitLane.pitLane;
+          // (beside its lap time, which is that pose's)
+          if (v4LapAt.has) v4CarTel.trackDistanceM = v4LapAt.distanceM;
           if (v4CarTel.lapCount !== v4TopLap || v4CarTel.runId !== v4TopRun) {
             v4TopLap = v4CarTel.lapCount;
             v4TopRun = v4CarTel.runId;
