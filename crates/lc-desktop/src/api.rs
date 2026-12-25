@@ -42,6 +42,7 @@ use crate::datafolder::{DataFolders, PickAnswer};
 use crate::ffbprefs::{CarRange, FfbChange, FfbControl};
 use crate::imports;
 use crate::instance::{self, HandoverAnswer, HandoverBody};
+use crate::jobs::options::{ImportOptions, MAX_OPTIONS_BODY, options_of_a_call};
 use crate::jobs::{JobError, Jobs};
 use crate::links::{self, LinkInbox};
 use crate::offline::{OfflineContent, Refusal};
@@ -70,9 +71,11 @@ pub const MAX_BODY_BYTES: usize = 4096;
 pub const LIST_WAIT: Duration = Duration::from_secs(2);
 
 /// What this API does beyond what the first launchers did, as the imports list and the identity say (`apiFeatures`):
-/// "window" is the game's window's preferences and "Restart window" ([`WINDOW_PATH`]), "quit" is Quit to desktop
-/// ([`QUIT_PATH`]).
-pub const FEATURES: [&str; 6] = ["items", "upload", "lines", "test", "window", "quit"];
+/// "options" a player's choices for an import (`{ "options" }`, [`crate::jobs::options`]), "inspect" an item read as its
+/// import would and nothing converted ([`INSPECT_PATH`]), "update" the mods an older importer made listed (`older`) and
+/// converted again ([`UPDATE_MODS_PATH`]), "window" is the game's window's preferences and "Restart window"
+/// ([`WINDOW_PATH`]), "quit" is Quit to desktop ([`QUIT_PATH`]).
+pub const FEATURES: [&str; 9] = ["items", "upload", "lines", "test", "options", "inspect", "update", "window", "quit"];
 /// The desktop app's own features, each listed ([`LauncherApi::features`]) only when this launcher has it: a file
 /// saved in the player's folders, those folders opened (a file shown in its folder), the wheel's state, an archive
 /// dropped on the window, and Discord presence (only in a build with a Discord application id).
@@ -108,6 +111,8 @@ pub const CANCEL_PATH: &str = "/__launcher/convert/cancel";
 pub const TOOLCHAIN_PATH: &str = "/__launcher/toolchain";
 pub const UPLOAD_PATH: &str = "/__launcher/import-file";
 pub const TEST_PATH: &str = "/__launcher/test";
+pub const INSPECT_PATH: &str = "/__launcher/inspect";
+pub const UPDATE_MODS_PATH: &str = "/__launcher/convert/update";
 pub const OPEN_FOLDER_PATH: &str = "/__launcher/open-folder";
 pub const ALIVE_PATH: &str = "/__launcher/alive";
 pub const UPDATE_PATH: &str = "/__launcher/update";
@@ -135,7 +140,7 @@ pub fn methods(p: &str) -> Option<&'static str> {
     Some(match p {
         IMPORTS_PATH => "GET",
         CONVERT_PATH => "GET, POST",
-        CANCEL_PATH | TOOLCHAIN_PATH | UPLOAD_PATH | TEST_PATH => "POST",
+        CANCEL_PATH | TOOLCHAIN_PATH | UPLOAD_PATH | TEST_PATH | INSPECT_PATH | UPDATE_MODS_PATH => "POST",
         _ => return app_methods(p),
     })
 }
@@ -388,6 +393,28 @@ struct ConvertBody {
     item: Option<String>,
     #[serde(default)]
     lines: String,
+    /// The player's choices for a car
+    #[serde(default, deserialize_with = "options_of_a_call")]
+    options: ImportOptions,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InspectBody {
+    #[serde(default)]
+    folder: String,
+    #[serde(default)]
+    item: String,
+    #[serde(default, deserialize_with = "options_of_a_call")]
+    options: ImportOptions,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateModsBody {
+    /// The ids of the packages to convert again; without any, all that can be
+    #[serde(default)]
+    packages: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -514,7 +541,10 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 macro_rules! body {
     ($req:expr, $t:ty) => {
-        match read_json::<$t>($req, false).await {
+        body!($req, $t, up to MAX_BODY_BYTES)
+    };
+    ($req:expr, $t:ty, up to $max:expr) => {
+        match read_json_up_to::<$t>($req, false, $max).await {
             Ok(Some(v)) => v,
             Ok(None) => unreachable!("an empty body is refused"),
             Err(r) => return r,
@@ -630,8 +660,18 @@ impl LauncherApi {
                 write_api(StatusCode::OK, &json!({"job": job, "toolchain": tc}))
             }
             CONVERT_PATH => {
-                let b = body!(req, ConvertBody);
-                let r = tryr!(blocking(move || jobs.start_convert(&b.folder, b.item.as_deref(), &b.lines)).await);
+                let b = body!(req, ConvertBody, up to MAX_OPTIONS_BODY);
+                let r = tryr!(blocking(move || jobs.start_convert(&b.folder, b.item.as_deref(), &b.lines, &b.options)).await);
+                answer_start(r)
+            }
+            INSPECT_PATH => {
+                let b = body!(req, InspectBody, up to MAX_OPTIONS_BODY);
+                let r = tryr!(blocking(move || jobs.start_inspect(&b.folder, &b.item, &b.options)).await);
+                answer_start(r)
+            }
+            UPDATE_MODS_PATH => {
+                let b = body!(req, UpdateModsBody, up to MAX_OPTIONS_BODY);
+                let r = tryr!(blocking(move || jobs.start_update(&b.packages.unwrap_or_default())).await);
                 answer_start(r)
             }
             UPLOAD_PATH => self.serve_upload(req).await,
@@ -662,10 +702,13 @@ impl LauncherApi {
         let features = self.features();
         tryr!(
             blocking(move || {
-                let (importers, converter) = match jobs.converter() {
+                let (importers, mut converter) = match jobs.converter() {
                     Some(c) => (c.importers.clone(), json!({"available": true, "version": c.version, "importers": c.importers})),
                     None => (Vec::new(), json!({"available": false})),
                 };
+                if let Some(o) = jobs.converter().and_then(|c| c.options.as_ref()) {
+                    converter["options"] = json!(o);
+                }
                 let folders = ConfinedDir::open(&dir)
                     .and_then(|root| imports::list_imports(&root, &importers, jobs.scanner(), Instant::now() + LIST_WAIT))
                     .unwrap_or_default();
@@ -679,6 +722,7 @@ impl LauncherApi {
                         "toolchain": jobs.toolchain_info(),
                         "folders": folders,
                         "job": jobs.status(),
+                        "older": jobs.older(&folders),
                     }),
                 )
             })

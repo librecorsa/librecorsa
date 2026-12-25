@@ -159,9 +159,10 @@ async fn the_imports_list_and_the_jobs() {
     assert_eq!(a.header("cache-control"), Some("no-store"));
     assert_eq!(a.header("content-security-policy"), Some("sandbox; default-src 'none'"));
     let v = json(&a);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update"]));
     assert_eq!(v["converter"], serde_json::json!({"available": false}));
     assert!(v["folders"].is_array() && v["job"].is_null() && v["toolchain"].is_object(), "{v}");
+    assert_eq!(v["older"], serde_json::json!([]));
     assert_eq!(v["importDir"].as_str(), Some(l.import_dir.to_str().unwrap()));
 
     // Nothing runs to cancel
@@ -172,11 +173,23 @@ async fn the_imports_list_and_the_jobs() {
     assert_eq!((a.status, code(&a)), (415, "content-type".to_owned()));
     let a = l.call("POST", "/__launcher/convert", r#"{"folder":"x","nope":1}"#).await;
     assert_eq!((a.status, code(&a)), (400, "body".to_owned()));
-    let a = l.call("POST", "/__launcher/convert", &format!(r#"{{"folder":"{}"}}"#, "x".repeat(5000))).await;
+    let a = l.call("POST", "/__launcher/test", &format!(r#"{{"package":"{}"}}"#, "x".repeat(5000))).await;
     assert_eq!((a.status, code(&a)), (400, "body".to_owned()));
-    // No converter in this launcher
-    let a = l.call("POST", "/__launcher/convert", r#"{"folder":"x"}"#).await;
-    assert_eq!(a.status / 100, 4, "{}", a.text());
+    let a = l.call("POST", "/__launcher/convert", &format!(r#"{{"folder":"{}"}}"#, "x".repeat(70_000))).await;
+    assert_eq!((a.status, code(&a)), (400, "body".to_owned()));
+    for (path, body) in [("convert", r#"{"folder":"x","options":{"argv":["x"]}}"#), ("inspect", r#"{"folder":"x","lines":"good"}"#), ("convert/update", r#"{"packages":"a.b"}"#)] {
+        let a = l.call("POST", &format!("/__launcher/{path}"), body).await;
+        assert_eq!((a.status, code(&a)), (400, "body".to_owned()), "{path} {body}");
+    }
+    let a = l.call("GET", "/__launcher/inspect", "").await;
+    assert_eq!((a.status, a.header("allow")), (405, Some("POST")));
+    // No converter in this launcher; a car's choices, its 128 liveries among them, are a body it takes
+    let liveries = vec![format!("\"{}\"", "x".repeat(200)); 128].join(",");
+    let chosen = format!(r#"{{"folder":"x","item":"","options":{{"class":"gt3","skins":[{liveries}]}}}}"#);
+    for (path, body) in [("convert", r#"{"folder":"x"}"#), ("convert", chosen.as_str()), ("inspect", chosen.as_str()), ("convert/update", "{}"), ("convert/update", r#"{"packages":null}"#)] {
+        let a = l.call("POST", &format!("/__launcher/{path}"), body).await;
+        assert_eq!((a.status, code(&a)), (404, "no-converter".to_owned()), "{path}");
+    }
     // The toolchain's body is optional
     let a = l.call("GET", "/__launcher/convert", "").await;
     assert_eq!(a.status, 200);

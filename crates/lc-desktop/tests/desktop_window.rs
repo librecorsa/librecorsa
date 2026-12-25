@@ -201,9 +201,9 @@ async fn restart_and_quit_go_to_the_supervisor() {
 async fn the_identity_says_the_window_features() {
     let l = launcher().await;
     let v = json(&request(l.port, "GET", "/__launcher", &[], b"").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "window", "quit", "drop-install"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "window", "quit", "drop-install"]));
     let v = json(&l.call("GET", "/__launcher/imports", "").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "window", "quit", "drop-install"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "window", "quit", "drop-install"]));
     // An alive beat that says whether the page is hidden is taken
     let a = l.call("POST", "/__launcher/alive", r#"{"page":"page-0001","closing":false,"hidden":false}"#).await;
     assert_eq!(a.status, 204, "{}", a.text());

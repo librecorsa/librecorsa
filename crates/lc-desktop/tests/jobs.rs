@@ -17,8 +17,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::TempDir;
-use lc_desktop::imports::{ConverterInfo, KIND_AC_CAR, KIND_BLENDER_TRACK, load_converter};
-use lc_desktop::jobs::{JOB_CONVERT, JOB_TEST, JOB_TOOLCHAIN, JobError, JobState, JobStatus, Jobs, JobsConfig};
+use lc_desktop::archives::ConfinedDir;
+use lc_desktop::imports::{ConverterInfo, KIND_AC_CAR, KIND_BLENDER_TRACK, list_imports, load_converter};
+use lc_desktop::jobs::options::{ImportOptions, JobOffer};
+use lc_desktop::jobs::{JOB_CONVERT, JOB_INSPECT, JOB_TEST, JOB_TOOLCHAIN, JobError, JobState, JobStatus, Jobs, JobsConfig};
 use lc_desktop::net;
 use lc_desktop::toolchain::{ArchiveFormat, FetchConfig, PinnedFile, PlatformPins, Toolchain, ToolchainConfig};
 use sha2::{Digest, Sha256};
@@ -27,7 +29,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// The stand-in for Node (as the mod tool) and uv. The mod tool imports by the source folder's name: "slow" runs until
 /// stopped (with a grandchild), "stubborn" too but ignores being asked to end, "fail" fails with a traceback and a
 /// `failed:` line, "crash" with a traceback only, "mute" with nothing said, anything else writes a package with a
-/// personal-use licence, saying its steps as the converter does (and the files it was given, for a folder).
+/// personal-use licence, saying its steps as the converter does (and the files it was given, for a folder; for a car
+/// also what was brought along beside it, where its temporary files go, a fix and an offer). A car needs the cars its
+/// `needs.txt` names.
 const SCRIPT: &str = r##"#!/bin/sh
 say() { printf '%s\n' "$*"; }
 tb() {
@@ -59,6 +63,22 @@ modtool() {
     say "done: $name passes: 1 car tested, as the game's own ports are"
     exit 0
   fi
+  if [ "$#" -ge 2 ] && [ "$1" = inspect ]; then
+    name=${2##*/}; shift 2
+    say "inspecting $name with $*"
+    liveries='"red","blue"'
+    case "$name" in *liveries*)
+      liveries='"first"'; i=1
+      while [ "$i" -lt 128 ]; do liveries="$liveries,\"a livery with a name as long as they come, number $i\""; i=$((i+1)); done;;
+    esac
+    say "car: {\"name\":\"Car\",\"base\":{\"id\":\"amg-gt3\",\"title\":\"AMG GT3\"},\"class\":{\"id\":\"gt3\",\"title\":\"GT\"},\"physics\":\"base\",\"keepable\":true,\"ownSound\":true,\"sound\":\"lc26\",\"liveries\":[$liveries],\"argv\":[\"x\"]}"
+    say "done: it converts"
+    exit 0
+  fi
+  if [ "$#" -eq 3 ] && [ "$1" = needs ]; then
+    if [ -f "$3/needs.txt" ]; then tr ' ' '\n' < "$3/needs.txt" | sed 's/^/needs: /'; fi
+    exit 0
+  fi
   if [ "$#" -lt 5 ] || [ "$1" != import ] || [ "$4" != --out ]; then
     say "usage: import <kind> <source> --out <mods>, got $*"
     exit 2
@@ -76,6 +96,13 @@ modtool() {
   *.glb) dir=${source%/*}; name=${dir##*/};;
   *) name=${source##*/}; (cd "$source" && find . -type f | sed 's|^\./|staged |' | LC_ALL=C sort);;
   esac
+  if [ "$kind" = ac-car ]; then
+    (cd "${source%/content/cars/*}" && find content extension -type f 2>/dev/null | grep -v "^content/cars/$name/" | sed 's|^|beside |' | LC_ALL=C sort)
+    say scratch > "$TMPDIR/left-behind.txt"
+    say "temporary files in ${TMPDIR##*/}"
+    say 'fix: {"kind":"idle","from":"0 rpm","to":"1000 rpm","why":"Its engine would stall."}'
+    say "offer: keep-physics"
+  fi
   say "==> Reading the source"
   case "$name" in
   *slow*) sleep 60 & say "$!" > "$mods/child.pid"; say working; wait; exit 0;;
@@ -96,11 +123,13 @@ modtool() {
   mkdir -p "$mods/$id"
   country=Testland
   case "$name" in *broken*) country=;; esac
+  # A car's package holds one too, for a car is told by it (`imported-from.txt`)
+  cars=; if [ "$kind" = ac-car ]; then cars=",\"cars\":[{\"id\":\"c\",\"title\":\"Converted $name\"}]"; fi
   tracks="[{\"id\":\"ring\",\"name\":\"Ring\",\"country\":\"$country\",\"credit\":{\"author\":\"Original Studio\",\"license\":\"All rights reserved\"}}]"
   case "$name" in *layouts*)
     tracks='[{"id":"gp","name":"Ring","layout":"Grand Prix","country":"Testland"},{"id":"club","name":"Ring","layout":"Club","country":"Testland"},{"id":"odd","name":"Ring","layout":7,"country":"Testland"}]';;
   esac
-  printf '%s' "{\"format\":1,\"id\":\"$id\",\"name\":\"Converted $name\",\"version\":\"1.0.0\",\"credit\":{\"author\":\"Someone\",\"license\":\"Personal use only\",\"note\":\"From the source: for personal use only\"},\"tracks\":$tracks}" > "$mods/$id/mod.json"
+  printf '%s' "{\"format\":1,\"id\":\"$id\",\"name\":\"Converted $name\",\"version\":\"1.0.0\",\"credit\":{\"author\":\"Someone\",\"license\":\"Personal use only\",\"note\":\"From the source: for personal use only\"},\"tracks\":$tracks$cars}" > "$mods/$id/mod.json"
   printf '\033[32mOK\033[0m    %s\n' "$id"
   say "      Licence: for personal use only, do not redistribute"
   say "done: Converted $name (1 circuit)"
@@ -274,6 +303,16 @@ fn fixture_with(tag: &str, edit: impl FnOnce(&mut JobsConfig)) -> Fixture {
     Fixture { tmp, import, mods, conv, tc, jobs }
 }
 
+/// A launcher whose converter takes choices, and whose importer of cars is at its second version (Go's `optionsFixture`).
+/// What it converts is remembered in `imports.json`.
+fn options_fixture(tag: &str) -> Fixture {
+    fixture_with(tag, |c| {
+        c.records = Some(c.import_dir.with_file_name("imports.json"));
+        let options = r#"{"revisions":{"ac-car":2},"car":{"classes":[{"id":"gt3","title":"GT"}],"bases":[{"id":"amg-gt3","title":"AMG GT3"}],"sounds":[{"id":"lc26","title":"LC26"}],"fixes":["brake-balance","idle"]}}"#;
+        c.converter.as_mut().unwrap().options = serde_json::from_str(options).unwrap();
+    })
+}
+
 fn fixture(tag: &str) -> Fixture {
     fixture_with(tag, |_| {})
 }
@@ -299,8 +338,19 @@ fn wait_log(jobs: &Jobs, line: &str) {
     }
 }
 
+/// Presses Convert, with nothing chosen.
+fn start(jobs: &Jobs, folder: &str, item: Option<&str>, lines: &str) -> Result<JobStatus, JobError> {
+    jobs.start_convert(folder, item, lines, &ImportOptions::default())
+}
+
+/// Writes the files of a car in `dir`.
+fn car(dir: &Path, model: &str) {
+    write(&dir.join("data.acd"), "acd");
+    write(&dir.join(format!("{model}.kn5")), "kn5");
+}
+
 fn convert(f: &Fixture, folder: &str, item: Option<&str>) -> JobStatus {
-    let st = f.jobs.start_convert(folder, item, "").unwrap_or_else(|e| panic!("{folder}: {e}"));
+    let st = start(&f.jobs, folder, item, "").unwrap_or_else(|e| panic!("{folder}: {e}"));
     assert_eq!((st.state, st.job_type.as_str(), st.folder.as_str()), (JobState::Running, JOB_CONVERT, folder));
     wait_job(&f.jobs)
 }
@@ -439,10 +489,241 @@ fn convert_items() {
     let job = convert(&f, "two_cars", Some("content/cars/car_b"));
     assert_eq!((job.state, job.item.as_str(), job.packages.len(), job.packages[0].id.as_str()), (JobState::Done, "content/cars/car_b", 1, "tests.car-b"));
     for (item, lines, want) in [(Some("content/cars/car_c"), "", JobError::NoItem), (Some("../my_circuit"), "", JobError::NoItem), (None, "fast", JobError::BadLines)] {
-        let e = f.jobs.start_convert("two_cars", item, lines).unwrap_err();
+        let e = start(&f.jobs, "two_cars", item, lines).unwrap_err();
         assert_eq!(e, want);
         assert_eq!(e.http_status().0, 400);
     }
+}
+
+// Go's TestConvertPackCarriesOn: one car of a pack that can't be converted doesn't stop the others, and the job tells
+// which wasn't and why
+#[test]
+fn a_pack_carries_on() {
+    let f = fixture("pack");
+    for name in ["a_good", "b_fail", "c_good"] {
+        car(&f.import.join("pack/content/cars").join(name), name);
+    }
+    for name in ["fail_1", "fail_2"] {
+        car(&f.import.join("hopeless/content/cars").join(name), name);
+    }
+    let job = convert(&f, "pack", None);
+    let ids: Vec<&str> = job.packages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!((job.state, ids, job.error.as_str()), (JobState::Done, vec!["tests.a-good", "tests.c-good"], ""), "{job:?}");
+    assert_eq!(job.problems, ["1 of the 3 couldn't be converted; the rest are ready:", "b_fail: Track_data.json names ring.glb, which isn't there."]);
+    assert_eq!((job.reason.as_str(), job.summary.as_str()), ("", "converted 2 of the 3"));
+    assert_eq!(steps(&job).iter().filter(|s| s.ends_with("=failed")).count(), 1);
+    assert_eq!(grep(&job.log, "b_fail wasn't converted: "), ["b_fail wasn't converted: track_data.json names ring.glb, which isn't there"]);
+    // Its warnings and fixes say whose they are
+    assert_eq!(job.warnings, ["a_good: the source has no preview image, so the menu shows none", "c_good: the source has no preview image, so the menu shows none"]);
+    assert_eq!(job.fixes.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["a_good", "b_fail", "c_good"]);
+
+    let job = convert(&f, "hopeless", None);
+    assert_eq!((job.state, job.error.as_str(), job.problems.len(), job.packages.len()), (JobState::Failed, "none of the 2 could be converted", 2, 0), "{job:?}");
+    // And all of a pack
+    let job = convert(&f, "two_cars", None);
+    assert_eq!((job.state, job.summary.as_str(), job.problems.len()), (JobState::Done, "converted all 2", 0));
+}
+
+// Go's TestConvertPackCancelled: cancelling stops the whole pack, and leaves none of the copies behind
+#[test]
+fn a_cancelled_pack_stops_whole() {
+    let f = fixture("pack-cancel");
+    car(&f.import.join("pack/a_slow"), "a");
+    car(&f.import.join("pack/b_good"), "b");
+    start(&f.jobs, "pack", None, "").unwrap();
+    wait_log(&f.jobs, "working");
+    assert!(f.jobs.cancel_running());
+    let job = wait_job(&f.jobs);
+    assert_eq!((job.state, job.packages.len()), (JobState::Cancelled, 0), "{job:?}");
+    assert_eq!(std::fs::read_dir(f.jobs.staging_dir()).unwrap().count(), 0);
+}
+
+// The time limit is each item's own: one that runs out of it is told so, and the next is converted
+#[test]
+fn an_item_past_its_time_leaves_the_rest_theirs() {
+    let f = fixture_with("pack-time", |c| c.max_job_time = Duration::from_secs(3));
+    car(&f.import.join("pack/a_slow"), "a");
+    car(&f.import.join("pack/b_good"), "b");
+    let job = convert(&f, "pack", None);
+    let ids: Vec<&str> = job.packages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!((job.state, ids), (JobState::Done, vec!["tests.b-good"]), "{job:?}");
+    assert!(job.problems[1].starts_with("a_slow: It ran for 0 hours, the longest a conversion may take, and was stopped before it was finished."), "{:?}", job.problems);
+}
+
+// Go's TestStageAroundCar: a car is converted where the original game would have it, with the cars it uses files of (from
+// its pack, or from another download) and the extension's files of its archive; the converter's temporary files are in
+// the copy, which goes
+#[test]
+fn a_car_is_staged_with_what_it_uses() {
+    let f = fixture("around");
+    let pack = f.import.join("pack");
+    car(&pack.join("content/cars/evo"), "evo");
+    write(&pack.join("content/cars/evo/needs.txt"), "Stock other_car missing_car ../../escape");
+    for (p, body) in [
+        ("content/cars/stock/stock.kn5", "kn5"),
+        ("content/cars/unrelated/unrelated.kn5", "kn5"),
+        ("extension/config/cars/evo.ini", "[X]"),
+        ("extension/textures/glass.dds", "dds"),
+        ("extension/lua/app.lua", "--"),
+    ] {
+        write(&pack.join(p), body);
+    }
+    write(&f.import.join("other.zip"), zip_of(&[("content/cars/other_car/data.acd", b"acd"), ("content/cars/other_car/other_car.kn5", b"kn5"), ("content/cars/other_car/ui/ui_car.json", b"{}")]));
+    let job = convert(&f, "pack", Some("content/cars/evo"));
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+    let want = [
+        "beside content/cars/Stock/stock.kn5",
+        "beside content/cars/other_car/data.acd",
+        "beside content/cars/other_car/other_car.kn5",
+        "beside content/cars/other_car/ui/ui_car.json",
+        "beside extension/config/cars/evo.ini",
+        "beside extension/textures/glass.dds",
+    ];
+    assert_eq!(grep(&job.log, "beside "), want);
+    assert_eq!(grep(&job.log, "brought the car "), ["brought the car Stock along: evo uses its files", "brought the car other_car along: evo uses its files"]);
+    assert_eq!(grep(&job.log, "evo uses files of the car "), ["evo uses files of the car missing_car, which couldn't be brought along: it isn't in the import folder"]);
+    assert_eq!(grep(&job.log, "temporary files in "), ["temporary files in tmp"]);
+    assert_eq!(std::fs::read_dir(f.jobs.staging_dir()).unwrap().count(), 0, "a copy is left");
+}
+
+// Go's TestStagingLeftover: a copy an earlier conversion couldn't remove doesn't stop the next one
+#[test]
+fn a_leftover_copy_is_no_obstacle() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture("leftover");
+    let held = f.jobs.staging_dir().join("i1/held");
+    write(&held.join("held.kn5"), "kn5");
+    // Nothing in it can be removed, as Windows has it while a program holds a file of it open
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let job = convert(&f, "my_circuit", None);
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(job.state, JobState::Done, "{job:?}");
+}
+
+// Go's TestConvertWithOptions: only the converter's own choices reach its command line, and what was chosen is
+// remembered beside the launcher's own files, never in the package, whose hash online rooms compare
+#[test]
+fn convert_with_choices() {
+    let f = options_fixture("choices");
+    let options = |json: &str| serde_json::from_str::<ImportOptions>(json).unwrap();
+    let a = Some("content/cars/car_a");
+    for (folder, item, json) in [
+        ("two_cars", a, r#"{"class":"gt4"}"#),
+        ("two_cars", a, r#"{"skins":["a,--out"]}"#),
+        // One car's choices for a pack, or for a circuit
+        ("two_cars", None, r#"{"class":"gt3"}"#),
+        ("my_circuit", None, r#"{"base":"amg-gt3"}"#),
+    ] {
+        assert_eq!(f.jobs.start_convert(folder, item, "", &options(json)).unwrap_err(), JobError::BadOptions, "{folder} {json}");
+    }
+    let chosen = options(r#"{"class":"gt3","skipFixes":["all"]}"#);
+    f.jobs.start_convert("two_cars", a, "", &chosen).unwrap();
+    let job = wait_job(&f.jobs);
+    assert_eq!((job.state, grep(&job.log, "options ")), (JobState::Done, vec!["options --class=gt3 --skip-fixes=all"]), "{job:?}");
+    assert_eq!(job.options, Some(chosen));
+    assert_eq!(job.fixes.len(), 1);
+    assert_eq!((job.fixes[0].kind.as_str(), job.fixes[0].to.as_str(), job.fixes[0].name.as_str()), ("idle", "1000 rpm", ""));
+    assert_eq!(job.offers, [JobOffer { folder: "two_cars".into(), item: "content/cars/car_a".into(), name: "car_a".into() }]);
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(f.tmp.0.join("imports.json")).unwrap()).unwrap();
+    let want = serde_json::json!({"kind": "ac-car", "folder": "two_cars", "item": "content/cars/car_a", "options": {"class": "gt3", "skipFixes": ["all"]}, "revision": 2});
+    assert_eq!(kept["packages"]["tests.car-a"], want);
+    assert_eq!(std::fs::read_dir(f.mods.join("tests.car-a")).unwrap().count(), 1, "the package holds more than the converter wrote");
+    // A pack takes the fixes, each said for its car; nothing chosen, nothing said of it
+    f.jobs.start_convert("two_cars", None, "", &options(r#"{"skipFixes":["idle"]}"#)).unwrap();
+    let job = wait_job(&f.jobs);
+    assert_eq!(job.fixes.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["car_a", "car_b"]);
+    assert_eq!(grep(&job.log, "options "), ["options --skip-fixes=idle"; 2]);
+    let job = convert(&f, "my_circuit", None);
+    assert!(job.options.is_none() && job.offers.is_empty());
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(f.tmp.0.join("imports.json")).unwrap()).unwrap();
+    assert_eq!(kept["packages"]["tests.my-circuit"], serde_json::json!({"kind": "blender-track", "folder": "my_circuit", "lines": "good", "revision": 1}));
+}
+
+// Go's TestInspect: a car is read as its import would, with the same choices, and nothing is converted
+#[test]
+fn inspect_converts_nothing() {
+    let f = options_fixture("inspect");
+    let options = |json: &str| serde_json::from_str::<ImportOptions>(json).unwrap();
+    let none = ImportOptions::default();
+    let a = "content/cars/car_a";
+    // A circuit modelled in Blender has no check
+    assert_eq!(f.jobs.start_inspect("my_circuit", "", &none).unwrap_err().http_status(), (422, "no-importer"));
+    assert_eq!(f.jobs.start_inspect("../mods", "", &none).unwrap_err().http_status(), (400, "bad-folder"));
+    assert_eq!(f.jobs.start_inspect("two_cars", a, &options(r#"{"base":"x"}"#)).unwrap_err().http_status(), (400, "bad-options"));
+    f.jobs.start_inspect("two_cars", a, &options(r#"{"class":"gt3"}"#)).unwrap();
+    let job = wait_job(&f.jobs);
+    assert_eq!((job.job_type.as_str(), job.state, job.item.as_str(), job.packages.len()), (JOB_INSPECT, JobState::Done, a, 0), "{job:?}");
+    let found = job.car.as_ref().unwrap();
+    assert_eq!((found.base.title.as_str(), found.keepable, found.liveries.as_slice()), ("AMG GT3", true, &["red".to_owned(), "blue".to_owned()][..]));
+    assert_eq!(grep(&job.log, "inspecting "), ["inspecting car_a with --lap --class=gt3"]);
+    assert_eq!((steps(&job), job.summary.as_str()), (vec!["copy=done".to_owned(), "inspect=done".into()], "it converts"));
+    assert_eq!(std::fs::read_dir(&f.mods).unwrap().count(), 0, "the check wrote a package");
+    // What is found out of a car with many liveries is a line longer than the log keeps
+    car(&f.import.join("many_liveries"), "a");
+    f.jobs.start_inspect("many_liveries", "", &none).unwrap();
+    let job = wait_job(&f.jobs);
+    assert_eq!(job.car.as_ref().map(|c| c.liveries.len()), Some(128), "{job:?}");
+    assert!(job.options.is_none());
+}
+
+// Go's TestUpdateOlderMods: the mods an older importer made are listed, and converted again from their downloads, as
+// they were chosen
+#[test]
+fn older_mods_are_converted_again() {
+    let f = options_fixture("update");
+    let package = |id: &str, body: &str, from: &str| {
+        write(&f.mods.join(id).join("mod.json"), format!(r#"{{"format":1,"id":"{id}","version":"1.0.0",{body}}}"#));
+        if !from.is_empty() {
+            write(&f.mods.join(id).join("imported-from.txt"), from);
+        }
+    };
+    // Converted before the launcher kept records: by the folder it came from
+    package("tests.car-a", r#""name":"Car A","cars":[{"id":"c","title":"Car A"}]"#, "Car_A\n");
+    // Its download is gone
+    package("tests.gone", r#""name":"Gone","cars":[{"id":"c","title":"Gone"}]"#, "gone_car\n");
+    // A mod made for the game, and a circuit, whose importer hasn't moved on
+    package("tests.own", r#""name":"Own","cars":[{"id":"c","title":"Own"}]"#, "");
+    package("tests.ring", r#""name":"Ring","tracks":[{"id":"r","name":"Ring"}]"#, "my_circuit\n");
+    let list = |jobs: &Jobs| -> Vec<(String, bool)> {
+        let root = ConfinedDir::open(&f.import).unwrap();
+        let entries = list_imports(&root, &jobs.converter().unwrap().importers, jobs.scanner(), Instant::now() + Duration::from_secs(10)).unwrap();
+        jobs.older(&entries).into_iter().map(|p| (p.package, p.found)).collect()
+    };
+    assert_eq!(list(&f.jobs), [("tests.car-a".to_owned(), true), ("tests.gone".to_owned(), false)]);
+    assert_eq!(f.jobs.start_update(&["tests.gone".to_owned()]).unwrap_err(), JobError::NothingToUpdate);
+    f.jobs.start_update(&[]).unwrap();
+    let job = wait_job(&f.jobs);
+    let ids: Vec<&str> = job.packages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!((job.job_type.as_str(), job.state, job.update, job.folder.as_str(), ids), (JOB_CONVERT, JobState::Done, true, "", vec!["tests.car-a"]), "{job:?}");
+    assert_eq!(list(&f.jobs), [("tests.gone".to_owned(), false)]);
+
+    // One made by an older importer with choices is made again with them, less those the converter dropped
+    let records = f.tmp.0.join("imports.json");
+    for (item, options, want) in [("content/cars/car_b", r#"{"class":"gt3"}"#, vec!["options --class=gt3"]), ("content/cars/car_a", r#"{"base":"a-base-long-gone"}"#, vec![])] {
+        write(&records, format!(r#"{{"format":1,"packages":{{"tests.car-a":{{"kind":"ac-car","folder":"two_cars","item":"{item}","options":{options},"revision":1}}}}}}"#));
+        // A launcher started since, which reads what the last one kept
+        let mut cfg = JobsConfig::new(f.import.clone(), f.mods.clone(), f.jobs.converter().cloned(), Arc::clone(&f.tc));
+        cfg.records = Some(records.clone());
+        let jobs = Jobs::with_config(cfg);
+        jobs.start_update(&["tests.car-a".to_owned()]).unwrap();
+        let job = wait_job(&jobs);
+        assert_eq!((job.state, grep(&job.log, "options ")), (JobState::Done, want), "{job:?}");
+    }
+    // A converter that names no versions offers none
+    let plain = Jobs::new(f.import.clone(), f.mods.clone(), Some(f.conv.clone()), Arc::clone(&f.tc));
+    assert!(list(&plain).is_empty());
+}
+
+// An installed car a converter had put aside when it was ended is back before the next conversion
+#[test]
+fn an_installed_car_outlives_an_ended_conversion() {
+    let f = fixture("swap");
+    write(&f.mods.join("tests.pack/mod.json"), r#"{"id":"tests.pack","name":"P"}"#);
+    write(&f.mods.join(".tests.pack.gt.old/car.glb"), "installed");
+    write(&f.mods.join(".tests.pack.gt.new/car.glb"), "half");
+    assert_eq!(convert(&f, "my_circuit", None).state, JobState::Done);
+    assert_eq!(std::fs::read_to_string(f.mods.join("tests.pack/cars/gt/car.glb")).unwrap(), "installed");
+    assert!(!f.mods.join(".tests.pack.gt.old").exists() && !f.mods.join(".tests.pack.gt.new").exists());
 }
 
 #[test]
@@ -458,7 +739,7 @@ fn convert_checks_the_package() {
 fn line_modes_reach_the_mod_tool() {
     let f = fixture("lines");
     for (lines, want) in [("quick", Some("options --no-line-opt")), ("best", Some("options --best-lines")), ("good", None)] {
-        f.jobs.start_convert("my_circuit", None, lines).unwrap();
+        start(&f.jobs, "my_circuit", None, lines).unwrap();
         let job = wait_job(&f.jobs);
         assert_eq!((job.state, job.lines.as_str()), (JobState::Done, lines));
         assert_eq!(grep(&job.log, "options ").first().copied(), want);
@@ -471,25 +752,25 @@ fn start_refusals() {
     let f = fixture("refusals");
     let base = f.tmp.0.display().to_string();
     for name in ["", ".", "..", "../mods", "../../etc", "my_circuit/../../mods", "/etc", r"..\mods", "C:", ".hidden", "my_circuit/sub", "missing", "secret.txt", "my_circuit\0", &base, "linked_circuit"] {
-        let e = f.jobs.start_convert(name, None, "").unwrap_err();
+        let e = start(&f.jobs, name, None, "").unwrap_err();
         assert_eq!(e.http_status(), (400, "bad-folder"), "{name:?}: {e}");
     }
-    assert_eq!(f.jobs.start_convert("random", None, "").unwrap_err().http_status(), (422, "no-importer"));
-    let damaged = f.jobs.start_convert("damaged.zip", None, "").unwrap_err();
+    assert_eq!(start(&f.jobs, "random", None, "").unwrap_err().http_status(), (422, "no-importer"));
+    let damaged = start(&f.jobs, "damaged.zip", None, "").unwrap_err();
     assert_eq!(damaged.http_status(), (422, "refused"), "{damaged}");
     assert!(damaged.to_string().starts_with("damaged.zip: "), "{damaged}");
     // An archive not read yet
     let quick = fixture_with("refusals-scanning", |c| c.convert_wait = Duration::ZERO);
-    assert_eq!(quick.jobs.start_convert("MTRacing.zip", None, "").unwrap_err().http_status(), (409, "scanning"));
+    assert_eq!(start(&quick.jobs, "MTRacing.zip", None, "").unwrap_err().http_status(), (409, "scanning"));
     // A link inside a folder
     std::os::unix::fs::symlink(f.tmp.0.join("import/secret.txt"), f.import.join("my_circuit/texture.dds")).unwrap();
-    let link = f.jobs.start_convert("my_circuit", None, "").unwrap_err();
+    let link = start(&f.jobs, "my_circuit", None, "").unwrap_err();
     assert_eq!(link.http_status(), (422, "link"));
     assert_eq!(link.to_string(), "my_circuit holds a link (texture.dds): copy the files themselves");
     std::fs::remove_file(f.import.join("my_circuit/texture.dds")).unwrap();
     // The tools not set up
     std::fs::remove_file(f.tc.state_file()).unwrap();
-    assert_eq!(f.jobs.start_convert("my_circuit", None, "").unwrap_err().http_status(), (409, "not-ready"));
+    assert_eq!(start(&f.jobs, "my_circuit", None, "").unwrap_err().http_status(), (409, "not-ready"));
     assert!(f.jobs.status().is_none(), "started {:?}", f.jobs.status());
 }
 
@@ -498,9 +779,9 @@ fn start_refusals() {
 fn one_job_at_a_time() {
     let f = fixture("busy");
     assert!(!f.jobs.cancel_running());
-    f.jobs.start_convert("slow_circuit", None, "").unwrap();
+    start(&f.jobs, "slow_circuit", None, "").unwrap();
     wait_log(&f.jobs, "working");
-    for e in [f.jobs.start_convert("my_circuit", None, "").unwrap_err(), f.jobs.start_convert("slow_circuit", None, "").unwrap_err(), f.jobs.start_toolchain(false).unwrap_err(), f.jobs.start_test("tests.x").unwrap_err()] {
+    for e in [start(&f.jobs, "my_circuit", None, "").unwrap_err(), start(&f.jobs, "slow_circuit", None, "").unwrap_err(), f.jobs.start_toolchain(false).unwrap_err(), f.jobs.start_test("tests.x").unwrap_err()] {
         assert_eq!(e.http_status(), (409, "busy"));
     }
     let child: i32 = std::fs::read_to_string(f.mods.join("child.pid")).unwrap().trim().parse().unwrap();
@@ -521,7 +802,7 @@ fn one_job_at_a_time() {
 #[test]
 fn cancel_kills_what_wont_end() {
     let f = fixture_with("stubborn", |c| c.kill_grace = Duration::from_millis(300));
-    f.jobs.start_convert("stubborn_circuit", None, "").unwrap();
+    start(&f.jobs, "stubborn_circuit", None, "").unwrap();
     wait_log(&f.jobs, "working");
     let child: i32 = std::fs::read_to_string(f.mods.join("child.pid")).unwrap().trim().parse().unwrap();
     let started = Instant::now();
@@ -536,7 +817,7 @@ fn cancel_kills_what_wont_end() {
 #[test]
 fn close_stops_the_running_job() {
     let f = fixture("close");
-    f.jobs.start_convert("slow_circuit", None, "").unwrap();
+    start(&f.jobs, "slow_circuit", None, "").unwrap();
     wait_log(&f.jobs, "working");
     f.jobs.close();
     assert_eq!(f.jobs.status().unwrap().state, JobState::Cancelled);
@@ -546,7 +827,7 @@ fn close_stops_the_running_job() {
 fn start_together_runs_one() {
     let f = fixture("together");
     let results: Vec<Result<JobStatus, JobError>> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..8).map(|_| s.spawn(|| f.jobs.start_convert("slow_circuit", None, ""))).collect();
+        let handles: Vec<_> = (0..8).map(|_| s.spawn(|| start(&f.jobs, "slow_circuit", None, ""))).collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
     assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
@@ -755,7 +1036,7 @@ async fn cancel_stops_the_toolchain_download() {
         assert!(Instant::now() < deadline, "no progress: {st:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(jobs.start_convert("my_circuit", None, "").unwrap_err(), JobError::Busy);
+    assert_eq!(start(&jobs, "my_circuit", None, "").unwrap_err(), JobError::Busy);
     assert!(jobs.cancel_running());
     let job = wait_job_async(&jobs).await;
     assert_eq!((job.state, job.step.as_str(), job.total), (JobState::Cancelled, "uv", 1_000_000), "{job:?}");

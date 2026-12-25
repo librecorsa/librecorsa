@@ -208,11 +208,11 @@ async fn the_cars_rotation_follows_the_drive() {
 async fn the_identity_says_the_ffb_features() {
     let l = launcher(true, None).await;
     let v = json(&request(l.port, "GET", "/__launcher", &[], b"").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "drop-install", "ffb-playout", "wheel-range"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "drop-install", "ffb-playout", "wheel-range"]));
     // Where the rotation can't be set (Windows): the playout only, and the car's rotation is never set
     let l = launcher(false, None).await;
     let v = json(&request(l.port, "GET", "/__launcher", &[], b"").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "drop-install", "ffb-playout"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "drop-install", "ffb-playout"]));
     let a = l.call("POST", "/__launcher/wheel-range", r#"{"carDeg":540,"playerDeg":900}"#).await;
     assert_eq!(a.status, 200, "{}", a.text());
     assert_eq!(json(&a)["rangeSupported"], false);

@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::archives::{Archive, ArchiveError, ArchiveFormat, ArchiveMember, ConfinedDir, Limits, MAX_IMPORT_ENTRIES, UnpackWriter, is_archive_name, is_link, is_other_archive_name, sniff_archive};
 use crate::guard::guarded;
+use crate::jobs::options::ConverterOptions;
 
 /// The README written into a new import folder (and a release's, by `build.mjs`).
 pub const IMPORT_README: &str = include_str!("../../../launcher/import-readme.txt");
@@ -1256,6 +1257,8 @@ pub struct ConverterInfo {
     /// The folders the converters build in before packaging; their folders are removed after a conversion.
     #[serde(deserialize_with = "null_default")]
     pub work: Vec<String>,
+    /// What a player may choose for an import, and the importers' versions (`None` from a converter before they were).
+    pub options: Option<ConverterOptions>,
     /// Sums the requirements files, so the toolchain fetches the packages again when they change.
     #[serde(skip)]
     pub requirements_hash: String,

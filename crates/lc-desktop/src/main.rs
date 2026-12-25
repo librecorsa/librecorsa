@@ -21,7 +21,7 @@ use lc_desktop::datafolder::{self, ChangeError, DataFolders, DataPlace};
 use lc_desktop::ffb_relay::{self, RelayConfig};
 use lc_desktop::ffbprefs::{self, FfbControl};
 use lc_desktop::instance::{self, Handover, HandoverAnswer, HandoverBody, InstanceFile};
-use lc_desktop::jobs::{Jobs, JobsConfig};
+use lc_desktop::jobs::{Jobs, JobsConfig, restore_swaps};
 use lc_desktop::lifetime::{self, Lifetime};
 use lc_desktop::links::{self, LinkInbox};
 use lc_desktop::mirror::{self, MirrorConfig, SiteCache};
@@ -237,6 +237,8 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
         eprintln!("Can't create the mods folder {}: {e}", mods_dir.display());
         return ExitCode::FAILURE;
     }
+    // What an import that was ended had put aside, back before the game asks for its mods
+    restore_swaps(&mods_dir);
     let mods_folder = match ModsFolder::new(&mods_dir, Some(mods::mod_hashes_cache_path(&cfg))) {
         Ok(m) => Arc::new(m),
         Err(e) => {
@@ -293,6 +295,7 @@ async fn run(opts: cli::Options, args: Vec<String>) -> ExitCode {
     let mut jc = JobsConfig::new(import_dir.clone(), mods_dir.clone(), converter.ok(), toolchain);
     // The converter reads hosted files through the launcher's own server, so through the site's mirror
     jc.site = Some(origin.clone());
+    jc.records = Some(datafolder::import_records_path(&cfg));
     let jobs = Arc::new(Jobs::with_config(jc));
 
     // The app around the game: it quits with the game's window, opens the player's folders, and updates itself
