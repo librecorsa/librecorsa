@@ -310,6 +310,60 @@ function splitDenseCells(
   return { cellStart, items, cellSplit, cellSplitK };
 }
 
+/**
+ * Numbers whole-number keys 0, 1, 2… in the order they are first seen, as a `Map` of them would: a circuit has up to
+ * 5.5 million corners to look up as it loads, and a `Map` took longer over them than the rest of the build
+ */
+export class KeyNumbers {
+  count = 0;
+  private keys: Float64Array;
+  /** Each slot's key's number, -1 while it is free */
+  private numbers: Int32Array;
+
+  /** `expected`: about how many keys (it grows past them) */
+  constructor(expected: number) {
+    const slots = 2 ** Math.ceil(Math.log2(Math.max(16, expected)));
+    this.keys = new Float64Array(slots);
+    this.numbers = new Int32Array(slots).fill(-1);
+  }
+
+  of(key: number): number {
+    const slot = this.slotOf(key);
+    const known = this.numbers[slot];
+    if (known !== -1) return known;
+    this.keys[slot] = key;
+    this.numbers[slot] = this.count;
+    if (++this.count * 2 > this.numbers.length) this.grow();
+    return this.count - 1;
+  }
+
+  /** The slot a key is in, or the free one it goes into: the first of either from its own place on */
+  private slotOf(key: number): number {
+    const { keys, numbers } = this;
+    const mask = numbers.length - 1;
+    // (`^` keeps a number's low 32 bits: the ones above come in by the division)
+    let h = Math.imul(key ^ Math.imul(key / 4294967296, 0x9e3779b1), 0x2545f491);
+    h = (h ^ (h >>> 15)) & mask;
+    while (numbers[h] !== -1 && keys[h] !== key) h = (h + 1) & mask;
+    return h;
+  }
+
+  private grow(): void {
+    const { keys, numbers } = this;
+    this.keys = new Float64Array(keys.length * 2);
+    this.numbers = new Int32Array(numbers.length * 2).fill(-1);
+    for (let i = 0; i < numbers.length; i++) {
+      if (numbers[i] === -1) continue;
+      const slot = this.slotOf(keys[i]);
+      this.keys[slot] = keys[i];
+      this.numbers[slot] = numbers[i];
+    }
+  }
+}
+
+/** `Math.hypot`'s bits on every engine, without the array V8 makes of its arguments (`hypot3`) */
+const length3 = (x: number, y: number, z: number): number => (HYPOT3_EXACT ? hypot3(x, y, z) : Math.hypot(x, y, z));
+
 /** Closest point in XZ on triangle (a, b, c) to (px, pz), writing the interpolated 3D point and squared XZ distance */
 function closestPointOnTriXZ(
   px: number,
@@ -1217,7 +1271,7 @@ export class TrackColliderQuery implements GroundQuery {
       let nx = e1y * e2z - e1z * e2y;
       let ny = e1z * e2x - e1x * e2z;
       let nz = e1x * e2y - e1y * e2x;
-      const len = Math.hypot(nx, ny, nz);
+      const len = length3(nx, ny, nz);
       if (len < 1e-9) {
         keep[t] = 0;
         continue;
@@ -1250,12 +1304,11 @@ export class TrackColliderQuery implements GroundQuery {
 
     // Build smooth vertex normals per layer so triangle edges and quad diagonals have C0 normal continuity
     if (!options.draft) {
-      const vertMap = new Map<number, number>();
+      const welded = new KeyNumbers(this.triangleCount);
       // Vertices are welded on a 1 cm grid per layer; the key spans the collider's extent so no two cells share one
       const keyNX = Math.round((maxX - minX) * 100) + 1;
       const keyNZ = Math.round((maxZ - minZ) * 100) + 1;
       const triVertIdx = new Int32Array(this.triangleCount * 3);
-      let poolCount = 0;
       for (let t = 0; t < this.triangleCount; t++) {
         if (!keep[t]) continue;
         const o = t * 9;
@@ -1263,16 +1316,10 @@ export class TrackColliderQuery implements GroundQuery {
         for (let k = 0; k < 3; k++) {
           const vx = Math.round((tri[o + k * 3] - minX) * 100);
           const vz = Math.round((tri[o + k * 3 + 2] - minZ) * 100);
-          const key = (li * keyNX + vx) * keyNZ + vz;
-          let vi = vertMap.get(key);
-          if (vi === undefined) {
-            vi = poolCount++;
-            vertMap.set(key, vi);
-          }
-          triVertIdx[t * 3 + k] = vi;
+          triVertIdx[t * 3 + k] = welded.of((li * keyNX + vx) * keyNZ + vz);
         }
       }
-      vertMap.clear();
+      const poolCount = welded.count;
       // Sized by the welded vertices (about half the triangles), and summed in the same order as before
       const vNormPool = new Float64Array(poolCount * 3);
       for (let t = 0; t < this.triangleCount; t++) {
@@ -1289,7 +1336,7 @@ export class TrackColliderQuery implements GroundQuery {
       }
       for (let vi = 0; vi < poolCount; vi++) {
         const po = vi * 3;
-        const l = Math.hypot(vNormPool[po], vNormPool[po + 1], vNormPool[po + 2]) || 1;
+        const l = length3(vNormPool[po], vNormPool[po + 1], vNormPool[po + 2]) || 1;
         vNormPool[po] /= l;
         vNormPool[po + 1] /= l;
         vNormPool[po + 2] /= l;

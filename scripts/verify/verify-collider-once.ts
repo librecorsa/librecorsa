@@ -4,6 +4,7 @@
  * model a second time with those meshes in it:
  *  - on made-up ground of every kind (indexed or not, nested, turned, with slivers, walls and crowded cells), with
  *    meshes added inside its bounds, past them, or none;
+ *  - its corners are welded by their own table (`KeyNumbers`), which numbers them as a `Map` does;
  *  - on real circuits through `trackColliders`, the walls too, against the old way of building.
  *
  *   npx tsx scripts/verify/verify-collider-once.ts [trackId ...]
@@ -11,7 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
-import { createGroundHit, TrackColliderQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { createGroundHit, KeyNumbers, TrackColliderQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { trackColliders, type TrackColliders } from '../../src/lib/sim/track-colliders';
 import { DEFAULT_SURFACE_TABLE } from '../../src/lib/sim/track-surfaces';
 import { loadGlbGeometry, trackModelFiles } from '../lib/glb-geometry';
@@ -156,6 +157,29 @@ check('and it has no normals, so nothing can use them unnoticed', normals === 0)
     }
   };
   check('only a draft can be added to, and once', throws(() => draft.withAdded([])) && throws(() => finished.withAdded([])));
+}
+
+{
+  // Keys as the welded corners make them: past 32 bits, seen again and again, more of them than was said
+  const rand = rng(5);
+  let wrongNumbers = 0;
+  let seen = 0;
+  for (const span of [50, 3000, 4e9, 3e13]) {
+    for (const expected of [1, 700, 40_000]) {
+      const map = new Map<number, number>();
+      const numbers = new KeyNumbers(expected);
+      const keys: number[] = [];
+      for (let i = 0; i < 20_000; i++) {
+        const key = i % 3 && keys.length ? keys[Math.floor(rand() * keys.length)] + (i % 5 ? 0 : 1) : Math.floor(rand() * span);
+        keys.push(key);
+        if (!map.has(key)) map.set(key, map.size);
+        if (numbers.of(key) !== map.get(key)) wrongNumbers++;
+      }
+      if (numbers.count !== map.size) wrongNumbers++;
+      seen += map.size;
+    }
+  }
+  check('the welded corners are numbered as a Map numbers them', wrongNumbers === 0, `${seen} keys`);
 }
 
 // --- Real circuits ---
