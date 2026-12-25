@@ -47,7 +47,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use lc_ai::SimWorld;
-use lc_ai::world::{SnapshotRing, SpawnPlace};
+use lc_ai::world::SnapshotRing;
 use lc_input::ring::FfbSample;
 use lc_sim::abi::{
     self, ABI_VERSION, CarPoseFrame, FieldCommand, FieldFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES,
@@ -613,7 +613,7 @@ impl Session {
                 self.world.withdraw_car(arg_usize(args, 0, name)?).map_err(|e| e.to_string())?;
                 Value::Null
             }
-            "settle_ahead" => json!(self.world.settle_ahead(&SpawnPlace::list(&arg_f64_vec(args, 0, name)?)?)),
+            "settle_ahead" => json!(self.world.settle_ahead(&lc_ai::world::SpawnPlace::list(&arg_f64_vec(args, 0, name)?)?)),
             "set_car_hold" => {
                 self.world.set_car_hold(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, arg_u32(args, 2, name)?)?;
                 Value::Null
