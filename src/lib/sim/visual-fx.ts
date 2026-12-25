@@ -79,7 +79,7 @@ import type { SimulatorWheel as SimWheelState } from './simulator-car';
 import { applyNodePatch } from '@/lib/render/node-patches';
 import { GHOST_OPACITY, ghostFade } from './ghost-align';
 import { InterpolatedPeerState } from './multiplayer-sync';
-import { SURFACE_CODE, tyreMarkLevel, tyreSmokeLevel, wheelSurfaceCode } from './tyre-slide-fx';
+import { looseSurfaceCode, SURFACE_CODE, tyreMarkLevel, tyreSmokeLevel, wheelSurfaceCode } from './tyre-slide-fx';
 import { BrakeHeatEstimate } from '@/lib/render/brake-glow';
 import { carSurfaceValuesOf, updateCarSurface } from '@/lib/render/car-surface';
 import { SHADOW_PROXY_LAYER } from '@/lib/render/layers';
@@ -112,6 +112,8 @@ const OPPONENT_BODY_EASE_S = 0.12;
 const OPPONENT_SPRAY_FULL_M = 45;
 /** Tyre smoke puffs per second from one wheel at full smoke (`tyre-slide-fx.ts`) */
 const SMOKE_PUFFS_PER_S = 40;
+/** In a replay the other cars' tyres smoke as far from the camera as this (m) */
+const REPLAY_SMOKE_REACH_M = 260;
 /** Smoke builds within a few hundredths of a second of a lock-up and clears a little slower once the tyre grips again */
 const SMOKE_RISE_S = 0.05;
 const SMOKE_FALL_S = 0.18;
@@ -213,6 +215,14 @@ interface OpponentCarEntry {
   peer?: InterpolatedPeerState;
   /** Its place in Max visible cars (render/visible-cars.ts): drawn, or hidden with its visual work skipped */
   vis: VisibleCarSlot;
+}
+
+/** A replay on screen, for the effects */
+export interface ReplayFx {
+  /** How far its clock moved this frame (s): 0 while it stands still, and the smoke hangs where it was */
+  dt: number;
+  /** The player's car as the recording has it, which the session draws apart from the field; null when it isn't there */
+  own: InterpolatedPeerState | null;
 }
 
 export class SimVisualFxManager {
@@ -841,8 +851,10 @@ export class SimVisualFxManager {
     carSpeedMs: number,
     wheels: readonly [SimWheelState, SimWheelState, SimWheelState, SimWheelState],
     peers: InterpolatedPeerState[],
-    emit = true
+    emit = true,
+    replay: ReplayFx | null = null
   ): void {
+    const fxDt = (this.fxDt = replay ? replay.dt : dt);
     if (emit) this.emitFromCar(dt, carWorldQuat, carSpeedMs, wheels);
     else {
       this.emitTimer = 0;
@@ -852,8 +864,8 @@ export class SimVisualFxManager {
       this.smokeOwed.fill(0);
       this.wheelVelValid = false;
     }
-    this.stepParticles(dt);
-    this.debrisPool.step(dt);
+    this.stepParticles(fxDt);
+    this.debrisPool.step(fxDt);
     this.frameNo++;
     this.playerPosValid = emit;
     if (emit) {
@@ -864,8 +876,72 @@ export class SimVisualFxManager {
     }
     this.stepFieldPrewarm();
     this.updateOpponentCars(dt, peers);
-    this.emitFieldDebris(dt, peers);
-    this.spray.step(dt);
+    this.emitFieldDebris(fxDt, peers, replay?.own ?? null);
+    if (replay) this.emitReplayCars(fxDt, peers, replay.own);
+    this.spray.step(fxDt);
+  }
+
+  /** The step the effects take this frame (s): the replay's own while one is on screen */
+  private fxDt = 0;
+  private readonly replaySmoke = new Map<string, [number, number, number, number]>();
+
+  /**
+   * What a replay's cars leave in the air, from what was recorded of their wheels: every sliding tyre's smoke near the
+   * camera (on Ultra the GPU's particles make it, ultra-particles.ts), and the spray off the player's car, which is drawn
+   * apart from the field
+   */
+  private emitReplayCars(dt: number, peers: readonly InterpolatedPeerState[], own: InterpolatedPeerState | null): void {
+    if (!(dt > 0)) return;
+    if (own) {
+      this.throwReplaySmoke(dt, own);
+      this.sprayFrom(own, dt, this.playerLamp, 1);
+    }
+    for (const peer of peers) if (peer.wheelFx && !peer.ghost && this.isOpponentDrawn(peer.peerId)) this.throwReplaySmoke(dt, peer);
+  }
+
+  private throwReplaySmoke(dt: number, car: InterpolatedPeerState): void {
+    const fx = car.wheelFx;
+    let owed = this.replaySmoke.get(car.peerId);
+    if (this.gpuSink || !fx || (this.viewPosValid && car.position.distanceToSquared(this.viewPos) > REPLAY_SMOKE_REACH_M * REPLAY_SMOKE_REACH_M)) {
+      owed?.fill(0);
+      return;
+    }
+    if (!owed) this.replaySmoke.set(car.peerId, (owed = [0, 0, 0, 0]));
+    const dry = 1 - THREE.MathUtils.smoothstep(this.wetness, 0.05, 0.2);
+    const fwd = this.fieldFwd.set(0, 0, 1).applyQuaternion(car.quaternion);
+    const right = this.fieldRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
+    for (let k = 0; k < 4; k++) {
+      const level = looseSurfaceCode(fx.surface[k]) || fx.surface[k] < 0 ? 0 : dry * THREE.MathUtils.smoothstep(fx.mark[k], 0.25, 0.85);
+      if (level < 0.02) {
+        owed[k] = 0;
+        continue;
+      }
+      const along = k < 2 ? OPPONENT_FRONT_AXLE_M : -OPPONENT_REAR_AXLE_M;
+      const across = k % 2 === 0 ? OPPONENT_HALF_TRACK_M : -OPPONENT_HALF_TRACK_M;
+      owed[k] = Math.min(3, owed[k] + dt * SMOKE_PUFFS_PER_S * level);
+      for (; owed[k] >= 1; owed[k]--) {
+        const pv = this.puffVel.copy(car.linearVelocity).multiplyScalar(0.25);
+        pv.x += (Math.random() - 0.5) * 1.2;
+        pv.y += 0.5 + Math.random() * 0.9;
+        pv.z += (Math.random() - 0.5) * 1.2;
+        const p = car.position;
+        this.spawnPuff(p.x + fwd.x * along + right.x * across, p.y + 0.15, p.z + fwd.z * along + right.z * across, pv, 0.35 + 0.25 * level, 1.8 + 2.2 * level, 0.8 + 1.2 * level, 0xdfe2e5, 0.1 + 0.3 * level, 'smoke');
+      }
+    }
+  }
+
+  /** A car's spray off a wet road, from its pose alone */
+  private sprayFrom(car: InterpolatedPeerState, dt: number, lamp: number, share: number): void {
+    const fwd = this.sprayFwd.set(0, 0, 1).applyQuaternion(car.quaternion);
+    const right = this.sprayRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
+    const p = car.position;
+    const sw = this.sprayWheels;
+    for (let k = 0; k < 4; k++) {
+      const along = k < 2 ? OPPONENT_FRONT_AXLE_M : -OPPONENT_REAR_AXLE_M;
+      const across = k % 2 === 0 ? OPPONENT_HALF_TRACK_M : -OPPONENT_HALF_TRACK_M;
+      sw[k].set(p.x + fwd.x * along + right.x * across, p.y, p.z + fwd.z * along + right.z * across);
+    }
+    this.spray.emitCar(car.peerId, dt, sw, fwd, this.sprayVel.copy(fwd).multiplyScalar(car.speedKmh / 3.6), this.wetness, lamp, share);
   }
 
   private readonly carRight = new THREE.Vector3();
@@ -1002,7 +1078,7 @@ export class SimVisualFxManager {
    * within FIELD_DEBRIS_REACH_M, from each wheel's surface and slide in the field frame (`wheelFx`), fewer than the
    * player's. `?fxtest=aigravel|aigrass` runs their wheels on that ground (fx-test.ts)
    */
-  private emitFieldDebris(dt: number, peers: readonly InterpolatedPeerState[]): void {
+  private emitFieldDebris(dt: number, peers: readonly InterpolatedPeerState[], own: InterpolatedPeerState | null = null): void {
     if (this.gpuSink || !(dt > 0)) return;
     const ref = this.viewPosValid ? this.viewPos : this.playerPosValid ? this.playerPos : null;
     if (!ref) return;
@@ -1011,9 +1087,11 @@ export class SimVisualFxManager {
     const dist = this.fieldDist;
     near.length = 0;
     dist.length = 0;
-    for (const peer of peers) {
+    for (let i = own ? -1 : 0; i < peers.length; i++) {
+      // (a replay's player, one of the field here)
+      const peer = i < 0 ? own! : peers[i];
       const fx = peer.wheelFx;
-      if (!fx || peer.ghost || peer.passThrough || peer.stale || peer.speedKmh < 7 || !this.isOpponentDrawn(peer.peerId)) continue;
+      if (!fx || peer.ghost || peer.passThrough || peer.stale || peer.speedKmh < 7 || (i >= 0 && !this.isOpponentDrawn(peer.peerId))) continue;
       if (forced === null && !(fx.surface[0] >= 2 || fx.surface[1] >= 2 || fx.surface[2] >= 2 || fx.surface[3] >= 2)) continue;
       const d2 = peer.position.distanceToSquared(ref);
       if (d2 > FIELD_DEBRIS_REACH_M * FIELD_DEBRIS_REACH_M) continue;
@@ -1861,17 +1939,8 @@ export class SimVisualFxManager {
       const distM = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : 0;
       if (distM < reach) {
         const share = 1 - 0.7 * THREE.MathUtils.smoothstep(distM, OPPONENT_SPRAY_FULL_M, reach);
-        const fwd = this.sprayFwd.set(0, 0, 1).applyQuaternion(peer.quaternion);
-        const right = this.sprayRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
-        const p = peer.position;
-        const sw = this.sprayWheels;
-        for (let k = 0; k < 4; k++) {
-          const along = k < 2 ? OPPONENT_FRONT_AXLE_M : -OPPONENT_REAR_AXLE_M;
-          const across = k % 2 === 0 ? OPPONENT_HALF_TRACK_M : -OPPONENT_HALF_TRACK_M;
-          sw[k].set(p.x + fwd.x * along + right.x * across, p.y, p.z + fwd.z * along + right.z * across);
-        }
         const lamp = (this.opponentLampsOn ? 1 : 0.3) + (braking ? 0.7 : 0);
-        this.spray.emitCar(peer.peerId, dt, sw, fwd, this.sprayVel.copy(fwd).multiplyScalar(peer.speedKmh / 3.6), this.wetness, lamp, share);
+        this.sprayFrom(peer, this.fxDt, lamp, share);
       }
     }
   }

@@ -29,7 +29,8 @@ import { Gt3DashDisplay, gt3MirrorPatches } from "@/lib/render/gt3-dash-display"
 import { createPortedCarRig, lcLmdhCameraAnchors, placeholderBody } from "@/lib/ported-car-model";
 import { defaultGtTyreBrand, resolveGtTyreBrand } from "@/lib/render/gt-tyre-sidewall";
 import { drawnPlankOf, staticFloorOf } from "@/lib/render/body-floor";
-import { FloorSparks } from "@/lib/render/floor-sparks";
+import { FloorSparks, slidingPlank } from "@/lib/render/floor-sparks";
+import { fillWheelFx, type WheelFx } from "@/lib/sim/tyre-slide-fx";
 import { UltraParticles } from "@/lib/render/ultra-particles";
 import { queueCompile } from "@/lib/render/compile-queue";
 import {
@@ -517,6 +518,8 @@ const CLIP_SOUND_STALL_MS = 250;
 const CLIP_SOUND_RESTARTS = 3;
 /** A clip's sound that hasn't started by now never will (a suspended context, a worklet that never loaded) (ms) */
 const CLIP_SOUND_START_TIMEOUT_MS = 5000;
+/** The friction power (W) a strike of the plank is given in a replay, which knows only that there was one */
+const REPLAY_SPARK_POWER_W = 24_000;
 
 /**
  * A replay clip being recorded (drive-session recordClip): its sink and stretch, the camera it keeps, its sound pass
@@ -6352,8 +6355,18 @@ export class DriveSession {
         isAiPeer: look?.isAiPeer ?? true,
         // The frames hold the body's pose: the rig rests the wheels on the road under each corner
         wheels: { ground: physics.groundQuery ?? null },
+        ...(car.wheelFx ? { wheelFx: car.wheelFx } : {}),
       };
     };
+    /** What the player's wheels did since the last recorded frame (the hardest of it), and whether the plank sparked */
+    const replayWheels: WheelFx = { mark: [0, 0, 0, 0], surface: [0, 0, 0, 0] };
+    const replayWheelsNow: WheelFx = { mark: [0, 0, 0, 0], surface: [0, 0, 0, 0] };
+    let replaySparked = false;
+    /** …and in the open replay's frame now */
+    let replaySparksNow = false;
+    /** The open replay's step this frame (s), and the player's car in it, for the effects */
+    const replayFx: { dt: number; own: InterpolatedPeerState | null } = { dt: 0, own: null };
+    const replaySparkCar = { worldPosition: new THREE.Vector3(), worldQuaternion: new THREE.Quaternion(), vxMs: 0, telemetry: { plankContact: undefined as CarTelemetry["plankContact"] } };
     /** The moments this car touched another online (for a report), newest last */
     const reportMoments: ReportMoment[] = [];
     this.reportMoments = () => {
@@ -11269,6 +11282,8 @@ export class DriveSession {
           if (t.outLap) me.outLap = true;
           // The race distance: the AI race's row, or an online race's own lap clock
           me.distM = mpRace ? mpRace.lapClock.distM : playerRow?.raceDistM;
+          me.wheelFx = replayWheels;
+          if (replaySparked) me.sparks = true;
           if (recV4 ? v4Play!.inPitLane : t.pitLane) me.pit = true;
           if (t.offTrack) me.offTrack = true;
           for (let i = 0; i < renderPeers.length; i++) {
@@ -11323,8 +11338,11 @@ export class DriveSession {
               if (replayMoments.bestLap(p.peerId, race.best)) rp.buffer.pushEvent(replayClockS, "best", p.peerId, undefined, race.best ?? 0);
             }
             if (p.offTrack) c.offTrack = true;
+            c.wheelFx = p.wheelFx;
           }
           rp.buffer.push(replayClockS, pool.cars, pool.count);
+          replayWheels.mark.fill(0);
+          replaySparked = false;
           if (mpRace) replayHoldsOnlineRace = true;
           // The moments since the last frame: the AI field's touches, the player's contacts and wall hits, best laps
           replayMoments.flushTouches(pool.cars, pool.count, rp.buffer, replayClockS);
@@ -11367,6 +11385,9 @@ export class DriveSession {
         }
         const replayDeltaT = rp.timeS - rp.prevTimeS;
         rp.prevTimeS = rp.timeS;
+        // (a seek is no time passing, and nothing un-burns backwards)
+        replayFx.dt = replayDeltaT > 0 && replayDeltaT < 0.5 ? Math.min(0.1, replayDeltaT) : 0;
+        replayFx.own = null;
         const wheelDir = rp.playing && !frozen ? Math.sign(rp.speed) * Math.min(Math.abs(rp.speed), 4) : 0;
         const frame = rp.buffer.frameAt(rp.timeS);
         replayFrameNow = frame;
@@ -11376,6 +11397,8 @@ export class DriveSession {
           for (const car of frame.cars) {
             if (car.id === rp.focusedCarId) replayFocusCarFrame = car;
             if (car.id === "player") {
+              replayFx.own = replayPeerState(car, rp.timeS, wheelDir);
+              replaySparksNow = car.sparks === true;
               // Only the drawn pose: the car's physics stays where it is
               physics.worldPosition.set(car.x, car.y, car.z);
               physics.worldQuaternion.set(car.qx, car.qy, car.qz, car.qw);
@@ -11726,10 +11749,20 @@ export class DriveSession {
           fxCar.vxMs,
           fxCar.wheels,
           drawnPeers,
-          driving
+          driving,
+          replaying ? replayFx : null
         );
+        if (driving) {
+          fillWheelFx(fxCar.wheels, replayWheelsNow);
+          for (let i = 0; i < 4; i++) {
+            replayWheels.mark[i] = Math.max(replayWheels.mark[i], replayWheelsNow.mark[i]);
+            replayWheels.surface[i] = replayWheelsNow.surface[i];
+          }
+        }
         if (cityTraffic && driving) cityTraffic.pieces.update(visualFx.crashSink, cityTraffic.play.sim.timeS, drawDtS);
         fxPeers = visualFx.drawnOnly(drawnPeers, fxPeerScratch);
+        // (a replay's player throws up what its wheels did as one of the field)
+        const fxField = replaying && replayFx.own ? [...fxPeers, replayFx.own] : fxPeers;
         // The same wheels' marks on the road itself, and every other car's (not while replaying: they were laid live)
         trackState.update(drawDtS, driving ? fxCar : null, drawnPeers, !replaying && !frozen && !podium.playing);
 
@@ -11737,11 +11770,20 @@ export class DriveSession {
           // From the drawn body's plank (the model the rig was fitted to), where the physics says it slides
           const rig = rigModel(carRigCar);
           // (V4 hands over no plank contact: its car's plank is read against the road at V4's own last pose)
-          const sparking = !driving || !rig.floorSparks ? null : v4Fx && v4Play ? v4Play.sparkCar(physics.groundQuery ?? null, drawDtS) : fxCar;
-          floorSparks.update(drawDtS, sparking, drawnPlankOf(rig.rigConfig), physics.groundQuery ?? null);
+          let sparking = !driving || !rig.floorSparks ? null : v4Fx && v4Play ? v4Play.sparkCar(physics.groundQuery ?? null, drawDtS) : fxCar;
+          if (replaying && rig.floorSparks && replayFx.own && replayFx.dt > 0) {
+            // As recorded: whether it struck sparks is known, how hard is not
+            replaySparkCar.worldPosition.copy(replayFx.own.position);
+            replaySparkCar.worldQuaternion.copy(replayFx.own.quaternion);
+            replaySparkCar.vxMs = replayFx.own.speedKmh / 3.6;
+            replaySparkCar.telemetry.plankContact = replaySparksNow ? slidingPlank(replayFx.dt, REPLAY_SPARK_POWER_W) : undefined;
+            sparking = replaySparkCar;
+          }
+          floorSparks.update(replaying ? replayFx.dt : drawDtS, sparking, drawnPlankOf(rig.rigConfig), physics.groundQuery ?? null);
+          if (driving && floorSparks.scraping) replaySparked = true;
         }
         // Ultra's particles: its extras, then the GPU's step for everything thrown this frame
-        ultraParticles?.frame(renderer, drawDtS, driving ? fxCar : null, fxPeers);
+        ultraParticles?.frame(renderer, replaying ? replayFx.dt : drawDtS, driving ? fxCar : null, fxField);
 
         let freeMinY: number | undefined;
         if (mode === "free") {

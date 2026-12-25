@@ -151,6 +151,22 @@ export function outlineSparkCounts(c: PlankContactTelemetry, speedMs: number, cl
   return total;
 }
 
+const _sliding = newPlankContact();
+/** A plank sliding on the road under both its ends for `dt` seconds: a recorded strike's stand-in (its forces weren't kept) */
+export function slidingPlank(dt: number, powerW: number): PlankContactTelemetry {
+  const w = _sliding;
+  w.count = 2;
+  w.halfWidthM = 0.15;
+  for (let i = 0; i < 12; i++) w.points[i] = FXTEST_POINTS[i];
+  for (let k = 0; k < 4; k++) {
+    w.workJ[k] = k === 1 ? powerW * dt : k === 0 ? powerW * 0.35 * dt : 0;
+    w.contactS[k] = k < 2 ? dt : 0;
+    w.minClearanceM[k] = 0;
+  }
+  w.spanS = dt;
+  return w;
+}
+
 /** Half the width a spark leaves a skid across (m) [est: a skid's part, some 80 mm across] */
 const SKID_HALF_WIDTH_M = 0.04;
 
