@@ -1,0 +1,45 @@
+# Temporary: checks for two pull requests. This branch is never merged.
+name: Bench 10WH
+on:
+  push:
+    branches: ["bench/10wh-r5"]
+permissions:
+  contents: read
+concurrency:
+  group: bench-10wh
+  cancel-in-progress: true
+jobs:
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: old, ref: main }
+      - uses: actions/checkout@v7
+        with: { path: stats, ref: perf/public-stats-once }
+      - uses: actions/checkout@v7
+        with: { path: hud, ref: perf/idle-hud-renders }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: cd stats && npm ci --ignore-scripts && node node_modules/esbuild/install.js && ln -s "$PWD/node_modules" ../old/node_modules && ln -s "$PWD/node_modules" ../hud/node_modules
+      - name: Public numbers
+        run: |
+          cd stats; bad=0
+          for s in board-stats shared-answers cloudflare-costs agent-readiness board-summary-reads leaderboard; do npx tsx scripts/verify/verify-$s.ts > /tmp/$s.log 2>&1 && echo "ok $s" || { echo "FAILED $s"; bad=1; }; grep -n "FAIL\|data centre\|cold-cache\|an hour on\|boards off\|without the shared" /tmp/$s.log | head -20; [ $bad = 1 ] && tail -20 /tmp/$s.log; done
+          exit $bad
+      - name: HUD and replay
+        if: always()
+        run: |
+          cd hud; bad=0
+          for s in hud-hot-writer replay-highlights replay-flashback replay-clip music-replay online-replay rolling-start; do npx tsx scripts/verify/verify-$s.ts > /tmp/$s.log 2>&1 && echo "ok $s" || { echo "FAILED $s"; bad=1; tail -30 /tmp/$s.log; }; grep -n "formation lap\|stopped replay" /tmp/$s.log | head; done
+          exit $bad
+      - name: Types
+        if: always()
+        run: |
+          (cd stats && npx tsc --noEmit -p . | head -40); (cd hud && npx tsc --noEmit -p . | head -40)
+          (cd stats && npx tsc --noEmit -p .) && (cd hud && npx tsc --noEmit -p .)
+      - name: The new checks on main's code (they should fail)
+        if: always()
+        run: |
+          cp stats/scripts/verify/verify-board-stats.ts hud/scripts/verify/verify-hud-hot-writer.ts old/scripts/verify/
+          cd old; npx tsx scripts/verify/verify-board-stats.ts | grep -n "FAIL\|cold-cache" ; npx tsx scripts/verify/verify-hud-hot-writer.ts | grep -n "FAIL" -A3; true
