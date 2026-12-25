@@ -13,7 +13,7 @@
  *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
  *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
- *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures (each strip's too), wear
+ *   distance, progress, validity, count and times, the lateral offset, the clutch, fuel, tyre temperatures (each strip's too), wear
  *   and pressures, the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
  *   RL, RR) is the sim's own wheel order. The turbo's boost (v4-turbo.ts), the shafts' torque, the motor's speed, the
  *   engine off out of the pit box and the tyres' dirt (v4-driveline.ts) are worked out from V4's readings. What only the
@@ -102,6 +102,7 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "wheelLoadsN"
       | "suspensionTravelMm"
       | "engineStalled"
+      | "clutch"
       | "lapInvalid"
       | "trackDistanceM"
       | "trackProgress"
@@ -767,6 +768,8 @@ export class V4VisualBridge {
         this.loadG(hud.wheelLoadsN, base.telemetry, raw);
       }
       if (hud.engineStalled !== undefined) t.engineStalled = hud.engineStalled;
+      // (V4's clutch pedal as the HUD runtime turns it into engagement, for the telemetry feed: not the TS car's)
+      if (hud.clutch !== undefined && Number.isFinite(hud.clutch)) t.clutch = hud.clutch;
       if (hud.lapInvalid !== undefined) t.lapInvalid = hud.lapInvalid;
       if (hud.trackDistanceM !== undefined && Number.isFinite(hud.trackDistanceM)) t.trackDistanceM = hud.trackDistanceM;
       if (hud.trackProgress !== undefined && Number.isFinite(hud.trackProgress)) t.trackProgress = hud.trackProgress;
