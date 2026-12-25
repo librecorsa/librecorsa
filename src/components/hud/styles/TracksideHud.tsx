@@ -834,7 +834,7 @@ export const TracksideHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top right: track limits and the weather, the MFD and the engineering channels under them */}
-      <div className={`absolute flex flex-col items-end gap-3 ${SH} ${SCRIM_TR}`} style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
+      <div data-hud-top-right="" className={`absolute flex flex-col items-end gap-3 ${SH} ${SCRIM_TR}`} style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         <Conditions t={t} weather={weather} w={w} />
         {mfd ? <div className={NO_SH}>{mfd}</div> : null}
         {channels ? <div className={NO_SH}>{channels}</div> : null}

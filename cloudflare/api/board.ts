@@ -669,9 +669,27 @@ async function keptBoard(
 }
 
 /**
+ * The first rows of every car's board on the board of base revision `version`, each car read in order from its index
+ * as far as the bound count. That is all an all-cars page needs: every row above a driver's best in that lap's own car
+ * is another driver at least as fast, so a driver in the first N places over all cars is in the first N of that car.
+ * Binds: track, event, realism when kept by it, the count. The cars are written in, checked by `currentPhysicsWhere`.
+ */
+function firstOfEachCar(table: string, version: number, byRealism: boolean): string {
+  const cars = Object.entries(currentPhysicsByCar(version))
+    .map(([v, p]) => `('${v}', ${p})`)
+    .join(", ");
+  return (
+    `WITH cars(vehicle, physics) AS (VALUES ${cars}) SELECT b.lap_id, b.name_key, b.lap_time_ms, b.created_at ` +
+    `FROM cars CROSS JOIN ${table} b ON b.rowid IN (SELECT x.rowid FROM ${table} x WHERE x.track_id = ? AND x.vehicle = cars.vehicle ` +
+    `AND x.physics = cars.physics AND x.event = ?${byRealism ? " AND x.realism = ?" : ""} ORDER BY x.lap_time_ms, x.created_at, x.lap_id LIMIT ?)`
+  );
+}
+
+/**
  * All-cars board (no assists/surface/damage narrowing) from the kept per-driver board order (`board_best_realism` when
- * `realism` is set, else `board_best`): reads one best row per (car, driver) instead of every assists/surface row in
- * `laps`, and joins full `laps` rows only for the final page, `me`, and `near` rows.
+ * `realism` is set, else `board_best`). A page and the places around a driver read each car's first rows down to the
+ * last place shown; the size and the places ahead of a driver still read the board's rows. Full `laps` rows are joined
+ * only for the final page, `me`, and `near`.
  */
 async function keptAllCarsBoard(
   db: D1Database,
@@ -684,45 +702,38 @@ async function keptAllCarsBoard(
   const bestTable = realism ? "board_best_realism" : "board_best";
   const current = currentPhysicsWhere(version);
   const where = `track_id = ? AND event = ?${realism ? " AND realism = ?" : ""} AND ${current.sql}`;
-  const binds: unknown[] = [track, event, ...(realism ? [realism] : []), ...current.binds];
+  const boardBinds: unknown[] = [track, event, ...(realism ? [realism] : [])];
+  const binds = [...boardBinds, ...current.binds];
   const order = "lap_time_ms, created_at, lap_id";
-  const best = `SELECT lap_id, name_key, lap_time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY ${order}) AS rn FROM ${bestTable} WHERE ${where}`;
-  const statements = [
+  const top = firstOfEachCar(bestTable, version, Boolean(realism));
+  const best = `SELECT lap_id, name_key, lap_time_ms, created_at, ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY ${order}) AS rn FROM (${top})`;
+  const page = (offset: number, limit: number) =>
     db
       // The page is cut before its laps are joined: joined first, every driver's lap row was read for one page
       .prepare(`SELECT l.* FROM (SELECT lap_id, lap_time_ms, created_at FROM (${best}) WHERE rn = 1 ORDER BY ${order} LIMIT ? OFFSET ?) b JOIN laps l ON l.id = b.lap_id ORDER BY b.lap_time_ms, b.created_at, b.lap_id`)
-      .bind(...binds, opts.limit, opts.offset),
+      .bind(...boardBinds, offset + limit, limit, offset);
+  const statements = [
+    page(opts.offset, opts.limit),
     db.prepare(`SELECT COUNT(DISTINCT name_key) AS total FROM ${bestTable} WHERE ${where}`).bind(...binds),
   ];
   if (nameKey) {
     const meSub = `(SELECT lap_time_ms AS t, created_at AS c, lap_id AS i FROM ${bestTable} WHERE ${where} AND name_key = ? ORDER BY ${order} LIMIT 1)`;
     statements.push(
       db.prepare(`SELECT l.* FROM (SELECT lap_id FROM ${bestTable} WHERE ${where} AND name_key = ? ORDER BY ${order} LIMIT 1) b JOIN laps l ON l.id = b.lap_id`).bind(...binds, nameKey),
-      // A driver is ahead when any of their rows is (their best is then ahead too), so the place counts the drivers
-      // among the rows ahead, read from the board order's index, instead of ranking every driver on the circuit
+      // The drivers with a row before the driver's best (the place), those of them strictly faster (the rank) and the
+      // slowest of those: the place just above. One read of the rows ahead, from the board order's index
       db
         .prepare(
-          `WITH me AS ${meSub} SELECT ` +
-            `(SELECT COUNT(DISTINCT b.name_key) FROM ${bestTable} b WHERE ${where} AND b.lap_time_ms < me.t) AS ahead, ` +
-            `(SELECT MAX(t) FROM (SELECT MIN(b.lap_time_ms) AS t FROM ${bestTable} b WHERE ${where} AND b.lap_time_ms < me.t GROUP BY b.name_key)) AS above, ` +
-            `(SELECT COUNT(DISTINCT b.name_key) FROM ${bestTable} b WHERE ${where} AND b.lap_time_ms <= me.t AND (b.lap_time_ms, b.created_at, b.lap_id) < (me.t, me.c, me.i)) AS before ` +
-            "FROM me",
+          `WITH me AS ${meSub} SELECT COUNT(*) AS before, COALESCE(SUM(d.t < d.mine), 0) AS ahead, MAX(CASE WHEN d.t < d.mine THEN d.t END) AS above FROM ` +
+            `(SELECT MIN(b.lap_time_ms) AS t, me.t AS mine FROM me JOIN ${bestTable} b ON ${where} AND b.lap_time_ms <= me.t ` +
+            "AND (b.lap_time_ms, b.created_at, b.lap_id) < (me.t, me.c, me.i) GROUP BY b.name_key) d",
         )
-        .bind(...binds, nameKey, ...binds, ...binds, ...binds),
+        .bind(...binds, nameKey, ...binds),
     );
-    if (near > 0) {
-      const ordered = `SELECT lap_id, name_key, ROW_NUMBER() OVER (ORDER BY ${order}) AS pos FROM (${best}) WHERE rn = 1`;
-      statements.push(
-        db
-          .prepare(`WITH o AS (${ordered}), me AS (SELECT pos FROM o WHERE name_key = ?) SELECT l.*, o.pos FROM o JOIN laps l ON l.id = o.lap_id JOIN me ON o.pos BETWEEN me.pos - ? AND me.pos + ? ORDER BY o.pos`)
-          .bind(...binds, nameKey, near, near),
-      );
-    }
   }
   const results = await db.batch(statements);
   const mine = nameKey ? (results[2].results[0] as unknown as LapRow | undefined) : undefined;
   const place = nameKey ? (results[3].results[0] as { ahead: number; above: number | null; before: number } | undefined) : undefined;
-  const around = nameKey && near > 0 ? (results[4].results as unknown as (LapRow & { pos: number })[]) : [];
   const body: Record<string, unknown> = {
     laps: (results[0].results as unknown as LapRow[]).map(entryOf),
     offset: opts.offset,
@@ -731,7 +742,12 @@ async function keptAllCarsBoard(
     me: mine ? { rank: 1 + (place?.ahead ?? 0), pos: 1 + (place?.before ?? 0), lap: entryOf(mine), aboveMs: place?.above ?? null } : null,
     current: currentPhysicsByCar(version),
   };
-  if (near > 0 && mine && around.length > 0) body.near = { pos: around[0].pos, laps: around.map(entryOf) };
+  if (near > 0 && mine) {
+    // The places either side of the driver's, a page of their own once their place is known
+    const from = Math.max(0, (place?.before ?? 0) - near);
+    const around = await page(from, (place?.before ?? 0) + near + 1 - from).all<LapRow>();
+    if (around.results.length > 0) body.near = { pos: from + 1, laps: around.results.map(entryOf) };
+  }
   return body;
 }
 

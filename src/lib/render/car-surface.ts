@@ -14,9 +14,8 @@ import { looseSurfaceCode } from "@/lib/sim/tyre-slide-fx";
  * - Water: in the rain every car gets wet within seconds and dries over minutes once it stops (faster at speed). Wet
  *   bodywork is glossier, with beads standing on the upward panels at low speed (their caps bend the reflections),
  *   rivulets running down the sides, and at speed the air takes the beads and leaves a rippled sheet.
- * - Paint (materials `applyPaintFinish` tagged, paint-finish.ts): metal flake, a fine sparkle of the sun and lamps
- *   off single flakes that changes with the view, and orange peel, a faint ripple in the clear coat's reflection seen
- *   up close. Both fade out where a pixel covers more than they hold, so they do not shimmer.
+ * - Paint (materials `applyPaintFinish` tagged, paint-finish.ts): orange peel, a faint ripple in the clear coat's
+ *   reflection seen up close. It fades out where a pixel covers more than it holds, so it does not shimmer.
  * - Glass: reflects more and lets less through toward grazing angles (Fresnel), so a windscreen seen side on reads as
  *   glass rather than a tinted film. (three's `transmission` would render the scene once more per frame on WebGL.)
  * - Lobes three draws itself (`registerFinishLobe`): carbon and brushed-metal anisotropy, visor iridescence, seat sheen.
@@ -84,8 +83,8 @@ type Kind = "body" | "paint" | "glass";
 interface MaterialUniforms {
   uLcGrime: { value: THREE.Vector4 };
   uLcGrimePlane: { value: THREE.Vector4 };
-  /** x flake strength, y orange peel strength */
-  uLcPaint: { value: THREE.Vector2 };
+  /** Orange peel strength */
+  uLcPeel: { value: number };
 }
 
 const materialUniforms = new WeakMap<THREE.Material, MaterialUniforms>();
@@ -98,7 +97,7 @@ const forgetPatched = (event: { target: THREE.Material }) => {
 const PATCHED_FN = Symbol("lcCarSurface");
 
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
-/** Pixels whose beads or flakes come to nothing skip working them out (shader-levers.ts `carpbr`) */
+/** Pixels whose beads come to nothing skip working them out (shader-levers.ts `carpbr`) */
 const LEVER_CARPBR = leverOn("carpbr");
 
 const RESCAN_MS = 1500;
@@ -136,7 +135,6 @@ export function isWindowStickerMaterial(mat: THREE.Material): boolean {
 
 /** Finish values `applyPaintFinish` tags on a paint (userData survives `clone()`) */
 export interface PaintDetail {
-  flake: number;
   peel: number;
 }
 
@@ -162,7 +160,7 @@ function uniformsFor(mat: THREE.Material): MaterialUniforms {
     u = {
       uLcGrime: { value: new THREE.Vector4() },
       uLcGrimePlane: { value: new THREE.Vector4(0, 1, 0, 0) },
-      uLcPaint: { value: new THREE.Vector2(paint?.flake ?? 0, paint?.peel ?? 0) },
+      uLcPeel: { value: paint?.peel ?? 0 },
     };
     materialUniforms.set(mat, u);
   }
@@ -315,13 +313,10 @@ attribute vec4 aLcGrimePlane;
 const FRAGMENT_COMMON = /* glsl */ `#include <common>
 varying vec4 vLcGrime;
 varying vec4 vLcGrimePlane;
-uniform vec2 uLcPaint;
+uniform float uLcPeel;
 varying vec3 vLcSurfObj;
 varying vec3 vLcSurfWorld;
 float lcDirt = 0.0;
-vec3 lcFlakeN = vec3( 0.0, 0.0, 1.0 );
-float lcFlakeAmt = 0.0;
-vec3 lcFlakeTint = vec3( 1.0 );
 ${NOISE_GLSL}
 ${WET_COMMON_GLSL}`;
 
@@ -364,44 +359,18 @@ vec3 lcSurfPerturb( vec3 eyePos, vec3 surfNorm, vec2 dHdxy, float faceDir ) {
 }
 `;
 
-/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone */
-const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
-/** One flake's glint against the light that strikes it */
-const FLAKE_GLINT = 2.2;
-
-/** Orange peel (~3.5 mm cells, ~12 um relief) on the coat's normal, and the flake under it */
+/** Orange peel (~3.5 mm cells, ~12 um relief) on the coat's normal */
 const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
+	#ifdef USE_CLEARCOAT
 	{
 		float lcFoot = max( max( fwidth( vLcSurfObj.x ), fwidth( vLcSurfObj.y ) ), fwidth( vLcSurfObj.z ) );
-		#ifdef USE_CLEARCOAT
-			float lcPeelFade = 1.0 - smoothstep( 0.25, 0.6, lcFoot / 0.0035 );
-			if ( uLcPaint.y > 0.0 && lcPeelFade > 0.0 ) {
-				float lcPeel = lcValueNoise( vLcSurfObj / 0.0035 ) * 1.2e-5 * uLcPaint.y * lcPeelFade;
-				clearcoatNormal = lcSurfPerturb( - vViewPosition, clearcoatNormal, vec2( dFdx( lcPeel ), dFdy( lcPeel ) ), faceDirection );
-			}
-		#endif
-		// Flakes in cells about a pixel across (never under 0.25 mm), fixed to the body; about two cells in five hold
-		// a flake that catches the light, each tilted its own way off the surface. Real flake is a tenth of a millimetre:
-		// it shows only where a pixel covers little more than that. From the driving views a pixel is several
-		// millimetres of paint, and a cell that size glinting whole was a grain of salt on the bodywork
-		float lcFlakeNear = 1.0 - smoothstep( ${FLAKE_FOOT_M[0]}, ${FLAKE_FOOT_M[1]}, lcFoot );
-		${LEVER_CARPBR ? "if ( uLcPaint.x * lcFlakeNear > 0.0 ) {" : "{"}
-		float lcCell = 0.00025 * exp2( ceil( log2( max( lcFoot * 1.5, 0.00025 ) / 0.00025 ) ) );
-		vec3 lcR = lcHash33( floor( vLcSurfObj / lcCell ) + 0.5 );
-		lcFlakeN = normalize( normal + ( lcHash33( lcR * 91.7 ) - 0.5 ) * 0.5 );
-		lcFlakeAmt = uLcPaint.x * ( 0.25 + 0.75 * metalnessFactor ) * step( 0.6, lcR.x ) * lcFlakeNear * ( 1.0 - lcDirt );
-		lcFlakeTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 1e-3 ), 0.5 );
+		float lcPeelFade = 1.0 - smoothstep( 0.25, 0.6, lcFoot / 0.0035 );
+		if ( uLcPeel > 0.0 && lcPeelFade > 0.0 ) {
+			float lcPeel = lcValueNoise( vLcSurfObj / 0.0035 ) * 1.2e-5 * uLcPeel * lcPeelFade;
+			clearcoatNormal = lcSurfPerturb( - vViewPosition, clearcoatNormal, vec2( dFdx( lcPeel ), dFdy( lcPeel ) ), faceDirection );
 		}
-	}`;
-
-/** The flake's glint, in each direct light's own (shadowed) colour */
-const FLAKE_DIRECT_ANCHOR = "reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;";
-const FLAKE_DIRECT_GLSL = /* glsl */ `${FLAKE_DIRECT_ANCHOR}
-	if ( lcFlakeAmt > 0.0 ) {
-		vec3 lcHalf = normalize( directLight.direction + geometryViewDir );
-		float lcGlint = pow( saturate( dot( lcFlakeN, lcHalf ) ), 900.0 ) * ${FLAKE_GLINT.toFixed(1)} * lcFlakeAmt;
-		reflectedLight.directSpecular += directLight.color * saturate( dot( geometryNormal, directLight.direction ) ) * lcGlint * lcFlakeTint;
-	}`;
+	}
+	#endif`;
 
 /** Glass: Schlick Fresnel lifts the exterior coverage toward grazing angles; looking out from inside stays clear */
 const GLASS_GLSL = /* glsl */ `{
@@ -428,7 +397,7 @@ function patchAll(source: string, patches: readonly ShaderPatch[]): string | nul
 
 function patchShaders(shader: THREE.WebGLProgramParametersWithUniforms, kind: Kind, u: MaterialUniforms, label: string): void {
   // Patched already: a copy whose own hook wraps ours (a livery's), patched again by its car's scan
-  if (shader.fragmentShader.includes("lcFlakeAmt") || shader.fragmentShader.includes("lcCos = saturate")) {
+  if (shader.fragmentShader.includes("lcDirt") || shader.fragmentShader.includes("lcCos = saturate")) {
     Object.assign(shader.uniforms, u);
     return;
   }
@@ -446,15 +415,7 @@ function patchShaders(shader: THREE.WebGLProgramParametersWithUniforms, kind: Ki
   ];
   if (kind === "paint") {
     fragPatches.push(["#include <clearcoat_normal_fragment_maps>", PAINT_GLSL]);
-    // The direct light's sum: inside three's chunk, unless another patch has already spelled the chunk out
-    const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
-    if (shader.fragmentShader.includes("#include <lights_physical_pars_fragment>")) {
-      const own = patchAll(chunk, [[FLAKE_DIRECT_ANCHOR, FLAKE_DIRECT_GLSL]]);
-      if (own) fragPatches.push(["#include <lights_physical_pars_fragment>", PERTURB_GLSL + own]);
-    } else {
-      fragPatches.push([FLAKE_DIRECT_ANCHOR, FLAKE_DIRECT_GLSL]);
-      fragPatches[0] = ["#include <common>", FRAGMENT_COMMON + PERTURB_GLSL];
-    }
+    fragPatches[0] = ["#include <common>", FRAGMENT_COMMON + PERTURB_GLSL];
   }
   const vert = patchAll(shader.vertexShader, VERTEX);
   const frag = patchAll(shader.fragmentShader, fragPatches);
@@ -484,7 +445,7 @@ function patchMaterial(mat: THREE.Material, kind: Kind): void {
     mat.customProgramCacheKey = function (this: THREE.Material) {
       return `${prevKey.call(this)}|lcsurf:${kind}:${detailOn ? 1 : 0}`;
     };
-    applyNodePatch("car-surface", mat, { kind, valuesOf: nodeValuesOf, detailOn: () => detailOn, paint: (m: THREE.Material) => uniformsFor(m).uLcPaint.value });
+    applyNodePatch("car-surface", mat, { kind, valuesOf: nodeValuesOf, detailOn: () => detailOn, peel: (m: THREE.Material) => uniformsFor(m).uLcPeel.value });
   }
   if (!patched.has(mat)) {
     patched.add(mat);

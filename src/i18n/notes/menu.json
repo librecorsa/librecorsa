@@ -284,6 +284,8 @@
   "loading.tipAltitude": "{altitude}: metres above sea level, already formatted.",
   "loading.ready": "Loading finished.",
   "loading.startingUp": "Loading screen status before anything has started to arrive (the game's code is still starting). Short, like a status line.",
+  "loading.startingPhysics": "Loading screen status at 99 %: everything is in, and only the part of the game that drives the cars (the physics) still has to start. Short, like a status line. The same word for the physics as in physicsLost.failedTitle.",
+  "loading.startingPhysicsNote": "Line under that status once it has taken over ten seconds, or once the game has started the physics a second time by itself. A button 'Reload page' (gpuLost.reloadPage) stands under it. Calm, no alarm; 'I' is the game's maker, as in loading.menusReady.",
   "loading.preparingGarage": "Loading screen status once the car is in, while the menus' 3D garage gets ready to show. Garage = the menus' room where the car stands (same word as the Garage menu entry).",
   "loading.menusReady": "Loading screen status as it hands over to the menus with the circuit still downloading behind them, so the player knows the number under 100% is not stuck. The game speaks in the first person here (I = the game). Also read once by screen readers.",
   "loading.shadersQueued": "Loading status: shaders (graphics programs) wait their turn.",

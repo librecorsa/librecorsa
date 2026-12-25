@@ -573,6 +573,8 @@
     "tipAltitude": "Độ cao {altitude} m: không khí loãng hơn làm giảm cả lực ép lẫn lực cản gió.",
     "ready": "Sẵn sàng",
     "startingUp": "Đang khởi động",
+    "startingPhysics": "Đang khởi động phần vật lý",
+    "startingPhysicsNote": "Phần vật lý khởi động lâu hơn bình thường. Tôi vẫn đang thử. Bạn cũng có thể tải lại trang.",
     "preparingGarage": "Đang chuẩn bị Garage",
     "menusReady": "Garage đã sẵn sàng. Tôi vẫn đang tải đường đua.",
     "preparingGraphics": "Đang chuẩn bị đồ họa cho card đồ họa này",

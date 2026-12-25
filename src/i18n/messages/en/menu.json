@@ -573,6 +573,8 @@
     "tipAltitude": "Altitude {altitude} m: thinner air reduces downforce and drag.",
     "ready": "Ready",
     "startingUp": "Starting up",
+    "startingPhysics": "Starting the physics",
+    "startingPhysicsNote": "The physics is taking longer than usual to start. I keep trying. You can also reload the page.",
     "preparingGarage": "Preparing the garage",
     "menusReady": "The garage is ready. I'm still loading the circuit.",
     "preparingGraphics": "Preparing graphics for your GPU",

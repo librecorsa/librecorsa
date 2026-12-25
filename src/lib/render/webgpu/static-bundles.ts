@@ -29,6 +29,11 @@ import { reachHidden } from "../probe-reach";
  *  - the pass's formats or sample count, the draw range or instance count.
  * A key that keeps changing (a camera reused for views of different places) stops bundling for that camera for a while.
  *
+ * A culled draw stays off-screen only if it is drawn with this render's camera. The camera's uniforms sit in bind
+ * groups shared by the shaders that read the same set of shared uniforms, and a group is uploaded by a draw that uses
+ * it. So a culled draw whose group no drawn entry shares is refreshed too: left alone, it kept an earlier view and
+ * showed on screen where it stood then, going along with the camera.
+ *
  * Eligible: a mesh with one material and fixed transforms (`matrixAutoUpdate === false`), not skinned or batched
  * (instanced is fine: its instance count is checked each render, its buffers refreshed as three does), in the opaque
  * list (not transparent or transmissive), depth test and write on with the default depth function, no custom blending
@@ -118,6 +123,7 @@ interface BackendLike extends Loose {
   destroyTexture?(texture: unknown, ...rest: unknown[]): unknown;
 }
 interface BindingLike {
+  groupNode?: { shared?: boolean };
   isSampledTexture?: boolean;
   isStorageBuffer?: boolean;
   texture?: object | null;
@@ -215,6 +221,8 @@ interface Entry {
   refresh: number;
   /** Its z in the render it was taken from (the recorded order, front to back) */
   z: number;
+  /** Its bind groups shared with other draws (the camera's among them), as recorded */
+  shared: object[];
   /** The list (its `tick`) that last took it: not taken in this render's list, it was culled (kept) or hidden */
   seen: number;
 }
@@ -562,8 +570,11 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
     if (!ours || this.opaque !== true) return;
     const opaque = (ours.list as { opaque?: unknown[] } | null)?.opaque;
     if (opaque && opaque.length > 0) pending.set(opaque, ours);
-    else if (opaque) pending.delete(opaque);
-    else run(ours, scene, lightsNode);
+    else {
+      // Every opaque draw is in the bundle: three skips _renderObjects for an empty list, so it is drawn here
+      if (opaque) pending.delete(opaque);
+      run(ours, scene, lightsNode);
+    }
   };
   const renderObjects = r._renderObjects;
   r._renderObjects = function (this: RendererLike, list: unknown[], camera: unknown, scene: unknown, lightsNode: unknown, passId: string | null = null): void {
@@ -605,6 +616,13 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
     }
     asked = true;
     return r._objects.get(e.object, e.material, scene, camera, lightsNode, context, e.clippingContext, null);
+  };
+
+  /** Per shared bind group: the run (`runId`) that last had a draw using it refreshed */
+  const uploadedAt = new WeakMap<object, number>();
+  let runId = 0;
+  const uploaded = (e: Entry): void => {
+    for (let i = 0; i < e.shared.length; i++) uploadedAt.set(e.shared[i], runId);
   };
 
   /** Draws the bundle of this render: refreshes, re-records when a handle changed, executes */
@@ -676,15 +694,23 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
     const nodes = r._nodes;
     const entries = b.entries;
     // Every draw's render object and refresh (as _renderObjectDirect does, before the bundle is encoded)
+    runId++;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      // Culled: off-screen, nothing of it shows (refreshed when it is taken again, or the bundle recorded)
-      if (e.seen !== tick) {
-        e.refresh = NONE;
-        continue;
-      }
+      if (e.seen !== tick) continue;
       const why = refreshEntry(e, scene, camera, lightsNode, context, sure);
       if (reason === "") reason = why;
+      uploaded(e);
+    }
+    // Culled: off-screen, nothing of it shows, and left unrefreshed, unless it binds a shared group nothing above uploaded
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.seen === tick) continue;
+      e.refresh = NONE;
+      if (!e.drawn || e.shared.every((g) => uploadedAt.get(g) === runId)) continue;
+      const why = refreshEntry(e, scene, camera, lightsNode, context, sure);
+      if (reason === "") reason = why;
+      uploaded(e);
     }
     // A refresh can create handles (a new bind group, a buffer): seen here
     if (reason === "" && b.epoch !== epoch) reason = "handles";
@@ -818,6 +844,7 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
           waiting: false,
           refresh: NONE,
           z: 0,
+          shared: [],
           seen: tick,
         };
       }
@@ -859,8 +886,10 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
       e.instanceCount = params!.instanceCount;
       backend.draw(ro, info);
       drawnCount++;
+      e.shared.length = 0;
       for (const group of ro.getBindings()) {
         heldGroups.add(group);
+        if ((group.bindings as BindingLike[]).some((binding) => binding.groupNode?.shared === true)) e.shared.push(group);
         for (const binding of group.bindings as BindingLike[]) {
           if (binding.isSampledTexture && binding.texture) heldTextures.add(binding.texture);
           else if (binding.isStorageBuffer && binding.attribute) heldBuffers.add(binding.attribute);

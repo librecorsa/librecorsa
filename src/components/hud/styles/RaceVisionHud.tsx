@@ -681,7 +681,7 @@ export const RaceVisionHud: React.FC<HudDesignProps> = ({
       )}
 
       {/* Top-right: weather; with the touch pads up, the relative moves here from the bottom-right */}
-      <div className="absolute flex flex-col items-end gap-2" style={{ top: rightTop, right: edge, ...anchor(scale, "top right") }}>
+      <div data-hud-top-right="" className="absolute flex flex-col items-end gap-2" style={{ top: rightTop, right: edge, ...anchor(scale, "top right") }}>
         {weather ? <WeatherStrip weather={weather} /> : rightExtra}
         {touch ? (
           <div className="hidden lg:block">

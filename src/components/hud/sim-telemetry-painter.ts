@@ -148,7 +148,7 @@ export interface SimTelemetryLayout extends HudCanvasLayout {
   tyreGrid: HudRect;
 }
 
-export function simTelemetryLayout(w: number, h: number, v4: boolean): SimTelemetryLayout {
+export function simTelemetryLayout(w: number, h: number, v4: boolean, menuRoom = 0): SimTelemetryLayout {
   const pad = Math.max(8, Math.round(Math.min(w, h) * 0.015));
   const lw = Math.round(Math.min(300, Math.max(210, w * 0.2)));
   const rw = Math.round(Math.min(400, Math.max(270, w * 0.27)));
@@ -159,7 +159,8 @@ export function simTelemetryLayout(w: number, h: number, v4: boolean): SimTeleme
     leds: { x: w * 0.38, y: pad, w: w * 0.24, h: Math.round(h * 0.03) },
     car: { x: pad, y: pad, w: lw, h: h - pad * 3 - traceH },
     trace: { x: pad, y: h - pad - traceH, w: lw, h: traceH },
-    tyreGrid: { x: rx, y: pad, w: rw, h: h - pad * 3 - lowerH },
+    // (left of a touch screen's menu button, which holds the corner)
+    tyreGrid: { x: rx - menuRoom, y: pad, w: rw, h: h - pad * 3 - lowerH },
     gMeter: { x: rx, y: h - pad - lowerH, w: v4 ? (rw - pad) / 2 : rw, h: lowerH },
     radar: v4 ? { x: rx + (rw + pad) / 2, y: h - pad - lowerH, w: (rw - pad) / 2, h: lowerH } : null,
     tyres: null,
@@ -193,9 +194,10 @@ export class SimTelemetryPainter {
     v4: boolean,
     private readonly words: SimTelemetryWords = SIM_TELEMETRY_WORDS_EN,
     /** The Lap rows are drawn (not on a free-roam map) */
-    private readonly laps = true
+    private readonly laps = true,
+    menuRoom = 0
   ) {
-    this.layout = simTelemetryLayout(width, height, v4);
+    this.layout = simTelemetryLayout(width, height, v4, menuRoom);
     this.layer = new HudCanvasLayer(ctx, source, width, height, this.layout);
   }
 

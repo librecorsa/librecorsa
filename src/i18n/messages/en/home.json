@@ -73,6 +73,10 @@
       "hint": "Keep LibreCorsa free and servers running",
       "label": "Donate: support LibreCorsa via Buy Me a Coffee"
     },
+    "discordTile": {
+      "hint": "Find races, get help, talk to me",
+      "label": "Discord: find races, get help and talk to me"
+    },
     "whatsNew": {
       "intro": "Patch notes and recent updates.",
       "commitLog": "Commit log on GitHub",
