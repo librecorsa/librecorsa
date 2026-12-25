@@ -3,6 +3,7 @@ import * as TSL from "three/tsl";
 // Types only: the values come in as arguments, so this chunk shares no module with WebGL's at run time
 import type { EffectsGpu, FxUniforms, WindscreenGpu } from "../effects-gpu";
 import { copiedWhenDrawn } from "./viewport-copy";
+import { registerNodePatch } from "../node-patches";
 
 /*
  * The effects drawn with raw GLSL ShaderMaterials (rain-fx.ts, tyre-spray.ts, headlight-cones.ts, sim/visual-fx.ts,
@@ -133,6 +134,14 @@ function keepSideOutputs(current: THREE.MRTNode): THREE.MRTNode {
   return keep;
 }
 
+/** An effect's build: no motion vectors of its own, and, see-through, the pass's other outputs left as they were */
+function leaveSideOutputs(material: THREE.NodeMaterial, builder: THREE.NodeBuilder): void {
+  (builder as unknown as { needsPreviousData(): boolean }).needsPreviousData = () => false;
+  // (set per build: with no MRT a material's own `mrtNode` would be all it draws)
+  const current = builder.renderer.getMRT() as THREE.MRTNode | null;
+  material.mrtNode = current && material.transparent ? keepSideOutputs(current) : null;
+}
+
 export function nodeMaterial<M extends THREE.NodeMaterial>(material: M, name: string, params: THREE.MaterialParameters): M {
   material.name = name;
   // A ShaderMaterial has no fog unless asked for; a node material has it by default
@@ -144,10 +153,7 @@ export function nodeMaterial<M extends THREE.NodeMaterial>(material: M, name: st
   // `outputNode`, which three routes into the colour output and fills the others
   const setup = material.setup.bind(material);
   material.setup = (builder: THREE.NodeBuilder) => {
-    (builder as unknown as { needsPreviousData(): boolean }).needsPreviousData = () => false;
-    // (set per build: with no MRT a material's own `mrtNode` would be all it draws)
-    const current = builder.renderer.getMRT() as THREE.MRTNode | null;
-    material.mrtNode = current && material.transparent ? keepSideOutputs(current) : null;
+    leaveSideOutputs(material, builder);
     if (material.fragmentNode && builder.renderer.getMRT()) {
       material.outputNode = material.fragmentNode;
       material.fragmentNode = null;
@@ -512,13 +518,15 @@ const valueNoise = (p: N): N => {
   return mix(mix(hash(i), hash(i.add(vec2(1.0, 0.0))), f.x), mix(hash(i.add(vec2(0.0, 1.0))), hash(i.add(vec2(1.0, 1.0))), f.x), f.y);
 };
 
-function puff(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
-  const m = nodeMaterial(new THREE.MeshBasicNodeMaterial(), "TYRE_SMOKE", params);
-  const uLight = ref(u, "uLight", "float");
+/**
+ * The puff's quad: spun by `aPuff.y`, turned to the camera, faded near it (none at `near0` m, whole at `near1`) and round
+ * its rim (soft-puff.ts)
+ */
+function puffNodes(m: THREE.MeshBasicNodeMaterial, near0: number, near1: number): void {
   const vAlpha = varyingProperty("float", "vPuffAlpha") as N;
 
   m.positionNode = Fn(() => {
-    // The puffs' group sits at the world's origin: the instance's centre and scale, and a camera-facing quad round it
+    // The instance's centre and scale, and a camera-facing quad round it
     const instance = referenceAttribute("instanceMatrix", "mat4") as N;
     const center = instance.element(3).xyz.toVar();
     const scale = length(instance.element(0).xyz);
@@ -528,8 +536,9 @@ function puff(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
     const q = positionGeometry.xy as N;
     const off = vec2(c.mul(q.x).sub(s.mul(q.y)), s.mul(q.x).add(c.mul(q.y))).mul(scale).toVar();
     const viewZ = (modelViewMatrix as N).mul(vec4(center, 1.0)).z;
-    vAlpha.assign((attribute("aPuff", "vec2") as N).x.mul(smoothstep(0.9, 3.5, viewZ.negate())));
-    return center.add(cameraRight().mul(off.x)).add(cameraUp().mul(off.y));
+    vAlpha.assign((attribute("aPuff", "vec2") as N).x.mul(smoothstep(near0, near1, viewZ.negate())));
+    // The camera's right and up in the mesh's own frame (a car's exhaust puffs turn with their car)
+    return center.add(vec4(off, 0.0, 0.0).mul(modelViewMatrix as N).xyz);
   })();
 
   m.opacityNode = Fn(() => {
@@ -540,11 +549,27 @@ function puff(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
     const a = body.mul(body).mul(float(0.45).add(wisp.mul(0.75))).mul(vAlpha);
     return select(r.lessThan(1.0), a, float(0.0));
   })();
+}
+
+function puff(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material {
+  const m = nodeMaterial(new THREE.MeshBasicNodeMaterial(), "TYRE_SMOKE", params);
+  puffNodes(m, 0.9, 3.5);
   // Times the instance colour (three multiplies a node material's colour by it)
-  m.colorNode = vec3(uLight);
+  m.colorNode = vec3(ref(u, "uLight", "float"));
   m.alphaTest = 0.003;
   return m;
 }
+
+// A car's exhaust, brake dust and engine smoke (car-ext-particles.ts): the same puffs on the classic material the pool
+// keeps, lit by nothing but its own colours
+registerNodePatch("car-smoke-puff", (material) => {
+  puffNodes(material as unknown as THREE.MeshBasicNodeMaterial, 0.4, 1.8);
+  // (as `nodeMaterial` does at each build; an own property, so three carries it to the node material it makes)
+  (material as unknown as Record<string, unknown>).setup = function (this: THREE.NodeMaterial, builder: THREE.NodeBuilder) {
+    leaveSideOutputs(this, builder);
+    (Object.getPrototypeOf(this) as THREE.NodeMaterial).setup.call(this, builder);
+  };
+});
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The water on the glass (windscreen-water.ts)
