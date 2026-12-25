@@ -84,7 +84,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
         <ol ref={listRef} className="m-0 flex list-none flex-col p-0">
           {days.map((entry, index) => (
             <li
-              key={entry.date}
+              key={`${entry.date}-${entry.part ?? 1}`}
               className="grid gap-x-7 gap-y-2 border-t border-lc-line py-4.5 last:border-b sm:grid-cols-[132px_minmax(0,1fr)]"
             >
               <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5">

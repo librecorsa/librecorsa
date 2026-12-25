@@ -1,7 +1,7 @@
 /**
  * The What's new patch notes (src/lib/home/whats-new.json) as an RSS 2.0 feed, served at /feed.xml
- * (src/app/feed.xml/route.ts) so feed readers and news sites can follow updates. One item per day, newest first, each
- * linking to the What's new tab on the home page. English only, like the notes themselves.
+ * (src/app/feed.xml/route.ts) so feed readers and news sites can follow updates. One item per entry (a day, or each part
+ * of a day with a second update), newest first, each linking to the What's new tab on the home page. English only, like the notes themselves.
  *
  * Pure: the route passes the notes and the site address, and scripts/verify/verify-feed.ts checks the output.
  */
@@ -28,15 +28,17 @@ export function rfc822Day(day: string): string {
 
 /** The feed's XML for these days of notes, newest first, with links on `siteUrl` (no trailing slash) */
 export function whatsNewFeed(days: readonly WhatsNewDay[], siteUrl: string): string {
-  const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date));
+  const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date) || (b.part ?? 1) - (a.part ?? 1));
   const link = `${siteUrl}/${WHATS_NEW_HASH}`;
   const items = sorted.map((day) => {
+    // A day without a part keeps the guid it has had, so feed readers don't show old items again
+    const guid = `librecorsa-whats-new-${day.date}${day.part ? `-${day.part}` : ""}`;
     const body = `<ul>${day.items.map((item) => `<li>${escapeXml(item)}</li>`).join("")}</ul>`;
     return [
       "    <item>",
       `      <title>${escapeXml(day.title)}</title>`,
       `      <link>${escapeXml(link)}</link>`,
-      `      <guid isPermaLink="false">librecorsa-whats-new-${day.date}</guid>`,
+      `      <guid isPermaLink="false">${guid}</guid>`,
       `      <pubDate>${rfc822Day(day.date)}</pubDate>`,
       `      <description>${escapeXml(body)}</description>`,
       "    </item>",
