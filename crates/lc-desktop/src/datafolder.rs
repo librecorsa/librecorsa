@@ -22,6 +22,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::paths::{self, APP_FOLDER_NAME, DATA_CHOICE_FILE, DataChoice, DataSource, PART_BROWSER, PART_SITE, PART_TOOLCHAIN, PendingData, clean};
+use crate::toolchain::while_held;
 
 /// The remembered mod package hashes, in the config folder.
 pub const MOD_HASHES_CACHE_FILE: &str = "mod-hashes.json";
@@ -86,16 +87,26 @@ pub fn write_data_choice(cfg: &Path, c: &DataChoice) -> io::Result<()> {
             _ => Ok(()),
         };
     }
-    create_dir_all_mode(cfg, 0o755)?;
-    let mut text = serde_json::to_string_pretty(c).map(|s| go_json_escape(&s)).map_err(io::Error::other)?;
+    write_json_whole(&p, c)
+}
+
+/// Writes `v` as Go's `json.MarshalIndent` with two spaces writes it (`<`, `>` and `&` escaped, a line end after it),
+/// in a new file beside its place, then renames it into it: it is never found half written.
+///
+/// # Errors
+/// When the folder can't be made, or the file written or renamed.
+pub(crate) fn write_json_whole<T: Serialize>(file: &Path, v: &T) -> io::Result<()> {
+    let mut text = serde_json::to_string_pretty(v).map(|s| go_json_escape(&s)).map_err(io::Error::other)?;
     text.push('\n');
-    let tmp = cfg.join(format!("{DATA_CHOICE_FILE}.{}", crate::random_hex(8)));
+    let dir = file.parent().unwrap_or(Path::new("."));
+    create_dir_all_mode(dir, 0o755)?;
+    let tmp = dir.join(format!("{}.{}", file.file_name().unwrap_or_default().to_string_lossy(), crate::random_hex(8)));
     let written = (|| {
         let mut f = create_new_file(&tmp, 0o600)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, &p)
+        while_held(|| fs::rename(&tmp, file))
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
