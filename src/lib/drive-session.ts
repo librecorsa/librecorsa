@@ -2837,6 +2837,7 @@ export class DriveSession {
             onUnavailable: (kind, why) => v4Wait.lost(kind, why),
             onStart: (note) => v4Wait.heard(note),
             abandoned: () => disposed,
+            lineBusy: () => assetProgress.arriving(),
           })
         )
         .then(

@@ -7,13 +7,17 @@
  *  - transport/v4-transport.ts: a worker that says nothing is ended, then a new one starts the same build past the
  *    caches, then the single-threaded one; never two at once, none for a page that has gone on; a worker that says it
  *    waits is left alone
+ *  - neither is judged while the circuit's and the cars' files come in: on a slow line the physics' own wait their turn
+ *    among them, and each new try would throw away what had nearly arrived (loading/asset-progress.ts `arriving`)
  *  - sim/v4-start-wait.ts: the 90 s count from the start's last step, and the loading screen is told what it waits for
  *
  *   npx tsx scripts/verify/verify-physics-start.ts
  */
+import { assetProgress } from "../../src/lib/loading/asset-progress";
 import { EXPECTED_ABI_SHA256, SAB_TOTAL_BYTES } from "../../src/lib/sim/transport/abi";
 import { createV4SimTransport, type V4SimTransport, type V4TransportOptions } from "../../src/lib/sim/transport/v4-transport";
 import * as loader from "../../src/lib/sim/transport/wasm-loader";
+import * as simWorker from "../../src/lib/sim/transport/wasm-sim-worker";
 import * as transport from "../../src/lib/sim/transport/wasm-worker-transport";
 import { V4_START_CAP_MS, V4StartWait } from "../../src/lib/sim/v4-start-wait";
 
@@ -84,11 +88,11 @@ async function files(): Promise<void> {
     return;
   }
   const waits = { stallMs: 700, bodyMs: 900, lastMs: 1200 };
-  const ask = async (answers: Answer[]) => {
+  const ask = async (answers: Answer[], lineBusy?: () => boolean) => {
     const s = server(answers);
     const notes: string[] = [];
     const t = performance.now();
-    const got = await compileBuild("/wasm/mt/x.wasm", { fetchFile: s.fetchFile, note: (n) => notes.push(n), waits }).then(
+    const got = await compileBuild("/wasm/mt/x.wasm", { fetchFile: s.fetchFile, note: (n) => notes.push(n), waits, lineBusy }).then(
       (mod) => ({ mod, err: null as unknown }),
       (err: unknown) => ({ mod: null, err })
     );
@@ -114,6 +118,13 @@ async function files(): Promise<void> {
 
   const slower = await ask(["never", { chunk: 1_000, every: 80 }]);
   check("... nor is a second one that comes in slowly", slower.mod instanceof WebAssembly.Module && slower.asked.length === 2 && slower.ms > 2 * waits.stallMs, `whole after ${slower.ms.toFixed(0)} ms, ${slower.asked.length} requests`);
+
+  // The circuit comes in over the same line: our file's answer takes three waits, its bytes three more
+  const behind = await ask([{ after: 2_100, chunk: 1_000, every: 70 }, {}, {}], () => true);
+  check("a slow line busy with other files: the first request is given its time, nothing asked for twice", behind.mod instanceof WebAssembly.Module && behind.asked.length === 1 && behind.ms > 6 * waits.stallMs, `whole after ${behind.ms.toFixed(0)} ms, ${behind.asked.length} request(s)`);
+  const from = performance.now();
+  const after = await ask(["never", {}], () => performance.now() - from < 2_000);
+  check("... and a dead one is asked for again once the others are in", after.mod instanceof WebAssembly.Module && after.asked.length === 2 && after.ms > 2_000 && after.ms < 2_000 + 2 * waits.stallMs + 200, `${after.ms.toFixed(0)} ms, ${after.asked.length} requests`);
 
   const none = await ask(["never", "never", "never"]);
   check("nothing answers: given up on after three requests", none.err instanceof loader.StalledFileError && none.asked.length === 3 && none.ms < 4 * waits.stallMs + 200, `${text(none.err)}, ${none.ms.toFixed(0)} ms`);
@@ -164,13 +175,15 @@ interface Made {
   fresh: boolean;
   forced: string;
   ended: boolean;
+  /** Times the page said that the line is busy */
+  toldBusy: number;
 }
 function workers(plan: Does[]) {
   const made: Made[] = [];
   let mostAlive = 0;
   const create = (): transport.WorkerLike => {
     const does = plan[made.length] ?? "silent";
-    const me: Made = { fresh: false, forced: "", ended: false };
+    const me: Made = { fresh: false, forced: "", ended: false, toldBusy: 0 };
     made.push(me);
     mostAlive = Math.max(mostAlive, made.filter((m) => !m.ended).length);
     const post = (data: unknown) => setTimeout(() => !me.ended && worker.onmessage?.({ data }), 0);
@@ -180,6 +193,7 @@ function workers(plan: Does[]) {
       onmessageerror: null,
       postMessage(message) {
         const m = message as { type: string; id: number; sab: unknown; load: { fresh?: boolean; forceMode?: string } };
+        if (m.type === "line-busy") return void me.toldBusy++;
         if (m.type !== "init") return void post({ type: "ack", id: m.id });
         me.fresh = m.load.fresh === true;
         me.forced = m.load.forceMode ?? "";
@@ -252,6 +266,15 @@ async function starts(): Promise<void> {
   const mute = await start(["up then silent", "ready"], 8_000, {}, 60);
   check("one that has spoken and stops: a new one after the shorter time", mute.got?.t?.backend === "wasm-mt" && mute.w.made.length === 2, mute.got ? text(mute.got.err) : "still waiting after 8 s");
 
+  const from = performance.now();
+  const slowLine = await start(["script late"], 8_000, { lineBusy: () => performance.now() - from < 4_000 }, 1);
+  check("a script three times as late as allowed, while the circuit comes in: left alone", slowLine.got?.t?.backend === "wasm-mt" && slowLine.w.made.length === 1, `${slowLine.w.made.length} worker(s)`);
+  check("... and the worker told so, for its own waits", (slowLine.w.made[0]?.toldBusy ?? 0) >= 2, `${slowLine.w.made[0]?.toldBusy} times`);
+
+  const then = performance.now();
+  const deadBehind = await start(["silent", "ready"], 9_000, { lineBusy: () => performance.now() - then < 3_000 });
+  check("a silent worker is found out once the circuit is in", deadBehind.got?.t?.backend === "wasm-mt" && deadBehind.w.made.length === 2, deadBehind.got ? text(deadBehind.got.err) : "still waiting after 9 s");
+
   // Chrome holds a request back for 20 s behind an unanswered one for the same file: a new worker given less never gets
   // its script (measured in a browser: three workers of 15 s each, all silent)
   check("a script is waited for longer than Chrome's 20 s cache lock", (transport.SCRIPT_SILENCE_S ?? 0) > 20, `${transport.SCRIPT_SILENCE_S} s`);
@@ -262,6 +285,43 @@ async function starts(): Promise<void> {
   const gone = await start(["silent", "ready"], 8_000, { abandoned: () => true });
   check("the page gone on meanwhile: no second worker", gone.got !== null && gone.got.t === null && gone.w.made.length === 1, `${gone.w.made.length} worker(s)`);
   console.warn = warn;
+}
+
+/** The page's word that the line is busy, up to the build's loader; and what the page goes by */
+async function busyLine(): Promise<void> {
+  let asks: (() => boolean) | undefined;
+  const port: simWorker.WorkerPortLike = { postMessage() {}, onmessage: null };
+  simWorker.createWasmWorkerCore(port, {
+    loadSimWasm: (opts) => {
+      asks = opts.lineBusy;
+      return new Promise(() => {});
+    },
+  });
+  port.onmessage?.({ data: { type: "init", id: 1, sab: null, load: {} } });
+  await sleep(20);
+  const before = asks?.();
+  port.onmessage?.({ data: { type: "line-busy" } });
+  const told = asks?.();
+  await sleep(2_700);
+  check("the worker hears it while it starts, and for no longer than it is said", before === false && told === true && asks?.() === false, `${before}, ${told}, ${asks?.()}`);
+
+  if (typeof assetProgress.arriving !== "function") {
+    check("the page knows when its models come in", false, "no such thing");
+    return;
+  }
+  assetProgress.reset(["track", "car", "opponents", "shaders"]);
+  const idle = assetProgress.arriving();
+  assetProgress.begin("track");
+  assetProgress.progress("track", { loaded: 1000, total: 5000 });
+  const coming = assetProgress.arriving();
+  await sleep(300);
+  const stopped = assetProgress.arriving(200);
+  assetProgress.progress("track", { loaded: 5000, total: 5000 });
+  const unpacks = assetProgress.arriving();
+  assetProgress.done("track");
+  assetProgress.begin("shaders");
+  assetProgress.progress("shaders", { loaded: 1, total: 10 });
+  check("the page's line is busy while a model's bytes come in; not when they stop, are all in, or for the shaders", !idle && coming && !stopped && !unpacks && !assetProgress.arriving(), `${idle}, ${coming}, ${stopped}, ${unpacks}, ${assetProgress.arriving()}`);
 }
 
 function waitsAtTheEnd(): void {
@@ -306,6 +366,7 @@ async function main(): Promise<void> {
   await files();
   await glues();
   await starts();
+  await busyLine();
   waitsAtTheEnd();
   console.log(failures ? `\n${failures} failed` : "\nall passed");
   process.exit(failures ? 1 : 0);

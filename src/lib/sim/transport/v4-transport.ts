@@ -53,11 +53,13 @@ export interface V4TransportOptions {
   /** How long the sidecar has to answer its hello at startup (ms, default 3000) */
   sidecarConnectTimeoutMs?: number;
   /** For the WASM worker transport (its worker factory, autoStep); `shared` and the build follow the backend */
-  wasm?: Omit<WasmWorkerTransportOptions, "shared" | "onNote">;
+  wasm?: Omit<WasmWorkerTransportOptions, "shared" | "onNote" | "lineBusy">;
   /** Told each step of the WASM sim's start, and `retry` when a new worker takes over from one that stood still */
   onStart?: (note: V4StartNote) => void;
   /** Whoever asked has gone: no further worker is started */
   abandoned?: () => boolean;
+  /** The page's other files are coming in: the WASM sim's start is not judged meanwhile (`WasmWorkerTransportOptions`) */
+  lineBusy?: () => boolean;
 }
 
 export type V4StartNote = SimStartNote | "retry";
@@ -434,7 +436,7 @@ export async function createV4SimTransport(opts: V4TransportOptions = {}): Promi
   const shared = mt || (caps.crossOriginIsolated && caps.sharedArrayBuffer && caps.atomics);
   const start = async (build: SimBackend, fresh: boolean): Promise<WasmV4> => {
     const load = { ...opts.wasm?.load, ...(build === "wasm-mt" ? {} : { forceMode: "st" as const }), ...(fresh ? { fresh } : {}) };
-    const t = new WasmWorkerTransport({ ...opts.wasm, shared, load, onNote: opts.onStart });
+    const t = new WasmWorkerTransport({ ...opts.wasm, shared, load, onNote: opts.onStart, lineBusy: opts.lineBusy });
     try {
       await t.init();
     } catch (err) {

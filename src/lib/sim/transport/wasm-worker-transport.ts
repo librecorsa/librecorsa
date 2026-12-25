@@ -81,6 +81,11 @@ export interface WasmWorkerTransportOptions {
   startSilenceS?: number;
   /** The same before the worker's first word, while its script loads (default `SCRIPT_SILENCE_S`) */
   scriptSilenceS?: number;
+  /**
+   * The page's other files are coming in. A start is then not judged at all: on a slow line its script and files wait
+   * their turn among megabytes of models, and each new try would throw away what had nearly arrived
+   */
+  lineBusy?: () => boolean;
 }
 
 /**
@@ -189,6 +194,7 @@ export class WasmWorkerTransport {
   private readonly onNote: ((note: SimStartNote) => void) | undefined;
   private readonly startSilenceS: number;
   private readonly scriptSilenceS: number;
+  private readonly lineBusy: (() => boolean) | undefined;
   /** Seconds since the starting worker was heard, and the count's timer (`watchStart`) */
   private silentS = 0;
   private spoke = false;
@@ -207,6 +213,7 @@ export class WasmWorkerTransport {
     this.onNote = opts.onNote;
     this.startSilenceS = opts.startSilenceS ?? START_SILENCE_S;
     this.scriptSilenceS = opts.scriptSilenceS ?? SCRIPT_SILENCE_S;
+    this.lineBusy = opts.lineBusy;
     this.worker = (opts.createWorker ?? defaultWorker)();
     this.worker.onmessage = (ev) => this.onMessage(ev.data);
     this.worker.onerror = (ev) => this.fail(new WasmWorkerError("crash", `worker error: ${describe(ev)}`));
@@ -532,12 +539,15 @@ export class WasmWorkerTransport {
     else this.stats.ffbDropped++;
   }
 
-  /** Counts the starting worker's silence, until `init` has its answer */
+  /** Counts the starting worker's silence until `init` has its answer, but for the seconds in which the line is busy */
   private watchStart(): void {
     this.watch = setTimeout(() => {
       this.watch = undefined;
       if (this.failure || this.readyInfo) return;
-      if (++this.silentS >= (this.spoke ? this.startSilenceS : this.scriptSilenceS)) this.fail(new WasmWorkerError("stalled", `nothing from the sim's worker for ${this.silentS} s`));
+      if (this.lineBusy?.()) {
+        this.worker.postMessage({ type: "line-busy" });
+        this.watchStart();
+      } else if (++this.silentS >= (this.spoke ? this.startSilenceS : this.scriptSilenceS)) this.fail(new WasmWorkerError("stalled", `nothing from the sim's worker for ${this.silentS} s`));
       else this.watchStart();
     }, 1000);
   }

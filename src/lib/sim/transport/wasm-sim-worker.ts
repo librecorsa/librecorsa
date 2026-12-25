@@ -32,6 +32,7 @@
  *   stateHash   {}                  ack {hex}
  *   dispose     {}                  a zero-force FFB sample, `world.free()`, ack {zeroForce: true}, then the worker closes
  *   input       {cmd: ArrayBuffer}  copy mode only, no id: answered by the `frame` its steps make, then `{type:"taken"}`
+ *   line-busy   {}                  no id, each second of a start in which the page's other files come in (`LINE_BUSY_MS`)
  * Worker to page, unasked: {type:"frame", tickSeq, bytes: ArrayBuffer} (copy mode, `FRAME_*` layout),
  *   {type:"fatal", kind, message} (the world threw while stepping: it is not stepped again) and {type:"note", note}
  *   (a start's steps, `SimStartNote`: `up` as this script runs, the rest while `init` goes on).
@@ -88,6 +89,9 @@ export const FRAME_BYTES = FRAME_FIELD_AT + FieldFrame.size;
 export const MAX_STEPS_PER_CALL = 1000;
 /** Most sim time one command advances (s): a stalled page does not make the sim run away */
 export const MAX_COMMAND_DT_S = 0.1;
+
+/** How long a `line-busy` from the page holds the waits for the build's files (ms): it says so each second */
+const LINE_BUSY_MS = 2500;
 
 /** (`stalled` is the page's own: a start that said nothing for too long) */
 export type WorkerErrorKind = "abi-mismatch" | "no-world" | "not-ready" | "bad-request" | "world" | "crash" | "disposed" | "stalled";
@@ -390,12 +394,19 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     }
   }
 
+  let lineBusyUntilMs = 0;
+
   async function init(m: Msg): Promise<unknown> {
     if (world) throw new RequestError("bad-request", "already initialised");
     const opts = (m.load ?? {}) as WorkerInitOptions;
     let loaded: LoadedSimWasm;
     try {
-      loaded = await load({ ...opts, ...deps.loadOptions, note: (note: SimStartNote) => post({ type: "note", note }) });
+      loaded = await load({
+        ...opts,
+        ...deps.loadOptions,
+        note: (note: SimStartNote) => post({ type: "note", note }),
+        lineBusy: () => performance.now() < lineBusyUntilMs,
+      });
     } catch (err) {
       throw new RequestError(err instanceof AbiMismatchError ? "abi-mismatch" : "world", message(err));
     }
@@ -616,6 +627,11 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
   port.onmessage = (ev) => {
     const m = ev.data as Msg;
     if (!m || typeof m !== "object" || typeof m.type !== "string") return;
+    // Not through the queue, where it would wait for the start it is meant for
+    if (m.type === "line-busy") {
+      lineBusyUntilMs = performance.now() + LINE_BUSY_MS;
+      return;
+    }
     queue = queue.then(async () => {
       if (m.type === "input") {
         try {

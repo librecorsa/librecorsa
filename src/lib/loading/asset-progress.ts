@@ -208,6 +208,14 @@ export const assetProgress = {
     }
     return any;
   },
+  /** The models' bytes are coming in: some have within the last `withinMs` */
+  arriving(withinMs = 5000): boolean {
+    const t = now();
+    return ORDER.some((id) => {
+      const task = tasks[id];
+      return !NO_BYTE_PROGRESS.has(id) && task.status === "loading" && task.loadedBytes < task.totalBytes && t - task.lastProgressMs < withinMs;
+    });
+  },
   get(): AssetProgressSnapshot {
     return snapshot;
   },

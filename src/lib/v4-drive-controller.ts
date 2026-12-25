@@ -57,11 +57,13 @@ export interface V4DriveStartOptions {
   /** What `selectSimBackend` reads (location, capabilities); an override from `search` takes the place of its own */
   env?: V4TransportOptions["env"];
   /** For `createV4SimTransport` (sidecar socket and timers, the WASM worker); `env` is set from the two above */
-  transportOptions?: Omit<V4TransportOptions, "env" | "onStart" | "abandoned">;
+  transportOptions?: Omit<V4TransportOptions, "env" | "onStart" | "abandoned" | "lineBusy">;
   /** Told each step of the sim's start (`V4StartNote`) */
   onStart?: (note: V4StartNote) => void;
   /** Whoever starts it has gone meanwhile: a start that stood still is not tried again */
   abandoned?: () => boolean;
+  /** The page's other files are coming in: the start is not judged meanwhile */
+  lineBusy?: () => boolean;
   /** The WebGPU kit: its `createTrackFlux` makes the track flux */
   webgpuKit?: { createTrackFlux: TrackFluxFactory } | null;
   /** Makes the track flux when there is no kit */
@@ -147,7 +149,7 @@ export class V4DriveController {
     const env: SimBackendEnv = { ...opts.env };
     if (requested !== "auto") env.override = requested;
     try {
-      this.t = await createV4SimTransport({ ...opts.transportOptions, env, onStart: opts.onStart, abandoned: () => this.isDisposed || opts.abandoned?.() === true });
+      this.t = await createV4SimTransport({ ...opts.transportOptions, env, onStart: opts.onStart, lineBusy: opts.lineBusy, abandoned: () => this.isDisposed || opts.abandoned?.() === true });
       if (this.isDisposed) throw new Error("V4DriveController: disposed while starting");
       const view = this.t.view;
       const hudOpts = opts.hudOptions ?? {};

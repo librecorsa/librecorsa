@@ -205,6 +205,8 @@ export interface LoadSimWasmOptions {
   note?: (note: SimStartNote) => void;
   /** The waits of `compileBuild` */
   fileWaits?: Partial<BuildFileWaits>;
+  /** The line is busy with the page's other files: the waits stand still, a file of ours behind them is not stuck */
+  lineBusy?: () => boolean;
 }
 
 export interface LoadedSimWasm {
@@ -289,18 +291,31 @@ async function beating<T>(p: Promise<T>, note: (note: SimStartNote) => void): Pr
 
 export type FetchFile = (url: string, init: RequestInit) => Promise<Response>;
 
+/** Calls `out` after `ms`, of which only the time counts while the line isn't busy with other files; `wind` starts it over */
+function countdown(ms: number, busy: () => boolean, out: () => void): { wind: () => void; stop: () => void } {
+  const step = Math.min(250, ms / 4);
+  let left = ms;
+  const id = setInterval(() => {
+    if (busy() || (left -= step) > 0) return;
+    clearInterval(id);
+    out();
+  }, step);
+  return { wind: () => (left = ms), stop: () => clearInterval(id) };
+}
+
 export interface BuildFileWaits {
   /** No answer, or no more bytes, for this long (ms): the file stands still, and is asked for again */
   stallMs: number;
   /**
-   * How long the first request's body may take (ms) before the file is asked for beside it. Its bytes can't be counted:
-   * the engine compiles them as they come in, and keeps the compiled code for the next visit only for such a body
+   * How long the first request's body may take (ms) before the file is asked for beside it: 1 MB (gzip) at 300 kbit/s,
+   * as the second request halves a slow line. Its bytes can't be counted: the engine compiles them as they come in, and
+   * keeps the compiled code for the next visit only for such a body
    */
   bodyMs: number;
   /** A first request still coming in when every other one stood still gets this long more (ms) */
   lastMs: number;
 }
-export const BUILD_FILE_WAITS: Readonly<BuildFileWaits> = { stallMs: 8_000, bodyMs: 15_000, lastMs: 30_000 };
+export const BUILD_FILE_WAITS: Readonly<BuildFileWaits> = { stallMs: 8_000, bodyMs: 30_000, lastMs: 30_000 };
 /** Requests for one file, the first included */
 export const BUILD_FILE_TRIES = 3;
 
@@ -321,8 +336,7 @@ export class RefusedFileError extends Error {
 }
 
 /** A file's bytes, `told` of the answer and of each part that comes in; rejects once nothing has come for `stallMs` */
-async function countedBytes(url: string, get: FetchFile, abort: AbortController, stallMs: number, told: () => void): Promise<ArrayBuffer> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function countedBytes(url: string, get: FetchFile, abort: AbortController, stallMs: number, busy: () => boolean, told: () => void): Promise<ArrayBuffer> {
   let giveUp: () => void = () => {};
   const stalled = new Promise<never>((_, reject) => {
     giveUp = () => {
@@ -330,10 +344,7 @@ async function countedBytes(url: string, get: FetchFile, abort: AbortController,
       abort.abort();
     };
   });
-  const wind = () => {
-    clearTimeout(timer);
-    timer = setTimeout(giveUp, stallMs);
-  };
+  const timer = countdown(stallMs, busy, giveUp);
   const read = async (): Promise<ArrayBuffer> => {
     const res = await get(url, { credentials: 'same-origin', cache: 'reload', signal: abort.signal });
     if (!res.ok) throw new RefusedFileError(url, res.status);
@@ -342,7 +353,7 @@ async function countedBytes(url: string, get: FetchFile, abort: AbortController,
     let size = 0;
     const reader = res.body.getReader();
     for (;;) {
-      wind();
+      timer.wind();
       told();
       const { done, value } = await reader.read();
       if (done) break;
@@ -357,11 +368,10 @@ async function countedBytes(url: string, get: FetchFile, abort: AbortController,
     }
     return whole.buffer;
   };
-  wind();
   try {
     return await Promise.race([read(), stalled]);
   } finally {
-    clearTimeout(timer);
+    timer.stop();
   }
 }
 
@@ -376,12 +386,14 @@ export interface CompileBuildOptions {
   fresh?: boolean;
   note?: (note: SimStartNote) => void;
   waits?: Partial<BuildFileWaits>;
+  lineBusy?: () => boolean;
 }
 
 /**
  * A build's file, compiled. A request that stands still (no answer, no more bytes: a dead connection, a cache that never
  * gives its copy up) is asked for again past the caches, beside the first, which goes on: whichever is whole first is
- * taken, so a slow line that still brings the file in is never cut off or started over. Rejects when every request
+ * taken, so a slow line that still brings the file in is never cut off or started over. None of the waits count while
+ * the line is busy with the page's other files (`lineBusy`). Rejects when every request
  * stood still, when the server says no, and on a file that is no build
  */
 export async function compileBuild(url: string, opts: CompileBuildOptions = {}): Promise<WebAssembly.Module> {
@@ -389,13 +401,14 @@ export async function compileBuild(url: string, opts: CompileBuildOptions = {}):
   const note = opts.note ?? (() => {});
   const waits = { ...BUILD_FILE_WAITS, ...opts.waits };
   const aborts: AbortController[] = [];
-  const timers: ReturnType<typeof setTimeout>[] = [];
+  const busy = opts.lineBusy ?? (() => false);
+  const timers: { stop: () => void }[] = [];
   const newAbort = () => {
     const abort = new AbortController();
     aborts.push(abort);
     return abort;
   };
-  const after = (ms: number) => new Promise<null>((resolve) => timers.push(setTimeout(() => resolve(null), ms)));
+  const after = (ms: number) => new Promise<null>((resolve) => timers.push(countdown(ms, busy, () => resolve(null))));
   /** Another request would end the same way */
   const final = (err: unknown) => err instanceof RefusedFileError || err instanceof WebAssembly.CompileError;
 
@@ -429,7 +442,7 @@ export async function compileBuild(url: string, opts: CompileBuildOptions = {}):
     for (let n = 2; n <= BUILD_FILE_TRIES; n++) {
       if (final(firstErr)) throw firstErr;
       note('again');
-      const again = countedBytes(url, get, newAbort(), waits.stallMs, () => note('bytes'))
+      const again = countedBytes(url, get, newAbort(), waits.stallMs, busy, () => note('bytes'))
         .then((bytes) => WebAssembly.compile(bytes))
         .catch((err: unknown) => {
           if (final(err)) throw err;
@@ -444,7 +457,7 @@ export async function compileBuild(url: string, opts: CompileBuildOptions = {}):
     if (late) return late;
     throw firstErr ?? lastErr ?? new StalledFileError(url);
   } finally {
-    for (const timer of timers) clearTimeout(timer);
+    for (const timer of timers) timer.stop();
     for (const abort of aborts) abort.abort();
   }
 }
@@ -453,8 +466,8 @@ export async function compileBuild(url: string, opts: CompileBuildOptions = {}):
  * A glue and the scripts it imports, asked for past the caches. A request that stands still keeps its file from the next
  * one (Chrome's cache makes it wait 20 s), and an `import` can't be told to go past the cache itself
  */
-async function refreshGlue(url: string, get: FetchFile, stallMs: number, note: (note: SimStartNote) => void): Promise<void> {
-  const text = async (u: string) => new TextDecoder().decode(await countedBytes(u, get, new AbortController(), stallMs, () => note('bytes')));
+async function refreshGlue(url: string, get: FetchFile, stallMs: number, busy: () => boolean, note: (note: SimStartNote) => void): Promise<void> {
+  const text = async (u: string) => new TextDecoder().decode(await countedBytes(u, get, new AbortController(), stallMs, busy, () => note('bytes')));
   const imports = [...(await text(url)).matchAll(/^import\b[^'"]*['"](\.[^'"]+)['"]/gm)];
   await Promise.all(imports.map((m) => text(new URL(m[1], url).href)));
 }
@@ -504,7 +517,7 @@ export async function loadSimWasm(opts: LoadSimWasmOptions = {}): Promise<Loaded
   const glue = async (file: string): Promise<SimWasmModule> => {
     const url = glueUrl(base, file, opts.origin);
     // (what is wrong with it, if anything, the import finds too)
-    if (opts.fresh && own) await refreshGlue(url, opts.fetchFile ?? ((u, init) => fetch(u, init)), opts.fileWaits?.stallMs ?? BUILD_FILE_WAITS.stallMs, note).catch(() => undefined);
+    if (opts.fresh && own) await refreshGlue(url, opts.fetchFile ?? ((u, init) => fetch(u, init)), opts.fileWaits?.stallMs ?? BUILD_FILE_WAITS.stallMs, opts.lineBusy ?? (() => false), note).catch(() => undefined);
     const mod = await load(url);
     note('glue');
     return mod;
@@ -512,7 +525,7 @@ export async function loadSimWasm(opts: LoadSimWasmOptions = {}): Promise<Loaded
   /** The build instantiated, its file fetched and compiled here (`compileBuild`) */
   const start = async (mod: SimWasmModule, file: string, memory?: WebAssembly.Memory): Promise<void> => {
     const module_or_path = own
-      ? await beating(compileBuild(glueUrl(base, file, opts.origin), { fetchFile: opts.fetchFile, fresh: opts.fresh, note, waits: opts.fileWaits }), note)
+      ? await beating(compileBuild(glueUrl(base, file, opts.origin), { fetchFile: opts.fetchFile, fresh: opts.fresh, note, waits: opts.fileWaits, lineBusy: opts.lineBusy }), note)
       : undefined;
     await mod.default(module_or_path || memory ? { ...(module_or_path ? { module_or_path } : {}), ...(memory ? { memory } : {}) } : undefined);
     note('build');
