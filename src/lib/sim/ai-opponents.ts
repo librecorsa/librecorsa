@@ -2445,8 +2445,7 @@ export class AiOpponentField implements AiRace {
       car.pitRun = null;
       car.lodTier = 1;
       car.lodDwellS = 0;
-      car.ai?.aiPhysicsLod?.(1);
-      car.sim.resetToStartGrid(!standing, car.gridSlot, standing ? undefined : this.cars.length, true);
+      this.toGridPlace(car, standing);
       if (car.ai) {
         offQualifyingTyres(car.ai);
         car.ai.aiLineBiasM = 0;
@@ -2594,6 +2593,20 @@ export class AiOpponentField implements AiRace {
       }
     }
     this.recordDamageHistory();
+  }
+
+  /**
+   * The grid, and for each car what puts it on its place as {@link startRace} does, and nothing else of a race's start:
+   * for a field made only to have its cars settled there ahead (v4-grid-ahead.ts)
+   */
+  public gridPlacements(standing: boolean): (() => void)[] {
+    this.assignGrid();
+    return this.cars.map((car) => () => this.toGridPlace(car, standing));
+  }
+
+  private toGridPlace(car: FieldCar, standing: boolean): void {
+    car.ai?.aiPhysicsLod?.(1);
+    car.sim.resetToStartGrid(!standing, car.gridSlot, standing ? undefined : this.cars.length, true);
   }
 
   /**
