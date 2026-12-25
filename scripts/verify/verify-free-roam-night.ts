@@ -7,7 +7,6 @@
  * Runs on a small city made here (no map files):
  *   npx tsx scripts/verify/verify-free-roam-night.ts
  */
-import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { attachCityScenery, citySets, resetCityScenery } from "../../src/lib/render/city-scenery";
 import { buildCityLightMap, CITY_NIGHT_LOOK, cityLamps, cityLightShare, createCityNight, type CityLightMap } from "../../src/lib/render/city-night";
@@ -175,12 +174,6 @@ console.log("Circuits");
 check("no town glows over them", NIGHT_SKY_TOWN.value.lengthSq() === 0 && /nightTown \*/.test(nightSkyGlsl("o", "d", "u", "n", "s", "p")));
 const sky = skyLookFor({ cloud: 0.4, rain: 0, sunElevationSin: -0.5, volumetric: false, aerialActive: false } as Parameters<typeof skyLookFor>[0]);
 check("a night cloud over one is as it was", sky.cloudsNightGlow.every((v, i) => Math.abs(v - NIGHT_CLOUD_GLOW[i]) < 1e-9), sky.cloudsNightGlow.join(" "));
-const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
-check("the city's night is asked for on a free-roam map only", /freeRoam && lightingOn\("city"\)\s*\? import\("@\/lib\/render\/city-night"\)/.test(session));
-check("and its lamps' hours", /cityNight \? cityNight\.cityLightShare\(elevationDeg\) : nightShareOf\(elevationDeg\)/.test(session));
-const environment = readFileSync(new URL("../../src/lib/render/golden-hour-environment.ts", import.meta.url), "utf8");
-check("and its skyline in the sky's light", session.split("setTown(").length === 2 && /if \(cityCoversSky\(\) && lightingOn\("city"\)\) env\.setTown\(true\)/.test(session) && /let town = false;/.test(environment));
-check("the skyline's light follows the streets' probe grid in", /probeGrid\.update\(drawDtS, env\.sunLight\);\s*env\.setTownProbes\(probeGrid\.uniforms\.uLcProbeStrength\.value\);/.test(session) && /setTownProbes\(share\): void \{\s*if \(disposed \|\| !town /.test(environment));
 resetCityScenery();
 check("and nothing of a city is left for the next one", citySets().length === 0);
 

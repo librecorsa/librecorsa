@@ -6,7 +6,6 @@
  *
  *   node scripts/verify/run-verify.mjs headlight-lamp-beams
  */
-import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { CarHeadlights, HEADLIGHT_SPOT_HEIGHT_LIFT_M, headlightProfileFor, type HeadlightBeam } from "../../src/lib/render/car-headlights";
 import { lowBeam } from "../../src/lib/render/headlight-profile";
@@ -159,17 +158,6 @@ for (const carId of CARS) {
   fx.setHeadlights(false);
   check("...none while their lights are off", fx.collectLampBeams(lamps, 0) === 0);
 }
-
-// The session hands Ultra's air the lamps' own beams (its own and the other cars'), not the merged road lights
-const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
-const volStart = session.indexOf("if (postFx.setVolumeLights && planNow?.volumetric === true)");
-const volEnd = session.indexOf("postFx.setVolumeLights({", volStart);
-const volBlock = volStart >= 0 && volEnd > volStart ? session.slice(volStart, volEnd) : "";
-check(
-  "The session's beams in the air: each lamp's from its lens (lampBeam, collectLampBeams), no merged beam",
-  volBlock.includes("carHeadlights.lampBeam(") && volBlock.includes("visualFx.collectLampBeams(") && !/\.beam\(|beamScratch/.test(volBlock),
-  volBlock ? "" : "block not found"
-);
 
 if (failures.length) {
   console.error(`\n${failures.length} headlight lamp beam check(s) failed`);

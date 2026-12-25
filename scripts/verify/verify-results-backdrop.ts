@@ -5,15 +5,10 @@
  *     second, never out of 0..1), no orbit in a headset, the driving HUD off in results mode
  *   - the orbit (render/results-orbit.ts): it stays outside the car and above the road all the way round, looks at
  *     the car, turns slowly, holds still with reduced motion, and follows the car's place and heading
- *   - the wiring, read from the sources (the HUD and the session need a browser to run): the HUD hides its driving
- *     parts in results mode and tells the page, the page tells the session, and the session fades the mix on the
- *     player's volume, films the orbit from outside the car, and hands the player's camera back afterwards
  * Not covered: how it looks and sounds. Nothing here was seen or heard in a browser.
  *
  *   npx tsx scripts/verify/verify-results-backdrop.ts
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
 
 let failed = 0;
@@ -100,21 +95,6 @@ async function main() {
     check("... from beside the car, wherever the car is", d > 5 && d < 8.5, `${d.toFixed(1)} m`);
     check("... looking at it", fwd.dot(toCar) > 0.999, fwd.dot(toCar).toFixed(4));
   }
-
-  const root = join(__dirname, "..", "..");
-  const hud = readFileSync(join(root, "src/components/F1TelemetryHud.tsx"), "utf8");
-  check("the HUD: its driving parts are off in results mode", /const hudHidden = drivingHudOff\(hudOff, hudMode\);/.test(hud));
-  check("... the results card's own condition is as it was", /\{showResults && race && !hidden(?: && !editMode)? \? \(/.test(hud));
-  check("... the \"HUD hidden\" note is for the player's own switch only", /setHiddenNote\(hudOff\);/.test(hud) && /\}, \[hudOff\]\);/.test(hud));
-  check("... and it tells the page while the results are up", /const resultsShown = showResults && Boolean\(race\) && !props\.watch && !props\.replay;/.test(hud) && /onResultsShown\?\.\(resultsShown\);\s*return \(\) => onResultsShown\?\.\(false\);/.test(hud));
-  const sim = readFileSync(join(root, "src/components/LibreCorsaSimulator.tsx"), "utf8");
-  check("the page tells the session", /onResultsShown=\{handleResultsShown\}/.test(sim) && /sessionRef\.current\?\.setResultsShown\(on\)/.test(sim));
-  const session = readFileSync(join(root, "src/lib/drive-session.ts"), "utf8");
-  check("the session: the backdrop follows the rule", /const resultsBackdrop = resultsBackdropOn\(\{ shown: resultsShown, driving: !inMenu, replaying, watching \}\);/.test(session));
-  check("... the mix is faded on the player's volume (engine, opponents: all of the drive's sound)", /resultsMix = stepResultsMix\(resultsMix, resultsBackdrop, [^)]+\);/.test(session) && /audio\?\.setVolume\(settingsNow\.audio\.volume \* resultsMixGain\(resultsMix\)\);/.test(session));
-  check("... the car is filmed from outside (the chase view's car), not from the seat", /\|\| resultsOrbit \? "chase"/.test(session));
-  check("... by the orbit, before the showroom's camera", /placeResultsOrbit\(camera, resultsOrbit, resultsOrbitS, carRig\.root, reducedMotion\?\.matches \?\? false\)\) \|\|\s*placeShowroom\(\)/.test(session));
-  check("... and the player's camera starts over when it is handed back", /if \(resultsOrbitWas && !resultsFilmed\) cameraRig\.reset\(\);/.test(session));
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

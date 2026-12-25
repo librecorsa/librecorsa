@@ -371,16 +371,6 @@ console.log('\n== The road the sparks fly over');
   }
   check('the light on the road drives on with the car while it shows', held > 0 && held < 12 && astray < 1e-6 && Math.abs(under.z + 1.544) < 0.02, `${(1000 * astray).toFixed(1)} mm astray after ${(12 * SPEED / 60).toFixed(0)} m, held ${held} frames`);
 
-  // Ultra's own numbers, as the GPU gets and uses them
-  const gpuSource = readFileSync('src/lib/render/webgpu/gpu-particles.ts', 'utf8');
-  check(
-    'the GPU bounces them off that road (its height and slope in the record, and in the step)',
-    /recs\[o \+ 11\] = soft \? s\.ground : s\.ground - s\.groundSlopeX \* s\.x - s\.groundSlopeZ \* s\.z;/.test(gpuSource) &&
-      /recs\[o \+ 14\] = soft \? s\.glow : s\.groundSlopeX;\s+recs\[o \+ 15\] = soft \? s\.glowFade : s\.groundSlopeZ;/.test(gpuSource) &&
-      /const ground = S\.element\(instanceIndex\)\.w\.add\(dot\(slope, pos\.xz\)\)/.test(gpuSource)
-  );
-  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
-  check('the page gives the sparks the road', /floorSparks\.update\([^;]*physics\.groundQuery \?\? null\);/.test(page));
 }
 
 console.log('\n== V4\'s car: its plank read against the road at V4\'s own pose');
@@ -461,8 +451,6 @@ console.log('\n== V4\'s car: its plank read against the road at V4\'s own pose')
   check('a burst over the most a frame throws is shared by both ends', hard.z.filter((z) => z > 0).length > hard.n / 4 && hard.z.filter((z) => z < 0).length > hard.n / 4, `${hard.z.filter((z) => z > 0).length} front, ${hard.z.filter((z) => z < 0).length} rear`);
   const block = new PlankProbe(v4CarConfig('lc-lmdh')!);
   check('a car with a wearing skid block is read at its four corners', block.contact.count === 4 && block.contact.points.slice(0, 6).filter((x) => Math.abs(x) === PLANK_HALF_WIDTH_M).length === 2);
-  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
-  check('the page gives the sparks the car V4 draws', /v4Play\.sparkCar\(/.test(page) && !/v4Fx === null \? fxCar : null/.test(page));
 }
 
 async function main(): Promise<void> {

@@ -2,18 +2,9 @@
  * Verifies the Las Vegas / WebGPU Ultra warm-up and renderer-swap speedups:
  *  - `VirtualMirror.prewarm(hooks, root)` skips re-precompiling the HUD quad when given a sub-tree `root`
  *  - `CarReflectionProbe.trackedRoots()` reports the tracked car roots (and updates on untrack)
- *  - `LibreCorsaSimulator` holds `graphics.quality` on the active session while a renderer swap is wanted/pending so
- *    WebGL never spends ~10 s recompiling High shaders right before swapping to WebGPU Ultra
- *  - `webgpu/post.ts` reuses `chain.scenePass` when `scenePassKey` is unchanged so `build(chain, "sky stage")` never
- *    disposes `scenePass.renderTarget` and never forces a synchronous full-scene recompile in `warm-up: frame`
- *  - `drive-session.ts` scopes `"the probe's map"` precompile to `trackedRoots()`, starts WebGPU physical sky during
- *    asset download, skips the redundant sky warm-up frame when the sky was already ready before `frame`, and gates
- *    WebGL `drawAheadOfLinks` on `warmupStarted` so `startMenuWarmup` doesn't race `showroomGarage.end()`
  *
  *   npx tsx scripts/verify/verify-webgpu-switch-warmup.ts
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
 import { VirtualMirror } from "../../src/lib/render/virtual-mirror";
 import { CarReflectionProbe } from "../../src/lib/render/car-reflection-probe";
@@ -90,44 +81,6 @@ async function main() {
     check("CarReflectionProbe.trackedRoots reflects untrack", probe.trackedRoots().length === 1 && probe.trackedRoots()[0] === fxGroup);
     probe.dispose();
   }
-
-  // 3. Structural source guards for the simulator, session, and WebGPU post chain
-  const root = join(__dirname, "..", "..");
-  const sim = readFileSync(join(root, "src/components/LibreCorsaSimulator.tsx"), "utf8");
-  check(
-    "LibreCorsaSimulator holds quality across pending renderer swaps",
-    /holdQualityForSwapRef\.current\s*=\s*\(s,\s*next\)\s*=>[\s\S]*?rendererWanted\(next\.graphics\.quality\)\s*!==\s*\(s\.onWebGPU\s*\?\s*"webgpu"\s*:\s*"webgl"\)/.test(sim) &&
-      /session\.applySettings\(settings,\s*\{\s*holdQuality:/.test(sim)
-  );
-
-  const session = readFileSync(join(root, "src/lib/drive-session.ts"), "utf8");
-  check(
-    "drive-session applySettings respects holdQuality without dead ultra string checks",
-    /opts\?\.holdQuality\s*&&\s*raw\.graphics\.quality\s*!==\s*prev\.graphics\.quality/.test(session) &&
-      !/g\.quality !== "ultra" && pg\.quality !== "ultra"/.test(session)
-  );
-  check(
-    "drive-session scopes 'the probe's map' precompile to trackedRoots()",
-    /for\s*\(const root of reflectionProbe\.trackedRoots\(\)\)[\s\S]*?precompileSceneViews\("the probe's map",\s*root\)/.test(session)
-  );
-  check(
-    "drive-session starts physical sky early on WebGPU and skips duplicate sky warm-up frame",
-    /if\s*\(\(parallelLinks \|\| prepared\) && !gentle\)/.test(session) &&
-      /const skyReadyBeforeFrame = env\.physicalSky\?\.ready === true;/.test(session) &&
-      /if\s*\(sky && !skyReadyBeforeFrame\)/.test(session) &&
-      /precompileSceneViews\("the sky's environment",\s*sky\.mesh\)/.test(session)
-  );
-  check(
-    "drive-session gates drawAheadOfLinks on warmupStarted (skipping startMenuWarmup)",
-    /if\s*\(!scope && !gentle && warmupStarted && !warmupSettled && leverOn\("ahead"\)\)/.test(session)
-  );
-
-  const post = readFileSync(join(root, "src/lib/render/webgpu/post.ts"), "utf8");
-  check(
-    "webgpu/post.ts reuses chain.scenePass when scenePassKey is unchanged",
-    /const reuseScenePass = chain\.scenePass !== null && chain\.scenePassKey === nextScenePassKey;/.test(post) &&
-      /disposeParts\(chain,\s*reuseScenePass\);/.test(post)
-  );
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

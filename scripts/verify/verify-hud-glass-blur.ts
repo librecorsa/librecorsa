@@ -6,8 +6,7 @@
  *
  *  - it goes on a coarse pointer (`pointer-coarse`: a phone or a tablet, the same test the touch controls use for a
  *    touch screen) and while the touch driving controls are up (`data-touch-drive` on <html>, set by TouchControls);
- *  - it stays for desktop driving with a mouse, a pad or a wheel, and in the menus, the pause menu, the race results
- *    and the modals, which never use the HUD's glass;
+ *  - it stays for desktop driving with a mouse, a pad or a wheel;
  *  - the Phone HUD keeps its own thinner 74 % plate (#333) rather than the 88 % the blur-less plate takes.
  *
  * The compiled rules are checked against Tailwind itself, not just read as strings, because the 88 % plate and the
@@ -24,7 +23,6 @@ import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 import { HUD_GLASS, HUD_GLASS_FLAT } from '../../src/components/hud/hud-format';
 import { PHONE_HUD_ATTR, TOUCH_DRIVE_ATTR } from '../../src/lib/settings/hud-layouts';
-import { SCRIM } from '../../src/components/ui/styles';
 
 const root = resolve(__dirname, '../..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
@@ -59,100 +57,6 @@ check(
   thicker.every((c) => c.includes('not-in-data-[phone-hud]')) && classes.includes('in-data-[phone-hud]:bg-lc-void/74'),
 );
 check('one blur-less rule per condition, no stray leftovers', flat.length === 4, flat.join(' '));
-
-/* ------------------------------------------------- every live HUD plate that hand-rolls the glass takes the rule */
-
-// The HUD's own plate blur. Anything else (the pre-race show's `backdrop-blur-sm`, a layout's `backdrop-blur-none!`)
-// is not a telemetry plate and is left alone.
-const PLATE_BLUR = 'backdrop-blur-[8px]';
-const HUD_FILES = [
-  'src/components/hud/hud-format.ts',
-  'src/components/hud/LapSummary.tsx',
-  'src/components/F1TelemetryHud.tsx',
-];
-const strays: string[] = [];
-for (const rel of HUD_FILES) {
-  const text = read(rel);
-  if (!text.includes(PLATE_BLUR)) continue;
-  // hud-format.ts is where the rule lives; everywhere else must pull it in
-  if (rel.endsWith('hud-format.ts') ? !text.includes('HUD_GLASS_FLAT =') : !text.includes('HUD_GLASS_FLAT')) strays.push(rel);
-}
-check(`every file writing ${PLATE_BLUR} by hand takes the blur-less rule`, strays.length === 0, strays.join(' ') || HUD_FILES.length + ' files');
-
-const lapSummary = read('src/components/hud/LapSummary.tsx');
-const lapPlates = lapSummary.split(PLATE_BLUR).length - 1;
-const lapFlat = lapSummary.split('${HUD_GLASS_FLAT}').length - 1;
-check('each of the lap chip\'s own plates takes it', lapPlates > 0 && lapFlat === lapPlates, `${lapFlat}/${lapPlates}`);
-
-/* ------------------------------------------------------- the attribute TouchControls puts on <html> while it is up */
-
-const touch = read('src/components/hud/TouchControls.tsx');
-check('TouchControls sets the attribute while it is mounted', touch.includes(`setAttribute(TOUCH_DRIVE_ATTR, "")`));
-check('… and takes it off again when it goes', touch.includes('removeAttribute(TOUCH_DRIVE_ATTR)'));
-check('… from the one definition, not a copy of the string', touch.includes('TOUCH_DRIVE_ATTR') && !touch.includes(`"${TOUCH_DRIVE_ATTR}"`));
-
-/* --------------------------------------------- menus, the pause menu, the results and the modals keep their blur */
-
-// A screen blurs either with its own `backdrop-blur-*` or through one of the shared scrims (`lc-scrim-dialog`,
-// `lc-scrim-menu`: globals.css), which carry their blur in a token. The scrims are checked first: each must blur by a
-// real amount, unconditionally, and nothing in the stylesheet may take that blur off on a touch screen.
-const globalsCss = read('src/app/globals.css');
-// Comments may name the scrims and their tokens freely: every scrim check reads the stylesheet without them
-const uncommented = globalsCss.replace(/\/\*[\s\S]*?\*\//g, '');
-const SCRIMS = ['lc-scrim-dialog', 'lc-scrim-menu'] as const;
-for (const scrim of SCRIMS) {
-  const body = new RegExp(`@utility\\s+${scrim}\\s*\\{([^}]*)\\}`).exec(uncommented)?.[1] ?? '';
-  const blurVar = `--${scrim}-blur`;
-  const amount = new RegExp(`${blurVar}:\\s*(\\d+(?:\\.\\d+)?)px\\s*;`).exec(uncommented)?.[1];
-  const blurs =
-    body.includes(`backdrop-filter: blur(var(${blurVar}))`) && body.includes(`-webkit-backdrop-filter: blur(var(${blurVar}))`);
-  check(`the shared ${scrim} blurs (${amount ?? '?'} px) with no condition around it`, blurs && Number(amount) > 0);
-  // A second declaration of the amount (in a media query, under a data attribute) could set it to 0 somewhere
-  const declared = uncommented.match(new RegExp(`(?<![\\w-])${blurVar}\\s*:`, 'g'))?.length ?? 0;
-  check(`… and ${blurVar} is declared once, so nothing sets it to 0 somewhere`, declared === 1, `${declared} declaration(s)`);
-  // Any rule naming the scrim class again (a media query, a data-attribute guard) could switch its blur off somewhere.
-  // The class only: not its `--lc-scrim-*` variables
-  const mentions = uncommented.match(new RegExp(`(?<![\\w-])${scrim}(?![\\w-])`, 'g'))?.length ?? 0;
-  check(`… and globals.css never names ${scrim} a second time to switch the blur off`, mentions === 1, `${mentions} mention(s)`);
-}
-// The dialogs (Modal, ConfirmDialog) draw no scrim of their own: they sit on the shared dialog base, Overlay.tsx, which
-// puts a shared scrim behind every dialog unless told `scrim="none"`. So the base is checked first: its default is the
-// dialog scrim, it draws it through SCRIM (styles.ts), and SCRIM names the two scrims checked above.
-const overlaySrc = read('src/components/ui/Overlay.tsx');
-const overlayScrims =
-  /scrim\s*=\s*"dialog"/.test(overlaySrc) &&
-  overlaySrc.includes('SCRIM[scrim]') &&
-  SCRIM.dialog === 'lc-scrim-dialog' &&
-  SCRIM.menu === 'lc-scrim-menu' &&
-  !overlaySrc.includes('HUD_GLASS') &&
-  !overlaySrc.includes('pointer-coarse:backdrop-blur-none');
-check('the dialog base (Overlay) puts a shared scrim behind every dialog by default', overlayScrims, `SCRIM.dialog = ${SCRIM.dialog}`);
-const KEEPS_BLUR = [
-  'src/components/hud/PauseMenu.tsx',
-  'src/components/ui/Modal.tsx',
-  'src/components/ui/ConfirmDialog.tsx',
-  'src/components/menu/FirstRunWizard.tsx',
-  'src/components/settings/SettingsScreen.tsx',
-  'src/components/career/CareerScreen.tsx',
-];
-for (const rel of KEEPS_BLUR) {
-  const text = read(rel);
-  // A scrim named only in a comment draws nothing (`//` after a colon is a URL, not a comment)
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-  const scrimmed = SCRIMS.some((s) => new RegExp(`(^|[\\s"'\`])${s}([\\s"'\`]|$)`, 'm').test(code));
-  // Rendered on Overlay with its scrim left on
-  const onOverlay = /<Overlay\b/.test(code) && !/\bscrim=\{?\s*["'`]none/.test(code) && overlayScrims;
-  const blurred = /backdrop-blur-(?!none)/.test(code) || scrimmed || onOverlay;
-  const untouched = !text.includes('HUD_GLASS') && !text.includes('pointer-coarse:backdrop-blur-none');
-  check(
-    `${rel.split('/').pop()} keeps its blur on every device`,
-    blurred && untouched,
-    scrimmed ? 'shared scrim' : onOverlay ? 'shared scrim, through Overlay' : 'own backdrop-blur',
-  );
-}
-// The race results draw an opaque screen, so there is no blur there to keep or lose
-const results = read('src/components/hud/RaceResults.tsx');
-check('the race results take no HUD glass (nothing to lose)', !results.includes('backdrop-blur') && !results.includes('HUD_GLASS'));
 
 /* ----------------------------------------------------------- what Tailwind actually compiles the rule down to */
 

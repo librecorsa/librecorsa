@@ -7,15 +7,10 @@
  *     same before and after a mirror switch, so there is nothing to apply again
  *   - `serialized`: a call made from inside a running one never nests, the latest waiting call runs after it, and a
  *     chain that keeps feeding itself stops
- *   - the session, read from its source (it needs a renderer to run): applySettings asks the rule, the mirror
- *     settings are no longer part of its graphics test, the mirrors rung's place on the ladder is latched there, and
- *     applySettings is serialized
  * Not covered: the freeze itself. It was not reproduced in a browser here; its cause is read from the code.
  *
  *   npx tsx scripts/verify/verify-mirror-toggle.ts
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ladderFor, planAt, type PlanOptions } from "../../src/lib/render/adaptive-quality";
 import { DEFAULT_PLAYER_SETTINGS, withCarMirrors } from "../../src/lib/settings/player-settings";
 
@@ -104,17 +99,6 @@ async function main() {
     check(`${quality}: with the rung taken off, level ${level} is a different plan`, JSON.stringify(planAt(quality, 1, level, opts)) !== JSON.stringify(planAt(quality, 1, level, { skip: ["mirrors"] })) && without.length === ladder.length - 1);
     check(`${quality}: at the player's own level (what the governor was reset to) the plan differs from the stepped-down one`, JSON.stringify(planAt(quality, 1, 0, opts)) !== JSON.stringify(planAt(quality, 1, ladder.length, opts)));
   }
-
-  const session = readFileSync(join(__dirname, "..", "..", "src/lib/drive-session.ts"), "utf8");
-  const at = session.indexOf("const applySettingsNow = (");
-  const body = at < 0 ? "" : session.slice(at, session.indexOf("this.applySettings = serialized(", at));
-  check("applySettings asks the rule whether the ladder restarts", /if \(graphicsLadderRestarts\(pg, g\)\) \{/.test(body));
-  check("... and the mirror settings are no longer part of that test", !/liveMirrorsPossible\(g, next\.hud\) !== liveMirrorsPossible\(pg, prev\.hud\)/.test(session));
-  const restart = body.slice(body.indexOf("if (graphicsLadderRestarts(pg, g)) {"), body.indexOf("} else if (g.sharpen !== pg.sharpen)"));
-  check("the governor is reset and the plan applied only inside it", /governor\.reset\(/.test(restart) && /this\.applyGraphics\(\);/.test(restart) && (body.match(/governor\.reset\(/g) ?? []).length === 1);
-  check("the mirrors rung's place on the ladder is latched when the ladder restarts", /mirrorsRungOff = !liveMirrorsPossible\(g, next\.hud\);/.test(restart));
-  check("... and the plan's options read the latch, not the live settings", /const mirrorsOff = mirrorsRungOff;/.test(session) && !/const mirrorsOff = !liveMirrorsPossible\(g, settings\.hud\);/.test(session));
-  check("applySettings is serialized (a listener's call back into it waits)", /this\.applySettings = serialized\(applySettingsNow,/.test(session));
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

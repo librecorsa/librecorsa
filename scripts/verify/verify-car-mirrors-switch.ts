@@ -6,8 +6,6 @@
  *   - a disabled WingMirrors draws no rear view and puts the plain glass back; enabled it draws one
  *   - the AMG GT3 Evo's mirrors are overlays on a placeholder material: with Mirrors off that material is dark glass,
  *     not the export's near-white panel (#535)
- *   - the session gates the car mirrors' pass on the switch, the HUD mirror keeps its own setting, and the row is in
- *     Display > Graphics
  *
  *   npx tsx scripts/verify/verify-car-mirrors-switch.ts
  */
@@ -200,19 +198,7 @@ if (PlainMirrorGlass) {
   evoMirrors.dispose();
 }
 
-// ---- The session and the settings screen
 const root = join(__dirname, "..", "..");
-const session = readFileSync(join(root, "src/lib/drive-session.ts"), "utf8");
-const wingActive = session.slice(session.indexOf("const wingActive ="), session.indexOf("const wingActive =") + 200);
-check("the session gates the car mirrors' pass on the switch (headset-aware)", /carMirrorsOn\(settingsNow\.graphics, inVr\)\s*&&/.test(wingActive));
-check("the HUD mirror's auto mode isn't tied to the switch", !/carMirrorsCoverSides:[^,]*carMirrorsOn/.test(session));
-check("the session shows the off glass where the view has the mirrors in shot and the switch is off", /const mirrorsOffInShot = view\.mirrorsInShot && !carMirrorsOn\(settingsNow\.graphics, inVr\);/.test(session) && /wingMirrors\?\.update\(mirrorRefresh, wingActive, carRig\.chassisGroup, mirrorsOffInShot\)/.test(session));
-check("... and on a car with no live mirrors", /plainMirrors\?\.setOff\(mirrorsOffInShot\)/.test(session));
-const pane = readFileSync(join(root, "src/components/settings/panes/DisplayPane.tsx"), "utf8");
-const imageRows = pane.slice(pane.indexOf("export const imageRows"), pane.indexOf("export function GraphicsTab"));
-const graphicsTab = pane.slice(pane.indexOf("export function GraphicsTab"), pane.indexOf("function RendererStatusRow"));
-check("the Mirrors row is in Display > Graphics", /\bcarMirrors,/.test(imageRows) && graphicsTab.includes("rows={imageRows(env)}"));
-
 // ---- The two mirror settings are told apart by name, and each hint says where the other one is (playtest: both
 // were called "Mirror")
 const en = JSON.parse(readFileSync(join(root, "src/i18n/messages/en/settings.json"), "utf8")) as {

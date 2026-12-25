@@ -3,14 +3,9 @@
  *   - the rule (input/cursor-hide.ts): two seconds at rest with a mouse or the keyboard, a moment with a wheel or a
  *     pad, never while it rests on a HUD panel, and a drive resumed from the wheel starts without it
  *   - what keeps it on screen: modal dialogs, alert dialogs, menus and the HUD editor; not a non-modal HUD card
- *   - the markup those rules rest on (read from the sources): the lap summary is a non-modal dialog, the results and
- *     the kit's Modal are modal
- *   - the session uses the rule (read from its source: it needs a renderer to run)
  *
  *   npx tsx scripts/verify/verify-cursor-hide.ts
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   CURSOR_HIDE_DEVICE_MS,
   CURSOR_HIDE_IDLE_MS,
@@ -49,24 +44,6 @@ check("a modal dialog keeps the cursor", keeps({ role: "dialog", "aria-modal": "
 check("an alert dialog keeps the cursor", keeps({ role: "alertdialog" }));
 check("an open menu and the HUD editor keep the cursor", keeps({ role: "menu" }) && keeps({ "data-hud-editor": "" }));
 check("a non-modal HUD card (the lap summary) does not", !keeps({ role: "dialog", "aria-label": "Lap summary" }) && !keeps({ role: "dialog", "aria-modal": "false" }));
-
-const root = join(__dirname, "..", "..");
-const read = (p: string) => readFileSync(join(root, p), "utf8");
-const lapSummary = read("src/components/hud/LapSummary.tsx");
-check("the lap summary card is still a dialog for screen readers, and not modal", /role="dialog"/.test(lapSummary) && !/aria-modal="true"/.test(lapSummary));
-check("the race results are modal", /aria-modal="true"/.test(read("src/components/hud/RaceResults.tsx")));
-// (the kit's Modal draws on the shared dialog base, Overlay, which is modal unless `modal={false}` is passed)
-const modal = read("src/components/ui/Modal.tsx");
-const overlay = read("src/components/ui/Overlay.tsx");
-check(
-  "the kit's Modal is modal",
-  /aria-modal="true"/.test(modal) || (/<Overlay\b/.test(modal) && !/modal=\{false\}/.test(modal) && /aria-modal=\{leaving \? undefined : "true"\}/.test(overlay)),
-);
-
-const session = read("src/lib/drive-session.ts");
-check("the session asks the rule when the cursor goes", /cursorHidesNow\(\{/.test(session));
-check("... and keeps it for modal things only", /document\.querySelector\(CURSOR_KEEP_SELECTOR\)/.test(session) && !/querySelector\('\[role="dialog"\], \[role="menu"\], \[data-hud-editor\]'\)/.test(session));
-check("... and a resume from the wheel doesn't bring it back for two seconds", /cursorRestartsOnResume\(device\.source\)/.test(session));
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

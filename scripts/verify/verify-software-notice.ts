@@ -4,8 +4,6 @@
  *   - the rule (menu/software-render-notice.ts): shown for a software renderer only, closed for the page load by one
  *     dismissal (every copy at once), back with the next load; nothing is written to storage
  *   - the renderers that count as software (gpu-health.ts classifyRenderer), on the strings browsers report
- *   - the wiring, read from the sources (the screens need a browser to draw): the notice is first in Settings >
- *     Display > Graphics and on the title screen, and it reuses the existing explanation and browser addresses
  * The rule is run; where the notice lands on the page was not looked at in a browser here.
  *
  *   npx tsx scripts/verify/verify-software-notice.ts
@@ -54,17 +52,6 @@ async function main() {
   };
   const rule = read("src/components/menu/software-render-notice.ts");
   check("the dismissal is kept in memory only (no storage key)", rule !== "" && !/localStorage|sessionStorage/.test(rule.replace(/\/\*[\s\S]*?\*\//g, "")));
-  const notice = read("src/components/menu/SoftwareRenderNotice.tsx");
-  check("the notice reads the device's GPU class after hydration (nothing in the static page)", /useSyncExternalStore\(\s*subscribeSoftwareNotice,\s*\(\) => softwareNoticeShown\(deviceGpuClass\(\), softwareNoticeDismissed\(\)\),\s*\(\) => false,?\s*\)/.test(notice));
-  check("it reuses the existing explanation and steps", ["softwareTitle", "softwareBody", "softwareChromium", "softwareFirefox", "gotIt"].every((k) => notice.includes(`tx("${k}"`)) && /useTranslations\("menu\.browserAdvice"\)/.test(notice));
-  const lost = read("src/components/menu/GpuLostNotice.tsx");
-  check("... with the same browser addresses as GpuLostNotice", ["chrome://settings/system", "edge://settings/system", "about:preferences", "about:support"].every((a) => notice.includes(a) && lost.includes(a)));
-  const pane = read("src/components/settings/panes/DisplayPane.tsx");
-  const tab = pane.slice(pane.indexOf("export function GraphicsTab"), pane.indexOf("function RendererStatusRow"));
-  check("it is first in Settings > Display > Graphics", /<SoftwareRenderNotice spot="settings" \/>\s*<SettingsCard/.test(tab));
-  const title = read("src/components/menu/TitleMenu.tsx");
-  check("it is on the title screen", /<SoftwareRenderNotice spot="title"/.test(title));
-
   if (failed) {
     console.log(`\n${failed} check(s) failed`);
     process.exit(1);

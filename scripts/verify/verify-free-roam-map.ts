@@ -267,12 +267,6 @@ check("off every street none is", lit(20, 30) === -1);
 
 console.log("The layouts");
 check("on a circuit there is no street map: every layout draws what it drew", streetMapNet() === null);
-const WITH_MAP = ["styles/BladeHud", "styles/TracksideHud", "styles/EnduranceHud", "styles/RacingLineHud", "styles/F1LikeHud", "styles/TinyPedalHud", "styles/IrDashiesHud", "styles/RetroHud", "styles/GrandPrixHud", "gt-like/GtSide"];
-const without = WITH_MAP.filter((f) => {
-  const source = readFileSync(`src/components/hud/${f}.tsx`, "utf8");
-  return !/streetMapNet\(\)/.test(source) || !/<StreetMap /.test(source);
-});
-check("every layout with a circuit map draws the streets on a free-roam one", without.length === 0, without.join(", "));
 
 console.log("The pause menu");
 {

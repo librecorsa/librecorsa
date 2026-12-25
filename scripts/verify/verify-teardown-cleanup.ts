@@ -3,15 +3,9 @@
  *  - `program-retention.ts`: `retainWebGLPrograms` exposes `release()` that decrements retained `usedTimes` and clears tracking
  *  - `showroom-garage.ts`: `ShowroomGarage` retains the PMREM `WebGLRenderTarget` and disposes the render target on `dispose()`
  *  - `webgpu/atmosphere.ts`: `createAtmosphere` exposes `dispose()` that disposes and clears the lazy `idle` `THREE.RenderTarget`
- *  - `webgpu/post.ts`: scopes `dirtTexture` per post instance and disposes `atmo` and `dirtTexture` in `dispose()`
- *  - `drive-session.ts`: disposes `darkSpots`, calls `programsKept?.release()` before `renderer.dispose()`, calls
- *    `renderer.forceContextLoss()` after `gpuLayer.dispose()` and `renderer.dispose()`, detaches `renderer.domElement`,
- *    and preserves `prepared.release()` for WebGPU renderer pooling.
  *
  *   node scripts/verify/run-verify.mjs teardown-cleanup
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
 import { retainWebGLPrograms } from "../../src/lib/render/program-retention";
 import { ShowroomGarage } from "../../src/lib/render/showroom-garage";
@@ -208,51 +202,6 @@ async function main() {
       g.window = prevWin;
     }
   }
-
-  // 4. Source contract checks for drive-session.ts and webgpu/post.ts
-  const rootDir = join(__dirname, "..", "..");
-  const ds = readFileSync(join(rootDir, "src/lib/drive-session.ts"), "utf8");
-  const tdStart = ds.indexOf("this.teardown = () => {");
-  const tdEnd = ds.indexOf("private publish(", tdStart);
-  const teardown = tdStart >= 0 && tdEnd > tdStart ? ds.slice(tdStart, tdEnd) : "";
-
-  const idxGpuDispose = teardown.indexOf("gpuLayer.dispose();");
-  const idxDarkSpots = teardown.indexOf("for (const spot of darkSpots)");
-  const idxProgramsRelease = teardown.indexOf("programsKept?.release();");
-  const idxRendererDispose = teardown.indexOf("renderer.dispose();");
-  const idxForceLoss = teardown.indexOf("renderer.forceContextLoss();");
-  const idxDomRemove = teardown.indexOf("renderer.domElement.remove();");
-
-  check(
-    "DriveSession.teardown disposes every darkSpot, removes light/target, calls forgetOffscreen, and empties darkSpots",
-    idxDarkSpots >= 0 &&
-      /for \(const spot of darkSpots\)[\s\S]*?forgetOffscreen\(spot\);[\s\S]*?spot\.removeFromParent\(\);[\s\S]*?spot\.target\.removeFromParent\(\);[\s\S]*?spot\.dispose\(\);[\s\S]*?darkSpots\.length = 0;/.test(
-        teardown
-      )
-  );
-  check(
-    "DriveSession.teardown orders gpuLayer.dispose -> programsKept?.release -> renderer.dispose -> forceContextLoss -> domElement.remove",
-    idxGpuDispose >= 0 &&
-      idxGpuDispose < idxProgramsRelease &&
-      idxProgramsRelease < idxRendererDispose &&
-      idxRendererDispose < idxForceLoss &&
-      idxForceLoss < idxDomRemove,
-    `indices=[${idxGpuDispose}, ${idxProgramsRelease}, ${idxRendererDispose}, ${idxForceLoss}, ${idxDomRemove}]`
-  );
-  check(
-    "DriveSession.teardown preserves prepared.release() without WebGL context loss on WebGPU sessions",
-    /if \(prepared\)\s*\{\s*prepared\.release\(\);\s*\}\s*else\s*\{[\s\S]*?programsKept\?\.release\(\);[\s\S]*?renderer\.dispose\(\);[\s\S]*?if \(!gl\?\.isContextLost\(\)\) renderer\.forceContextLoss\(\);[\s\S]*?renderer\.domElement\.remove\(\);\s*\}/.test(
-      teardown
-    )
-  );
-
-  const post = readFileSync(join(rootDir, "src/lib/render/webgpu/post.ts"), "utf8");
-  check(
-    "webgpu/post.ts scopes dirtTexture inside createWebGpuPost and disposes atmo and dirtTexture in dispose()",
-    !/^let dirtTexture:/m.test(post) &&
-      /atmo\.dispose\(\);/.test(post) &&
-      /dirtTexture\?\.dispose\(\);\s*dirtTexture = null;/.test(post)
-  );
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

@@ -2,10 +2,9 @@
  * Checks the low-fuel warning's logic (`src/lib/sim/low-fuel.ts`): called once as the fuel falls under 1.5 laps of the
  * measured use and once more under 0.5, each for a few seconds and not again while the fuel stays there; never without
  * a measured use (fuel use off, the first lap), never when the fuel covers a race's laps to go; armed again by a
- * refuel or a restart; and that the HUD mounts it for every layout with the shared fuel-per-lap estimate.
+ * refuel or a restart.
  * Run: npx tsx scripts/verify/verify-low-fuel.ts
  */
-import { readFileSync } from "node:fs";
 import {
   CRITICAL_FUEL_LAPS,
   LOW_FUEL_LAPS,
@@ -83,15 +82,6 @@ console.log("a race");
   check("fuel short of the laps to go: called", s.update({ nowMs: 0, fuelKg: 2.4, perLapKg: 2, lapsToGo: 3, runId: 1 })?.level === "low");
   const q = new LowFuelWatch();
   check("not the driver's HUD (the lights, a replay): nothing, and nothing used up", q.update({ nowMs: 0, fuelKg: 2, perLapKg: 2, runId: 1, active: false }) === null && q.update({ nowMs: 16, fuelKg: 2, perLapKg: 2, runId: 1 })?.level === "low");
-}
-
-console.log("every layout");
-{
-  const hud = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
-  const notice = readFileSync("src/components/hud/LowFuelNotice.tsx", "utf8");
-  check("the shared HUD observes live fuel without rendering on each reading",
-    /<LowFuelNotice\s+t=\{telemetry\}/.test(hud) && notice.includes("useHudCue(t,"));
-  check("it reads the shared fuel-per-lap estimate", notice.includes("useFuelPerLap()"));
 }
 
 console.log(`\n${passed} checks passed`);

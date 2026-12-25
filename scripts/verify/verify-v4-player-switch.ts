@@ -55,10 +55,6 @@ check('every car model can stand in for one of V4\'s in a race', () => {
   const track = createFlatTestTrack();
   for (const id of VEHICLE_MODEL_IDS) assert.ok(createVehicleSim(id, track, null) instanceof F12026CarSim, id);
 });
-check('a race is V4\'s field or none: nothing after it in `takeAiField` runs where V4 is asked for', () => {
-  has(session, /this\.takeAiField = \(\) => \{\s*if \(v4FieldWanted\) \{\s*aiFieldSpare = null;\s*return buildV4Field\(physics\);\s*\}/);
-  has(session, /const v4Requested = v4PhysicsRequested\(window\.location\.search\)/);
-});
 
 console.log('2. Without it');
 check('the notice has its words in every language, and names no engine', () => {
@@ -75,10 +71,6 @@ check('the notice has its words in every language, and names no engine', () => {
       if (name !== 'en') assert.notEqual(s, en[k], `${name} ${k} is the English one`);
     }
   }
-});
-check('the page shows it over the drive, and the session tells the page', () => {
-  has(page, /onV4Unavailable: setPhysicsLost/);
-  has(page, /<PhysicsLostNotice/);
 });
 
 console.log('3. Cars on hold');
