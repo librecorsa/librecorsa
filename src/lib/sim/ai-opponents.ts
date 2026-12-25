@@ -6097,12 +6097,17 @@ export class AiOpponentField implements AiRace {
     return Number.isFinite(lead) ? Math.max(0, Math.floor(lead / this.track.totalLengthM)) : 0;
   }
 
+  private readonly onRoad: FieldCar[] = [];
+
   /**
    * Time to the car directly ahead of `car` on the road (s), a lapped car or a leader a lap up included, as a timing
    * loop sees it: the time since that car passed this point. Finished cars do not count; null when there is none.
    */
   public gapAheadOnRoadS(car: FieldCar): number | null {
-    const others = this.cars.filter((c) => c !== car && c.finishTimeS === null);
+    // (asked for every car with flaps on every frame of a race, for V4's verdict: the list is reused)
+    const others = this.onRoad;
+    others.length = 0;
+    for (const c of this.cars) if (c !== car && c.finishTimeS === null) others.push(c);
     const ahead = carAheadOnRoad(car.distM, others, this.track.totalLengthM);
     if (!ahead) return null;
     return this.splitTimer.gapS(this.raceTimeS, ahead.car.id, ahead.passedHereAtDistM) ?? ahead.roadGapM / Math.max(5, car.sim.vxMs);
