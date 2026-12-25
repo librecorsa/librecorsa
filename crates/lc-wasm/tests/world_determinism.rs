@@ -276,11 +276,16 @@ fn world_scenario_v4_hashes() {
 /// those 8 bytes, which read 0.
 #[test]
 fn the_hud_digest_off_changes_only_its_own_bytes() {
-    for (name, world) in [("world_scenario.json", SimWorld::on_flat_ground_v3()), ("world_scenario_v4.json", SimWorld::on_flat_ground())] {
+    let worlds: [(&str, fn() -> SimWorld); 2] = [("world_scenario.json", SimWorld::on_flat_ground_v3), ("world_scenario_v4.json", SimWorld::on_flat_ground)];
+    for (name, new_world) in worlds {
         let f = load_fixture(name);
-        let mut quiet = world.clone();
-        quiet.hash_in_hud = false;
-        let (with, mut without) = (run_on(world, &f, &[0, 1, 2]), run_on(quiet, &f, &[0, 1, 2]));
+        // One world at a time, each run boxed: a debug build has no room for several on a test thread's 2 MB stack
+        let run = |hash_in_hud| {
+            let mut world = new_world();
+            world.hash_in_hud = hash_in_hud;
+            Box::new(run_on(world, &f, &[0, 1, 2]))
+        };
+        let (with, mut without) = (run(true), run(false));
         assert_eq!(without.world.state_sha256_hex(), with.world.state_sha256_hex(), "{name}: the state");
         assert_eq!(without.ticks, with.ticks, "{name}");
 
