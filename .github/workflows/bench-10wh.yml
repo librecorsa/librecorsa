@@ -1,4 +1,4 @@
-# Temporary: checks and timings for one pull request. This branch is never merged.
+# Temporary: all of the 10WH pull requests together. This branch is never merged.
 name: Bench 10WH
 on:
   push:
@@ -9,20 +9,49 @@ concurrency:
   group: bench-10wh
   cancel-in-progress: true
 jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LC_WASM_NIGHTLY: nightly-2026-12-14
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: old, ref: main }
+      - uses: actions/checkout@v7
+        with: { path: new, ref: bench/10wh-all }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: cd old && npm ci --ignore-scripts && node node_modules/esbuild/install.js
+      - run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "$LC_WASM_NIGHTLY" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          cargo +stable install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: (cd old && bash scripts/build-wasm.sh) && (cd new && ln -s ../old/node_modules node_modules && bash scripts/build-wasm.sh)
+      - run: cd new && node scripts/verify-wasm-determinism.mjs
+      - run: mkdir out && cp -r old/public/wasm out/old && cp -r new/public/wasm out/new
+      - uses: actions/upload-artifact@v7
+        with: { name: wasm, path: out, retention-days: 1 }
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with: { ref: perf/grid-settles }
+        with: { ref: bench/10wh-all }
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - run: cargo clippy -p lc-ai -p lc-wasm -p lc-desktop --all-targets -- -D warnings
+      - run: cargo clippy -p lc-sim -p lc-ai -p lc-wasm -p lc-desktop --all-targets -- -D warnings
+      - run: cargo test -p lc-ai --no-fail-fast --test v4_field --test v4_snapshot --test determinism_threads --test session_inputs --test v4_pit_lane --test v4_remote_cars
+  ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: bench/10wh-all }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js
+      - run: mkdir -p public/tracks/rwanda_official && curl -sSf -o public/tracks/rwanda_official/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
+      - run: npx tsc --noEmit -p .
       - if: ${{ !cancelled() }}
-        run: cargo test -p lc-ai --test v4_field -- --nocapture
-      - if: ${{ !cancelled() }}
-        run: cargo test -p lc-ai --no-default-features --test v4_field a_ -- --nocapture
-      - if: ${{ !cancelled() }}
-        run: cargo test -p lc-ai --no-fail-fast --test v4_snapshot --test determinism_threads --test session_inputs --test v4_pit_lane --test v4_remote_cars
-      - if: ${{ !cancelled() }}
-        run: cargo test -p lc-desktop --test sidecar_e2e
+        run: |
+          rc=0; for t in $(ls scripts/verify/verify-{board-stats,circuit-outlines,collider-once,hud-hot-writer,local-bests-read,phone-team-bodies,race-client,replay-highlights,worn-liveries}.ts src/lib/v4-field-link-test.ts src/lib/sim/v4-ai-field-test.ts src/lib/sim/v4-field-car-test.ts src/lib/sim/transport/*-transport-test.ts); do echo "=== $t"; node --expose-gc --import tsx $t > out.txt 2>&1 || { rc=1; echo "FAILED $t"; }; tail -4 out.txt; done; exit $rc
