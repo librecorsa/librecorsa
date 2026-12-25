@@ -3364,6 +3364,7 @@ export class DriveSession {
           if (!physics.restorePose || raceNow().kind === "mp") return false;
           physics.restorePose({ x, z, yawRad, speedMs, s: physics.sMeters });
           v4Play?.respawn();
+          v4PitLane.respawned();
           return true;
         },
       };
