@@ -4,7 +4,7 @@ import { patchShader, type ShaderPatch } from "./shader-patch";
 import { chainShaderPatch } from "./venue-night-lighting";
 import { applyNodePatch } from "./node-patches";
 import { LOW_BEAM_LITE_GLSL } from "./headlight-profile";
-import { BEAM_IRRADIANCE_MAX, LOW_BEAM_GAIN } from "./car-headlights";
+import { BEAM_STANDING_MAX, LC_STANDING_GLSL, LOW_BEAM_GAIN } from "./car-headlights";
 
 /*
  * The other cars' headlights on the road. The player's car lights the road with real SpotLights, but three.js walks
@@ -63,6 +63,7 @@ uniform vec4 uLcBeamDir[ LC_BEAMS ];
 uniform vec3 uLcBeamColor;
 uniform vec2 uLcBeamCone;
 varying vec3 vLcBeamWorld;
+${LC_STANDING_GLSL}
 ${lowBeamShaped(count) ? LOW_BEAM_LITE_GLSL : ""}`,
   ],
   [
@@ -73,6 +74,7 @@ ${lowBeamShaped(count) ? LOW_BEAM_LITE_GLSL : ""}`,
 		// the surface's normal in world space (normal is in view space here)
 		vec3 lcBeamRaw = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
 		vec3 lcBeamN = dot( lcBeamRaw, lcBeamRaw ) > 1e-8 ? normalize( lcBeamRaw ) : vec3( 0.0, 1.0, 0.0 );
+		float lcBeamUp = lcStanding( lcBeamN.y, vViewPosition );
 		for ( int i = 0; i < LC_BEAMS; i ++ ) {
 			float lcI = uLcBeamPos[ i ].w;
 			if ( lcI <= 0.0 ) continue;
@@ -97,8 +99,9 @@ ${
 			// as a SpotLight with decay 0.8: softer falloff offsets grazing N·L collapse on flat road
 			float lcWin = 1.0 - lcR * lcR * lcR * lcR;
 			float lcE = lcI * lcSpot * lcNdl * lcWin * lcWin / pow( max( lcD, 0.1 ), 0.8 );
-			// what faces the beam eases towards a limit rather than burning out (car-headlights.ts BEAM_IRRADIANCE_MAX)
-			irradiance += uLcBeamColor * ( lcE / ( 1.0 + lcE * ${(1 / BEAM_IRRADIANCE_MAX).toFixed(4)} ) );
+			// what stands up in the beam eases towards a limit rather than burning out; the ground keeps all of it
+			// (car-headlights.ts BEAM_STANDING_MAX; one beam a car, its merged pair: twice one lamp's limit)
+			irradiance += uLcBeamColor * ( lcE / ( 1.0 + lcE * lcBeamUp * ${(1 / (2 * BEAM_STANDING_MAX)).toFixed(5)} ) );
 		}
 	}
 	#endif
