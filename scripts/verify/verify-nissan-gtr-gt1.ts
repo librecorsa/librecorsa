@@ -477,7 +477,7 @@ console.log('\n== Gear changes');
 
 console.log('\n== Ported body and liveries');
 {
-  const glb = 'public/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb';
+  const glb = 'public/cars/nissan-gtr-gt1/model/nissan-gtr-gt1-r2.glb';
   if (!hasFile(glb)) {
     noteSkip('GT-R GT1 ported body', glb);
   } else {
