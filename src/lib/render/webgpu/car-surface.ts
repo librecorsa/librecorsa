@@ -20,7 +20,6 @@ import {
   fract,
   frontFacing,
   fwidth,
-  length,
   materialClearcoat,
   materialMetalness,
   materialRoughness,
@@ -48,6 +47,7 @@ import {
   mod,
 } from "three/tsl";
 import { registerNodePatch } from "../node-patches";
+import { FLAKE_FOOT_M, FLAKE_GLINT } from "../paint-finish";
 import { hookStep, perBuild, wrapModel, type LightingModelLike } from "./material-hooks";
 import type { F, V3, V4 } from "./world-noise";
 
@@ -290,17 +290,19 @@ registerNodePatch("car-surface", (material, ...args) => {
       const metal = (self.metalnessNode ? float(self.metalnessNode as F) : materialMetalness) as F;
       diffuseColor.rgb.mulAssign(float(1.0).sub(s.film.mul(0.22).mul(float(1.0).sub(metal))));
       if (a.kind === "paint") {
-        // Flakes in cells about a pixel across (never under 0.25 mm), fixed to the body
+        // car-surface.ts' flake: cells about a pixel across (never under 0.25 mm), fixed to the body, and only where a
+        // pixel is small enough to hold real flake
         const foot = max(max(fwidth(s.objM.x), fwidth(s.objM.y)), fwidth(s.objM.z));
         const cell = exp2(ceil(log2(max(foot.mul(1.5), 0.00025).div(0.00025)))).mul(0.00025);
         const r = hash33(floor(s.objM.div(cell)).add(0.5) as unknown as V3).toVar() as unknown as V3;
         const tilt = hash33(r.mul(91.7) as unknown as V3).sub(0.5).mul(0.5);
         const paint = paintU as unknown as { x: F; y: F };
+        const near = float(1.0).sub(smoothstep(FLAKE_FOOT_M[0], FLAKE_FOOT_M[1], foot));
         s.flakeN = normalize(normalView.add(tilt)).toVar() as unknown as V3;
         s.flakeAmt = paint.x
           .mul((materialMetalness as unknown as F).mul(0.75).add(0.25))
           .mul(step(0.6, r.x))
-          .mul(float(1.0).sub(smoothstep(12.0, 45.0, length(positionView))))
+          .mul(near)
           .mul(float(1.0).sub(s.dirt))
           .toVar() as unknown as F;
         const c = diffuseColor.rgb;
@@ -363,7 +365,7 @@ registerNodePatch("car-surface", (material, ...args) => {
           if (!s?.flakeN || !s.flakeAmt || !s.flakeTint) return;
           const l = input.lightDirection as V3;
           const hv = normalize(l.add(positionViewDirection));
-          const glint = pow(saturate(dot(s.flakeN, hv)), 900.0).mul(5.0).mul(s.flakeAmt);
+          const glint = pow(saturate(dot(s.flakeN, hv)), 900.0).mul(FLAKE_GLINT).mul(s.flakeAmt);
           const noL = saturate(dot(normalView, l));
           (input.reflectedLight.directSpecular as unknown as V3).addAssign((input.lightColor as V3).mul(noL).mul(glint).mul(s.flakeTint));
         });
