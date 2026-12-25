@@ -707,7 +707,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (url.search) return json({ ok: false, error: "No query string here" }, 400, origin);
     if (await overLimit(env.STATS_LIMIT, request)) return tooMany(origin);
     const db = env.BOARD_DB;
-    // The ranks and the totals: behind the edge copy, one worked out for every place at once (shared-answers.ts).
+    // All three: behind the edge copy, one worked out for every place at once (shared-answers.ts).
     // Cloudflare keeps an edge copy per data centre, so each of the 70-200 that missed a day scanned every usage row
     // again (~1M, Dec 2026)
     const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>): Promise<T> => {
@@ -730,7 +730,12 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
           `https://stats-cache.internal/api/stats/public?b=${config.board ? 1 : 0}&r=${config.races ? 1 : 0}`,
           SHARED_ANSWER_S.publicStats,
           origin,
-          async () => ({ ok: true, ...(await publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races })) }),
+          async () => ({
+            ok: true,
+            ...(await keptForAll(`stats-public:1:${config.board ? 1 : 0}:${config.races ? 1 : 0}`, SHARED_ANSWER_S.publicStats, () =>
+              publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races }),
+            )),
+          }),
           inject.statsCache,
         );
       }
