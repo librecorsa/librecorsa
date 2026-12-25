@@ -117,7 +117,8 @@ import { type ChassisSetup, DEFAULT_CHASSIS_SETUP, loadChassisSetup } from "@/li
 import { clampChassisToCarSheet } from "@/lib/sim/setup-sheet";
 import { buildSharedSetup, garageTunerFrom } from "@/lib/sim/setup-share";
 import { clampAidsForPreset, effectiveLapAssists } from "@/lib/sim/effective-assists";
-import { CameraRig, type CameraRigCar } from "@/lib/render/camera-rig";
+import { CameraRig, sightLineOccluders, type CameraRigCar } from "@/lib/render/camera-rig";
+import { readCutouts } from "@/lib/render/cutout-masks";
 import { cameraFeelFrame, type CameraFeelFrame } from "@/lib/render/camera-feel";
 import { setGamepadEvents } from "@/lib/input/gamepad-events";
 import { DISPLAY_FRAMES_AHEAD, DISPLAY_FRAMES_AHEAD_LOW_LATENCY, displayLeadS, LedPlayer, leadPeers } from "@/lib/render/display-lead";
@@ -4270,8 +4271,8 @@ export class DriveSession {
       if (v4FieldWanted) this.prepareAiField();
       // Move broadcast cameras that would film the inside of a grandstand: about a second of raycasts on a scan,
       // spread over idle slices so neither the loading screen nor the menus freeze (until done, the TV view uses
-      // the stations as built)
-      const occlusion = cameraRig.occlusionSteps(root);
+      // the stations as built). They see through the holes in leaves and wire, which are read back first
+      let occlusion: Generator<number, void, void>;
       const occlusionSlice = (deadline?: IdleDeadline) => {
         if (disposed) return;
         // On track only true idle time counts: a slice the browser forces after its timeout would be a hitch
@@ -4290,7 +4291,16 @@ export class DriveSession {
         }
         scheduleSessionIdle(occlusionSlice, 16, driving ? null : 500);
       };
-      scheduleSessionIdle(occlusionSlice);
+      scheduleSessionIdle(async () => {
+        if (disposed) return;
+        const cutoutOf = await readCutouts(renderer as unknown as GpuReadback, sightLineOccluders(root)).catch((e) => {
+          console.warn("[tv] leaves count as solid", e);
+          return undefined;
+        });
+        if (disposed) return;
+        occlusion = cameraRig.occlusionSteps(root, cutoutOf);
+        scheduleSessionIdle(occlusionSlice);
+      });
       const ground = trackColliders(root).ground;
       if (v4Requested) {
         const c = trackColliders(root);

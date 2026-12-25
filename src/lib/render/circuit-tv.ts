@@ -4,7 +4,7 @@ import type { CamToolDocument, CamToolVec3 } from "../replay/camtool/types";
 import { AIM_HEIGHT_M, ASPECT, authoredSources, CircuitCameraPlan, MIN_GLIMPSE_S, type Sight, type TvSource } from "../replay/circuit-cameras";
 import { inDeadZone, type BuiltTrackData, type TracksideTvCameraDef } from "../track-data";
 import { carJumped } from "./chase-camera";
-import { underGround, type SegmentOccluder } from "./segment-occluder";
+import { underGround, type Holed, type SegmentOccluder } from "./segment-occluder";
 
 /** A hit closer than this to the car's end of a sight line counts as clear (the car's own surroundings) */
 const CAR_MARGIN_M = 6;
@@ -12,18 +12,28 @@ const CAR_MARGIN_M = 6;
 const STAND_MARGIN_M = 1;
 /** Sight lines to a car's flank and its roof, from the aim's height (m): either one clear and the car is in the picture */
 const SIGHT_HEIGHTS_M = [0.15, 0.7] as const;
+/** Behind leaves or wire the car is looked for along its length too (m from its middle), and this much of it shows */
+const SIGHT_ALONG_M = [0, 1.5, -1.5] as const;
+const SHOWS = 0.5;
 /** The car is looked for this often along a stretch (m) */
 const SIGHT_STEP_M = 20;
 /**
  * A board or a wall beside the camera can take half the picture and still leave the car in view. It does where these
  * places are all behind it, from the car outwards on one side (of half the picture's width, at both heights of half its
- * height), nearer than this share of the way to the car
+ * height), nearer than this share of the way to the car. Leaves don't count: a road through a wood has them on both sides
  */
 const HEM_ACROSS = [0.36, 0.6, 0.9] as const;
 const HEM_UP = [0.1, 0.6] as const;
 const HEM_REACH = 0.5;
 /** The picture begins this far in front of the camera (m) */
 const NEAR_PLANE_M = 0.12;
+/**
+ * Wire or a branch where the picture is no wider than this (m) hangs over the car like a curtain. Looked for where the car
+ * is in the picture: this far from its middle (of half its width and height)
+ */
+const CURTAIN_M = 1;
+const CURTAIN_ACROSS = [0, 0.13, -0.13, 0.26, -0.26] as const;
+const CURTAIN_UP = [0, 0.12, -0.12] as const;
 const SIGHTS: readonly Sight[] = ["blind", "hemmed", "clear"];
 /** The game's own stations are numbered from here, past the circuit's cameras */
 export const STATION_ID = 1000;
@@ -269,9 +279,13 @@ export class CircuitTv {
     if (last.length > 0) this.setStations([...this.stations, ...last]);
   }
 
-  private besideRoad(cell: number, side: number, beside: number, up: number): THREE.Vector3 {
+  private sampleAt(cell: number): BuiltTrackData["samples"][number] {
     const { samples } = this.track;
-    const { position, binormal, width } = samples[Math.round(((cell % this.plan.cells) / this.plan.cells) * samples.length) % samples.length];
+    return samples[Math.round(((cell % this.plan.cells) / this.plan.cells) * samples.length) % samples.length];
+  }
+
+  private besideRoad(cell: number, side: number, beside: number, up: number): THREE.Vector3 {
+    const { position, binormal, width } = this.sampleAt(cell);
     const out = (side * (width / 2 + beside)) / Math.max(1e-6, Math.hypot(binormal.x, binormal.z));
     return new THREE.Vector3(position.x + binormal.x * out, position.y + up, position.z + binormal.z * out);
   }
@@ -310,15 +324,26 @@ export class CircuitTv {
       plan.carAt(cell, car);
       from.set(stand.x, stand.y, stand.z);
       let level = this.noRoad(cell) ? 3 : 1;
-      for (const up of SIGHT_HEIGHTS_M) {
-        if (level === 3) break;
-        dir.subVectors(to.set(car.x, car.y + up, car.z), from);
-        const distance = dir.length();
-        dir.divideScalar(Math.max(1e-6, distance));
-        start.copy(from).addScaledVector(dir, STAND_MARGIN_M);
-        if (!occluder.blocked(start, dir, distance - STAND_MARGIN_M - CAR_MARGIN_M)) level = 3;
-        yield;
+      let shown = 0;
+      let leafy = false;
+      const { tangent } = this.sampleAt(cell);
+      for (const along of level === 3 ? [] : SIGHT_ALONG_M) {
+        for (const up of SIGHT_HEIGHTS_M) {
+          dir.subVectors(to.set(car.x, car.y + up, car.z).addScaledVector(tangent, along), from);
+          const distance = dir.length();
+          dir.divideScalar(Math.max(1e-6, distance));
+          start.copy(from).addScaledVector(dir, STAND_MARGIN_M);
+          const open = !occluder.blocked(start, dir, distance - STAND_MARGIN_M - CAR_MARGIN_M);
+          yield;
+          if (open) shown++;
+          if (occluder.throughHole) leafy = true;
+          else if (open) level = 3;
+          if (level === 3) break;
+        }
+        // Nothing with holes in the way: it is seen or it isn't
+        if (level === 3 || !leafy) break;
       }
+      if (level === 1 && shown >= SHOWS * SIGHT_ALONG_M.length * SIGHT_HEIGHTS_M.length) level = 3;
       if (level === 3 && !this.noRoad(cell) && (yield* this.hemmed(from, to.set(car.x, car.y, car.z), fovDeg[i], occluder))) level = 2;
       seen[cell] = level;
       // Between two looks, the worse of them
@@ -329,7 +354,10 @@ export class CircuitTv {
     this.seen.set(source, seen);
   }
 
-  /** Whether something near the camera covers one side of the picture of a car at `to`; yields after each ray */
+  /**
+   * Whether something near the camera covers one side of the picture of a car at `to`, or hangs over the middle of it;
+   * yields after each ray
+   */
   private *hemmed(from: THREE.Vector3, to: THREE.Vector3, fovDeg: number, occluder: SegmentOccluder): Generator<void, boolean, void> {
     const look = to.clone().sub(from);
     const reach = look.length() * HEM_REACH - NEAR_PLANE_M;
@@ -340,16 +368,30 @@ export class CircuitTv {
     const half = Math.tan((fovDeg * Math.PI) / 360);
     const start = new THREE.Vector3();
     const dir = new THREE.Vector3();
+    /** Whether something covers this place in the picture (-1..1 either way) within `far` */
+    const covered = (across: number, high: number, far: number, holed: Holed) => {
+      dir.copy(look).addScaledVector(right, across * half * ASPECT).addScaledVector(up, high * half).normalize();
+      return occluder.blocked(start.copy(from).addScaledVector(dir, NEAR_PLANE_M), dir, far, holed);
+    };
     sides: for (const side of [-1, 1]) {
       for (const across of HEM_ACROSS) {
         for (const high of HEM_UP) {
-          dir.copy(look).addScaledVector(right, side * across * half * ASPECT).addScaledVector(up, high * half).normalize();
-          const open = !occluder.blocked(start.copy(from).addScaledVector(dir, NEAR_PLANE_M), dir, reach);
+          const open = !covered(side * across, high, reach, "solid");
           yield;
           if (open) continue sides;
         }
       }
       return true;
+    }
+    const near = Math.min(reach, CURTAIN_M / (2 * half * ASPECT));
+    for (const across of CURTAIN_ACROSS) {
+      for (const high of CURTAIN_UP) {
+        const wire = covered(across, high, near, "wire") && !covered(across, high, near, "solid");
+        yield;
+        if (wire) return true;
+        // (what has holes is a surface all the same: with none in the middle, none hangs there)
+        if (across === 0 && high === 0 && !occluder.throughHole) return false;
+      }
     }
     return false;
   }

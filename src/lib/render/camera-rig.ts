@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SegmentOccluder, underGround } from "./segment-occluder";
+import { SegmentOccluder, underGround, type Cutout } from "./segment-occluder";
 import { carJumped, CHASE_CAMERA_PRESETS, type ChaseCameraInput, DynamicChaseCamera } from "./chase-camera";
 import { CAMERA_MODES, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "./camera-modes";
 import { FreeCameraController, type FreeCameraInput } from "./free-camera";
@@ -461,11 +461,15 @@ export class TracksideBroadcastDirector {
    * stalled the first 15 s of driving on the Sketchfab circuits. `withIndex` runs on the same index, once the stations
    * are settled (the circuit's own cameras have their sight lines tested there).
    */
-  *occlusionSteps(trackRoot: THREE.Object3D, withIndex?: (index: SegmentOccluder) => Generator<unknown, void, void>): Generator<number, void, void> {
+  *occlusionSteps(
+    trackRoot: THREE.Object3D,
+    withIndex?: (index: SegmentOccluder) => Generator<unknown, void, void>,
+    cutoutOf?: (m: THREE.Material) => Cutout | null
+  ): Generator<number, void, void> {
     const occluders = sightLineOccluders(trackRoot);
     // Indexed once, in slices (a scan is up to 1.4 M triangles); each sight line then tests only what it crosses
     const occluder = new SegmentOccluder();
-    const build = occluder.build(occluders, (m) => !seenThrough(m));
+    const build = occluder.build(occluders, (m) => !seenThrough(m), cutoutOf);
     while (!build.next().done) yield 0;
     const from = new THREE.Vector3();
     const target = new THREE.Vector3();
@@ -931,9 +935,9 @@ export class CameraRig {
   }
 
   /** Moves broadcast cameras that would film the inside of a grandstand (see TracksideBroadcastDirector) */
-  occlusionSteps(trackRoot: THREE.Object3D): Generator<number, void, void> {
+  occlusionSteps(trackRoot: THREE.Object3D, cutoutOf?: (m: THREE.Material) => Cutout | null): Generator<number, void, void> {
     const { circuitTv, tvDirector } = this;
-    return tvDirector.occlusionSteps(trackRoot, circuitTv ? (index) => circuitTv.sightLines(index, tvDirector.sources()) : undefined);
+    return tvDirector.occlusionSteps(trackRoot, circuitTv ? (index) => circuitTv.sightLines(index, tvDirector.sources()) : undefined, cutoutOf);
   }
 
   /** Starts the smoothed cameras over: the run started over, or the replay moved the drawn car */
