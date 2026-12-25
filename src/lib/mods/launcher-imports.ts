@@ -96,9 +96,76 @@ export interface JobStep {
   state: "running" | "done" | "failed" | "cancelled";
 }
 
+/** One of the values an option takes, with its name (a car's or a class's, as the game writes it) */
+export interface ImportChoice {
+  id: string;
+  title: string;
+}
+
+/** What the launcher's converter lets a player choose for a car's import (scripts/mods/lib/import-options.ts) */
+export interface LauncherConverterOptions {
+  car: { classes: ImportChoice[]; bases: ImportChoice[]; sounds: ImportChoice[]; fixes: string[] };
+}
+
+/**
+ * A player's choices for an Assetto Corsa car's import, each left out as the importer decides
+ */
+export interface CarImportOptions {
+  class?: string;
+  /** The game car whose model it drives on */
+  base?: string;
+  /** "keep": its own physics even when it spins or slides on the test drive; "base": its base car's */
+  physics?: "keep" | "base";
+  /** The changes not to make, by kind, or "all" */
+  skipFixes?: string[];
+  /** The livery folders to take */
+  skins?: string[];
+  /** The game car it sounds as */
+  sound?: string;
+}
+
+/** A change the importer made to a car's data so that it drives */
+export interface JobFix {
+  /** The car, in a pack */
+  name?: string;
+  kind: string;
+  from: string;
+  to: string;
+  /** Why, in English: the converter's words */
+  why: string;
+}
+
+/** What a check found out of a car */
+export interface CarFinding {
+  name: string;
+  base: ImportChoice;
+  class: ImportChoice;
+  /** Whose physics its import would drive with: its own, or its base car's */
+  physics: "own" | "base";
+  /** Its own were left out only for how it handles, and may be kept */
+  keepable?: boolean;
+  /** It has a sound of its own; else it sounds as the game car `sound` */
+  ownSound: boolean;
+  sound: string;
+  liveries: string[];
+}
+
+/** An installed mod an older version of its importer made */
+export interface OlderPackage {
+  package: string;
+  name: string;
+  /** What it was converted from is in the import folder */
+  found: boolean;
+}
+
+/** What to do about a car that can't drive as it was made: change its data, ask first, or leave it */
+export type FixMode = "fix" | "ask" | "leave";
+export const FIX_MODES: readonly FixMode[] = ["fix", "ask", "leave"];
+
 export interface LauncherJob {
   id: number;
-  type: "toolchain" | "convert" | "test";
+  /** "inspect": an item read and driven as its import would, with nothing converted */
+  type: "toolchain" | "convert" | "test" | "inspect";
   state: "running" | "done" | "failed" | "cancelled";
   folder?: string;
   kind?: ImportKind;
@@ -133,20 +200,33 @@ export interface LauncherJob {
   /** A test's package (its id in the mods folder), and what the test found, a sentence each */
   package?: string;
   results?: string[];
+  /** The player's choices it runs with */
+  options?: CarImportOptions;
+  /** What the importer changed so that the cars drive (each is among the warnings too) */
+  fixes?: JobFix[];
+  /** The cars whose own physics may be kept all the same */
+  offers?: { folder: string; item: string; name: string }[];
+  /** What a check found out of a car */
+  car?: CarFinding;
+  /** A conversion of mods an older importer made */
+  update?: boolean;
 }
 
 export interface LauncherImports {
   /**
    * What this launcher's API does beyond the first one's: "items" (an item converted on its own), "upload", "lines"
-   * (a circuit's racing-line mode)
+   * (a circuit's racing-line mode), "test", "options" (a player's choices for a car), "inspect" (an item checked
+   * before it is converted), "update" (mods an older importer made, converted again)
    */
   features?: string[];
   importDir: string;
   modsDir: string;
-  converter: { available: boolean; version?: string; importers?: string[] };
+  converter: { available: boolean; version?: string; importers?: string[]; options?: LauncherConverterOptions };
   toolchain: LauncherToolchain;
   folders: ImportFolder[];
   job: LauncherJob | null;
+  /** The installed mods an older version of their importer made */
+  older?: OlderPackage[];
 }
 
 /** A call the launcher refused, with its reason's code ("busy", "not-ready", "bad-folder", "no-importer", "link", …) */
@@ -244,7 +324,7 @@ export const readImports = (): Promise<LauncherImports> => call("GET", "/__launc
 export const readJob = (): Promise<{ job: LauncherJob | null; toolchain: LauncherToolchain }> => call("GET", "/__launcher/convert");
 
 /** Whether the launcher does what a feature names (a launcher released before it was named refuses what it needs) */
-export const launcherHas = (state: Pick<LauncherImports, "features"> | null | undefined, feature: "items" | "upload" | "lines" | "test"): boolean =>
+export const launcherHas = (state: Pick<LauncherImports, "features"> | null | undefined, feature: "items" | "upload" | "lines" | "test" | "options" | "inspect" | "update"): boolean =>
   Array.isArray(state?.features) && state.features.includes(feature);
 
 /**
@@ -258,16 +338,28 @@ export const LINE_MODES: readonly LineMode[] = ["quick", "good", "best"];
 /**
  * Converts an entry of the import folder: the item at `item` (its path in it), or every item in it when none is
  * named; its circuits with the racing-line mode `lines`. Name an item only to a launcher that has "items", and a mode
- * only to one that has "lines": an older one refuses a body it doesn't know.
+ * only to one that has "lines", and a car's choices only to one that has "options": an older one refuses a body it
+ * doesn't know.
  */
-export const startConvert = async (folder: string, item?: string, lines?: LineMode): Promise<LauncherJob> =>
+export const startConvert = async (folder: string, item?: string, lines?: LineMode, options?: CarImportOptions): Promise<LauncherJob> =>
   (
     await call<{ job: LauncherJob }>("POST", "/__launcher/convert", {
       folder,
       ...(item === undefined ? {} : { item }),
       ...(lines === undefined ? {} : { lines }),
+      ...(options === undefined ? {} : { options }),
     })
   ).job;
+
+/**
+ * Reads an Assetto Corsa car or circuit of the import folder as its import would, and drives the car, without
+ * converting anything (a launcher with "inspect"): what would come of it, as a job
+ */
+export const startInspect = async (folder: string, item: string, options?: CarImportOptions): Promise<LauncherJob> =>
+  (await call<{ job: LauncherJob }>("POST", "/__launcher/inspect", { folder, item, ...(options === undefined ? {} : { options }) })).job;
+
+/** Converts the installed mods an older importer made again, as they were chosen (a launcher with "update") */
+export const startUpdate = async (): Promise<LauncherJob> => (await call<{ job: LauncherJob }>("POST", "/__launcher/convert/update", {})).job;
 
 /**
  * Puts an archive the player picked in the import folder (a launcher with "upload"), where it is listed and converted
