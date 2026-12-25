@@ -7,6 +7,10 @@
 // Which suites there are comes from run-verify.mjs (`--list`), so a new suite joins a shard by itself. The shards are
 // balanced with verify-times.json, seconds per suite as measured on a GitHub runner with four suites at once; a suite
 // that isn't in it counts as UNTIMED_S. The times only decide the balance, never what runs.
+//
+// The longest suite sets the run's length, so the HEAVY longest get a shard each that runs two suites at a time: a
+// GitHub runner's four threads are two cores, and with a core to itself a suite takes about FAST of the time it takes
+// with four at once (0.46 to 0.69 for the four longest, each measured alone).
 import { spawn, execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -17,25 +21,29 @@ const here = dirname(fileURLToPath(import.meta.url));
 const RUNNER = join(here, "../verify/run-verify.mjs");
 const TIMES = join(here, "verify-times.json");
 const UNTIMED_S = 30;
-/** Suites at once on a runner (GitHub's Linux runners have four cores) */
-const LANES = 4;
+const HEAVY = 3;
+const FAST = 0.62;
 
 const all = () => execFileSync(process.execPath, [RUNNER, "--list"], { encoding: "utf8" }).split("\n").filter(Boolean);
 const times = JSON.parse(readFileSync(TIMES, "utf8"));
 const seconds = (suite) => times[suite] ?? UNTIMED_S;
 
-/** Longest first, each to the shard with the least work so far: the same input gives the same plan on every runner */
+/** Longest first, each to the shard that would finish its work soonest: the same input gives the same plan everywhere */
 function plan(of) {
-  const shards = Array.from({ length: of }, () => ({ total: 0, suites: [] }));
-  for (const suite of all().sort((a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1))) {
-    const least = shards.reduce((best, shard) => (shard.total < best.total ? shard : best));
-    least.suites.push(suite);
-    least.total += seconds(suite);
-  }
+  const heavy = Math.min(HEAVY, of - 1);
+  const shards = Array.from({ length: of }, (_, i) => ({ lanes: i < heavy ? 2 : 4, total: 0, suites: [] }));
+  const finish = (shard) => (shard.total * (shard.lanes === 2 ? FAST : 1)) / shard.lanes;
+  all()
+    .sort((a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1))
+    .forEach((suite, i) => {
+      const shard = i < heavy ? shards[i] : shards.reduce((best, s) => (finish(s) < finish(best) ? s : best));
+      shard.suites.push(suite);
+      shard.total += seconds(suite);
+    });
   return shards;
 }
 
-/** `suite seconds` of every line of every file in the folder */
+/** `[suite, seconds, suites at once]` of every line of every file in the folder */
 const passedIn = (folder) =>
   readdirSync(folder)
     .filter((f) => f.endsWith(".txt"))
@@ -50,11 +58,11 @@ function count(value, name) {
 }
 
 async function run(shard, of, passedFile) {
-  const { suites } = plan(of)[shard - 1];
+  const { suites, lanes } = plan(of)[shard - 1];
   if (!suites.length) throw new Error(`Shard ${shard} of ${of} has no suites: use fewer shards`);
   const child = spawn(process.execPath, [RUNNER], {
     stdio: ["ignore", "pipe", "inherit"],
-    env: { VERIFY_JOBS: String(Math.min(LANES, availableParallelism())), ...process.env, VERIFY_SUITES: suites.join(",") },
+    env: { VERIFY_JOBS: String(Math.min(lanes, availableParallelism())), ...process.env, VERIFY_SUITES: suites.join(",") },
   });
   // The runner's line for a suite that passed, in GitHub Actions and outside it
   const passed = [];
@@ -65,7 +73,7 @@ async function run(shard, of, passedFile) {
     rest = lines.pop();
     for (const line of lines) {
       const hit = /^(?:::group::|--- )(verify-\S+\.ts) passed in ([\d.]+)s$/.exec(line);
-      if (hit) passed.push(`${hit[1]} ${hit[2]}`);
+      if (hit) passed.push(`${hit[1]} ${hit[2]} ${lanes}`);
     }
   });
   const code = await new Promise((resolve) => child.on("close", (status) => resolve(status ?? 1)));
@@ -86,8 +94,9 @@ function check(folder) {
 
 const [command, a, b, c] = process.argv.slice(2);
 if (command === "plan") {
-  plan(count(a, "<of>")).forEach(({ total, suites }, i) => {
-    console.log(`Shard ${i + 1}: ${suites.length} suites, ${Math.round(total)} s of work, longest ${suites[0]} ${seconds(suites[0])} s`);
+  plan(count(a, "<of>")).forEach(({ total, suites, lanes }, i) => {
+    const work = `${suites.length} suites, ${lanes} at a time, ${Math.round(total)} s of work`;
+    console.log(`Shard ${i + 1}: ${work}, longest ${suites[0]} ${seconds(suites[0])} s`);
   });
 } else if (command === "run") {
   const of = count(b, "<of>");
@@ -97,7 +106,10 @@ if (command === "plan") {
 } else if (command === "check") {
   check(a);
 } else if (command === "times") {
-  const sorted = passedIn(a).map(([s, t]) => [s, Number(t)]).sort(([x, m], [y, n]) => n - m || (x < y ? -1 : 1));
+  // Back to four-at-once seconds, the file's unit
+  const sorted = passedIn(a)
+    .map(([s, t, lanes]) => [s, Math.round((10 * Number(t)) / (lanes === "2" ? FAST : 1)) / 10])
+    .sort(([x, m], [y, n]) => n - m || (x < y ? -1 : 1));
   writeFileSync(TIMES, `${JSON.stringify(Object.fromEntries(sorted), null, 2)}\n`);
   console.log(`Wrote ${sorted.length} times to ${TIMES}`);
 } else {
