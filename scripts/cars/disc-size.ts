@@ -8,8 +8,8 @@
  * the rim; a solid disc too thick to be one is a vented one of the same weight. Never lighter than the base's, unless
  * the rim is too small for them.
  *
- * Only on a base whose own discs' size is known (the road cars' and the R32's); any other has a GT3's, which V4 gives a
- * car that states none. The air to them stays the base's: none on a road car.
+ * Only on a base whose own discs' size is known (`discGeometry`: the road cars', the R32's and a few racing cars'); any
+ * other has a GT3's, which V4 gives a car that states none. The air to them stays the base's: none on a road car.
  */
 import type { BrakeDiscSize } from '../../src/lib/sim/f12026-car/F12026CarConfig';
 import type { CarSimProfile } from '../../src/lib/sim/f12026-car/F12026CarSim';
@@ -26,11 +26,14 @@ export interface DiscCar {
   diameterMm?: { front: number; rear: number };
 }
 
-/** The largest disc a rim has room for with its caliper, of the rim's diameter: a 13 in rim's 244 mm, a 20 in one's 376 */
+/**
+ * The largest disc a rim has room for with its caliper, of the rim's diameter: a 13 in rim's 244 mm, a 20 in one's 376.
+ * More where the base's own is (a GT3's, a kart's beside its wheel)
+ */
 const RIM_SHARE = 0.74;
 /** The smallest (mm), however small the rim the data states */
 const MIN_DIAMETER_MM = 150;
-/** The thickest a road car's disc gets, and the thickest solid one (mm) */
+/** The thickest a disc gets, unless the base's is thicker, and the thickest solid one (mm) */
 const MAX_THICKNESS_MM = 36;
 const MAX_SOLID_MM = 13;
 /** The iron a vented disc has of a solid one its size: V4's own (`IronDisc::new`, crates/lc-sim brake_disc_v4.rs) */
@@ -39,9 +42,10 @@ const VENTED_IRON = 0.4846;
 /** A disc's iron, in mm³ of solid ring less the share every disc has in common */
 const iron = (d: BrakeDiscSize): number => d.diameterMm ** 2 * d.thicknessMm * (d.vented ? VENTED_IRON : 1);
 
-function sized(base: BrakeDiscSize, work: number, rimRadiusM: number, diameterMm: number | undefined): BrakeDiscSize {
+function sized(base: BrakeDiscSize, baseRimM: number, work: number, rimRadiusM: number, diameterMm: number | undefined): BrakeDiscSize {
   const heavier = Math.max(1, work);
-  const d = diameterMm !== undefined && diameterMm > 0 ? diameterMm : Math.min(base.diameterMm * Math.cbrt(heavier), Math.max(MIN_DIAMETER_MM, RIM_SHARE * 2000 * rimRadiusM));
+  const room = 2000 * rimRadiusM * Math.max(RIM_SHARE, base.diameterMm / (2000 * baseRimM));
+  const d = diameterMm !== undefined && diameterMm > 0 ? diameterMm : Math.min(base.diameterMm * Math.cbrt(heavier), Math.max(MIN_DIAMETER_MM, room));
   let vented = base.vented;
   let t = (iron(base) * heavier) / (d * d * (vented ? VENTED_IRON : 1));
   if (!vented && t > MAX_SOLID_MM) {
@@ -49,7 +53,7 @@ function sized(base: BrakeDiscSize, work: number, rimRadiusM: number, diameterMm
     t /= VENTED_IRON;
   }
   const half = (mm: number) => Math.round(2 * mm) / 2;
-  return { ...base, diameterMm: Math.round(d), thicknessMm: half(Math.min(MAX_THICKNESS_MM, Math.max(base.thicknessMm, t))), vented };
+  return { ...base, diameterMm: Math.round(d), thicknessMm: half(Math.min(Math.max(MAX_THICKNESS_MM, base.thicknessMm), Math.max(base.thicknessMm, t))), vented };
 }
 
 /** The car's discs on `base`; null where the base states none or the car's work is not known */
@@ -63,5 +67,6 @@ export function roadDiscs(base: CarSimProfile, car: DiscCar): { front: BrakeDisc
   const rear = work(car.massKg, car.vMaxMs, 1 - car.frontShare) / work(plan.massKg, plan.vMaxMs, 1 - share);
   const { rimRadiusM: rim, diameterMm: own } = car;
   if (![front, rear, rim.front, rim.rear].every((x) => Number.isFinite(x) && x >= 0)) return null;
-  return { front: sized(discs.front, front, rim.front, own?.front), rear: sized(discs.rear, rear, rim.rear, own?.rear) };
+  const tyre = base.config.tyreCompounds[base.config.compoundSlots.soft]!;
+  return { front: sized(discs.front, tyre.front.rimRadius, front, rim.front, own?.front), rear: sized(discs.rear, tyre.rear.rimRadius, rear, rim.rear, own?.rear) };
 }

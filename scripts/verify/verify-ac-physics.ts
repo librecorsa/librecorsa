@@ -78,6 +78,15 @@ async function main(): Promise<void> {
   const discsOf = (c: Partial<typeof itself>) => roadDiscs(road, { ...itself, ...c })!;
   const size = (d: { diameterMm: number; thicknessMm: number; vented: boolean }) => `${d.diameterMm}x${d.thicknessMm}${d.vented ? ' vented' : ''}`;
   check("a car's discs: its base's own on the base's weight and speed", JSON.stringify(discsOf({})) === JSON.stringify(road.config.brakes.discGeometry));
+  const changed = Object.entries(VEHICLE_MODELS).filter(([, m]) => {
+    const p = m.simProfile;
+    const g = p?.config.brakes.discGeometry;
+    if (!p?.speedProfile || !g) return false;
+    const t = p.config.tyreCompounds[p.config.compoundSlots.soft]!;
+    const d = roadDiscs(p, { massKg: p.speedProfile.massKg, vMaxMs: p.speedProfile.vMaxMs, frontShare: p.config.brakes.front_bias, rimRadiusM: { front: t.front.rimRadius, rear: t.rear.rimRadius } });
+    return d !== null && (['front', 'rear'] as const).some((ax) => Math.abs(d[ax].diameterMm - g[ax].diameterMm) > 0.5 || Math.abs(d[ax].thicknessMm - g[ax].thicknessMm) > 0.25 || d[ax].vented !== g[ax].vented);
+  });
+  check('... on every base that states its discs, a GT3 or a kart too', changed.length === 0, changed.map(([id]) => id).join());
   check("... never smaller for a lighter, slower car", JSON.stringify(discsOf({ massKg: 700, vMaxMs: 40 })) === JSON.stringify(road.config.brakes.discGeometry));
   const fast = discsOf({ massKg: 1250, vMaxMs: 90, frontShare: 0.62, rimRadiusM: rims(0.2286) });
   check('... larger for a 1250 kg car of 324 km/h, up to its 18 in rims, vented at the rear too', fast.front.diameterMm === 338 && fast.front.thicknessMm > 28 && fast.front.thicknessMm <= 36 && fast.rear.vented && fast.rear.duct === 0, `${size(fast.front)}, ${size(fast.rear)}`);

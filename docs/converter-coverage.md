@@ -85,11 +85,12 @@ Since the initial measurement, the converter also imports (with the share of sur
 
 **Added 25 December 2026: converted cars drive on their own physics in Physics V4.** V4 had been given a converted car's base model: against each car's own data, its top speed was off by a median of 29 km/h, and by more than 110 km/h for one car in ten. It now gets the car's own physics, and measures the car's grip, power and brakes for its own driver (the Autopilot and the cool-down lap) to plan on. All 637 converted cars were driven on it:
 
-- On the test pad, V4 and the simulation the importer tests on agree: V4's top speed is `1.00 ×` the importer's (median), its 0–100 km/h time `1.05 ×`, and its braking `1.04 ×`.
-- 635 of the 637 drive two clean autopilot laps of Losail. The 1906 Renault without front brakes slides off, and a city bus runs 1.2 m wide.
-- With traction control on, the 2022–2025 F1 cars take 1 to 1.5 s longer to 100 km/h than in the importer's test: V4's traction control cuts deep on their torque in first gear. At its lightest level they match the game's own 2026 car (2.7 s).
+- On the test pad, V4 is close to the simulation the importer tests on: at the median, `1.00 ×` its top speed and `1.05 ×` its 0–100 km/h time (556 cars), and `1.04 ×` its braking (all 637). The other 81, all rear-wheel-drive cars without traction control, spun in V4 under a pedal held flat from a standstill, so their acceleration wasn't compared.
+- Two cars stand out: V4's Ford Transit brakes at 0.34 g against the importer's 0.53 g (its pads fade early in its own data), and its Ferrari 312/67 reaches 296 km/h against 252 km/h.
+- 635 of the 637 drive two clean autopilot laps of Losail. The 1906 Renault without front brakes slides off, and a city bus runs 1.2 m wide. These laps were in the dry.
+- With traction control on, the 2022–2025 F1 cars take 1 to 1.5 s longer to 100 km/h than in the importer's test: V4's traction control cuts deep on their torque in first gear. At its lightest level they match the game's own 2026 car (2.7 s). With it off (the Pro preset), hybrid F1 cars such as the 2020 and 2022 Mercedes spin under a flat pedal in first or second gear, as the game's own McLaren MP4/13 does and its 2026 car does not.
 
-V4 also heats each brake disc by its size, which no Assetto Corsa file gives. On the discs of the Scirocco they are built on, 19 fast road cars lost up to half their braking to heat by the second lap and ran wide. The importer now sizes the discs of a car on a base that states its own (`vw-scirocco-gtx`, `liana`, `nissan-r32-jtcc`: 252 cars) for the car's weight, top speed and brake balance, up to what its rims have room for. An F40 gets 338 × 32.5 mm at the front, a Mazda MX-5 keeps 256 × 20 mm.
+V4 also heats each brake disc by its size, which no Assetto Corsa file gives. On the discs of the base they are built on, most often the Scirocco, 18 fast road cars lost up to half their braking to heat by the second lap and ran wide. The importer now sizes the discs of a car on a base that states its own (here `vw-scirocco-gtx`, `liana` and `nissan-r32-jtcc`: 251 cars) for the car's weight, top speed and brake balance, up to what its rims have room for. An F40 gets 338 × 32.5 mm at the front, a Mazda MX-5 keeps 256 × 20 mm.
 
 ### Driven against the mod's claims
 
