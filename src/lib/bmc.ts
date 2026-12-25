@@ -10,11 +10,19 @@ import { SUPPORT_URL } from "@/lib/site";
  * never reaches) and clicks the hidden button. The popup's backdrop closes it, and on a phone, where the popup fills the
  * screen, the ✕ in its corner; Esc closes it here too.
  *
- * Where the script can't run the tip page opens in a new tab instead: a blocker, no connection, or a cross-origin
- * isolated page (the desktop launcher's), which refuses another site's script and frame.
+ * Every page of the site is cross-origin isolated (public/_headers, the game's SharedArrayBuffer), which refuses another
+ * site's script and frame unless asked right. The script is asked for with CORS. The frame is marked credentialless
+ * (Chromium), which loads Buy Me a Coffee's page without its cookies. Firefox and Safari have no such frame: there the
+ * popup's page opens in a small window of its own over this one.
+ *
+ * Where neither works the tip page opens in a new tab instead: a blocker or no connection.
  */
 
 const SCRIPT_URL = "https://cdnjs.buymeacoffee.com/1.0.0/widget.prod.min.js";
+const SLUG = "alpyalayg";
+const COLOR = "#FF813F";
+/** The page the script frames, for the window that stands in for the frame */
+const WIDGET_URL = `https://www.buymeacoffee.com/widget/page/${SLUG}`;
 
 let loading = false;
 
@@ -68,6 +76,27 @@ function openTipPage(): void {
   if (!tab) window.location.assign(SUPPORT_URL);
 }
 
+/**
+ * The popup's page in a small window in the middle of this one; false when the browser refuses it. Call it inside the
+ * press. An isolated page gets back a handle that already looks closed, with the window open all the same: only no
+ * handle at all is a refusal.
+ */
+function openPopupWindow(description: string): boolean {
+  const width = 480;
+  const height = 760;
+  const left = Math.round(window.screenX + (window.outerWidth - width) / 2);
+  const top = Math.round(window.screenY + (window.outerHeight - height) / 2);
+  const url = `${WIDGET_URL}?description=${encodeURIComponent(description)}&color=${encodeURIComponent(COLOR)}`;
+  let popup: Window | null = null;
+  try {
+    popup = window.open(url, "_blank", `popup,width=${width},height=${height},left=${left},top=${top}`);
+    if (popup) popup.opener = null;
+  } catch {
+    // The window opened, but in another browsing context group: nothing to cut
+  }
+  return popup !== null;
+}
+
 /** Esc closes the popup before anything else on the page sees the key */
 function onKey(e: KeyboardEvent): void {
   if (e.key !== "Escape" || !closeBmcPopup()) return;
@@ -86,22 +115,25 @@ export function openBmcPopup(description = "Keep LibreCorsa free and its servers
     return;
   }
   if (loading) return;
-  if (window.crossOriginIsolated) {
-    openTipPage();
+  const isolated = window.crossOriginIsolated;
+  if (isolated && !("credentialless" in HTMLIFrameElement.prototype)) {
+    if (!openPopupWindow(description)) openTipPage();
     return;
   }
   loading = true;
 
   const script = document.createElement("script");
+  // CORS (the script's server allows any origin): an isolated page refuses it otherwise
+  script.crossOrigin = "anonymous";
   script.src = SCRIPT_URL;
   script.async = true;
   // The script reads its settings from its own tag, found by this name
   script.dataset.name = "BMC-Widget";
   script.dataset.cfasync = "false";
-  script.dataset.id = "alpyalayg";
+  script.dataset.id = SLUG;
   script.dataset.description = description;
   script.dataset.message = "";
-  script.dataset.color = "#FF813F";
+  script.dataset.color = COLOR;
   script.dataset.position = "Right";
   script.dataset.x_margin = "18";
   script.dataset.y_margin = "18";
@@ -114,6 +146,8 @@ export function openBmcPopup(description = "Keep LibreCorsa free and its servers
       return;
     }
     window.addEventListener("keydown", onKey, true);
+    // Before the click below gives the frame its address: the mark counts from the next page the frame loads
+    if (isolated) document.getElementById("bmc-iframe")?.setAttribute("credentialless", "");
     watch();
     added.click();
   };

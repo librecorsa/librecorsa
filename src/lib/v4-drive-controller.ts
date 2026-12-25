@@ -91,6 +91,11 @@ const BASE_TELEMETRY = { speedKmh: 0, rpm: 0, gear: 0, throttle: 0, brake: 0, cl
 
 export class V4DriveController {
   private t: V4SimTransport | null = null;
+  /**
+   * The world has been asked to take an AI track, noted as it is asked (a field's link and the session's adapter both
+   * send one): a second one forgets the field's lines (`load_ai_track_json`)
+   */
+  aiTrackAsked = false;
   private coord: V4FrameCoordinator | null = null;
   private hud: SabHudRuntime | null = null;
   private hid: Pick<WebHidFfb, "setNativeFfbSuppressed"> | null = null;
@@ -207,6 +212,7 @@ export class V4DriveController {
   /** One of the V4 field's world calls (v4-field-link.ts): `applied` false where the sim lacks it */
   async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
     const t = this.live();
+    if (name === "load_ai_track_json") this.aiTrackAsked = true;
     return t.fieldCall ? t.fieldCall(name, args) : { applied: false, result: null };
   }
 

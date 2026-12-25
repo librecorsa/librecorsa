@@ -476,6 +476,9 @@ export class WheelFfbClient {
     };
     if (useHidInWorker) {
       this.hidStopPlayer();
+      // The worker writes to the wheel only for a car it steps: one stepped on the page (an AI race) it is told to
+      // play from the frame `beforeStep` gave it (#669)
+      if (!workerShaped && driving && wheel.ffbEnabled) this.worker?.post({ type: "ffb", op: "pageStep" });
       return;
     }
     if (useHidOnPage) {

@@ -710,9 +710,9 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     // All three: behind the edge copy, one worked out for every place at once (shared-answers.ts).
     // Cloudflare keeps an edge copy per data centre, so each of the 70-200 that missed a day scanned every usage row
     // again (~1M, Dec 2026)
-    const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>): Promise<T> => {
+    const keptForAll = async <T,>(key: string, forS: number, compute: () => Promise<T>, whole: (answer: T) => boolean = () => true): Promise<T> => {
       const nowMs = Date.now();
-      const [answer] = await sharedRows(db, key, nowMs, forS * 1000, async () => [await compute()]);
+      const [answer] = await sharedRows(db, key, nowMs, forS * 1000, async () => [await compute()], ([a]) => whole(a));
       return answer;
     };
     try {
@@ -732,8 +732,12 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
           origin,
           async () => ({
             ok: true,
-            ...(await keptForAll(`stats-public:1:${config.board ? 1 : 0}:${config.races ? 1 : 0}`, SHARED_ANSWER_S.publicStats, () =>
-              publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races }),
+            ...(await keptForAll(
+              `stats-public:1:${config.board ? 1 : 0}:${config.races ? 1 : 0}`,
+              SHARED_ANSWER_S.publicStats,
+              () => publicStats(db, Date.now(), { withBoards: config.board, withRaces: config.races }),
+              // A section whose read failed is left out of this answer, which is then kept for no other place
+              (s) => s.extras !== null && s.totals.lapsCounted && (!config.board || s.boards !== null) && (!config.races || s.races !== null),
             )),
           }),
           inject.statsCache,

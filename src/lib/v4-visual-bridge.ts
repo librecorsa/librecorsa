@@ -13,8 +13,8 @@
  *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
  *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
- *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures, wear and pressures,
- *   the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
+ *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures (each strip's too), wear
+ *   and pressures, the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
  *   RL, RR) is the sim's own wheel order. The turbo's boost (v4-turbo.ts), the shafts' torque, the motor's speed, the
  *   engine off out of the pit box and the tyres' dirt (v4-driveline.ts) are worked out from V4's readings. What only the
  *   TS car has (per-wheel kerb ridge hits, the TC's throttle cut) is neutral here, not the TS car's: that car is a shadow
@@ -106,6 +106,7 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "ffbTorqueNorm"
       | "fuelKg"
       | "tireTempsC"
+      | "tireBandTempsC"
       | "tireWearPct"
       | "tirePressuresPsi"
       | "lapCount"
@@ -764,6 +765,8 @@ export class V4VisualBridge {
     if (hud.ffbTorqueNorm !== undefined && Number.isFinite(hud.ffbTorqueNorm)) t.ffbTorqueNorm = hud.ffbTorqueNorm;
     if (hud.fuelKg !== undefined && Number.isFinite(hud.fuelKg)) t.fuelKg = hud.fuelKg;
     if (hud.tireTempsC) t.tireTempsC = hud.tireTempsC;
+    // (each tyre's three strips too: the wheel's screen shows the inner one)
+    if (hud.tireBandTempsC) t.tireBandTempsC = hud.tireBandTempsC;
     if (hud.tireWearPct) t.tireWearPct = hud.tireWearPct;
     if (hud.tirePressuresPsi) t.tirePressuresPsi = hud.tirePressuresPsi;
     if (hud.lapCount !== undefined) t.lapCount = hud.lapCount;

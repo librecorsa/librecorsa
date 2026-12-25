@@ -173,6 +173,22 @@ const EMPTY_LIVERIES: readonly HomeLivery[] = [];
 /** Default F1 livery id: matches car.thumb, so returning players on it don't need the liveries chunk on Home */
 const DEFAULT_F1_LIVERY_ID = "librecorsa";
 
+/** A controller's press is a click() with no gesture behind it, which a popup blocker stops from opening a tab: the
+ *  link then opens in this one */
+function openFromPad(e: React.MouseEvent<HTMLAnchorElement>): void {
+  if (e.nativeEvent.isTrusted) return;
+  e.preventDefault();
+  const url = e.currentTarget.href;
+  let tab: Window | null = null;
+  try {
+    tab = window.open(url, "_blank");
+    if (tab) tab.opener = null;
+  } catch {
+    // The tab opened, but in another browsing context group (a cross-origin isolated page): nothing to cut
+  }
+  if (!tab) window.location.assign(url);
+}
+
 export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
   // The Q / E caps name physical keys as printed on this keyboard
   useKeyLayout();
@@ -580,6 +596,22 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     <span>
                       <span className="lc-h3">{tx("press.title")}</span>
                       <span className="lc-hint">{tx("press.count", { count: data.coverageCount, n: String(data.coverageCount) })}</span>
+                    </span>
+                    <Icon name="next" />
+                  </a>
+                  <a
+                    href={DISCORD_URL}
+                    target="_blank"
+                    rel="noopener"
+                    onPointerEnter={focusOnHover}
+                    onClick={openFromPad}
+                    aria-label={`${tx("discordTile.label")} ${tc("newTab")}`}
+                    className={TILE}
+                  >
+                    <Icon name="discord" size="lg" />
+                    <span>
+                      <span className="lc-h3" translate="no">{DISCORD_NAME}</span>
+                      <span className="lc-hint">{tx("discordTile.hint")}</span>
                     </span>
                     <Icon name="next" />
                   </a>
@@ -1103,6 +1135,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
             {(
               [
                 ["GitHub", data.repoUrl, true, ""],
+                // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
+                [DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"],
                 [tx("about.links.docs"), DOCS_URL, true, ""],
                 // On screen only where they fit: narrower, they fold the key prompts beside them onto two rows (in French,
                 // Spanish, Portuguese). They stay in the page for search engines
