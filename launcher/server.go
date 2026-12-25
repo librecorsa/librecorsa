@@ -51,6 +51,7 @@ func newServer(gameDir, modsDir, cachePath string, port int) (*server, error) {
 		game.Close()
 		return nil, fmt.Errorf("mods folder: %w", err)
 	}
+	restoreSwaps(modsDir)
 	mods.startWarm()
 	return &server{game: game, mods: mods, port: port, session: newSession(port)}, nil
 }

@@ -3,8 +3,9 @@
  * and written back. What they write is what src/lib/mods/mod-manifest.ts `validateModManifest` takes; the packagers
  * check the whole folder afterwards (package-check.ts), so a value out of range is caught there, by its path.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeWhole } from "./package-swap";
 import { isModPackageId, type ModCar, type ModCarSkin, type ModCredit, type ModManifest, type ModTrack } from "../../../src/lib/mods/mod-manifest";
 
 /** What every package starts with */
@@ -24,6 +25,31 @@ export interface PackageInfo {
  * same author and name is given a package of its own rather than replacing this one (importer.ts importTarget)
  */
 export const IMPORTED_FROM = "imported-from.txt";
+
+/** The package's own files the tools write, beside its circuits' and cars' folders */
+export const PACKAGE_FILES = ["mod.json", IMPORTED_FROM] as const;
+
+/**
+ * A text from a mod's own pages as a package takes it: on one line (or with its line breaks, `lines`), without control
+ * characters or halves of a character, and at most `max` UTF-16 units, cut between characters with a "…"
+ */
+export function fitText(text: string, max: number, lines?: boolean): string;
+export function fitText(text: string | undefined, max: number, lines?: boolean): string | undefined;
+export function fitText(text: string | undefined, max: number, lines = false): string | undefined {
+  if (typeof text !== "string") return text;
+  const clean = text
+    .toWellFormed()
+    .replace(/\r\n?/g, "\n")
+    .replace(lines ? /[^\P{Cc}\n]+/gu : /\p{Cc}+/gu, " ")
+    .trim();
+  if (clean.length <= max) return clean;
+  let cut = "";
+  for (const c of clean) {
+    if (cut.length + c.length > max - 1) break;
+    cut += c;
+  }
+  return `${cut.trimEnd()}…`;
+}
 
 /** A credit as the converters write it (scripts/tracks: `title`, `author`, `url`, `short`, `license`, `licenseUrl`) */
 export interface SourceCredit {
@@ -50,8 +76,8 @@ const https = (v: string | null | undefined): string | undefined => {
 /** A converter's credit as a package's: the author and licence it must have, its https links */
 export function packageCredit(c: SourceCredit, fallback?: Partial<ModCredit>): ModCredit {
   const credit: ModCredit = {
-    author: (c.author ?? fallback?.author ?? "").trim() || "Unknown",
-    license: (c.license ?? fallback?.license ?? "").trim() || "All rights reserved",
+    author: fitText(c.author ?? fallback?.author ?? "", 80) || "Unknown",
+    license: fitText(c.license ?? fallback?.license ?? "", 120) || "All rights reserved",
   };
   const url = https(c.url) ?? https(fallback?.url);
   const authorUrl = https(c.authorUrl) ?? https(fallback?.authorUrl);
@@ -60,7 +86,7 @@ export function packageCredit(c: SourceCredit, fallback?: Partial<ModCredit>): M
   if (url) credit.url = url;
   if (authorUrl) credit.authorUrl = authorUrl;
   if (licenseUrl) credit.licenseUrl = licenseUrl;
-  if (note) credit.note = note.slice(0, 500);
+  if (note) credit.note = fitText(note, 500, true);
   return credit;
 }
 
@@ -92,11 +118,23 @@ export function packageIdFrom(author: string, name: string): string {
   return id;
 }
 
+/** A package's mod.json; null for a damaged one (cut short, say), which is written afresh */
+function readManifest(path: string): ModManifest | null {
+  try {
+    const m = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (m && typeof m === "object" && !Array.isArray(m)) return m as ModManifest;
+  } catch {
+    // Said below
+  }
+  console.log(`warning: ${path} was damaged, so it is written afresh`);
+  return null;
+}
+
 /** The package's mod.json, or a new one from `info` (its id, name, version, credit and description win when given) */
 export function readOrStartManifest(packageDir: string, info: PackageInfo): ModManifest {
   if (!isModPackageId(info.id)) throw new Error(`"${info.id}" is not a package id ("author.name", lowercase)`);
   const path = join(packageDir, "mod.json");
-  const existing = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ModManifest) : null;
+  const existing = existsSync(path) ? readManifest(path) : null;
   if (existing && existing.id !== info.id) {
     throw new Error(`${path} is package "${existing.id}", not "${info.id}": pick another folder or the same id`);
   }
@@ -134,8 +172,7 @@ export const withSkin = (m: ModManifest, s: ModCarSkin): ModManifest => ({
 /** Writes mod.json, its keys in the order the docs show them */
 export function writeManifest(packageDir: string, m: ModManifest, importedFrom?: string): void {
   mkdirSync(packageDir, { recursive: true });
-  if (importedFrom) writeFileSync(join(packageDir, IMPORTED_FROM), `${importedFrom}
-`);
+  if (importedFrom) writeWhole(join(packageDir, IMPORTED_FROM), `${importedFrom}\n`);
   const ordered = {
     format: m.format,
     id: m.id,
@@ -147,5 +184,5 @@ export function writeManifest(packageDir: string, m: ModManifest, importedFrom?:
     ...(m.skins?.length ? { skins: m.skins } : {}),
     ...(m.cars?.length ? { cars: m.cars } : {}),
   };
-  writeFileSync(join(packageDir, "mod.json"), `${JSON.stringify(ordered, null, 2)}\n`);
+  writeWhole(join(packageDir, "mod.json"), `${JSON.stringify(ordered, null, 2)}\n`);
 }

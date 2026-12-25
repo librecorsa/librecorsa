@@ -253,15 +253,29 @@ func nonEmptyDir(dir string) bool {
 	return err == nil && len(names) > 0
 }
 
+// heldFor is how long whileHeld goes on trying
+const heldFor = 3 * time.Second
+
+// whileHeld runs f, a file's removal or renaming, again for a while when it fails: on Windows either is refused while
+// anything has the file open, as a virus scanner has each new one for a moment, and the launcher's own reading of it
+func whileHeld(f func() error) error {
+	for end := time.Now().Add(heldFor); ; time.Sleep(50 * time.Millisecond) {
+		err := f()
+		if err == nil || errors.Is(err, os.ErrNotExist) || runtime.GOOS != "windows" || time.Now().After(end) {
+			return err
+		}
+	}
+}
+
 // clearPythonState removes toolchain.json, python/, and uv-cache/ so a repair reinstall starts clean.
 func (t *toolchain) clearPythonState() error {
-	if err := os.Remove(t.stateFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := whileHeld(func() error { return os.Remove(t.stateFile()) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.RemoveAll(t.pythonDir()); err != nil {
+	if err := whileHeld(func() error { return os.RemoveAll(t.pythonDir()) }); err != nil {
 		return err
 	}
-	return os.RemoveAll(t.uvCacheDir())
+	return whileHeld(func() error { return os.RemoveAll(t.uvCacheDir()) })
 }
 
 // errProgramChanged is a downloaded program that isn't the pinned one any more (changed, replaced or linked)
@@ -670,5 +684,5 @@ func (t *toolchain) markReady(conv *converterInfo) error {
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, t.stateFile())
+	return whileHeld(func() error { return os.Rename(tmp, t.stateFile()) })
 }

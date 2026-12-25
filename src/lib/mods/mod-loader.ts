@@ -52,6 +52,8 @@ export type FolderIndexResult =
 
 /** How long the start waits for a folder of packages to answer before going on without it */
 const FOLDER_INDEX_TIMEOUT_MS = 1500;
+/** ... and the second time it asks: a disk busy converting a mod answers late, and the start would have none of them */
+const FOLDER_INDEX_RETRY_MS = 6000;
 
 /** Whether this copy of the game takes mods (mod-manifest.ts `modsAvailableOn`): the launcher and a clone's dev server */
 export const modsAvailable = (): boolean => typeof window !== "undefined" && modsAvailableOn(window.location.hostname);
@@ -68,14 +70,14 @@ export const modsSwitchedOff = (): boolean => {
 /** Dev-only index of repository test fixtures served outside `public/` (`next.config.ts` in `next dev` only) */
 const DEV_FOLDER_INDEX_PATH = "/mods/_dev.json";
 
-export async function readFolderIndex(indexPath = FOLDER_INDEX_PATH): Promise<FolderIndexResult> {
+export async function readFolderIndex(indexPath = FOLDER_INDEX_PATH, waitMs = FOLDER_INDEX_TIMEOUT_MS): Promise<FolderIndexResult> {
   if (!modsAvailable()) return { status: "missing" };
   const abort = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     abort.abort();
-  }, FOLDER_INDEX_TIMEOUT_MS);
+  }, waitMs);
   try {
     const res = await fetch(withBasePath(indexPath), { cache: "no-cache", signal: abort.signal });
     if (res.status === 404) return { status: "missing" };
@@ -98,7 +100,7 @@ async function readFolderIndexWithRetry(indexPath = FOLDER_INDEX_PATH): Promise<
   let res = await readFolderIndex(indexPath);
   if (res.status === "error") {
     console.warn(`Folder mod index (${indexPath}) failed (${res.reason}); retrying:`, res.error);
-    res = await readFolderIndex(indexPath);
+    res = await readFolderIndex(indexPath, FOLDER_INDEX_RETRY_MS);
     if (res.status === "error") {
       console.warn(`Folder mod index (${indexPath}) failed after retry (${res.reason}):`, res.error);
       return { entries: [], failed: true };

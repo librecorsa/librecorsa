@@ -80,6 +80,14 @@ func fakeModTool(args []string) int {
 		fmt.Println("done: " + name + " passes: 1 car tested, as the game's own ports are")
 		return 0
 	}
+	if len(args) == 3 && args[0] == "needs" {
+		// What a car needs beside it: the names in its needs.txt
+		b, _ := os.ReadFile(filepath.Join(args[2], "needs.txt"))
+		for _, n := range strings.Fields(string(b)) {
+			fmt.Println("needs: " + n)
+		}
+		return 0
+	}
 	if len(args) < 5 || args[0] != "import" || args[3] != "--out" {
 		fmt.Println("usage: import <kind> <source> --out <mods>, got", args)
 		return 2
@@ -103,6 +111,19 @@ func fakeModTool(args []string) int {
 			}
 			return nil
 		})
+	}
+	if kind == kindACCar {
+		// What was brought along beside the car: from the top of the game's folders
+		top := filepath.Dir(filepath.Dir(filepath.Dir(source)))
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if rel, _ := filepath.Rel(source, p); err == nil && !d.IsDir() && strings.HasPrefix(rel, "..") {
+				rel, _ = filepath.Rel(top, p)
+				fmt.Println("beside " + filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		os.WriteFile(filepath.Join(os.TempDir(), "left-behind.txt"), []byte("scratch"), 0o644)
+		fmt.Println("temporary files in " + filepath.Base(os.TempDir()))
 	}
 	fmt.Println("==> Reading the source")
 	traceback := func() {
@@ -547,7 +568,7 @@ func TestConvertSaysItsSteps(t *testing.T) {
 	}
 	// A progress past 100% is 100%, and a new step has none yet
 	j := &job{log: newRingLog(10)}
-	hook := s.imports.jobs.converterLines(j)
+	hook := s.imports.jobs.converterLines(j, "", nil)
 	hook("progress: 140% beyond")
 	if p := j.status.Progress; p == nil || p.Percent != 100 || p.What != "beyond" {
 		t.Errorf("progress %+v", p)

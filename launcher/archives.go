@@ -302,7 +302,9 @@ func (a *archive) readHead(e archiveMember, n int64) []byte {
 		return nil
 	}
 	defer rc.Close()
-	b, _ := io.ReadAll(io.LimitReader(rc, n))
+	var b []byte
+	// Unread, when a damaged file makes the library that reads it panic
+	guarded(nil, func() error { b, _ = io.ReadAll(io.LimitReader(rc, n)); return nil })
 	return b
 }
 
@@ -315,6 +317,15 @@ func (a *archive) unpackLimit() int64 {
 // archive is read once, front to back). Links and names no system takes everywhere are left out, and told to skip.
 // Nothing is written past limit bytes in all.
 func (a *archive) unpack(ctx context.Context, dest *os.Root, want func(e archiveMember) (string, bool), w *unpackWriter) error {
+	err := guarded(nil, func() error { return a.unpackPicked(ctx, dest, want, w) })
+	if errors.Is(err, errOwnFault) {
+		// The library that reads the format stopped on what a damaged archive told it
+		return damaged(errors.New("its contents can't be made out"))
+	}
+	return err
+}
+
+func (a *archive) unpackPicked(ctx context.Context, dest *os.Root, want func(e archiveMember) (string, bool), w *unpackWriter) error {
 	if a.encrypted {
 		return errArchiveEncrypted
 	}
@@ -322,6 +333,9 @@ func (a *archive) unpack(ctx context.Context, dest *os.Root, want func(e archive
 		return fmt.Errorf("%w (%s)", errArchiveUnsafe, a.unsafe)
 	}
 	picked := map[int]string{}
+	// A file the archive has twice, or under two names Windows takes as one: the later one, as unpacking it by hand
+	// over the earlier would leave
+	at := map[string]int{}
 	for _, e := range a.entries {
 		to, ok := want(e)
 		if !ok || e.dir {
@@ -335,6 +349,12 @@ func (a *archive) unpack(ctx context.Context, dest *os.Root, want func(e archive
 			w.skip(fmt.Sprintf("%s: a name this computer can't use", e.path))
 			continue
 		}
+		key := strings.ToLower(to)
+		if before, twice := at[key]; twice {
+			delete(picked, before)
+			w.skip(fmt.Sprintf("an earlier copy of %s: the archive has it twice, and the later one is used", e.path))
+		}
+		at[key] = e.index
 		picked[e.index] = to
 	}
 	if len(picked) == 0 {
@@ -456,7 +476,7 @@ func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io
 	}
 	if dir := path.Dir(rel); dir != "." {
 		if err := dest.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, err)
+			return fmt.Errorf("%s: %w (%w)", rel, errUnpackWrite, err)
 		}
 	}
 	out, err := dest.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -464,7 +484,7 @@ func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%s is in it twice (or under two names this computer takes as one)", rel)
 		}
-		return fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, err)
+		return fmt.Errorf("%s: %w (%w)", rel, errUnpackWrite, err)
 	}
 	left := w.limit - w.written
 	src := &ctxReader{ctx: ctx, r: io.LimitReader(r, left+1)}
@@ -473,12 +493,12 @@ func (w *unpackWriter) file(ctx context.Context, dest *os.Root, rel string, r io
 		w.progress(w.written)
 	}}, src, w.buf)
 	if cerr := out.Close(); err == nil && cerr != nil {
-		err = fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, cerr)
+		err = fmt.Errorf("%s: %w (%w)", rel, errUnpackWrite, cerr)
 	}
 	if err != nil {
 		var werr *writeError
 		if errors.As(err, &werr) {
-			return fmt.Errorf("%s: %w (%v)", rel, errUnpackWrite, werr.err)
+			return fmt.Errorf("%s: %w (%w)", rel, errUnpackWrite, werr.err)
 		}
 		return err
 	}

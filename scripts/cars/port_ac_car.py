@@ -40,6 +40,7 @@ colour texture, so the paint carries the skin's colour and the badges (alpha 1) 
 """
 import argparse
 import configparser
+import errno
 import hashlib
 import io
 import json
@@ -79,6 +80,9 @@ class _Reader:
         self.o = 0
 
     def take(self, n):
+        # Past the end, or backwards (a damaged length, which would read the same bytes round and round)
+        if n < 0 or self.o + n > len(self.b):
+            raise ValueError('it ends before what it says it holds')
         v = self.b[self.o:self.o + n]
         self.o += n
         return v
@@ -177,6 +181,31 @@ def decoy_kn5(textures, nodes):
     return total >= 1000 and good / total < 0.5
 
 
+# A coordinate past this (m) is no part of a model: a damaged file's, or an exporter's overflow
+WILD_M = 1e6
+
+
+def sound_mesh(v, idx, floats):
+    """A kn5 mesh's vertices and triangles without what a damaged file or a broken exporter leaves in them, and how many
+    triangles that took: those naming a vertex the mesh hasn't, or one whose place is no number (or past WILD_M), which
+    a graphics card draws as nothing or as a spike across the scene; and a normal or UV (the columns `floats`) that is
+    no number made 0. A sound mesh comes back as it is"""
+    n = len(v)
+    wild = ~(np.abs(v[:, :3]) < WILD_M).all(1)
+    odd = ~np.isfinite(v[:, floats])
+    past = len(idx) > 0 and int(idx.max()) >= n
+    if not past and not wild.any() and not odd.any():
+        return v, idx, 0
+    v = v.copy()
+    tri = idx[:len(idx) // 3 * 3].reshape(-1, 3)
+    ok = (tri < n).all(1)
+    ok[ok] = ~wild[tri[ok]].any(1)
+    v[:, floats] = np.where(odd, 0, v[:, floats])
+    if wild.any():
+        v[wild, :3] = 0 if wild.all() else v[~wild, :3][0]
+    return v, tri[ok].reshape(-1), int((~ok).sum())
+
+
 def read_kn5(path):
     """Textures {name: bytes}, materials [{name, shader, blend, alpha_tested, props, maps}] and nodes (depth-first) with
     `parent` (index or None), `active` (own flag and every ancestor's), `world` (4x4), `local` (4x4, a transform node's
@@ -227,8 +256,10 @@ def read_kn5(path):
                           'maps': maps})
 
     nodes = []
+    lost = 0
 
     def parse_node(parent_mat, parent_active, parent):
+        nonlocal lost
         kind = r.i32()
         name = r.str()
         nchild = r.i32()
@@ -239,6 +270,8 @@ def read_kn5(path):
         bones = None
         if kind == 1:
             local = r.f32(16).reshape(4, 4).T
+            if not (np.abs(local) < WILD_M).all():
+                local = np.eye(4)
             mat4 = parent_mat @ local
         elif kind in (2, 3):
             r.u8()  # cast shadows
@@ -256,6 +289,10 @@ def read_kn5(path):
             if kind == 2:
                 r.take(16)
                 renderable = bool(r.u8())
+            if not 0 <= mat_idx < len(materials):
+                raise ValueError(f'the mesh {name} names a material the model has not')
+            v, idx, gone = sound_mesh(v, idx, [3, 4, 5, 6, 7] + ([11, 12, 13, 14, 15, 16, 17, 18] if kind == 3 else []))
+            lost += gone
             mesh = {'pos': v[:, 0:3], 'nrm': v[:, 3:6], 'uv': v[:, 6:8], 'idx': idx, 'mat': mat_idx,
                     'visible': visible, 'transparent': transparent, 'renderable': renderable}
             if bones is not None:
@@ -268,6 +305,8 @@ def read_kn5(path):
             parse_node(mat4, active, me)
 
     parse_node(np.eye(4), True, None)
+    if lost:
+        print(f"  {os.path.basename(path)}: {lost} damaged triangles (naming no vertex of their mesh, or one at no place), left out")
     if ext_encrypted_tail(r.b, r.o) or decoy_kn5(textures, nodes):
         raise EncryptedKn5(path)
     return textures, materials, nodes
@@ -336,20 +375,68 @@ def read_car_data(car_dir):
     if not os.path.isfile(acd):
         return loose
     packed = read_acd(acd, car_dir)
-    if acd_reads(packed) or not unpacked:
+    if acd_reads(packed):
         return packed
-    return loose
+    if unpacked:
+        return loose
+    # Written for the name the folder had before it was renamed
+    for name in former_names(car_dir):
+        theirs = read_acd(acd, name)
+        if acd_reads(theirs):
+            return theirs
+    return packed
+
+
+# One ending a copy or a second download adds to a folder's name, as mod-data.ts `COPY_ENDING`
+COPY_ENDING = re.compile(r'(?:\(\d+\)|[\s_-](?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\d+)?)$', re.I)
+
+
+def without_copy_endings(name):
+    """A folder's name without its copy endings, however many it has"""
+    out = name.rstrip()
+    while COPY_ENDING.search(out):
+        out = COPY_ENDING.sub('', out).rstrip(' \t\r\n\f\v_-')
+    return out
+
+
+def former_names(car_dir):
+    """The names a car's folder may have had, as mod-data.ts `formerNames` finds them: its own without a copy's ending,
+    its sound bank's, the cars its sfx/GUIDs.txt lists, its models'"""
+    now = os.path.basename(os.path.normpath(car_dir)).lower()
+    out = []
+
+    def add(name):
+        n = name.strip().lower()
+        if n and n != now and len(n) <= 120 and len(out) < 24 and n not in out:
+            out.append(n)
+
+    def files(d):
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+    add(without_copy_endings(now))
+    sfx = os.path.join(car_dir, 'sfx')
+    for f in files(sfx):
+        if re.search(r'\.bank$', f, re.I) and not re.search(r'^(?:guids|common|showroom)\b|\.strings\.bank$', f, re.I):
+            add(re.sub(r'\.bank$', '', f, flags=re.I))
+    guids = next((f for f in files(sfx) if f.lower() == 'guids.txt'), None)
+    if guids:
+        with open(os.path.join(sfx, guids), 'rb') as fh:
+            for m in re.finditer(r'event:/cars/([^/\s]+)/', fh.read(1 << 20).decode('latin1'), re.I):
+                add(m.group(1))
+    for f in files(car_dir):
+        if re.search(r'\.kn5$', f, re.I) and not re.match(r'collider', f, re.I):
+            add(re.sub(r'(?:_lod_?[a-z0-9])?\.kn5$', '', f, flags=re.I))
+    return out
 
 
 def acd_reads(files):
-    """Whether a decoded data.acd is the car's data, as mod-data.ts judges it: a car.ini that reads as an INI, and no
-    file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
+    """Whether a decoded data.acd is the car's data, as mod-data.ts judges it: a car.ini with a section every one has some
+    of (`readsAsCarIni`: a key a few digits off decodes to text that still looks like an INI), and no file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
     car = lower.get('car.ini')
     if car is None:
         return False
     car_clean = car.removeprefix('\ufeff').removeprefix('\xef\xbb\xbf')
-    if not re.search(r'^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|//).*)?\r?$', car_clean, re.M):
+    if not re.search(r'^[ \t]*\[(?:HEADER|BASIC|GRAPHICS|CONTROLS|FUEL|FUELTANK|RIDE|RULES|PIT_STOP)\][ \t]*(?:(?:;|//).*)?\r?$', car_clean, re.M | re.I):
         return False
 
     def sealed(text):
@@ -1033,6 +1120,28 @@ def _decode_png_bare(raw):
     im = Image.open(io.BytesIO(b''.join(keep)))
     im.load()
     return im
+
+
+def fill_missing_textures(textures, materials):
+    """The textures a model names and hasn't: its colour map (txDiffuse) stands in flat grey, named in the report's
+    warning as one that can't be read is (`UNREADABLE`), where a skin's file of that name still replaces it; any other
+    map goes unused. A name in another case than the texture's is the texture's"""
+    lower = {t.lower(): t for t in textures}
+    buf = io.BytesIO()
+    Image.new('RGBA', (4, 4), (128, 128, 128, 255)).save(buf, 'PNG')
+    for m in materials:
+        for slot, name in list(m['maps'].items()):
+            if name in textures:
+                continue
+            own = lower.get(name.lower()) if name else None
+            if own is not None:
+                m['maps'][slot] = own
+            elif slot == 'txDiffuse' and name:
+                textures[name] = buf.getvalue()
+                lower[name.lower()] = name
+                UNREADABLE.append(f'{name} is not in the model')
+            else:
+                del m['maps'][slot]
 
 
 def decode(raw):
@@ -4163,6 +4272,7 @@ def main():
             by_lower = {t.lower(): t for t in loaded[0]}
             preset['skin_textures'] = tuple(sorted(by_lower.get(t, t) for t in skin_override_counts(a.car_dir, loaded[0])))
             print(f"  liveries' own bodies: {swap['skin_variants']}, parts {swap['part_variants']}")
+        fill_missing_textures(*loaded[:2])
         car = 'auto'
         print(f'automatic preset for {a.car_dir} ({kn5_name}):')
         print('  ' + json.dumps(preset['detected']))
@@ -4188,6 +4298,7 @@ def main():
                 add_model_replacements(a.car_dir, os.path.basename(kn5), textures, materials, kn5_nodes,
                                        mirror_names={n for _, n in read_mirrors(read_car_data(a.car_dir))})
             if preset.get('auto'):
+                fill_missing_textures(textures, materials)
                 if not skin_files and preset.get('generated'):
                     # Nothing a skin repaints: the model's own paint is the one livery
                     listing = []
@@ -4250,11 +4361,16 @@ def failure_sentence(err):
     if isinstance(err, MemoryError):
         return ('the model is too large to convert with the memory this computer has free' +
                 (', even with its textures at half size' if REDUCED else ''))
+    if isinstance(err, OSError) and err.errno == errno.ENOSPC:
+        return 'the disk is full: free some space, then convert it again'
     if isinstance(err, (FileNotFoundError, PermissionError)):
         return f'a file of the car couldn\'t be opened ({err.filename or err})'
     if frames & {'read_kn5', 'parse_node', '_Reader'} or isinstance(err, struct.error):
-        return 'its model file (.kn5) is damaged or written in a way this converter can\'t read'
-    return f'{type(err).__name__}: {err}'
+        read = [f for f, _ in traceback.walk_tb(err.__traceback__) if f.f_code.co_name == 'read_kn5']
+        name = os.path.basename(str(read[-1].f_locals.get('path', ''))) if read else ''
+        return (f'its model file {name or "(.kn5)"} is damaged or written in a way this converter can\'t read '
+                f'({err}): if its download may have been cut short, get the mod again')
+    return f"something in it isn't as this converter expects ({type(err).__name__}: {err})"
 
 
 # What a port that runs out of memory tries next: the same again once whatever else was running has let go of some, then

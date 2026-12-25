@@ -37,8 +37,11 @@ import { TC_LEVEL_PEAK_SHARE, tcLevelsForPeak, tcOneShare } from '../../src/lib/
 import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
 import { createLc26ProfileCarModel } from '../../src/lib/sim/speed-profile';
 import type { CarSimProfile } from '../../src/lib/sim/f12026-car/F12026CarSim';
+import type { BuiltTrackData } from '../../src/lib/track-data';
+import type { Object3D } from 'three';
 import { acLagSeconds, AC_PHYSICS_HZ } from '../../src/lib/sim/ac-physics-rate';
 import { modBodyHeightM, modCornerStops } from '../../src/lib/sim/mod-suspension';
+import { stallSpeedRpm } from '../../src/lib/sim/stall-controller';
 import { WET_TYRE_TRAITS, type WetTyreTraits } from '../../src/lib/sim/wet-tyres';
 import type { VehicleModelId } from '../../src/types/f1';
 import { lutAt, ModData, type Lut, type Table2d } from '../lib/mod-data';
@@ -46,6 +49,9 @@ import { readUiCar, type UiCar } from './ac-car-info';
 
 const G = 9.81;
 const RHO = 1.225;
+
+/** How far above the speed it counts as stalled at an engine idles, at the least (rpm) */
+const IDLE_OVER_STALL_RPM = 50;
 
 /** One value of the patch: where it goes in the base's profile, what it is, and the data it came from */
 export interface MappedValue {
@@ -2559,10 +2565,12 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
       if (cap.vsSpeedKmh) m.set('config.engine.outputPowerCap.vsSpeedKmh', [[0, 1], [400, 1]], `${table.name} (the base's power cap the same at every speed)`);
     }
   }
-  // AC idles an engine at MINIMUM; 0 there (some conversions) would leave this simulation's engine stalled, so it idles
-  // at a quarter of its limiter, at most 1000 rpm
+  // AC idles an engine at MINIMUM. One below what this simulation takes for a stalled engine, whatever its idle
+  // (`stallSpeedRpm`: 350 rpm at least), never gets going: 0 or 1 (an electric car, some conversions), or a 1906 racer's
+  // true 100. It idles at a quarter of its limiter, from just above the stall to 1000 rpm
   const minimum = eng('ENGINE_DATA', 'MINIMUM');
-  const idle = ownEngine ? (minimum > 0 ? minimum : Math.min(1000, Math.round(limiter / 4))) : bc.engine.idleRpm;
+  const runs = minimum >= stallSpeedRpm(minimum) + IDLE_OVER_STALL_RPM;
+  const idle = ownEngine ? (runs ? minimum : Math.max(stallSpeedRpm(0) + IDLE_OVER_STALL_RPM, Math.min(1000, Math.round(limiter / 4)))) : bc.engine.idleRpm;
   const coastRpm = eng('COAST_REF', 'RPM');
   const coastNm = eng('COAST_REF', 'TORQUE');
   if (!ownEngine) m.quiet('config.engine.idleRpm', idle, "the base's engine");
@@ -2571,8 +2579,8 @@ export function acPhysicsValues(mod: ModData, base: CarSimProfile): Mapper {
       const end = Math.max(coastRpm, limiter) * 1.05;
       m.set('config.engine.coastCurve', [[0, 0], [idle, 0], [coastRpm, coastNm], ...(end > coastRpm ? [[end, (coastNm * (end - idle)) / (coastRpm - idle)]] : [])], 'engine.ini [COAST_REF] RPM, TORQUE (a line from nothing at idle)');
     } else m.skip('engine.ini [COAST_REF]', 'no overrun torque reference above idle');
-    if (minimum > 0) m.set('config.engine.idleRpm', idle, 'engine.ini [ENGINE_DATA] MINIMUM');
-    else m.set('config.engine.idleRpm', idle, `engine.ini [ENGINE_DATA] MINIMUM is ${minimum}, a stalled engine: a quarter of its limiter, at most 1000 rpm`);
+    if (runs) m.set('config.engine.idleRpm', idle, 'engine.ini [ENGINE_DATA] MINIMUM');
+    else m.set('config.engine.idleRpm', idle, `engine.ini [ENGINE_DATA] MINIMUM is ${minimum}, a stalled engine here: a quarter of its limiter, at most 1000 rpm`);
   }
   const throttleLutName = mod.text('engine.ini', 'THROTTLE_RESPONSE', 'LUT') ?? (mod.has('throttle.lut') ? 'throttle.lut' : undefined);
   const throttle = rising(mod.lut(throttleLutName));
@@ -4205,7 +4213,9 @@ export interface DriveCheck {
   brakeM: number;
   brakeG: number;
   brakeSlipDeg: number;
-  /** An autopilot lap of RISE, when its files are here: the most body slip (deg) and the longest it held past 25° (s) */
+  /** Why it wasn't lapped, when a lap was asked for and RISE's data couldn't be had */
+  lapWhy?: string;
+  /** An autopilot lap of RISE: the most body slip (deg) and the longest it held past 25° (s) */
   lap?: { done: boolean; lapS: number; maxSlipDeg: number; slideS?: number; beyondM: number; topKmh: number };
 }
 
@@ -4273,6 +4283,25 @@ function ownLimits(profile: CarSimProfile): { gearedKmh: number; brakeTorqueG: n
  * with `lap`, two laps of RISE on the autopilot within 15 minutes. The simulation going to NaN anywhere is a failure of
  * its own.
  */
+/**
+ * RISE Motordrome's short layout for the lap: with its model for a collider in a copy that has it (`glb`), else on its
+ * track data alone, wherever the wheel's fit gets it (lib/ffb-fit.ts: the launcher's copy of the site, librecorsa.org).
+ * The circuit is hosted and in no clone nor in the launcher's converter, and a car that slides on the autopilot is only
+ * found out, and mended, on this lap. Why not, when the data can't be had
+ */
+async function riseCircuit(glb: string): Promise<{ track: BuiltTrackData; collider: Object3D | null } | { why: string }> {
+  const { DEFAULT_TRACK_FILE, DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack } = await import('../../src/lib/track-data');
+  if (existsSync(glb) && existsSync(DEFAULT_TRACK_FILE)) {
+    const { loadGlbGeometry } = await import('../lib/glb-geometry');
+    return { track: getActiveTrackData(), collider: loadGlbGeometry(glb) };
+  }
+  const { riseForFit } = await import('../mods/lib/ffb-fit');
+  const data = await riseForFit();
+  if ('why' in data) return data;
+  setActiveTrack(DEFAULT_TRACK_ID, data.raw);
+  return { track: getActiveTrackData(), collider: null };
+}
+
 export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean } = {}): Promise<DriveCheck> {
   const { F12026CarSim } = await import('../../src/lib/sim/f12026-car/F12026CarSim');
   const { createFlatTestTrack } = await import('../lib/flat-track');
@@ -4407,11 +4436,11 @@ export async function driveCheck(profile: CarSimProfile, opts: { lap?: boolean }
 
   const out: DriveCheck = { ok: false, problems, t100, t100Warm, t100Cold, topKmh: top, straightSlipDeg: straightSlip, straightYawRadS: straightYaw, straightDriftM: drift, brakeFromKmh: from, brakeStopped, brakeM, brakeG, brakeSlipDeg: brakeSlip };
   const rise = join(__dirname, '..', '..', 'public', 'tracks', 'rwanda_official', 'rwanda_official.glb');
-  if (opts.lap && existsSync(rise)) {
-    const { getActiveTrackData } = await import('../../src/lib/track-data');
-    const { loadGlbGeometry } = await import('../lib/glb-geometry');
-    const track = getActiveTrackData();
-    const sim = new F12026CarSim(track, loadGlbGeometry(rise), profile);
+  const circuit = opts.lap ? await riseCircuit(rise) : null;
+  if (circuit && 'why' in circuit) out.lapWhy = circuit.why;
+  else if (circuit) {
+    const track = circuit.track;
+    const sim = new F12026CarSim(track, circuit.collider, profile);
     sim.resetToStartGrid(true);
     sim.aiAutopilot = true;
     sim.aiPaceScale = 1;

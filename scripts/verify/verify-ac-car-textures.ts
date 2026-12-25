@@ -15,10 +15,10 @@
  * Runs Python through uv, and is skipped without it.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { kn5IsPlain } from '../cars/ac-car-info';
+import { kn5IsPlain, kn5Refusal, kn5State } from '../cars/ac-car-info';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -128,6 +128,46 @@ def kept(shader, nrm):
     return 'normal' in p.auto_spec(m, st, {})[0]
 res['dents'] = {n: kept('ksPerPixelMultiMap_damage_dirt', n) for n in ('damage_nm.dds', 'carpaint_dmg_nm.dds', 'damamge_nm.dds', 'carbon_nm.dds')}
 res['dentsOtherShader'] = kept('ksPerPixelMultiMap', 'carpaint_dmg_nm.dds')
+
+# Damaged models: what a cut download or a broken exporter leaves, through both readers
+import contextlib, port_ac_track as t
+t.MOD_IMPORT = True
+def damaged(name, mesh=good, change=None):
+    f = kn5(os.path.join(out, name + '.kn5'), real, mesh)
+    if change:
+        b = bytearray(open(f, 'rb').read())
+        b = change(b) or b
+        open(f, 'wb').write(b)
+    got = []
+    for read_one, why in ((p.read_kn5, p.failure_sentence), (t.read_kn5_full, t.plain_failure)):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                me = read_one(f)[2][1]['mesh']
+            got.append([len(me['idx']) // 3, bool(np.isfinite(me['pos']).all() and np.isfinite(me['nrm']).all() and np.isfinite(me['uv']).all()), int(me['idx'].max()) < len(me['pos'])])
+        except (Exception, SystemExit) as err:
+            got.append(why(err))
+    return got
+def at(find, off, fmt, *v):
+    def change(b):
+        struct.pack_into(fmt, b, b.index(find) + off, *v)
+    return change
+tris = len(good[2]) // 3
+wild = good[0].copy(); wild[5] = np.nan; wild[6, 1] = 1e30
+res['damaged'] = {
+    'tris': tris,
+    'sound': damaged('sound'),
+    'index': damaged('index', (good[0], good[1], [60000] + good[2][1:])),
+    'nan': damaged('nan', (wild, good[1], good[2])),
+    'normal': damaged('normal', (good[0], np.where(np.arange(n)[:, None] == 9, np.nan, good[1]).astype(np.float32), good[2])),
+    'cut': damaged('cut', change=lambda b: b[:len(b) // 2]),
+    # A texture count of 2 000 000 000 whose names' lengths go backwards: read round and round for hours before
+    'backwards': damaged('backwards', change=lambda b: b[:14] + struct.pack('<iiii', 2000000000, 1, -8, 0) + b[18:]),
+    'material': damaged('material', change=lambda b: struct.pack_into('<i', b, len(b) - 33, 7)),
+}
+tex, mats = {'Body.dds': real['tex0.dds']}, [{'maps': {'txDiffuse': 'body.DDS', 'txMaps': 'gone_maps.dds'}}, {'maps': {'txDiffuse': 'gone.dds', 'txNormal': ''}}]
+p.UNREADABLE.clear()
+p.fill_missing_textures(tex, mats)
+res['missing'] = [mats[0]['maps'], mats[1]['maps'], sorted(tex), p.decode(tex['gone.dds']).getpixel((0, 0)), list(p.UNREADABLE)]
 print(json.dumps(res))
 `;
 
@@ -139,7 +179,7 @@ function main(): void {
   }
   const tmp = mkdtempSync(join(tmpdir(), 'ac-car-textures-'));
   try {
-    const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c', CODE, tmp], {
+    const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with-requirements', 'scripts/tracks/requirements.txt', 'python', '-P', '-c', CODE, tmp], {
       encoding: 'utf8',
     });
     if (r.status !== 0) {
@@ -179,6 +219,37 @@ function main(): void {
       JSON.stringify(d),
     );
     check("... its other normal maps are, and so is a dmg map on another shader", d['carbon_nm.dds'] && got.dentsOtherShader, JSON.stringify(d));
+
+    type Mesh = [number, boolean, boolean];
+    const dm = (got as unknown as { damaged: Record<string, (Mesh | string)[]> & { tris: number } }).damaged;
+    const reads = (k: string, lost: (n: number) => boolean) => dm[k].every((m) => typeof m !== 'string' && lost(dm.tris - m[0]) && m[1] && m[2]);
+    check('a sound model keeps every triangle, in both readers', reads('sound', (n) => n === 0), JSON.stringify(dm.sound));
+    check('a triangle naming a vertex its mesh has not is left out, the rest read', reads('index', (n) => n === 1), JSON.stringify(dm.index));
+    check('... and those at a vertex that is no number, or far past any model', reads('nan', (n) => n > 0 && n <= 12), JSON.stringify(dm.nan));
+    check('a normal that is no number costs no triangle', reads('normal', (n) => n === 0), JSON.stringify(dm.normal));
+    check(
+      'a model cut short, one whose lengths run backwards and one naming a material it has not: refused in words, at once',
+      ['cut', 'backwards', 'material'].every((k) => /damaged/.test(String(dm[k][0])) && /its model \w+\.kn5 is damaged/.test(String(dm[k][1]))),
+      ['cut', 'backwards', 'material'].map((k) => dm[k].join(' / ')).join(' | '),
+    );
+    writeFileSync(join(tmp, 'nothing.kn5'), '');
+    writeFileSync(join(tmp, 'zeros.kn5'), Buffer.alloc(4096));
+    writeFileSync(join(tmp, 'locked.kn5'), Buffer.alloc(4096, 7));
+    const states = ['sound', 'cut', 'nothing', 'zeros', 'locked', 'blocks'].map((f) => kn5State(join(tmp, `${f}.kn5`)));
+    check(
+      '... and the importer says so before anything else: a cut or empty model is no encrypted one',
+      states.join() === 'plain,cut,empty,empty,encrypted,encrypted' &&
+        kn5Refusal(join(tmp, 'sound.kn5')) === null &&
+        /cut\.kn5 is damaged .* get it again$/.test(kn5Refusal(join(tmp, 'cut.kn5')) ?? '') &&
+        /^refused: locked\.kn5 is encrypted/.test(kn5Refusal(join(tmp, 'locked.kn5')) ?? ''),
+      states.join(),
+    );
+    const miss = (got as unknown as { missing: [Record<string, string>, Record<string, string>, string[], number[], string[]] }).missing;
+    check(
+      "a texture the model names and hasn't: found in another case, else its colour drawn grey and named, any other map unused",
+      JSON.stringify(miss) === '[{"txDiffuse":"Body.dds"},{"txDiffuse":"gone.dds"},["Body.dds","gone.dds"],[128,128,128,255],["gone.dds is not in the model"]]',
+      JSON.stringify(miss),
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

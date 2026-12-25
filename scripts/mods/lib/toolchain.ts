@@ -81,6 +81,35 @@ export function failureReason(errorOutput: string): string | undefined {
   );
 }
 
+/** A system error's meaning for a player (its code: Node's, on any system); undefined for any other error */
+export function systemReason(err: unknown): string | undefined {
+  const { code, path } = (err ?? {}) as NodeJS.ErrnoException;
+  switch (code) {
+    case "ENOSPC":
+      return "the disk is full: free some space, then convert it again";
+    case "ENOMEM":
+      return "the computer ran out of memory: close other programs, then convert it again";
+    case "EACCES":
+    case "EPERM":
+    case "EBUSY":
+      return `${path ?? "a file"} couldn't be opened or written: another program has it open, or this user may not`;
+    case "EMFILE":
+    case "ENFILE":
+      return "the computer has too many files open: close other programs, then convert it again";
+    case "ENAMETOOLONG":
+      return `${path ?? "a file"} has a longer path than this computer takes`;
+  }
+  return undefined;
+}
+
+/** Why a step failed, in one line for a message of the importer's: what the program said, without the command run */
+export function stepReason(err: unknown): string {
+  const system = systemReason(err);
+  if (system) return system;
+  const first = (err instanceof Error ? err.message : String(err)).split("\n").find((l) => l.trim())?.trim() ?? "it stopped without saying why";
+  return first.replace(/^(\S+) failed \(exit [^)]*\): .*$/, "$1 stopped without saying why");
+}
+
 function run(cmd: string, args: string[], what: string): void {
   const dir = mkdtempSync(join(tmpdir(), "librecorsa-run-"));
   const tail = join(dir, "stderr.txt");
@@ -90,6 +119,9 @@ function run(cmd: string, args: string[], what: string): void {
     if (r.status === 0) return;
     const reason = failureReason(existsSync(tail) ? readFileSync(tail, "utf8") : "");
     const command = `${what} failed (exit ${r.status ?? r.signal}): ${cmd} ${args.join(" ")}`;
+    // Ended by the system (a crash's code, a signal) with no word of its own: most often memory
+    const crashed = !reason && (r.status === null || r.status > 255 || r.status === 137 || r.status === 139);
+    if (crashed) throw new Error(`the converter was stopped by the system: the computer may have run out of memory, so close other programs and convert it again\n(${command})`);
     throw new Error(reason ? `${reason}\n(${command})` : command);
   } finally {
     rmSync(dir, { recursive: true, force: true });
