@@ -318,7 +318,7 @@ export interface ExtPhysicsMeshFxEntry {
   id: string;
   kind: "shaking_exhaust" | "shaking_bonnet" | "shaking_bumper" | "deforming_hood" | "deforming_rear" | "seatbelt";
   nodes: string[];
-  /** Vibration amplitude in metres (default 0.004) */
+  /** Vibration amplitude in metres; missing or over 2 cm, the reader uses the kind's default */
   amplitudeM: number;
   /** Dominant frequency in Hz (default 28 for exhaust, 14 for bonnet) */
   frequencyHz: number;
