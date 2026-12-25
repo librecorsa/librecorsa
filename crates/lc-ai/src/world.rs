@@ -651,6 +651,9 @@ pub struct SimWorld {
     pub wet_severity: f64,
     /// Every car on four 2 kHz substeps (the native sidecar); off, the player's car runs four and the AI-lite cars two.
     pub all_full_2khz: bool,
+    /// Whether every HUD frame carries the start of the state's digest (`state_hash_lo`); off, it reads 0. The digest
+    /// covers the whole field, so a host nobody checks it on saves that hash per call. The state itself is the same.
+    pub hash_in_hud: bool,
     steps: u64,
     incidents: [ContactIncident; INCIDENT_RING],
     incident_count: u64,
@@ -746,6 +749,7 @@ impl SimWorld {
             wetness: 0.0,
             wet_severity: 1.0,
             all_full_2khz: false,
+            hash_in_hud: true,
             steps: 0,
             incidents: [ContactIncident::default(); INCIDENT_RING],
             incident_count: 0,
@@ -2992,10 +2996,12 @@ impl SimWorld {
         h.sim_time_s = self.steps as f64 * FIXED_DT;
         h.water_depth_mm = self.water_mm as f32;
         h.active_car_count = self.slots.len() as u32;
-        let digest = self.state_sha256();
-        let mut lo = [0u8; 8];
-        lo.copy_from_slice(&digest[..8]);
-        h.state_hash_lo = u64::from_le_bytes(lo);
+        if self.hash_in_hud {
+            let digest = self.state_sha256();
+            let mut lo = [0u8; 8];
+            lo.copy_from_slice(&digest[..8]);
+            h.state_hash_lo = u64::from_le_bytes(lo);
+        }
         if let Some(k) = player_slot {
             let slot = &self.slots[k];
             let v = &slot.vehicle;
