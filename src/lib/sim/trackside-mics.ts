@@ -24,6 +24,9 @@ const FADE_IN_CURVE = 2;
 const CHANNELS = 3;
 /** A microphone taken for another camera is closed over this long first, so it doesn't click (s) */
 const STEAL_S = 0.03;
+/** The microphones are taken down once no trackside camera has been on air for this long: the replay is over, or
+ *  watched from a car. Longer than most shots from a car, so the director's cuts don't keep remaking them (s) */
+const KEEP_S = 20;
 
 /** Full level within this distance (m), falling off with it at this power: a microphone by the road, and the desk
  *  bringing up a car that is far away */
@@ -108,7 +111,12 @@ class Microphone {
   private drawnDelayS = 0;
   private drawnToS = Number.NaN;
 
-  constructor(ctx: BaseAudioContext, input: AudioNode, out: AudioNode, echo: AudioNode | null, nodes: AudioNode[]) {
+  constructor(
+    ctx: BaseAudioContext,
+    private readonly input: AudioNode,
+    out: AudioNode,
+    echo: AudioNode | null
+  ) {
     this.delay = ctx.createDelay(MAX_DELAY_S);
     this.air = ctx.createBiquadFilter();
     this.air.type = "lowpass";
@@ -125,8 +133,12 @@ class Microphone {
     if (this.panner) this.level.connect(this.panner).connect(out);
     else this.level.connect(out);
     if (echo) this.level.connect(this.echo).connect(echo);
-    nodes.push(this.delay, this.air, this.level, this.echo);
-    if (this.panner) nodes.push(this.panner);
+  }
+
+  /** Off the mix for good */
+  dispose(): void {
+    letGo(() => this.input.disconnect(this.delay));
+    for (const node of [this.delay, this.air, this.level, this.echo, this.panner]) letGo(() => node?.disconnect());
   }
 
   /** Opens it by a camera facing `facing` (towards the road it films) */
@@ -216,30 +228,40 @@ export class TracksideMics {
   /** The other cars' sound goes in here: under the microphone on air, it comes and goes with the cuts */
   readonly others: GainNode;
   private readonly direct: GainNode;
-  private readonly mics: Microphone[];
-  private readonly nodes: AudioNode[] = [];
+  /** Made for the first trackside view, taken down `KEEP_S` after the last */
+  private mics: Microphone[] = [];
+  private echo: ConvolverNode | null = null;
   private trackside = false;
   private onAir: Microphone | null = null;
+  /** When the last trackside view ended, on the audio clock (s) */
+  private leftAtS = 0;
 
   constructor(
     private readonly ctx: BaseAudioContext,
-    out: AudioNode
+    private readonly out: AudioNode
   ) {
     this.input = ctx.createGain();
     this.direct = ctx.createGain();
     this.others = ctx.createGain();
     this.input.connect(this.direct).connect(out);
     this.others.connect(out);
-    this.nodes.push(this.input, this.direct, this.others);
-    const echo = standsEcho(ctx);
-    if (echo) {
-      echo.connect(out);
-      this.nodes.push(echo);
-    }
-    this.mics = Array.from({ length: CHANNELS }, () => new Microphone(ctx, this.input, out, echo, this.nodes));
   }
 
-  /** What each microphone does now, for the checks */
+  private putUp(): void {
+    const { ctx, input, out } = this;
+    this.echo = standsEcho(ctx);
+    this.echo?.connect(out);
+    this.mics = Array.from({ length: CHANNELS }, () => new Microphone(ctx, input, out, this.echo));
+  }
+
+  private takeDown(): void {
+    for (const mic of this.mics) mic.dispose();
+    this.mics = [];
+    letGo(() => this.echo?.disconnect());
+    this.echo = null;
+  }
+
+  /** What each microphone does now, for the checks (none while they are down) */
   get state(): { camera: number | null; fade: number; onAir: boolean }[] {
     return this.mics.map((m) => ({ camera: m.camera, fade: m.fade, onAir: m === this.onAir }));
   }
@@ -250,13 +272,17 @@ export class TracksideMics {
     if (!h) {
       if (this.trackside) {
         this.trackside = false;
+        this.leftAtS = now;
         this.onAir = null;
         for (const mic of this.mics) mic.close(now, 0.03);
         this.direct.gain.setTargetAtTime(1, now, 0.03);
         this.others.gain.setTargetAtTime(1, now, 0.03);
+      } else if (this.mics.length > 0 && now - this.leftAtS > KEEP_S) {
+        this.takeDown();
       }
       return;
     }
+    if (this.mics.length === 0) this.putUp();
     const opened = !this.trackside;
     if (opened) {
       this.trackside = true;
@@ -307,14 +333,17 @@ export class TracksideMics {
   }
 
   dispose(): void {
-    for (const node of this.nodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // Gone with its context
-      }
-    }
-    this.nodes.length = 0;
+    this.takeDown();
+    for (const node of [this.input, this.direct, this.others]) letGo(() => node.disconnect());
+  }
+}
+
+/** Disconnects, or finds the node already gone with its context */
+function letGo(disconnect: () => void): void {
+  try {
+    disconnect();
+  } catch {
+    // Gone already
   }
 }
 

@@ -97,8 +97,8 @@ class Node {
     this.outs.push(to);
     return to;
   }
-  disconnect(): void {
-    this.outs.length = 0;
+  disconnect(from?: unknown): void {
+    this.outs = from === undefined ? [] : this.outs.filter((n) => n !== from);
   }
 }
 class Ctx {
@@ -155,7 +155,9 @@ console.log("A car going by");
   const out = new Node(ctx, "out");
   const mics = new TracksideMics(ctx as unknown as BaseAudioContext, out as unknown as AudioNode);
   const direct = of(ctx, "gain")[1];
+  mics.update(null);
   check("in any other view the mix goes straight through", direct.gain.value === 1);
+  check("and there are no microphones yet", of(ctx, "delay").length === 0 && of(ctx, "convolver").length === 0);
   // Frames of 8 to 40 ms, as an uneven screen gives them
   const uneven = (i: number) => [0.016, 0.009, 0.033, 0.016, 0.04, 0.008][i % 6];
   drive(mics, ctx, { fromX: -320, speed: 80, seconds: 8, frameS: uneven, camera: () => ({ id: 1, x: 0, z: 20 }) });
@@ -223,6 +225,32 @@ console.log("A cut");
   check("a seek leaves nothing of the shot before in the air", mics.state.filter((m) => m.camera !== null).length === 1 && mics.state.find((m) => m.onAir)!.fade === 1);
   mics.dispose();
   check("thrown away, nothing is left connected", ctx.nodes.every((n) => n.outs.length === 0));
+}
+
+console.log("After the last trackside view");
+{
+  const ctx = new Ctx();
+  const out = new Node(ctx, "out");
+  const mics = new TracksideMics(ctx as unknown as BaseAudioContext, out as unknown as AudioNode);
+  const input = mics.input as unknown as Node;
+  const { others } = mics;
+  const shot = () => drive(mics, ctx, { fromX: -100, speed: 60, seconds: 3, frameS: () => 1 / 60, camera: () => ({ id: 1, x: 0, z: 20 }) });
+  const elsewhere = (seconds: number) => {
+    for (const end = ctx.currentTime + seconds; ctx.currentTime < end; ctx.currentTime += 1 / 60) mics.update(null);
+  };
+  /** What still sends sound on, apart from the three gains the mix always goes through */
+  const wired = () => ctx.nodes.slice(4).filter((n) => n.outs.length > 0).length;
+  shot();
+  const up = wired();
+  elsewhere(8);
+  shot();
+  check("a shot from a car in between keeps the same microphones", wired() === up && of(ctx, "convolver").length === 1);
+  elsewhere(25);
+  check("the replay over, they are taken down", up > 0 && wired() === 0 && input.outs.length === 1 && mics.state.length === 0, `${up} nodes, then ${wired()}`);
+  check("the mix still goes straight through", of(ctx, "gain")[1].gain.value > 0.999 && of(ctx, "gain")[1].outs[0] === out);
+  shot();
+  check("the next replay puts them up again", wired() === up && mics.state.some((m) => m.onAir));
+  check("and the other cars keep their way out", mics.others === others && (others as unknown as Node).outs[0] === out);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

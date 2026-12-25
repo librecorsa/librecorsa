@@ -757,7 +757,7 @@ export class CarAudioEngine {
 
   /**
    * The car as the trackside cameras' microphones hear it (trackside-mics.ts), each frame a trackside view is on air in
-   * a replay; null in any other view. The microphones are made the first time they are needed
+   * a replay; null in any other view. The microphones are made when they are needed, and taken down after
    */
   public trackside(hearing: Omit<TracksideHearing, 'jumped'> | null): void {
     const { ctx, masterGain, carMix } = this;
