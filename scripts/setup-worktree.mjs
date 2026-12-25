@@ -1,7 +1,7 @@
 // `npm run setup-worktree` in a new git worktree: fills in what git doesn't check out, from the checkout the worktree
 // belongs to. Usage: npm run setup-worktree [-- --all-hosted]
 //
-//   node_modules          a link to the main checkout's, when both have the same package-lock.json
+//   node_modules          a link to the main checkout's, when it has every package this package-lock.json names
 //   public/               the hosted dev files of dev-content.json (RISE Motordrome, the LC26 and the LC25), for the
 //                         verify suites; with --all-hosted every hosted car and circuit the main checkout has
 //   public/wasm           the sim's WASM bundles, when built
@@ -45,10 +45,15 @@ function bring(rel, from = main) {
 
 // node_modules
 const modules = path.join(here, "node_modules");
-const lockOf = (dir) => readFileSync(path.join(dir, "package-lock.json"), "utf8");
+const packagesIn = (dir) => JSON.parse(readFileSync(path.join(dir, "package-lock.json"), "utf8")).packages;
+/** Whether everything this worktree's package-lock.json names is in the main checkout's at the same version */
+const covered = () => {
+  const theirs = packagesIn(main);
+  return Object.entries(packagesIn(here)).every(([name, p]) => name === "" || theirs[name]?.version === p.version);
+};
 if (taken(modules)) console.log("node_modules: already there");
 else if (!existsSync(path.join(main, "node_modules"))) console.log("node_modules: the main checkout has none, run `npm ci`");
-else if (lockOf(main) !== lockOf(here)) console.log("node_modules: package-lock.json differs from the main checkout's, run `npm ci`");
+else if (!covered()) console.log("node_modules: the main checkout lacks packages or versions this package-lock.json names, run `npm ci`");
 else {
   symlinkSync(path.join(main, "node_modules"), modules, "junction");
   console.log("node_modules: linked to the main checkout's (for `next dev` or `next build` add --webpack)");
