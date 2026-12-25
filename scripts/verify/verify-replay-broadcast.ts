@@ -118,6 +118,23 @@ function timeAtPass(): number {
   const empty = new ReplayTiming(new ReplayBuffer(), { lengthM: LENGTH });
   check("nothing recorded, nothing shown", !empty.isRace && empty.boardAt(0) === null && empty.battles().length === 0);
 }
+{
+  // An online race: the others' distances come over the network, a metre and a half off either way from frame to frame
+  const rough = new ReplayTiming(race.record(true, ids, END_S, 1.5), { lengthM: LENGTH, totalLaps: LAPS });
+  let gapOff = 0;
+  let orders = 0;
+  for (let t = 20; t < 190; t += 3.7) {
+    const a = timing.boardAt(t)!.rows;
+    const b = rough.boardAt(t)!.rows;
+    if (a.map((r) => r.id).join() !== b.map((r) => r.id).join() && Math.abs(t - timeAtPass()) > 6) orders++;
+    for (const r of a) {
+      const g = b.find((x) => x.id === r.id)!;
+      if (r.gapS !== null && g.gapS !== null && !r.out && !g.out) gapOff = Math.max(gapOff, Math.abs(r.gapS - g.gapS));
+    }
+  }
+  const laps = (t: ReplayTiming) => t.boardAt(END_S - 1)!.rows.map((r) => `${r.id}+${r.lapsDown}${r.finished ? "f" : ""}`).join(" ");
+  check("the same race over a rough connection", orders === 0 && gapOff < 0.12 && laps(rough) === laps(timing) && near(rough.wonS, timing.wonS, 0.06), `gaps at most ${(gapOff * 1000).toFixed(0)} ms off, won ${((rough.wonS - timing.wonS) * 1000).toFixed(0)} ms off`);
+}
 
 // ── The programme ──
 console.log("What is on when");
@@ -265,6 +282,34 @@ console.log("The looks");
     }
   }
   check("every moment of the race draws in every look", bad === "", bad || `${drawn} pictures`);
+
+  // A full grid, close together and lapping its last cars
+  const grid: CarPlan[] = Array.from({ length: 20 }, (_, i) => ({ id: i === 9 ? "player" : `ai_${i}`, grid: 8 + 8 * i, speed: (t) => 50 - 0.55 * i + Math.sin(t / 9 + i * 2) }));
+  const full = new MadeUpRace(grid, LENGTH, LIGHTS_S, 220);
+  const fullTiming = new ReplayTiming(full.record(), { lengthM: LENGTH, totalLaps: LAPS });
+  const fullEvent = eventOf(fullTiming, grid.map((c, i) => carOf(c.id, i)));
+  let missing = "";
+  let unplaced = "";
+  const began = performance.now();
+  let pictures = 0;
+  for (const look of ["grandPrix", "endurance", "sprint"] as const) {
+    for (const [w, h] of [[1920, 1080], [844, 390]] as const) {
+      for (let t = 15; t < 220; t += 2.3) {
+        texts = [];
+        const focus = pictures % 2 ? "player" : "ai_19";
+        painter.draw(w, h, look, fullEvent, { tS: t, focusId: focus, focusForS: 100, gauge: null, places: [], bottom: 0, card: null, introS: 0 });
+        pictures++;
+        const rows = fullTiming.boardAt(t)!.rows;
+        if (rows.length !== 20 || rows.some((x, i) => x.position !== i + 1)) unplaced ||= `${rows.length} at ${t}`;
+        // (the Endurance list goes by the cars' numbers)
+        const { code, number } = fullEvent.cars.get(focus)!;
+        if (!texts.some((x) => x.text === code || x.text === String(number))) missing ||= `${look} ${w}x${h} at ${t.toFixed(1)}: ${code}`;
+        for (const x of texts) if (x.y * scale > h + 1 || x.x * scale > w + 1) outside ||= `20 cars, ${look} ${w}x${h} at ${t.toFixed(1)}: "${x.text}" at ${(x.x * scale).toFixed(0)}, ${(x.y * scale).toFixed(0)}`;
+      }
+    }
+  }
+  check("twenty cars all have their place", unplaced === "" && bad === "", unplaced || bad || `${pictures} pictures, ${((performance.now() - began) / pictures).toFixed(2)} ms each`);
+  check("and the followed one is always on the list", missing === "", missing);
   check("and nothing is written off the picture", outside === "", outside);
 }
 

@@ -78,11 +78,20 @@ export class MadeUpRace {
     };
   }
 
-  /** Records it at the game's 20 Hz; without `race` the cars have no race distance, as in practice */
-  record(race = true, ids: readonly string[] = this.ids, untilS = this.endS): ReplayBuffer {
+  /**
+   * Records it at the game's 20 Hz; without `race` the cars have no race distance, as in practice. `roughM`: the other
+   * cars' distances jump about by up to this, as over a network
+   */
+  record(race = true, ids: readonly string[] = this.ids, untilS = this.endS, roughM = 0): ReplayBuffer {
     const buffer = new ReplayBuffer();
     const plans = this.plans.filter((p) => ids.includes(p.id));
-    for (let i = 0; i <= untilS * 20; i++) buffer.push(i / 20, plans.map((p) => this.state(p, i / 20, race)));
+    for (let i = 0; i <= untilS * 20; i++) {
+      const cars = plans.map((p) => this.state(p, i / 20, race));
+      cars.forEach((car, k) => {
+        if (car.distM !== undefined && car.id !== "player" && car.speedKmh > 0) car.distM += roughM * Math.sin(i * 12.9898 + k * 78.233);
+      });
+      buffer.push(i / 20, cars);
+    }
     return buffer;
   }
 }
