@@ -239,7 +239,7 @@ npm run build            # static export into ./out
 | `npm run upload-hosted -- <paths>` | Upload hosted-only cars or circuits to R2 ([Hosted content](docs/HOSTED-CONTENT.md)) |
 | `npm run fetch-dev-content` | Fetch RISE Motordrome and the LC26 from librecorsa.org into `public/`, for the verify suites and headless races |
 | `npm run car-thumbs [-- <car id> ...]` | Render the car browser's picture of each car beside its files (`public/cars/<id>/thumb.webp`; upload a hosted car's with `upload-hosted`) |
-| `npm run home-outlines` | Redraw the home page's circuit maps (`src/lib/home/circuit-outlines.json`) after adding a circuit or changing its line |
+| `npm run home-outlines` | Redraw the circuit maps of the home page and the menu's circuit list (`src/lib/home/circuit-outlines.json`) after adding a circuit or changing its line |
 | `npm run mod -- check\|pack\|index` | Check a mod package as the game will, zip it for the game's importer, or list `public/mods/` for the dev server ([Making mods](docs/modding.md)) |
 | `npm run launcher:build` | Build the offline launcher for macOS, Windows and Linux (`-- --bundle` adds the game beside each, [launcher/README.md](launcher/README.md)) |
 
