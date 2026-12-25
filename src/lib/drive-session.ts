@@ -8,7 +8,7 @@ import { SpotterEngine } from "@/lib/sim/spotter";
 import { FlagCues } from "@/lib/sim/flag-cues";
 import { text as tx } from "@/lib/text";
 import { perLanguage } from "@/lib/per-language";
-import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackSource, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
+import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackSource, getTracksideTvCameras, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData, type TrackProjectionResult } from "@/lib/track-data";
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
@@ -7118,7 +7118,8 @@ export class DriveSession {
     };
     // The view camera: every view's placement, the menus' orbit and the driver's neck; told to start over when the
     // run does and when the replay moves the drawn car
-    const cameraRig = new CameraRig(camera, track);
+    const cameraRig = new CameraRig(camera, track, getTracksideTvCameras());
+    if (profiling) Object.assign(window, { __lcCameraRig: cameraRig });
     // The title screen left alone this long tours the circuit from the air (menu-aerial.ts); reduced motion holds one frame
     const menuIdle = new MenuIdleWatch(window);
     const reducedMotion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -12001,6 +12002,7 @@ export class DriveSession {
           freeLook,
           helmetCam,
           shot: cutShot,
+          replayS: replaying ? rp.timeS : null,
           feel: camFeel,
           menu: inMenu && !settling
             ? {
