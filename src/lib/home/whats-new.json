@@ -10,10 +10,11 @@
       "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
       "On Low, the glow round a setting sun now fades with the sky.",
       "Gyro steering works past 90 degrees, with up to 180 for full lock, and keeps full lock with the steering assist off.",
+      "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 17,
-    "lastSha": "ae355e06c17221333b3a04de0a7bb001a7168e11"
+    "commits": 18,
+    "lastSha": "e94ea7d87be1518c833c298233e3e03a7c71cdb2"
   },
   {
     "date": "2026-12-25",
