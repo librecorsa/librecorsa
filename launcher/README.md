@@ -529,6 +529,9 @@ built in while the releases are still signed with the old one.
 
 ## Building
 
+The game inside the app needs the sim's WASM: run `bash scripts/build-wasm.sh` (it names what it needs) before
+`npm run build`. `--bundle` stops without it.
+
 ```sh
 npm run launcher:build                         # binaries only, into launcher/dist/<os>-<arch>/
 npm run launcher:build -- --bundle             # the app for each platform, packed (needs out/ from npm run build)

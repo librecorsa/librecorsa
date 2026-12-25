@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireSimWasm } from "../scripts/site/require-sim-wasm.mjs";
 
 const appleDir = dirname(fileURLToPath(import.meta.url));
 const root = dirname(appleDir);
@@ -89,6 +90,8 @@ function bundled(rel) {
   if (url.endsWith(".map") || url === "/_headers" || url.startsWith("/.well-known/") || url === "/sw.js") return false;
   // A worker's TypeScript source Next copies beside its bundle (the offline manifest leaves it out too)
   if (url.startsWith("/_next/") && url.endsWith(".ts")) return false;
+  // The sim's WASM builds (scripts/build-wasm.sh): in public/ and not tracked, yet the game's own and no hosted content
+  if (url.startsWith("/wasm/")) return true;
   if (existsSync(join(publicDir, rel))) return tracked.has(rel.split(sep).join("/"));
   return true;
 }
@@ -118,6 +121,8 @@ function copyTree(dir) {
   }
 }
 copyTree(outDir);
+// What the app carries, after everything left out above
+requireSimWasm(webDir, "apple/build/web");
 
 const manifest = {
   site,
