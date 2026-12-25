@@ -33,6 +33,23 @@ export interface ReplayCarView {
   traceCount: number;
 }
 
+const plain = (v: unknown): v is object => typeof v === "object" && v !== null && Object.getPrototypeOf(v) === Object.prototype;
+
+/**
+ * Two states of the replay's bar and HUD that draw the same: every field has the same value, the car's view and the
+ * reel field by field (they are built again each time), lists by identity (the replay makes new ones when it opens)
+ */
+export function sameReplayUi(a: object, b: object): boolean {
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  if (keys.length !== Object.keys(y).length) return false;
+  return keys.every((k) => {
+    if (!(k in y)) return false;
+    const p = x[k], q = y[k];
+    return Object.is(p, q) || (plain(p) && plain(q) && sameReplayUi(p, q));
+  });
+}
+
 const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
 /**
