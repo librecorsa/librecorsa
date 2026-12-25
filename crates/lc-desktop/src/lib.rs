@@ -17,6 +17,7 @@ pub mod datafolder;
 pub mod ffb_relay;
 pub mod ffbprefs;
 pub mod folderpicker;
+pub mod guard;
 pub mod imports;
 pub mod instance;
 pub mod jobs;

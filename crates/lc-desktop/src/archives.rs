@@ -17,6 +17,8 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::guard::guarded;
+
 /// The formats the launcher unpacks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ArchiveFormat {
@@ -825,12 +827,16 @@ impl Archive {
     }
 
     /// Up to `n` bytes of a file entry (`None` for a folder, a link, a name left out, or an archive that needs a
-    /// password, and when it can't be read).
+    /// password, and when it can't be read: also when a damaged file makes the library that reads it panic).
     #[must_use]
     pub fn read_head(&self, e: &ArchiveMember, n: u64) -> Option<Vec<u8>> {
         if e.dir || e.link || e.skipped || self.encrypted {
             return None;
         }
+        guarded(|| self.read_entry(e, n)).ok().flatten()
+    }
+
+    fn read_entry(&self, e: &ArchiveMember, n: u64) -> Option<Vec<u8>> {
         let cap = usize::try_from(n).unwrap_or(usize::MAX);
         let mut reader = self.reader.borrow_mut();
         match &mut *reader {
@@ -864,13 +870,19 @@ impl Archive {
 
     /// Writes the entries `want` picks into `dest`, each at the path `want` gives, in the archive's order (a solid
     /// archive is read once, front to back). Folders are made as files need them; links and names no system takes
-    /// everywhere are left out, and told to the writer's `skip`. What is written counts against `w`'s limit.
+    /// everywhere are left out, and told to the writer's `skip`; so is all but the last of a file the archive has twice.
+    /// What is written counts against `w`'s limit.
     ///
     /// # Errors
     /// [`ArchiveError::Encrypted`] and [`ArchiveError::Unsafe`] before anything is written; then
     /// [`ArchiveError::TooBig`] past the writer's limit or file count, [`ArchiveError::Stopped`] once `cancel` is set,
     /// [`ArchiveError::Write`] and [`ArchiveError::Twice`] for the disk, and [`ArchiveError::Damaged`] for the archive.
     pub fn unpack(&self, cancel: &AtomicBool, dest: &ConfinedDir, want: &mut dyn FnMut(&ArchiveMember) -> Option<String>, w: &mut UnpackWriter) -> Result<(), ArchiveError> {
+        // The library that reads the format may stop on what a damaged archive told it
+        guarded(|| self.unpack_picked(cancel, dest, want, w)).unwrap_or_else(|_| Err(ArchiveError::damaged("its contents can't be made out", false)))
+    }
+
+    fn unpack_picked(&self, cancel: &AtomicBool, dest: &ConfinedDir, want: &mut dyn FnMut(&ArchiveMember) -> Option<String>, w: &mut UnpackWriter) -> Result<(), ArchiveError> {
         if self.encrypted {
             return Err(ArchiveError::Encrypted);
         }
@@ -878,6 +890,9 @@ impl Archive {
             return Err(ArchiveError::Unsafe(name.clone()));
         }
         let mut picked: BTreeMap<usize, String> = BTreeMap::new();
+        // A file the archive has twice, or under two names Windows takes as one: the later one, as unpacking it by hand
+        // over the earlier would leave
+        let mut at: BTreeMap<String, usize> = BTreeMap::new();
         for e in &self.entries {
             let Some(to) = want(e) else { continue };
             if e.dir {
@@ -890,6 +905,10 @@ impl Archive {
             if e.skipped {
                 (w.skip)(&format!("{}: a name this computer can't use", e.path));
                 continue;
+            }
+            if let Some(before) = at.insert(to.to_lowercase(), e.index) {
+                picked.remove(&before);
+                (w.skip)(&format!("an earlier copy of {}: the archive has it twice, and the later one is used", e.path));
             }
             picked.insert(e.index, to);
         }
