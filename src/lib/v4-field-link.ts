@@ -793,7 +793,7 @@ export class V4FieldLink implements V4FieldPort {
       }
       places.push(k, vehicleCodeOf(q.vehicle), q.x, q.z, q.yawRad, q.speedMs);
     }
-    // One car a thread at a time, so V4 is never away longer than a car's own spawn
+    // One car a thread at a time, so V4 is never away much longer than for one car's own spawn
     const at = new Float64Array(places);
     for (let i = 0; i < waiting.length && !this.disposed; i++) {
       const left = await this.callFor(drive, "settle_ahead", [at]).catch(() => 0);
