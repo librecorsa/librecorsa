@@ -101,6 +101,11 @@ livery replaces (`skin_textures`); every other material comes from its AC shader
 - **Palettes**: flat-coloured opaque parts with no map share one material per class and finish, drawn from a small
   palette texture (8 px cells, unfiltered) with each part's UVs on its colour's cell.
 - **Paint atlas**: another part drawn from the paint's own atlas (a banner, a weatherstrip) takes the paint's texture.
+- **Tyre atlas**: a tyre's tread and sidewall materials become one picture, each in a band of its own
+  (`merge_tyre_textures`). A tread that repeats round the tyre has its repeats drawn into its band
+  (`tile_tyre_textures`), its normals bent to keep their strength, and a livery that brings its own tyres gets the whole
+  picture as `tyre_atlas.jpg`. `npx tsx scripts/verify/verify-tyre-textures.ts` checks the models for a tyre material
+  nothing draws and for a tread drawn from the sidewall's lettering.
 - **Recoloured plain parts** (`skin_flats`, in a car's `AUTO_EXTRAS`): a flat map a livery replaces stays a small
   texture, baked as AC shades it, so the livery's file can swap it (the CAT04's CAT01 livery turns its orange hubs black
   and its rims white). Without it such a part is one palette colour, which no livery file reaches.
