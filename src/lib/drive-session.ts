@@ -290,6 +290,7 @@ import { resolveMaxVisibleCars } from "@/lib/render/visible-cars";
 import { perCarCopiesMade } from "@/lib/render/car-pool-source";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
 import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, keepSceneLights, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
+import { installLinkFences, linkFencesOf } from "@/lib/render/link-fences";
 import { LinkGate, linkedAndUsed, shownMaterialsKey, stillLinking, texturesNotUp, untilOver, uploadAhead, type GateCompile } from "@/lib/render/link-gate";
 import { createBarePostFx } from "@/lib/render/bare-post";
 import { createStraightPostFx } from "@/lib/render/straight-post";
@@ -714,7 +715,12 @@ const CIRCUIT_LOOKS_AFTER_MS = 3000;
  * few at a time in the order they came, so a car picked meanwhile waits behind these at most, not behind a circuit's
  */
 const BACKGROUND_LINKS = 3;
-/** The longest the loading or a graphics cover waits for programs it made to link off the main thread (ms) */
+/** ... and in Firefox, only once the menu has been left alone for this long (ms) */
+const BACKGROUND_LINKS_IDLE_MS = 700;
+/**
+ * The longest the loading or a graphics cover waits for programs it made to link off the main thread (ms). In Firefox,
+ * where they link one after another, from the last one done
+ */
 const LINK_WAIT_MAX_MS = 30_000;
 /**
  * The longest a graphics switch's cover waits for the physical sky it made to take over (ms): past it (a precompute
@@ -750,7 +756,7 @@ const SKY_WARMUP_WAIT_MS = 1000;
  */
 const SEE_THROUGH_PREBUILD_AFTER_MS = 3000;
 /**
- * The same without parallel shader compile (Firefox): the sliced compile holds the precompute back until it is done
+ * The same where links go one after another (Firefox, a CPU renderer): the compile holds the precompute back until it is done
  * (its own programs link after the last slice), and a sky ready after the loading compiled its ten programs (the sky,
  * the clouds and their shadow, the post chain's sky stage) on the first frame driven: a 3 s freeze on Windows
  */
@@ -3292,6 +3298,13 @@ export class DriveSession {
       wantsWebGPU: settings.graphics.quality === "ultra" && !webgpuHeldBackInFirefox(),
       gpuName,
     });
+    // Firefox: its links waited for through fences, before the first program (link-fences.ts)
+    if (!prepared && leverOn("fences")) installLinkFences(renderer.getContext() as WebGL2RenderingContext);
+    /** ... and so one after another, the picture standing meanwhile: slow, but never on the page's own time */
+    const linkFences = prepared ? null : linkFencesOf(renderer.getContext());
+    const linksInTurn = linkFences !== null;
+    /** When a link was last done there: the limits below end a wait that gets nowhere, not one for a hundred links in turn */
+    const lastLinkMs = () => linkFences?.lastDoneMs ?? 0;
     // `?profile`: the programs it links from here on (a prepared renderer is counted where it was made)
     if (!prepared) countContext(renderer.getContext());
     // `?perf=1`: which of its calls the page stood in, for the load report's long frames
@@ -4643,9 +4656,10 @@ export class DriveSession {
     /**
      * WebGL: what a car picked in the garage needs out on the circuit (its own programs under the circuit's lights, the
      * opponents' model of it), once the garage shows it and the circuit's own background warm-up is done, a few links
-     * at a time. `pending` until then: Drive pressed first does it behind its cover (precompileCarModel). Without
-     * parallel compile (Firefox) always left to Drive: the page stands in each link, and these are two thirds of a
-     * pick's, for a car the player may only be looking at
+     * at a time. `pending` until then: Drive pressed first does it behind its cover (precompileCarModel). In Firefox
+     * only while the menu is left alone (backgroundLinks). Without either way to wait beside the page (a CPU renderer)
+     * always left to Drive: the page stands in each link, and these are two thirds of a pick's, for a car the player
+     * may only be looking at
      */
     let looksTurn = 0;
     let circuitLooksPending = false;
@@ -4804,7 +4818,7 @@ export class DriveSession {
       let programs = renderer.info.programs?.length ?? 0;
       // One that stops getting anywhere is given up on (the frames compile what is left)
       stopGlCarCompileWatchdog?.();
-      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      const watchdog = createCompileWatchdog(() => disposed, () => Math.max(lastProgressMs, lastLinkMs()), RELIGHT_GIVE_UP_MS);
       stopGlCarCompileWatchdog = watchdog.stop;
       const work = viewCompile()
         .then(() => (stop() ? undefined : compileShadowCasters(renderer, scene, all, { target, stop, only: root, progress: () => void (lastProgressMs = performance.now()) }, shadowDepthKeep)))
@@ -4956,6 +4970,12 @@ export class DriveSession {
         visualFx.group.updateMatrixWorld();
       }
       visualFx.syncFxPool(cam, (target as unknown as THREE.RenderTarget | null)?.height ?? (renderer as { domElement?: HTMLCanvasElement }).domElement?.height ?? 0);
+      // A pool's material made by that fill (a tyre's look first seen as a race starts) takes the grid's patch before it
+      // draws: drawn without, it was one more program, linked in the race's first second. The next frame settles the rest
+      if (!prepared && carTreesChanged && probeUniforms) {
+        patchCarsForProbes("pool filled");
+        carTreesChanged = true;
+      }
     };
     // The opponents and the ghost reflect the world too
     reflectionProbe.track(visualFx.group);
@@ -7323,6 +7343,7 @@ export class DriveSession {
     const cameraRig = new CameraRig(camera, track);
     // The title screen left alone this long tours the circuit from the air (menu-aerial.ts); reduced motion holds one frame
     const menuIdle = new MenuIdleWatch(window);
+    let menuIdleMsNow = 0;
     const reducedMotion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const airSunDir = new THREE.Vector3(0, 1, 0);
     const airSunColor = new THREE.Color(0, 0, 0);
@@ -7872,8 +7893,16 @@ export class DriveSession {
     const GARAGE_UPLOAD_BYTES = 8 * 1024 * 1024;
     let bgWarmupStarted = false;
     let bgWarmupRunning = false;
-    /** The links a background compile may have under way: none while the garage's own frame waits for its */
-    const backgroundLinks = () => (!inGarage() ? Infinity : garageGate.holding || (carArrival !== null && !carArrival.done) ? 0 : BACKGROUND_LINKS);
+    /**
+     * The links a background compile may have under way: none while the garage's own frame waits for its. In Firefox
+     * (link-fences.ts) the garage's picture stands while one links, so none either while the player is at the menu
+     */
+    const backgroundLinks = () => {
+      if (!inGarage()) return Infinity;
+      if (garageGate.holding || (carArrival !== null && !carArrival.done)) return 0;
+      if (linksInTurn && menuIdleMsNow < BACKGROUND_LINKS_IDLE_MS) return 0;
+      return BACKGROUND_LINKS;
+    };
     const bgUploadedTextures = new WeakSet<THREE.Texture>();
     /** The garage is up behind the menus (the title screen, the first-run setup): the background warm-up may run */
     const inGarage = () => appPhaseNow === "title" || appPhaseNow === "wizard";
@@ -7992,9 +8021,12 @@ export class DriveSession {
     /**
      * WebGL with parallel compile (Chrome, Edge): programs made ahead of a draw link off the main thread, and the
      * warm-up and the graphics cover wait for them (linksDone) instead of letting the draw's first use wait on the main
-     * thread, where each link is an HLSL compile on Windows. Without it (Firefox) a program is ready as three reads it
+     * thread, where each link is an HLSL compile on Windows. In Firefox, which has none, fences say when a link is done
+     * (link-fences.ts). Without either (a CPU renderer) a program is ready as three reads it
      */
     const parallelLinks = !prepared && hasParallelCompile(renderer);
+    /** Links done one after another, however they are waited for (Firefox, a CPU renderer): what waits for many waits long */
+    const slowLinks = !prepared && (linksInTurn || !parallelLinks);
     /** The physical sky's state (its precompute ends on its own time, and what shows changes the frame's programs) */
     const skyKey = () => {
       const sky = env.physicalSky;
@@ -8007,8 +8039,8 @@ export class DriveSession {
      * reports itself done (a lost context) is left to its draw rather than holding the loading or a cover for ever
      */
     const linksDone = async (made: readonly LinkingProgram[], stop: () => boolean, eachFrame?: () => void): Promise<void> => {
-      const until = performance.now() + LINK_WAIT_MAX_MS;
-      while (made.some((p) => p.isReady && !p.isReady()) && !stop() && performance.now() < until) {
+      const from = performance.now();
+      while (made.some((p) => p.isReady && !p.isReady()) && !stop() && performance.now() < Math.max(from, lastLinkMs()) + LINK_WAIT_MAX_MS) {
         eachFrame?.();
         await afterPaint();
       }
@@ -8072,10 +8104,10 @@ export class DriveSession {
       console.info(`[gpu] assets in after ${(shadersStartMs - loadStartMs).toFixed(0)} ms; compiling`);
       markLoad("shaders: assets in, opponents rebuilt", programCount());
       assetProgress.begin("shaders");
-      // Programs linked on the main thread (no parallel compile: Firefox): a long shaders step says once, quietly, that
+      // Programs linked one after another (no parallel compile: Firefox): a long shaders step says once, quietly, that
       // Chrome or Edge load faster (browser-advice.ts). Not on a CPU rasteriser: Chrome on SwiftShader has no parallel
       // compile either, and its own notice says what is wrong
-      if (!prepared && !touchGraphics && gpuClass !== "software" && !hasParallelCompile(renderer) && adviceOpen(browserStore(), "shaders")) {
+      if (!prepared && !touchGraphics && gpuClass !== "software" && slowLinks && adviceOpen(browserStore(), "shaders")) {
         window.setTimeout(() => {
           if (disposed || assetProgress.get().tasks.find((t) => t.id === "shaders")?.status !== "loading") return;
           assetProgress.setHint("slowShaders");
@@ -8777,7 +8809,7 @@ export class DriveSession {
       // A compile that stops getting anywhere (a context lost meanwhile polls for ever) is given up on: the frames do
       // the rest. The pieces' compile counts from its last piece, the whole one from its start
       stopRelightingWatchdog?.();
-      const watchdog = createCompileWatchdog(() => disposed, () => lastProgressMs, RELIGHT_GIVE_UP_MS);
+      const watchdog = createCompileWatchdog(() => disposed, () => Math.max(lastProgressMs, lastLinkMs()), RELIGHT_GIVE_UP_MS);
       stopRelightingWatchdog = watchdog.stop;
       relighting = Promise.race([compiled, watchdog.promise])
         .then(
@@ -9093,7 +9125,7 @@ export class DriveSession {
         const sky = env.physicalSky;
         if (sky && !skyReadyBeforeFrame) {
           enter("sky");
-          const until = performance.now() + (!prepared && !hasParallelCompile(renderer) ? SKY_WARMUP_WAIT_SLOW_MS : SKY_WARMUP_WAIT_MS);
+          const until = performance.now() + (slowLinks ? SKY_WARMUP_WAIT_SLOW_MS : SKY_WARMUP_WAIT_MS);
           while (!sky.ready && performance.now() < until && !stop()) await new Promise((r) => setTimeout(r, 50));
           if (stop()) return;
           if (sky.ready) {
@@ -9285,7 +9317,7 @@ export class DriveSession {
       // The last frames behind the loading screen (settleWarmup): drawn as the drive's first ones, with nothing stepped
       const settling = appPhase === "loading" && readyFramesLeft > 0;
       // Only the title screen counts its idle time: back on it from anywhere else, the clock starts over
-      const menuIdleMs = menuIdle.idleMs(nowMs, pads);
+      const menuIdleMs = (menuIdleMsNow = menuIdle.idleMs(nowMs, pads));
       if (appPhase !== "title") menuIdle.reset(nowMs);
       // Left alone, the title screen films the car in the garage in cuts; the aerial tour of the circuit is only for a
       // title screen with no garage behind it (none sets the garage's camera). Never in a headset: a climb of a hundred

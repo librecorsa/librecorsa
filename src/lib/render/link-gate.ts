@@ -13,8 +13,9 @@ import { textureBytes, texturesOf } from "./gpu-pace";
  * Here a frame about to be drawn is looked at first, cheaply (`key`: the materials it shows, their versions, what else
  * picks programs). When that has changed, `compile` makes the programs the frame will use, all at once, off the main
  * thread; the picture on screen stays until they are linked (the page and its menus go on), and their first use, which
- * asks the GPU process for each program's uniforms, goes a few at a time. Without parallel compile (Firefox) that first
- * use is the link itself: a program a piece, with the page alive in between, where they all stood in one frame.
+ * asks the GPU process for each program's uniforms, goes a few at a time. Firefox, which has no parallel compile, waits
+ * the same way through fences (link-fences.ts). Without either (a CPU renderer) that first use is the link itself: a
+ * program a piece, with the page alive in between, where they all stood in one frame.
  * Textures the frame would have put on the GPU all at once (a car's are 100 MB and more) go up a few MB a frame.
  *
  * The wait ends: a link that never reports itself done (a lost context, a driver's failure) is drawn anyway after

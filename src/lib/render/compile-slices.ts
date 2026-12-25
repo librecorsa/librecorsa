@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { linkFencesOf } from "./link-fences";
 
 /**
  * WebGL shader compiles ahead of the draws, in frame-sized pieces where the browser has no
@@ -25,6 +26,11 @@ import * as THREE from "three";
 /** Whether the renderer links shader programs off the main thread (the plain compileAsync is fine then) */
 export function hasParallelCompile(renderer: THREE.WebGLRenderer): boolean {
   return renderer.extensions.has("KHR_parallel_shader_compile");
+}
+/** ... and it is Firefox's fences that answer for it: the page doesn't wait, but the links go one after another */
+export function linksInTurn(renderer: THREE.WebGLRenderer): boolean {
+  const gl = (renderer as Partial<THREE.WebGLRenderer>).getContext?.();
+  return gl ? linkFencesOf(gl) !== null : false;
 }
 
 export interface SlicedCompileOptions {
