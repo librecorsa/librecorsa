@@ -135,12 +135,39 @@ export const MERGED_SPOT_INTENSITY_MULT = 1.85;
  */
 export const LOW_BEAM_GAIN = 2.6;
 /**
- * The most a headlight adds to a surface facing it (the sun at noon gives about 6). The beams fall off with distance
- * slower than real ones (HEADLIGHT_BEAM_DECAY), which the road needs: it meets them at a grazing angle. A board or a
- * barrier meets them square on, and 100 m down the road it burned out to a flat white strip. The light eases towards
- * this level instead: the road's share, well under 1, hardly changes
+ * Ultra's limit on what a beam adds to a surface (webgpu/headlight-beam.ts, car-light.ts, night-lights.ts). WebGL's
+ * spots and other cars' beams take BEAM_STANDING_MAX
  */
 export const BEAM_IRRADIANCE_MAX = 2.4;
+/**
+ * WebGL's limit on what one headlamp adds to a surface that stands up in its beam (the merged lamp of Low and Medium
+ * stands for two, so takes twice this; the sun at noon gives about 6). The beams fall off with distance slower than
+ * real ones (HEADLIGHT_BEAM_DECAY), which the road needs, so a barrier square on 30 m ahead took about a hundred from
+ * the pair and burned out to a flat white strip. A standing surface's light `e` eases towards the limit,
+ * e / (1 + e / limit): it never passes it, and is halved where the lamp alone would give just that much. The ground
+ * keeps all of its light, and so does anything as level as it (a car's roof and rear deck too)
+ */
+export const BEAM_STANDING_MAX = 8;
+/** How far a surface leans from level ground before a beam's limit holds it in full (its normal's height) */
+export const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
+/** The same of the face itself: one this level is ground, whatever its normals say (painted lines have odd ones) */
+export const LEVEL_FACE_Y = [0.8, 0.95] as const;
+/**
+ * GLSL (WebGL's form of webgpu/headlight-beam.ts's `upright`): how much of a surface stands up, 0 on the ground to 1.
+ * `normalY` is the shading normal's height in the world, `viewPos` the fragment's position in view space (either sign).
+ * The face's own normal comes from that position's screen derivatives, so call it outside any branch
+ */
+export const LC_STANDING_GLSL = /* glsl */ `
+#ifndef LC_STANDING
+#define LC_STANDING
+float lcStanding( const in float normalY, const in vec3 viewPos ) {
+	vec3 face = cross( dFdx( viewPos ), dFdy( viewPos ) );
+	// (its length goes to 0 on a face seen edge-on: held above it, such a face isn't level)
+	float faceY = abs( dot( face, viewMatrix[ 1 ].xyz ) ) / max( length( face ), 1e-12 );
+	return ( 1.0 - smoothstep( ${LEVEL_NORMAL_Y[0].toFixed(2)}, ${LEVEL_NORMAL_Y[1].toFixed(2)}, normalY ) ) * ( 1.0 - smoothstep( ${LEVEL_FACE_Y[0].toFixed(2)}, ${LEVEL_FACE_Y[1].toFixed(2)}, faceY ) );
+}
+#endif
+`;
 /**
  * The beams' share of their night strength with the sun well up: in daylight a dipped headlight lights nothing you can
  * see, but in the rain by day the beams still burned the barriers white
@@ -171,6 +198,8 @@ const SPOT_BODY = "vec3 lVector = spotLight.position - geometryPosition;";
 /** ...its cone test, and the spot loop's shading call in lights_fragment_begin (after the spot shadow's lookup) */
 const SPOT_IF = "if ( spotAttenuation > 0.0 ) {";
 const SPOT_DIRECT = "spotLightShadow.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;\n\t\t#endif\n\t\tRE_Direct(";
+/** ...and the loop's head, outside its branches */
+const SPOT_LOOP_HEAD = "SpotLight spotLight;";
 
 /**
  * WebGL: three's spot-light term shaped as a low beam (headlight-profile.ts) instead of a round cone: a cut-off just
@@ -185,7 +214,7 @@ export function shapeSpotLightsAsLowBeams(): boolean {
     console.warn("[light] three's spot-light chunk has moved: headlights keep the round cone");
     return false;
   }
-  const beam = /* glsl */ `${LOW_BEAM_GLSL}
+  const beam = /* glsl */ `${LOW_BEAM_GLSL}${LC_STANDING_GLSL}
 	// the point's angles off the beam's axis, right and up (view space; tangents in degrees)
 	float lcSpotBeam( const in vec3 toLight, const in vec3 axisBack ) {
 		vec3 fwd = - axisBack;
@@ -216,16 +245,21 @@ export function shapeSpotLightsAsLowBeams(): boolean {
     SPOT_IF,
     `if ( spotAttenuation > 0.0 && dot( spotLight.color, spotLight.color ) > 0.0 && ( spotLight.distance <= 0.0 || length( lVector ) < spotLight.distance ) ) {\n\t\t\t${beamTerm}`
   );
-  if (THREE.ShaderChunk.lights_fragment_begin.includes(SPOT_DIRECT)) {
+  const loop = THREE.ShaderChunk.lights_fragment_begin;
+  if (loop.includes(SPOT_DIRECT) && loop.includes(SPOT_LOOP_HEAD)) {
+    // One spot light is Low's and Medium's merged pair (the headlights are the only spot lights): twice one lamp's limit
     const shoulder = `if ( directLight.visible ) {
 			float lcSpotE = max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) * saturate( dot( geometryNormal, directLight.direction ) );
-			directLight.color /= 1.0 + lcSpotE * ${(1 / BEAM_IRRADIANCE_MAX).toFixed(4)};
+			#if NUM_SPOT_LIGHTS == 1
+			directLight.color /= 1.0 + lcSpotE * lcUpright * ${(1 / (2 * BEAM_STANDING_MAX)).toFixed(5)};
+			#else
+			directLight.color /= 1.0 + lcSpotE * lcUpright * ${(1 / BEAM_STANDING_MAX).toFixed(5)};
+			#endif
 		}
 		`;
-    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
-      SPOT_DIRECT,
-      SPOT_DIRECT.replace("RE_Direct(", `${shoulder}if ( directLight.visible ) RE_Direct(`)
-    );
+    THREE.ShaderChunk.lights_fragment_begin = loop
+      .replace(SPOT_LOOP_HEAD, `${SPOT_LOOP_HEAD}\n\tfloat lcUpright = lcStanding( dot( geometryNormal, viewMatrix[ 1 ].xyz ), geometryPosition );`)
+      .replace(SPOT_DIRECT, SPOT_DIRECT.replace("RE_Direct(", `${shoulder}if ( directLight.visible ) RE_Direct(`));
   }
   return true;
 }
