@@ -146,7 +146,11 @@ async function main(): Promise<void> {
     for (const p of HOSTED) bodies.push(await worker.get(p));
     check("website: every hosted file is answered", bodies.every((b, i) => b === `body of ${HOSTED[i]}`));
     check("website: the files are kept, as before", storage.paths(FILES).join() === [...HOSTED].sort().join(), `${storage.paths(FILES).length} kept`);
-    check("website: nothing is asked about a launcher", server.asked("/__launcher") === 0 && server.log.length === HOSTED.length, `${server.log.length} requests`);
+    // The worker first looks in the browser's HTTP cache (`only-if-cached`), which never reaches the network
+    const network = server.log.filter((a) => a.cache !== "only-if-cached");
+    check("website: nothing is asked about a launcher", server.asked("/__launcher") === 0 && network.length === HOSTED.length, `${network.length} requests`);
+    const cacheOnly = server.log.filter((a) => a.cache === "only-if-cached").map((a) => a.path);
+    check("website: the browser's cache is asked for hosted files alone", cacheOnly.every((p) => HOSTED.includes(p)), cacheOnly.filter((p) => !HOSTED.includes(p)).join(", "));
   }
 
   {
