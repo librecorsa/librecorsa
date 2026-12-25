@@ -1461,7 +1461,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {/* Top-right: Track map + Corner navigation + Weather strip + Car damage */}
-      <div
+      <div data-hud-top-right=""
         className="absolute hidden w-[196px] flex-col items-end gap-1 md:flex"
         style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}
       >

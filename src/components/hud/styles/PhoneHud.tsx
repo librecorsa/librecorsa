@@ -25,7 +25,7 @@ import {
   speedUnit,
   tyreHeatColor,
 } from "../hud-format";
-import { anchor, formatOnce, gearLabel, hudPartDrawn, type HudDesignProps } from "./hud-style-parts";
+import { anchor, formatOnce, gearLabel, hudPartDrawn, hudPartMoved, type HudDesignProps } from "./hud-style-parts";
 import { HotEl, HotHudProvider, HotSlot, useHotLayer } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { useDisplayLap } from "./third-party-parts";
@@ -53,9 +53,9 @@ export function usePhoneLayout(): boolean {
 }
 
 /** The in-game HUD and the driving fixtures use the same safe area for the instruments and the notices. */
-export function usePhoneHudLayout(ref: React.RefObject<HTMLElement | null>, active: boolean, scale: number, touch: boolean) {
+export function usePhoneHudLayout(ref: React.RefObject<HTMLElement | null>, active: boolean, scale: number, touch: boolean, menu = false) {
   const { width, height, safe } = useTouchFrame(ref, active);
-  return active ? phoneHudLayout(width - safe.left - safe.right, height, scale, touch, height - safe.top - safe.bottom) : undefined;
+  return active ? phoneHudLayout(width - safe.left - safe.right, height, scale, touch, height - safe.top - safe.bottom, menu) : undefined;
 }
 
 /** The Phone HUD's words in the current language, resolved once per language */
@@ -248,7 +248,8 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
   t, deltaS, revRange, scale = 1, touch = false, lapInvalid, compound = "medium",
   phoneLayout = phoneHudLayout(844, 390, scale, touch),
 }) => {
-  const { k, leftTop, leftScale, tyreLeft, tyreTop, inset, dashTop, columns } = phoneLayout;
+  const { k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, inset, dashTop, columns } = phoneLayout;
+  const topOf = (top: number, origin: string) => (hudPartMoved(origin) ? top - menuStep : top);
   // The driving numbers below are written straight into their leaves at the telemetry's rate (hot-hud.tsx); everything
   // else on this layout moves rarely enough to render
   const layer = useHotLayer({ t, deltaS, lapInvalid });
@@ -291,7 +292,7 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
       <div className="pointer-events-none absolute inset-0 select-none">
         <div
           className={`${styles.panel} ${styles.position}`}
-          style={{ left: inset, top: leftTop, ...anchor(leftScale, "top left") }}
+          style={{ left: inset, top: topOf(leftTop, "top left"), ...anchor(leftScale, "top left") }}
         >
           {race ? (
             <span className={`lc-disp ${styles.place}`} aria-label={w.positionOf(race.position, race.standings.length)}>
@@ -306,7 +307,7 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
         {hudPartDrawn("center left") ? (
           <div
             className={`${styles.panel} ${styles.tyres}`}
-            style={{ left: tyreLeft, top: tyreTop, ...anchor(leftScale, "center left"), transformOrigin: "top left" }}
+            style={{ left: tyreLeft, top: topOf(tyreTop, "center left"), ...anchor(leftScale, "center left"), transformOrigin: "top left" }}
           >
             <PhoneTyres t={t} compound={compound} w={w} s={status} />
           </div>

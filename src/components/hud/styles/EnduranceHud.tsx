@@ -399,7 +399,7 @@ export const EnduranceHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top right: timing, with the conditions in its last row (the plate shows the weather itself) */}
-      <div className="absolute w-[292px]" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+      <div data-hud-top-right="" className="absolute w-[292px]" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
         <Timing t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} weather={weather} w={w} />
       </div>
 
