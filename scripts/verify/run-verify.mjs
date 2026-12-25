@@ -41,7 +41,10 @@ const TIMINGS = join(scriptsDir, "verify-timings.json");
 
 const args = process.argv.slice(2);
 const record = args[0] === "--record";
-const [only, ...passArgs] = record ? [] : args;
+// For CI's shards (scripts/ci/verify-shards.mjs): `--list` prints the suites a full run would run, and VERIFY_SUITES
+// (file names with commas between them) runs just those, started in that order
+const list = args[0] === "--list";
+const [only, ...passArgs] = record || list ? [] : args;
 
 // tsx runs these as CommonJS, so three.js prints its require("three") deprecation notice
 // on every run; it says nothing about the sim, so hide just that warning.
@@ -80,9 +83,18 @@ async function runAll() {
     // No times recorded: the suites start in name order
   }
   const recorded = (suite) => (typeof timings[suite] === "number" ? timings[suite] : Infinity);
-  const suites = readdirSync(scriptsDir)
+  const found = readdirSync(scriptsDir)
     .filter((f) => /^verify-.*\.ts$/.test(f) && !SLOW.has(f) && !NEEDS_ARGS.has(f))
     .sort((a, b) => recorded(b) - recorded(a) || a.localeCompare(b));
+  if (list) return console.log(found.join("\n"));
+  const picked = process.env.VERIFY_SUITES?.split(",");
+  const unknown = picked?.filter((s) => !found.includes(s)) ?? [];
+  if (unknown.length) {
+    console.error(`VERIFY_SUITES names no suite of this checkout: ${unknown.join(", ")}`);
+    process.exitCode = 1;
+    return;
+  }
+  const suites = picked ?? found;
   const together = suites.filter((s) => !ALONE.has(s));
   const alone = suites.filter((s) => ALONE.has(s));
 
