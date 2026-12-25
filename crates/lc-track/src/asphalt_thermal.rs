@@ -169,58 +169,106 @@ const LEWIS_K_PER_KPA: f64 = 16.5;
 /// Water depth that wets the whole skin (mm).
 const FULL_WET_FILM_MM: f64 = 0.1;
 
+/// The part of a step that depends on the road's material, the weather and `dt` alone: the same for
+/// every cell, so a grid works it out once per step.
+struct StepTerms {
+    h_conv: f64,
+    /// The sky's radiant temperature to the fourth power (K⁴).
+    t_sky_k4: f64,
+    eps_sigma: f64,
+    /// Evaporation coefficient (W/m² per kPa): 0 on a dry road.
+    k_e: f64,
+    /// Vapour pressure of the air (kPa).
+    e_air: f64,
+    q_solar: f64,
+    /// `h_conv · T_air` (W/m²).
+    q_air: f64,
+    air_temp_c: f64,
+    g_sb: f64,
+    /// `C_s / dt` and `C_b / dt` (W/m²K).
+    c_s_dt: f64,
+    c_b_dt: f64,
+    a22: f64,
+    /// `G_d · T_deep` (W/m²).
+    q_deep: f64,
+}
+
+impl StepTerms {
+    fn new(p: &AsphaltParams, env: &AsphaltEnv, dt: f64) -> Self {
+        let g_sb = p.skin_sub_conductance();
+        let h_conv = p.convection_base_w_m2k + p.convection_wind_w_m2k_per_ms * max(0.0, env.wind_ms);
+        let t_sky_k = sky_temp_k(env.air_temp_c, env.cloud_cover);
+        // Evaporation: the wet share of the skin loses latent heat to the vapour deficit; dry skin none
+        let wet = clamp(max(0.0, env.water_mm) / FULL_WET_FILM_MM, 0.0, 1.0);
+        let rh = clamp(env.relative_humidity, 0.0, 1.0);
+        let g_d = max(0.0, p.deep_conductance_w_m2k);
+        let c_b_dt = p.sub_capacity() / dt;
+        Self {
+            h_conv,
+            t_sky_k4: t_sky_k * t_sky_k * t_sky_k * t_sky_k,
+            eps_sigma: p.emissivity * STEFAN_BOLTZMANN,
+            k_e: wet * LEWIS_K_PER_KPA * h_conv,
+            e_air: rh * saturation_vapour_kpa(env.air_temp_c),
+            q_solar: (1.0 - clamp(p.albedo, 0.0, 1.0)) * max(0.0, env.solar_w_m2),
+            q_air: h_conv * env.air_temp_c,
+            air_temp_c: env.air_temp_c,
+            g_sb,
+            c_s_dt: p.skin_capacity() / dt,
+            c_b_dt,
+            a22: c_b_dt + g_sb + g_d,
+            q_deep: g_d * env.deep_temp_c,
+        }
+    }
+
+    /// Advances one cell. The order of every sum and product is part of the pinned digests.
+    #[inline]
+    fn advance(&self, cell: &mut AsphaltCell, friction_w_m2: f64) -> AsphaltFluxes {
+        let t_s = cell.skin_c;
+        let t_b = cell.sub_c;
+        let t_s_k = max(150.0, t_s + KELVIN);
+        let q_sky = self.eps_sigma * (self.t_sky_k4 - t_s_k * t_s_k * t_s_k * t_s_k);
+        let h_rad = 4.0 * self.eps_sigma * t_s_k * t_s_k * t_s_k;
+
+        let (q_evap, h_evap) = if self.k_e == 0.0 && self.e_air.is_finite() {
+            // A dry road: a zero coefficient times a finite deficit is that zero, whatever the skin's temperature
+            (-self.k_e, self.k_e)
+        } else {
+            let e_s = saturation_vapour_kpa(t_s);
+            let deficit = e_s - self.e_air;
+            // d(e_s)/dT from Tetens, for the linearisation (only while evaporating)
+            let tc = clamp(t_s, -40.0, 90.0);
+            let de_dt = if deficit > 0.0 { e_s * 17.27 * 237.3 / ((tc + 237.3) * (tc + 237.3)) } else { 0.0 };
+            (-self.k_e * max(0.0, deficit), self.k_e * de_dt)
+        };
+
+        let q_fric = max(0.0, friction_w_m2);
+        let q_conv = self.h_conv * (self.air_temp_c - t_s);
+
+        // Backward Euler on [skin, sub], the skin's sky and evaporation terms linearised about t_s:
+        //  (C_s/dt + h_lin + G) T_s' −  G T_b'                 = C_s/dt T_s + rhs_s
+        //  −G T_s'                  + (C_b/dt + G + G_d) T_b'  = C_b/dt T_b + G_d T_deep
+        let h_lin = self.h_conv + h_rad + h_evap;
+        let rhs_s = self.q_solar + q_fric + self.q_air + (q_sky + h_rad * t_s) + (q_evap + h_evap * t_s);
+        let a11 = self.c_s_dt + h_lin + self.g_sb;
+        let a12 = -self.g_sb;
+        let b1 = self.c_s_dt * t_s + rhs_s;
+        let b2 = self.c_b_dt * t_b + self.q_deep;
+        let det = a11 * self.a22 - a12 * a12;
+        let new_s = (b1 * self.a22 - a12 * b2) / det;
+        let new_b = (a11 * b2 - a12 * b1) / det;
+        if new_s.is_finite() && new_b.is_finite() {
+            cell.skin_c = new_s;
+            cell.sub_c = new_b;
+        }
+        AsphaltFluxes { solar: self.q_solar, sky: q_sky, convection: q_conv, evaporation: q_evap, friction: q_fric, to_sub: self.g_sb * (t_s - t_b) }
+    }
+}
+
 /// Advances one cell by `dt` seconds under `env`, with `friction_w_m2` of tyre
 /// heat landing on the skin. Returns the skin's heat flows at the start of the step.
 #[must_use]
 pub fn step_cell(cell: &mut AsphaltCell, p: &AsphaltParams, env: &AsphaltEnv, friction_w_m2: f64, dt: f64) -> AsphaltFluxes {
-    let c_s = p.skin_capacity();
-    let c_b = p.sub_capacity();
-    let g_sb = p.skin_sub_conductance();
-    let t_s = cell.skin_c;
-    let t_b = cell.sub_c;
-
-    let h_conv = p.convection_base_w_m2k + p.convection_wind_w_m2k_per_ms * max(0.0, env.wind_ms);
-    let t_s_k = max(150.0, t_s + KELVIN);
-    let t_sky_k = sky_temp_k(env.air_temp_c, env.cloud_cover);
-    let eps_sigma = p.emissivity * STEFAN_BOLTZMANN;
-    let q_sky = eps_sigma * (t_sky_k * t_sky_k * t_sky_k * t_sky_k - t_s_k * t_s_k * t_s_k * t_s_k);
-    let h_rad = 4.0 * eps_sigma * t_s_k * t_s_k * t_s_k;
-
-    // Evaporation: the wet share of the skin loses latent heat to the vapour deficit; dry skin none
-    let wet = clamp(max(0.0, env.water_mm) / FULL_WET_FILM_MM, 0.0, 1.0);
-    let rh = clamp(env.relative_humidity, 0.0, 1.0);
-    let e_s = saturation_vapour_kpa(t_s);
-    let deficit = e_s - rh * saturation_vapour_kpa(env.air_temp_c);
-    let k_e = wet * LEWIS_K_PER_KPA * h_conv;
-    let q_evap = -k_e * max(0.0, deficit);
-    // d(e_s)/dT from Tetens, for the linearisation (only while evaporating)
-    let tc = clamp(t_s, -40.0, 90.0);
-    let de_dt = if deficit > 0.0 { e_s * 17.27 * 237.3 / ((tc + 237.3) * (tc + 237.3)) } else { 0.0 };
-    let h_evap = k_e * de_dt;
-
-    let q_solar = (1.0 - clamp(p.albedo, 0.0, 1.0)) * max(0.0, env.solar_w_m2);
-    let q_fric = max(0.0, friction_w_m2);
-    let q_conv = h_conv * (env.air_temp_c - t_s);
-
-    // Backward Euler on [skin, sub], the skin's sky and evaporation terms linearised about t_s:
-    //  (C_s/dt + h_lin + G) T_s' −  G T_b'                 = C_s/dt T_s + rhs_s
-    //  −G T_s'                  + (C_b/dt + G + G_d) T_b'  = C_b/dt T_b + G_d T_deep
-    let h_lin = h_conv + h_rad + h_evap;
-    let rhs_s = q_solar + q_fric + h_conv * env.air_temp_c + (q_sky + h_rad * t_s) + (q_evap + h_evap * t_s);
-    let g_d = max(0.0, p.deep_conductance_w_m2k);
-    let a11 = c_s / dt + h_lin + g_sb;
-    let a12 = -g_sb;
-    let a22 = c_b / dt + g_sb + g_d;
-    let b1 = c_s / dt * t_s + rhs_s;
-    let b2 = c_b / dt * t_b + g_d * env.deep_temp_c;
-    let det = a11 * a22 - a12 * a12;
-    let new_s = (b1 * a22 - a12 * b2) / det;
-    let new_b = (a11 * b2 - a12 * b1) / det;
-    if new_s.is_finite() && new_b.is_finite() {
-        cell.skin_c = new_s;
-        cell.sub_c = new_b;
-    }
-    AsphaltFluxes { solar: q_solar, sky: q_sky, convection: q_conv, evaporation: q_evap, friction: q_fric, to_sub: g_sb * (t_s - t_b) }
+    StepTerms::new(p, env, dt).advance(cell, friction_w_m2)
 }
 
 /// The skin and subsurface of every sector of a lap, plus the tyre heat waiting to land.
@@ -254,10 +302,11 @@ impl<const N: usize> AsphaltThermalGrid<N> {
         }
         let area = max(1e-3, sector_len_m * self.params.friction_strip_width_m);
         let share = clamp(self.params.friction_road_share, 0.0, 1.0);
-        for i in 0..N {
-            let q_f = self.pending_friction_j[i] * share / (area * dt);
-            let _ = step_cell(&mut self.cells[i], &self.params, env, q_f, dt);
-            self.pending_friction_j[i] = 0.0;
+        let terms = StepTerms::new(&self.params, env, dt);
+        for (cell, pending) in self.cells.iter_mut().zip(&mut self.pending_friction_j) {
+            let q_f = *pending * share / (area * dt);
+            let _ = terms.advance(cell, q_f);
+            *pending = 0.0;
         }
     }
 
@@ -326,5 +375,130 @@ mod tests {
         }
         assert!(b.skin_c < a.skin_c - 8.0, "dry {a:?} wet {b:?}");
         assert!(b.skin_c.is_finite() && b.skin_c > 0.0);
+    }
+
+    /// One cell's step written out whole, nothing shared between cells: what the grid has to match bit for bit.
+    fn reference_step(cell: &mut AsphaltCell, p: &AsphaltParams, env: &AsphaltEnv, friction_w_m2: f64, dt: f64) -> AsphaltFluxes {
+        let c_s = p.skin_capacity();
+        let c_b = p.sub_capacity();
+        let g_sb = p.skin_sub_conductance();
+        let t_s = cell.skin_c;
+        let t_b = cell.sub_c;
+
+        let h_conv = p.convection_base_w_m2k + p.convection_wind_w_m2k_per_ms * max(0.0, env.wind_ms);
+        let t_s_k = max(150.0, t_s + KELVIN);
+        let t_sky_k = sky_temp_k(env.air_temp_c, env.cloud_cover);
+        let eps_sigma = p.emissivity * STEFAN_BOLTZMANN;
+        let q_sky = eps_sigma * (t_sky_k * t_sky_k * t_sky_k * t_sky_k - t_s_k * t_s_k * t_s_k * t_s_k);
+        let h_rad = 4.0 * eps_sigma * t_s_k * t_s_k * t_s_k;
+
+        // Evaporation: the wet share of the skin loses latent heat to the vapour deficit; dry skin none
+        let wet = clamp(max(0.0, env.water_mm) / FULL_WET_FILM_MM, 0.0, 1.0);
+        let rh = clamp(env.relative_humidity, 0.0, 1.0);
+        let e_s = saturation_vapour_kpa(t_s);
+        let deficit = e_s - rh * saturation_vapour_kpa(env.air_temp_c);
+        let k_e = wet * LEWIS_K_PER_KPA * h_conv;
+        let q_evap = -k_e * max(0.0, deficit);
+        // d(e_s)/dT from Tetens, for the linearisation (only while evaporating)
+        let tc = clamp(t_s, -40.0, 90.0);
+        let de_dt = if deficit > 0.0 { e_s * 17.27 * 237.3 / ((tc + 237.3) * (tc + 237.3)) } else { 0.0 };
+        let h_evap = k_e * de_dt;
+
+        let q_solar = (1.0 - clamp(p.albedo, 0.0, 1.0)) * max(0.0, env.solar_w_m2);
+        let q_fric = max(0.0, friction_w_m2);
+        let q_conv = h_conv * (env.air_temp_c - t_s);
+
+        // Backward Euler on [skin, sub], the skin's sky and evaporation terms linearised about t_s:
+        //  (C_s/dt + h_lin + G) T_s' −  G T_b'                 = C_s/dt T_s + rhs_s
+        //  −G T_s'                  + (C_b/dt + G + G_d) T_b'  = C_b/dt T_b + G_d T_deep
+        let h_lin = h_conv + h_rad + h_evap;
+        let rhs_s = q_solar + q_fric + h_conv * env.air_temp_c + (q_sky + h_rad * t_s) + (q_evap + h_evap * t_s);
+        let g_d = max(0.0, p.deep_conductance_w_m2k);
+        let a11 = c_s / dt + h_lin + g_sb;
+        let a12 = -g_sb;
+        let a22 = c_b / dt + g_sb + g_d;
+        let b1 = c_s / dt * t_s + rhs_s;
+        let b2 = c_b / dt * t_b + g_d * env.deep_temp_c;
+        let det = a11 * a22 - a12 * a12;
+        let new_s = (b1 * a22 - a12 * b2) / det;
+        let new_b = (a11 * b2 - a12 * b1) / det;
+        if new_s.is_finite() && new_b.is_finite() {
+            cell.skin_c = new_s;
+            cell.sub_c = new_b;
+        }
+        AsphaltFluxes { solar: q_solar, sky: q_sky, convection: q_conv, evaporation: q_evap, friction: q_fric, to_sub: g_sb * (t_s - t_b) }
+    }
+
+    fn cell_bits(c: &AsphaltCell) -> [u64; 2] {
+        [c.skin_c.to_bits(), c.sub_c.to_bits()]
+    }
+
+    fn flux_bits(f: &AsphaltFluxes) -> [u64; 6] {
+        [f.solar, f.sky, f.convection, f.evaporation, f.friction, f.to_sub].map(f64::to_bits)
+    }
+
+    /// Every weather, water depth, step length and tyre heat below, over cells from −30 to 120 °C.
+    #[test]
+    fn shared_terms_keep_every_bit() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut rand = |lo: f64, hi: f64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            lo + (hi - lo) * ((seed >> 11) as f64 / (1_u64 << 53) as f64)
+        };
+        for k in 0..400_u32 {
+            let mut env = AsphaltEnv {
+                air_temp_c: rand(-30.0, 55.0),
+                solar_w_m2: if k % 3 == 0 { 0.0 } else { rand(0.0, 1100.0) },
+                cloud_cover: rand(0.0, 1.0),
+                wind_ms: if k % 5 == 0 { 0.0 } else { rand(0.0, 30.0) },
+                relative_humidity: rand(0.0, 1.0),
+                water_mm: match k % 4 {
+                    0 => 0.0,
+                    1 => rand(0.0, 0.05),
+                    2 => rand(0.1, 5.0),
+                    _ => -0.0,
+                },
+                deep_temp_c: rand(-20.0, 45.0),
+            };
+            // A broken reading must leave the road as the reference leaves it
+            match k {
+                390 | 392 => env.relative_humidity = f64::NAN,
+                391 => env.air_temp_c = f64::NAN,
+                393 => env.water_mm = f64::NAN,
+                394 | 396 => env.wind_ms = f64::INFINITY,
+                _ => {}
+            }
+            let p = if k % 7 == 0 { AsphaltParams { convection_base_w_m2k: 0.0, emissivity: 0.0, ..AsphaltParams::default() } } else { AsphaltParams::default() };
+            let dt = if k % 2 == 0 { 0.002 } else { rand(1e-4, 60.0) };
+            let mut grid = AsphaltThermalGrid::<32>::new(p, env.deep_temp_c);
+            for c in &mut grid.cells {
+                *c = AsphaltCell { skin_c: rand(-30.0, 120.0), sub_c: rand(-30.0, 80.0) };
+            }
+            grid.cells[0] = AsphaltCell { skin_c: 0.0, sub_c: -0.0 };
+            let mut cells = grid.cells;
+            let sector_m = 16.85;
+            for n in 0..40_usize {
+                let (hot, joules) = (n * 5 % 32, rand(0.0, 5000.0));
+                grid.add_friction(hot, joules);
+                for (i, c) in cells.iter_mut().enumerate() {
+                    let laid = if i == hot && joules > 0.0 { joules } else { 0.0 };
+                    let q_f = laid * p.friction_road_share / (sector_m * p.friction_strip_width_m * dt);
+                    let mut one = *c;
+                    let shared = step_cell(&mut one, &p, &env, q_f, dt);
+                    let whole = reference_step(c, &p, &env, q_f, dt);
+                    assert_eq!(cell_bits(&one), cell_bits(c), "case {k} step {n} cell {i}: {env:?}");
+                    if k < 390 {
+                        assert_eq!(flux_bits(&shared), flux_bits(&whole), "case {k} step {n} cell {i}: {env:?}");
+                    }
+                }
+                grid.step(dt, sector_m, &env);
+                for (i, (g, c)) in grid.cells.iter().zip(&cells).enumerate() {
+                    assert_eq!(cell_bits(g), cell_bits(c), "case {k} step {n} sector {i}: {env:?}");
+                }
+                assert_eq!(grid.pending_friction_j, [0.0; 32]);
+            }
+        }
     }
 }
