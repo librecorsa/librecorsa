@@ -103,7 +103,7 @@ function wears(r: SimCarRig): string {
   let on = "none";
   r.root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-    if (m?.name?.startsWith("PAINT ")) on = m.map?.image?.data ? m.name.slice(6) : "a body without its picture";
+    if (m?.name?.startsWith("PAINT ")) on = (m.map?.image as { data?: unknown } | undefined)?.data ? m.name.slice(6) : "a body without its picture";
   });
   return on;
 }
@@ -128,6 +128,7 @@ async function browse(name: string, bodyLength?: number) {
     await tick(5);
     right &&= wears(car) === s.team(i);
   }
+  // (`car` is changed by the checks after: a car they took away must not be held by them)
   return { ...s, rival, car, right, left: await held() };
 }
 
@@ -144,7 +145,6 @@ async function main(): Promise<void> {
   page.location.search = "?carmem=light";
   for (const [name, length] of [["phone", undefined], ["phone, a body made longer", 1.02]] as const) {
     const s = await browse(name.replace(/\W+/g, "-"), length);
-    let { car } = s;
     check(`${name}: each of 10 teams' bodies is on the car when it is picked`, s.right);
     check(
       `${name}: the car's own body, the one on the car and the one before it are left`,
@@ -154,51 +154,51 @@ async function main(): Promise<void> {
     check(`${name}: the other car keeps the car's own body through it`, wears(s.rival) === s.own);
 
     loads = [];
-    takeAway(car);
-    car = s.rig(s.team(8));
+    takeAway(s.car);
+    s.car = s.rig(s.team(8));
     await tick(5);
-    check(`${name}: back to the body before needs no load`, loads.length === 0 && wears(car) === s.team(8), `${loads.length} loads`);
-    takeAway(car);
-    car = s.rig(s.team(2));
+    check(`${name}: back to the body before needs no load`, loads.length === 0 && wears(s.car) === s.team(8), `${loads.length} loads`);
+    takeAway(s.car);
+    s.car = s.rig(s.team(2));
     await tick(5);
-    check(`${name}: back to one let go of loads it again`, loads.join() === s.team(2) && wears(car) === s.team(2), loads.join(" "));
+    check(`${name}: back to one let go of loads it again`, loads.join() === s.team(2) && wears(s.car) === s.team(2), loads.join(" "));
 
     // Flicked through, the files slower or faster than the picks
     slow = Object.fromEntries(Array.from({ length: TEAMS }, (_, i) => [s.team(i), (i * 7) % 20]));
     for (let i = 0; i < TEAMS; i++) {
-      takeAway(car);
-      car = s.rig(s.team(i));
+      takeAway(s.car);
+      s.car = s.rig(s.team(i));
       if (i % 3 === 0) await tick(4);
     }
     await tick(60);
     slow = {};
     let left = await held();
-    check(`${name}: flicked through, the last one picked is on the car`, wears(car) === s.team(TEAMS - 1), wears(car));
+    check(`${name}: flicked through, the last one picked is on the car`, wears(s.car) === s.team(TEAMS - 1), wears(s.car));
     check(`${name}: and no more than three bodies are left`, left.length <= 3 && left.includes(s.own) && left.includes(s.team(TEAMS - 1)), `${left.length} bodies`);
 
     // The same car, given other liveries without being built again
     const steps = [3, 4, 5, 4, 6];
     let right = true;
     for (const i of steps) {
-      await car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) });
-      right &&= wears(car) === s.team(i);
+      await s.car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) });
+      right &&= wears(s.car) === s.team(i);
     }
-    await Promise.all([1, 2, 7].map((i) => car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) })));
-    right &&= wears(car) === s.team(7);
-    check(`${name}: one car through other liveries ends up in each`, right, wears(car));
+    await Promise.all([1, 2, 7].map((i) => s.car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) })));
+    right &&= wears(s.car) === s.team(7);
+    check(`${name}: one car through other liveries ends up in each`, right, wears(s.car));
 
     // Two cars in a team's body: it stays while either wears it
     const twin = s.rig(s.team(7), true);
     await tick(5);
     for (const i of [0, 1, 2, 3]) {
-      await car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) });
+      await s.car.setSkin?.({ baseUrl: "", files: [], modelUrl: s.team(i) });
     }
     left = await held();
     check(`${name}: a body another car wears stays`, wears(twin) === s.team(7) && left.includes(s.team(7)), `${left.length} bodies`);
-    await car.setSkin?.(null);
-    check(`${name}: no livery gives the car's own body back`, wears(car) === s.own);
+    await s.car.setSkin?.(null);
+    check(`${name}: no livery gives the car's own body back`, wears(s.car) === s.own);
     takeAway(twin);
-    takeAway(car);
+    takeAway(s.car);
     takeAway(s.rival);
   }
 

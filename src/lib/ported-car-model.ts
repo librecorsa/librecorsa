@@ -576,11 +576,11 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
 
 /** How many rigs wear each body a livery brought (`CarSkin.modelUrl`: a season's team cars under one entry), or load it */
 const liveryBodies = new Map<string, number>();
-/** The last such body taken off: kept, so going back to it is instant */
-let spareBody: string | null = null;
+/** Those no rig wears any more, the last one taken off last (phones only) */
+const takenOff = new Set<string>();
 
 /**
- * A rig is done with a livery's own body. On a phone the one taken off before it is let go of, unless a car wears it:
+ * A rig is done with a livery's own body. On a phone only the last one taken off is kept (going back to it is instant):
  * F1 2007's eleven are about 80 MB each there, and an iPhone closes a tab somewhere past 1 GB (car-memory.ts)
  */
 function takeOffLiveryBody(url: string): void {
@@ -591,9 +591,17 @@ function takeOffLiveryBody(url: string): void {
   }
   liveryBodies.delete(url);
   if (!lightCarMemory()) return;
-  const before = spareBody;
-  spareBody = url;
-  if (before !== null && before !== url && !liveryBodies.has(before)) dropTemplate(before);
+  takenOff.delete(url);
+  takenOff.add(url);
+  // (after the car that takes this one's place has asked for its body: that may be the one taken off before)
+  queueMicrotask(() => {
+    for (const body of takenOff) if (liveryBodies.has(body)) takenOff.delete(body);
+    for (const body of takenOff) {
+      if (takenOff.size === 1) break;
+      takenOff.delete(body);
+      dropTemplate(body);
+    }
+  });
 }
 
 /** Forgets a body's template, in every length, and frees what it holds: worn again, it loads again */
