@@ -29,7 +29,7 @@ import type { InputCommandView } from "./sim/transport/abi";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { SimBackend, SimBackendEnv } from "./sim/transport/select-transport";
 import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
-import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTransport, type V4TrackLoad, type V4TransportOptions } from "./sim/transport/v4-transport";
+import { createV4SimTransport, type FfbStatus, type SpawnPose, type V4SimTransport, type V4StartNote, type V4TrackLoad, type V4TransportOptions } from "./sim/transport/v4-transport";
 import { V4FrameCoordinator, type TrackFluxFactory, type V4FrameTick } from "./render/v4-session-hook";
 import type { TrackFluxOptions } from "./render/webgpu/track-flux";
 
@@ -57,7 +57,13 @@ export interface V4DriveStartOptions {
   /** What `selectSimBackend` reads (location, capabilities); an override from `search` takes the place of its own */
   env?: V4TransportOptions["env"];
   /** For `createV4SimTransport` (sidecar socket and timers, the WASM worker); `env` is set from the two above */
-  transportOptions?: Omit<V4TransportOptions, "env">;
+  transportOptions?: Omit<V4TransportOptions, "env" | "onStart" | "abandoned" | "lineBusy">;
+  /** Told each step of the sim's start (`V4StartNote`) */
+  onStart?: (note: V4StartNote) => void;
+  /** Whoever starts it has gone meanwhile: a start that stood still is not tried again */
+  abandoned?: () => boolean;
+  /** The page's other files are coming in: the start is not judged meanwhile */
+  lineBusy?: () => boolean;
   /** The WebGPU kit: its `createTrackFlux` makes the track flux */
   webgpuKit?: { createTrackFlux: TrackFluxFactory } | null;
   /** Makes the track flux when there is no kit */
@@ -148,7 +154,7 @@ export class V4DriveController {
     const env: SimBackendEnv = { ...opts.env };
     if (requested !== "auto") env.override = requested;
     try {
-      this.t = await createV4SimTransport({ ...opts.transportOptions, env });
+      this.t = await createV4SimTransport({ ...opts.transportOptions, env, onStart: opts.onStart, lineBusy: opts.lineBusy, abandoned: () => this.isDisposed || opts.abandoned?.() === true });
       if (this.isDisposed) throw new Error("V4DriveController: disposed while starting");
       const view = this.t.view;
       const hudOpts = opts.hudOptions ?? {};

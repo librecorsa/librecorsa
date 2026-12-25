@@ -573,6 +573,8 @@
     "tipAltitude": "Höhe {altitude} m: Dünnere Luft verringert Abtrieb und Luftwiderstand.",
     "ready": "Bereit",
     "startingUp": "Wird gestartet",
+    "startingPhysics": "Die Physik wird gestartet",
+    "startingPhysicsNote": "Die Physik braucht länger als sonst, um zu starten. Ich versuche es weiter. Du kannst auch die Seite neu laden.",
     "preparingGarage": "Die Garage wird vorbereitet",
     "menusReady": "Die Garage ist bereit. Ich lade die Strecke noch.",
     "preparingGraphics": "Die Grafik wird für diese Grafikkarte vorbereitet",

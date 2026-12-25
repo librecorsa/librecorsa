@@ -573,6 +573,8 @@
     "tipAltitude": "海拔 {altitude} m：空氣較稀薄，下壓力與風阻皆會降低。",
     "ready": "就緒",
     "startingUp": "正在啟動",
+    "startingPhysics": "正在啟動物理引擎",
+    "startingPhysicsNote": "物理引擎的啟動時間比平常長。我還在繼續嘗試。你也可以重新整理頁面。",
     "preparingGarage": "正在準備車庫",
     "menusReady": "車庫已就緒。我還在載入賽道。",
     "preparingGraphics": "正在為這張顯示卡準備圖形",
