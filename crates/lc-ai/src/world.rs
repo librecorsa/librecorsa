@@ -29,7 +29,7 @@ use lc_sim::abi::{
 };
 use lc_sim::aero_wake::{AeroWakeState, WakeEmitterCar, evaluate_aero_wake_deficit};
 use lc_sim::vehicle::engine_health::EngineHealth;
-use lc_sim::config::builtin::{GarageError, GarageTables, builtin_car};
+use lc_sim::config::builtin::{GarageError, GarageTables};
 use lc_sim::PhysicsModel;
 use lc_sim::serde_json;
 use lc_sim::v4::belt::TyreConstruction;
@@ -39,7 +39,7 @@ use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire
 use lc_sim::sim_realism::{FULL_REALISM, SimRealismFlags};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
-use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
+use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics};
 use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
 use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
@@ -48,10 +48,12 @@ use sha2::{Digest, Sha256};
 mod field;
 mod pit;
 mod remote;
+mod settled;
 mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
 pub use pit::{PitBox, PitCarState, PitLane, PitLanePoint, PitOrder, PitState};
 pub use remote::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, REMOTE_MAX_AGE_S, RemoteBody, RemoteCars, RemoteFeed};
+pub use settled::SpawnPlace;
 pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
@@ -732,6 +734,9 @@ pub struct SimWorld {
     remote_log: Option<Vec<(u64, RemoteFeed)>>,
     /// Each pair of grid places' contact episode (by place, lower first)
     pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
+    /// Cars settled for earlier spawns or ahead of the next ([`settled`]), the last used at the end: no part of the race,
+    /// shared with a clone of the world
+    settled: Vec<Arc<settled::SettledCar>>,
 }
 
 impl SimWorld {
@@ -789,6 +794,7 @@ impl SimWorld {
             field_cmd_log: None,
             remote: None,
             remote_log: None,
+            settled: Vec::new(),
         }
     }
 
@@ -2370,95 +2376,9 @@ impl SimWorld {
         if ![x, y, z, yaw_rad, speed_ms].iter().all(|v| v.is_finite()) {
             return Err(WorldError::BadPose);
         }
-        let builtin = builtin_car(vehicle_code);
-        // The car's id (a registration's `carId`, else the built-in's), for V4's own values
-        let car_id: Option<String> = match self.car_ids.iter().find(|(c, ..)| *c == vehicle_code) {
-            Some((_, id, _)) => id.clone(),
-            None if self.configs.iter().any(|(c, ..)| *c == vehicle_code) => None,
-            None => builtin.map(|b| b.model_id.to_string()),
-        };
-        // How its tyres are built, where its registration says (over its id's)
-        let construction = self.car_ids.iter().find(|(c, ..)| *c == vehicle_code).and_then(|e| e.2);
-        // A registration's config and tables, else the built-in car's
-        let (mut config, mut tables) = match self.configs.iter().find(|(c, ..)| *c == vehicle_code) {
-            Some((_, c, g)) => (c.clone(), *g),
-            None => {
-                let b = builtin.ok_or(WorldError::UnknownVehicle(vehicle_code))?;
-                (CarPhysicsConfig::from_json_str(b.json).map_err(WorldError::Config)?, b.garage)
-            }
-        };
-        // V4's own wheelbase, rear suspension, mass, grip and brake torque for a measured car, before the garage and the
-        // car are built on the config
-        if self.physics_model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
-            crate::v4_calibration::apply_wheelbase(id, &mut config);
-            crate::v4_calibration::apply_rear_hardpoints(id, &mut config);
-            crate::v4_calibration::apply_mass(id, &mut config);
-            crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
-            // Its own static toe where its registration gives none, under the garage's changes to it
-            if tables.static_toe_deg == [0.0; 2] && let Some(toe) = crate::v4_calibration::static_toe_deg(id) {
-                tables.static_toe_deg = toe;
-            }
-        }
-        let tables = Some(tables);
-        let mut g = SlotGarage { base: SetupBase::of(&config), tables, chassis: ChassisSetup::default(), race_fuel: false };
-        let rho_27 = self.air_density.unwrap_or(config.aero.air_density);
-        let (weather, tyres) = (self.weather[idx], self.tyres[idx]);
-        let mut options = VehiclePhysicsOptions::new(config);
-        options.model = self.physics_model;
-        if let Some(rho) = self.air_density {
-            options.air_density = Some(rho);
-        }
-        // The place's compound and air, so the start state is built on them. On V4 a place told none (an AI car's) starts
-        // on the one the player's car does
-        let start = (self.physics_model == PhysicsModel::V4).then(|| options.config.v4_start_slot());
-        options.compound = tyres.compound.or(start).map(|c| options.config.compound_for_slot(c));
-        if let Some(w) = weather {
-            options.air_density = Some(w.air_density(rho_27));
-            options.ambient_c = Some(w.ambient_c);
-            options.track_temp_c = w.track_temp_c;
-        }
-        let mut v = VehiclePhysics::new(options);
-        v.water_mm = self.water_mm;
-        v.realism = self.realism;
-        if self.wind_xz != [0.0; 2] {
-            v.wind_world = Vec3::new(self.wind_xz[0], 0.0, self.wind_xz[1]);
-        }
-        if let Some(w) = weather {
-            w.apply_to(&mut v, rho_27, self.overtaking[idx]);
-        }
-        v.cold_garage_start = tyres.cold_garage_start;
-        tyres.apply_camber(&mut v);
-        if let Some(t) = tables {
-            v.set_fuel_mass(t.starting_fuel_kg(0.0));
-            v.set_v4_wing_click_deg(t.wing_click_deg);
-        }
-        v.set_v4_aero_package_deg(self.aero[idx].package_deg);
-        apply_chassis_setup(&mut v, &mut g, &self.setups[idx].unwrap_or_default());
-        CircuitRules::apply_to(self.circuit.as_deref(), self.overtaking[idx], &mut v);
-        // Race control's low-grip call, heard (as no call) by every car on the 2026 rules, as the TS sets it each tick
-        apply_low_grip(&mut v, weather.is_some_and(|w| w.low_grip), self.overtaking[idx]);
-        // V4's own curing for the car's measured compounds
-        if v.model == PhysicsModel::V4 && let Some(id) = car_id.as_deref() {
-            for (compound, cure) in crate::v4_calibration::cure_laws(id) {
-                v.set_v4_cure(compound, Some(cure));
-            }
-            v.set_v4_ride_offset_m(crate::v4_calibration::ride_offset_m(id).unwrap_or_default());
-            v.set_v4_underside(crate::v4_underside::underside(id));
-            v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
-            v.set_v4_tyre_construction(crate::v4_calibration::tyre_construction(id));
-            v.set_v4_mass_figures(crate::v4_calibration::mass_figures(id));
-            v.set_v4_dirty_air(crate::v4_calibration::dirty_air(id));
-            if crate::v4_calibration::inerters_banned(id) {
-                v.ban_v4_inerters();
-            }
-            if let Some([ramps, preload]) = crate::v4_calibration::diff_share(id) {
-                v.set_v4_diff_share(ramps, preload);
-            }
-        }
-        if v.model == PhysicsModel::V4 && let Some(c) = construction {
-            v.set_v4_tyre_construction(c);
-        }
-        v.reset(x, z, yaw_rad, speed_ms, false, self.ground.query(), self.walls.as_deref().map(|w| w as &dyn WallQuery));
+        let car = self.settled_car(self.spawn_inputs(idx, vehicle_code, [x, z, yaw_rad, speed_ms])?);
+        let (mut v, g) = (car.vehicle.clone(), car.garage.clone());
+        let (car_id, construction, tyres) = (&car.inputs.car_id, car.inputs.construction, car.inputs.tyres);
         // The set's cold pressures over the compound's own, and a cold start spent once the car is out (`resetToStartGrid`)
         tyres.apply_cold_pressures(&mut v);
         v.cold_garage_start = false;

@@ -10,17 +10,21 @@
 //! - A standing start from GRID: the car launches on release, from the step the page chose.
 //! - A driven car that runs dry coasts to a stop and retires, out of the others' way; fuelled before it stops, it drives
 //!   on (V4).
+//! - A car taken from a kept settle, or settled ahead on any number of threads, is the one its spawn settles.
+//! - Cars withdrawn from a race that is over leave the next drive as retired ones do.
 //! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
 
 // Grid places index the readout and the test's own tables alike
 #![allow(clippy::needless_range_loop)]
 
 use lc_ai::spline::{AiTrack, CenterlineSample};
-use lc_ai::world::FieldTargets;
+use lc_ai::world::{FieldTargets, SpawnPlace};
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_math::det64;
 use lc_sim::abi::{self, FieldCommand, FieldFrame, SAB_TOTAL_BYTES, car_status_flag as flag};
+use lc_sim::PhysicsModel;
 use lc_sim::config::builtin::{VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26};
+use lc_sim::setup_wire::{ChassisSetup, encode_chassis_setup_wire_array};
 
 /// A 300 m straight, 80 m radius stadium, 14 m wide.
 fn stadium() -> AiTrack {
@@ -739,4 +743,198 @@ fn private_flying_lap_clones_registered_car_and_fuel_flow() {
         reg["fuelKgPerLap"].as_f64().unwrap() > base["fuelKgPerLap"].as_f64().unwrap() * 1.5,
         "registered fuelFlowKgS should lift fuel burn: reg={reg}, base={base}"
     );
+}
+
+/// Every car of the world to its last bit (a number's `Debug` form reads back as the same number).
+fn whole(w: &SimWorld) -> String {
+    format!("{:?}", w.cars())
+}
+
+/// Six places on the grid from the back of the slope: x, z, heading and speed.
+fn six_places(speed_ms: f64) -> Vec<SpawnPlace> {
+    (0..6)
+        .map(|i| {
+            #[allow(clippy::cast_precision_loss)]
+            let (row, col) = ((i / 2) as f64, (i % 2) as f64);
+            SpawnPlace { car_idx: i, vehicle_code: CODES[i % 2], x: (col - 0.5) * 4.0, z: 20.0 - row * 8.0, yaw_rad: 0.01 * row, speed_ms }
+        })
+        .collect()
+}
+
+fn spawn_all(w: &mut SimWorld, places: &[SpawnPlace]) {
+    for p in places {
+        w.spawn_car(p.car_idx, p.vehicle_code, p.x, 3.0, p.z, p.yaw_rad, p.speed_ms).unwrap();
+    }
+}
+
+/// A 6 % slope in 24 °C with a breeze.
+fn slope_world() -> SimWorld {
+    let mut w = SimWorld::on_flat_ground();
+    w.load_track_lctg(&sloped_lctg(0.06)).unwrap();
+    w.set_air_density(1.17);
+    for i in 0..6 {
+        w.set_weather_json(i, r#"{"waterMm": 0, "wetness": 0, "ambientC": 24, "windVxMs": 1.5, "windVzMs": -0.5, "trackTempC": 31}"#).unwrap();
+    }
+    w
+}
+
+#[test]
+fn a_car_settled_before_or_ahead_is_the_one_its_spawn_settles() {
+    for speed_ms in [0.0, 30.0] {
+        let places = six_places(speed_ms);
+        let mut plain = slope_world();
+        spawn_all(&mut plain, &places);
+        assert_eq!(plain.settled_cars(), 6, "each car's settle is kept");
+        let first = whole(&plain);
+        // The grid again after a drive: the first start's cars, to the last bit
+        let mut again = plain.clone();
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        run(&mut again, &mut sab, 1.0);
+        assert_ne!(whole(&again), first);
+        spawn_all(&mut again, &places);
+        assert_eq!(again.settled_cars(), 6, "taken from the kept ones, none settled again");
+        assert_eq!(whole(&again), first, "at {speed_ms} m/s: a start again is the first start");
+        run(&mut plain, &mut sab, 1.0);
+        let driven = whole(&plain);
+        for threads in [1, 2, 4] {
+            rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+                let mut w = slope_world();
+                let (mut asked, mut left) = (0, places.len());
+                while left > 0 {
+                    left = w.settle_ahead(&places);
+                    asked += 1;
+                    assert!(asked <= places.len(), "it comes to an end");
+                }
+                assert!(w.cars().is_empty(), "no car in the world yet");
+                let pool = cfg!(feature = "parallel") && threads > 1;
+                assert_eq!(w.settled_cars(), if pool { 6 } else { 0 }, "{threads} threads");
+                assert_eq!(asked, if pool { places.len().div_ceil(threads) } else { 1 }, "{threads} threads: one car a thread at a time");
+                spawn_all(&mut w, &places);
+                assert_eq!(w.settled_cars(), 6);
+                assert_eq!(whole(&w), first, "at {speed_ms} m/s on {threads} threads");
+                run(&mut w, &mut vec![0u8; SAB_TOTAL_BYTES], 1.0);
+                assert_eq!(whole(&w), driven, "at {speed_ms} m/s on {threads} threads, a second on");
+            });
+        }
+    }
+}
+
+#[test]
+fn a_car_told_something_else_is_settled_anew() {
+    type Tell = fn(&mut SimWorld);
+    let tells: [(&str, Tell); 15] = [
+        ("air", |w| w.set_air_density(1.1)),
+        ("wind", |w| w.set_wind(3.0, 1.0)),
+        ("water", |w| w.set_water_mm(1.5)),
+        ("weather", |w| w.set_weather_json(1, r#"{"waterMm": 0, "wetness": 0, "ambientC": 8}"#).unwrap()),
+        ("compound", |w| w.set_tyres_json(1, r#"{"compound": "hard"}"#).unwrap()),
+        ("cold tyres", |w| w.set_tyres_json(1, r#"{"coldGarageStart": true}"#).unwrap()),
+        ("camber", |w| w.set_tyres_json(1, r#"{"camberDeg": {"front": -1.0, "rear": -1.0}}"#).unwrap()),
+        ("setup", |w| {
+            let stiffer = ChassisSetup { spring_front_pct: 9.0, ..ChassisSetup::default() };
+            w.load_setup_lcs4(1, &encode_chassis_setup_wire_array(&stiffer)).unwrap();
+        }),
+        ("aero", |w| w.set_aero_json(1, r#"{"packageDeg": [2, 1]}"#).unwrap()),
+        ("realism", |w| w.set_sim_realism_json(r#""casual""#).unwrap()),
+        ("rules", |w| w.set_overtaking_rules(1, "drs-rear").unwrap()),
+        ("circuit", |w| w.load_circuit_json(r#"{"lapLengthM": 4000, "pitLimitKmh": 60}"#).unwrap()),
+        ("physics", |w| w.set_physics_model(PhysicsModel::V3)),
+        ("ground", |w| w.load_track_lctg(&sloped_lctg(0.03)).unwrap()),
+        ("the same ground loaded again", |w| w.load_track_lctg(&sloped_lctg(0.06)).unwrap()),
+    ];
+    let p = SpawnPlace { car_idx: 1, vehicle_code: VEHICLE_CODE_LC26, x: 1.0, z: 5.0, yaw_rad: 0.02, speed_ms: 0.0 };
+    let ground = || {
+        let mut w = SimWorld::on_flat_ground();
+        w.load_track_lctg(&sloped_lctg(0.06)).unwrap();
+        w
+    };
+    for (what, tell) in tells {
+        let mut kept = ground();
+        spawn_all(&mut kept, &[p]);
+        tell(&mut kept);
+        spawn_all(&mut kept, &[p]);
+        let mut fresh = ground();
+        tell(&mut fresh);
+        spawn_all(&mut fresh, &[p]);
+        assert_eq!(whole(&kept), whole(&fresh), "told of its {what} between two spawns");
+    }
+    // A place a hair off, another car, another heading, another speed
+    let mut w = ground();
+    spawn_all(&mut w, &[p]);
+    let others = [
+        SpawnPlace { x: 1.0 + 1e-12, ..p },
+        SpawnPlace { z: 5.5, ..p },
+        SpawnPlace { yaw_rad: 0.0, ..p },
+        SpawnPlace { speed_ms: 20.0, ..p },
+        SpawnPlace { vehicle_code: VEHICLE_CODE_AMG_GT3, ..p },
+    ];
+    for (k, o) in others.iter().enumerate() {
+        spawn_all(&mut w, &[*o]);
+        assert_eq!(w.settled_cars(), k + 2, "{o:?} is settled itself");
+    }
+    // The same car at another grid place is the same car
+    spawn_all(&mut w, &[SpawnPlace { car_idx: 4, ..p }]);
+    assert_eq!(w.settled_cars(), others.len() + 1);
+}
+
+#[test]
+fn places_from_the_page_are_read_whole_or_refused() {
+    let p = SpawnPlace { car_idx: 3, vehicle_code: 1, x: 1.5, z: -2.0, yaw_rad: 0.1, speed_ms: 0.0 };
+    assert_eq!(SpawnPlace::list(&[3.0, 1.0, 1.5, -2.0, 0.1, 0.0]), Ok(vec![p]));
+    assert_eq!(SpawnPlace::list(&[]), Ok(vec![]));
+    for bad in [&[3.0, 1.0, 1.5][..], &[3.5, 1.0, 0.0, 0.0, 0.0, 0.0], &[-1.0, 1.0, 0.0, 0.0, 0.0, 0.0], &[1.0, f64::NAN, 0.0, 0.0, 0.0, 0.0], &[1.0, 5e9, 0.0, 0.0, 0.0, 0.0]] {
+        assert!(SpawnPlace::list(bad).is_err(), "{bad:?}");
+    }
+    // Places no spawn would take are passed over, and the spawn says why
+    let mut w = slope_world();
+    let refused = [SpawnPlace { car_idx: MAX_GRID_CARS, ..p }, SpawnPlace { vehicle_code: 77, ..p }, SpawnPlace { x: f64::INFINITY, ..p }];
+    rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap().install(|| assert_eq!(w.settle_ahead(&refused), 0));
+    assert_eq!(w.settled_cars(), 0);
+    assert!(w.spawn_car(3, 77, 0.0, 0.0, 0.0, 0.0, 0.0).is_err());
+}
+
+/// The race over, its cars taken out without seating them: the player's next drive is the same to the last bit, and so
+/// is the next race's car at a place one left.
+#[test]
+fn a_withdrawn_car_leaves_the_next_drive_as_a_retired_one_does() {
+    let mut raced = field(6, 45.0);
+    let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+    run(&mut raced, &mut sab, 2.0);
+    let after = |out: fn(&mut SimWorld, usize)| {
+        let (mut w, mut sab) = (raced.clone(), sab.clone());
+        for i in 1..6 {
+            out(&mut w, i);
+        }
+        // (as long as the wake of their last metres stays on the road)
+        run(&mut w, &mut sab, 2.5);
+        let f = frame(&sab);
+        // Behind them on the straight, through where they stand
+        let (x, z) = grid_spot(12);
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, 0.0, z, 0.0, 0.0).unwrap();
+        w.enable_ai_driver_on_line(0, 1, r#"{"skill":0.95}"#).unwrap();
+        run(&mut w, &mut sab, 12.0);
+        assert!(speed(&w, 0) > 20.0, "the player drives on");
+        let player = format!("{:?}", car(&w, 0));
+        let (x, z) = grid_spot(2);
+        w.spawn_car(3, VEHICLE_CODE_LC26, x, 0.0, z, 0.0, 0.0).unwrap();
+        (player, format!("{:?}", car(&w, 3)), f.cars.map(|c| c.flags), f.cars_live, f.ai_driven)
+    };
+    let retired = after(|w, i| w.retire_car(i).unwrap());
+    let withdrawn = after(|w, i| w.withdraw_car(i).unwrap());
+    assert_eq!(withdrawn.0, retired.0, "the player's car");
+    assert_eq!(withdrawn.1, retired.1, "the next race's car at the place");
+    assert_eq!((withdrawn.2, withdrawn.3, withdrawn.4), (retired.2, retired.3, retired.4), "the field's readout");
+
+    let mut w = raced.clone();
+    w.withdraw_car(2).unwrap();
+    let there = pos(&w, 2);
+    assert!(speed(&w, 2) == 0.0);
+    // Taken out already: `retire_car` leaves it as it is
+    let before = whole(&w);
+    w.retire_car(2).unwrap();
+    w.withdraw_car(2).unwrap();
+    assert_eq!(whole(&w), before);
+    run(&mut w, &mut sab, 1.0);
+    assert_eq!(pos(&w, 2), there, "it stands where it was");
+    assert!(w.withdraw_car(9).is_err(), "no car there");
 }
