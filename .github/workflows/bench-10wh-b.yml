@@ -1,4 +1,4 @@
-# Temporary: the HUD digest's test on a debug build's stack, before and after the fix. This branch is never merged.
+# Temporary: the Rust tests on macOS with all ten 10WH pull requests together. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
@@ -9,28 +9,13 @@ concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  native:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        fix: ["yes"]
-    defaults:
-      run:
-        shell: bash
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-        with: { path: bench }
-      - uses: actions/checkout@v7
-        with: { ref: bench/10wh-all3, path: code }
+        with: { ref: bench/10wh-all3 }
+      - run: git fetch -q origin perf/no-frame-hash-in-browser && git checkout FETCH_HEAD -- crates/lc-wasm/tests/world_determinism.rs && git status --short
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - name: Stack
-        working-directory: code
-        run: |
-          [ ${{ matrix.fix }} = yes ] && cp ../bench/bench10wh/world_determinism.rs crates/lc-wasm/tests/world_determinism.rs
-          cargo test -p lc-wasm --test world_determinism 2>&1 | tail -25 | sed 's/^/WHOLE ${{ matrix.os }} fix=${{ matrix.fix }}: /'
-          cargo clippy --workspace --all-targets -- -D warnings > c.txt 2>&1 && echo 'WHOLE ${{ matrix.os }} clippy: clean' || { echo 'WHOLE ${{ matrix.os }} clippy: FAILED'; tail -30 c.txt | sed 's/^/WHOLE /'; }
-          t=the_hud_digest_off_changes_only_its_own_bytes
-          for kb in 1024 1152 1280 1408 1536 1664 1792 1920 2048 2304 2560 3072; do RUST_MIN_STACK=$((kb*1024)) cargo test -q -p lc-wasm --test world_determinism -- --exact $t > o.txt 2>&1 && { echo "STACK ${{ matrix.os }} fix=${{ matrix.fix }} $t: passes from $kb KB"; break; }; done
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast -- --nocapture
