@@ -1,4 +1,4 @@
-# Temporary: an AI race started and started again in the whole game, without and with #680, on one runner. This branch is never merged.
+# Temporary: how much stack the sim needs, in the game's WASM and in the Rust tests. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
@@ -10,44 +10,35 @@ concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  race:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts/17832159373/zip > w.zip; unzip -q w.zip -d w
+          for x in old new; do node bench10wh/stack.mjs w/$x crates/lc-wasm/tests/fixtures || true; done
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        opponents: [5, 19]
-    name: race-${{ matrix.opponents }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 85
+        ref: [main, bench/10wh-all3]
+        profile: [debug, release]
     steps:
       - uses: actions/checkout@v7
-        with: { ref: bench/10wh-all2 }
-      - uses: actions/checkout@v7
-        with: { path: bench }
-      - uses: actions/setup-node@v7
-        with: { node-version: "24" }
-      - run: npm ci
-      - run: npm run fetch-dev-content
-        env:
-          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
-      - name: The two builds and the WASM
-        env:
-          GH_TOKEN: ${{ github.token }}
+        with: { ref: "${{ matrix.ref }}" }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Stack
         run: |
-          mkdir a b w
-          for x in a:17833845494 b:17839671974; do gh api repos/${{ github.repository }}/actions/artifacts/${x#*:}/zip > x.zip; unzip -q -o x.zip -d ${x%%:*}; tar xzf ${x%%:*}/site.tgz -C ${x%%:*}; done
-          gh api repos/${{ github.repository }}/actions/artifacts/17832159373/zip > x.zip; unzip -q -o x.zip -d w
-          for s in a b; do mkdir -p $s/out/wasm; cp -r w/new/* $s/out/wasm/; python3 bench/bench10wh/patch.py $s/out; done
-      - name: Races
-        env:
-          CONTENT: ${{ github.workspace }}/public
-          MODULES: ${{ github.workspace }}/package.json
-          CHROME: /usr/bin/google-chrome
-        run: |
-          node bench/bench10wh/serve.mjs a/out 8811 & node bench/bench10wh/serve.mjs b/out 8812 &
-          sleep 2; mkdir shots; lscpu | grep "Model name"
-          for i in 1 2 3 4; do for s in a:8811 b:8812; do
-            node bench/bench10wh/race.mjs ${s%%:*} http://127.0.0.1:${s#*:} ${{ matrix.opponents }} standing 2 $([ $i = 1 ] && echo shots/${s%%:*}) 2>&1 | grep -vE "node:internal|worker" | cut -c1-700 || true
-          done; done
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: "shots-${{ matrix.opponents }}", path: shots, retention-days: 1 }
+          cargo test -p lc-wasm --test world_determinism ${{ matrix.profile == 'release' && '--release' || '' }} --no-run 2>&1 | tee b.txt | tail -2
+          bin=$(grep -oE "target/[^)]*world_determinism-[0-9a-f]+" b.txt | tail -1); echo "$bin"; cd crates/lc-wasm
+          for t in refusals_leave_the_world_alone world_scenario_v4_hashes the_hud_digest_off_changes_only_its_own_bytes; do
+            ../../$bin --list 2>/dev/null | grep -q "^$t:" || { echo "STACK ${{ matrix.ref }} ${{ matrix.profile }} $t: not there"; continue; }
+            for kb in 256 384 512 640 768 896 1024 1280 1536 1792 2048 2304 2560 3072 4096 6144; do RUST_MIN_STACK=$((kb*1024)) ../../$bin --exact $t > o.txt 2>&1 && { echo "STACK ${{ matrix.ref }} ${{ matrix.profile }} $t: passes from $kb KB"; break; }; done
+          done
