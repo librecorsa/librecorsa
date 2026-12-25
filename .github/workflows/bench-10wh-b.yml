@@ -1,4 +1,4 @@
-# Temporary: what the loading of a circuit spends its time on. This branch is never merged.
+# Temporary: a V4 race started again, the page's own part, main against the branch. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
@@ -9,15 +9,18 @@ concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  load:
+  again:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { path: old, ref: main }
+      - uses: actions/checkout@v7
+        with: { path: new, ref: perf/v4-restart-rest }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
-      - run: mkdir w && cd w && npm init -y >/dev/null && npm i playwright-core >/dev/null && cp ../bench-10wh/load.mjs .
-      - run: cd w && node load.mjs las_vegas
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: load, path: "w/*.cpuprofile\nw/*.png", retention-days: 1 }
+      - run: cd new && npm ci --ignore-scripts && node node_modules/esbuild/install.js && ln -s ../new/node_modules ../old/node_modules
+      - run: for d in old new; do mkdir -p $d/site && curl -sSf -o $d/site/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("new/scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"; sed "s#SRC/#$PWD/$d/src/#" bench-10wh/again.ts > $d/again.ts; done
+      - run: for r in 1 2 3; do for c in "gt3 standing 5" "gt3 rolling 5" "lc26 standing 5" "lc26 rolling 5" "gt3 standing 19" "gt3 rolling 19" "lc26 standing 19" "lc26 rolling 19"; do for d in old new; do (cd $d && node --import tsx again.ts $d $c 2>/dev/null || echo "$d $c FAILED"); done; done; done
+      - run: cd new && npx tsc --noEmit -p .
