@@ -91,9 +91,9 @@
       "Desktop app: download everything to play offline, window, wheel and force feedback settings, Quit to desktop, join links, and a MoTeC log of every stint.",
       "Added the McLaren MP4-13 of 1998 (3.0 L V10, no driver aids) and the Formula Renault 3.5 of 2014 (3.4 L V8) by Virtua Simulazioni, used with permission, to the Open-wheel class.",
       "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
-      "Mouse steering: the first half of the mouse's travel now stays within what the front tyres can grip at speed, so moving it further doesn't just make them slide.",
-      "On a controller, a held stick no longer makes a car whose rear grips less straighten and turn again about once a second.",
-      "Fixed the GT-R GT1's tyres: the tread shows the tread instead of the sidewall's lettering."
+      "Mouse steering: at speed, the first half of the mouse's travel now stays within the grip of the front tyres, so moving it further doesn't just make them slide.",
+      "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
+      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering."
     ],
     "commits": 1702,
     "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
