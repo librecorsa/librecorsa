@@ -611,11 +611,17 @@ export class V4VisualBridge {
     line.begin(this.dirtUnder, raw.marblePickup ?? null);
   }
 
-  /** The boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
-  private boostBar(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): number {
+  /** `t.turboBoostBar`: the boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
+  private boostBar(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): void {
     const turbo = this.turbo;
-    if (turbo === null) return 1;
-    if (raw === null) return turbo.bar[0];
+    if (turbo === null) {
+      t.turboBoostBar = 1;
+      return;
+    }
+    if (raw === null) {
+      t.turboBoostBar = turbo.bar[0];
+      return;
+    }
     const tuner = base.telemetry.liveTuner;
     const driven = base.drivenWheels ?? DRIVEN_REAR;
     const i = turbo.in;
@@ -635,7 +641,7 @@ export class V4VisualBridge {
     i[TURBO_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 || this.driveline?.electric ? 1 : 0;
     turbo.mode = base.telemetry.f12026?.performanceMode ?? "";
     turbo.step();
-    return turbo.bar[0];
+    t.turboBoostBar = turbo.bar[0];
   }
 
   /**
@@ -832,14 +838,18 @@ export class V4VisualBridge {
     t.chassisVerticalG = loaded ? c[LOAD_G_FAST] : 1;
     const line = this.driveline;
     if (line !== null && raw !== null) this.beginDriveline(line, t, pose, raw);
-    t.turboBoostBar = this.boostBar(t, base, raw);
+    this.boostBar(t, base, raw);
     if (line !== null && raw !== null) {
       line.in[DRIVE_IN.ENGINE_NM] = this.turbo ? this.turbo.engineNm[0] : 0;
       line.finish();
     }
     // (the shafts' torque where the engine's is known: a turbo car's. The gear whines go by the pedal without it)
-    t.driveshaftTorqueNm = line !== null && this.turbo !== null ? line.out[DRIVE_OUT.SHAFT_NM] : undefined;
-    t.mguRpm = line?.motorOnGearbox ? line.out[DRIVE_OUT.MOTOR_RPM] : undefined;
+    // (in branches, and the boost written by `boostBar` itself: a number that may also be undefined, or is returned, is
+    // boxed on every frame drawn)
+    if (line !== null && this.turbo !== null) t.driveshaftTorqueNm = line.out[DRIVE_OUT.SHAFT_NM];
+    else t.driveshaftTorqueNm = undefined;
+    if (line?.motorOnGearbox) t.mguRpm = line.out[DRIVE_OUT.MOTOR_RPM];
+    else t.mguRpm = undefined;
     // Out of the pit box on the motor alone: the engine is off, and its speed reads none, as the TS car's
     t.iceOff = line !== null && line.electric;
     if (t.iceOff) t.rpm = 0;
