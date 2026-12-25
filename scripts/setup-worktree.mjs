@@ -1,7 +1,9 @@
 // `npm run setup-worktree` in a new git worktree: fills in what git doesn't check out, from the checkout the worktree
 // belongs to. Usage: npm run setup-worktree [-- --all-hosted]
 //
-//   node_modules          a link to the main checkout's, when it has every package this package-lock.json names
+//   node_modules          a link to the main checkout's, when it has every package this package-lock.json names. Delete
+//                         the link before `npm ci` or `npm install` here: npm follows it, and `npm ci` empties the
+//                         main checkout's folder
 //   public/               the hosted dev files of dev-content.json (RISE Motordrome, the LC26 and the LC25), for the
 //                         verify suites; with --all-hosted every hosted car and circuit the main checkout has
 //   public/wasm           the sim's WASM bundles, when built
@@ -57,6 +59,7 @@ else if (!covered()) console.log("node_modules: the main checkout lacks packages
 else {
   symlinkSync(path.join(main, "node_modules"), modules, "junction");
   console.log("node_modules: linked to the main checkout's (for `next dev` or `next build` add --webpack)");
+  console.log("node_modules: delete the link before `npm ci` or `npm install` here, or npm changes the main checkout's packages");
 }
 
 // Hosted files, kept out of git
