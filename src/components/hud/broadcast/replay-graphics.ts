@@ -129,7 +129,7 @@ export class ReplayGraphics {
 }
 
 function eventOf(source: ReplayBroadcastSource, context: ShowContext | null, venue: string): BroadcastEvent {
-  const { buffer, timing, lengthM, totalLaps, outline } = source;
+  const { buffer, timing, lengthM, totalLaps, outline, oneWay } = source;
   const cars = new Map(source.cars.map((car) => [car.id, driverOf(car, context)]));
   return {
     timing,
@@ -138,6 +138,7 @@ function eventOf(source: ReplayBroadcastSource, context: ShowContext | null, ven
     lengthM,
     totalLaps,
     outline,
+    oneWay,
     startS: buffer.startS,
     fromTheStart: !buffer.windowFull,
   };

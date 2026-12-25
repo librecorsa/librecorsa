@@ -162,7 +162,7 @@ export function strokeMap(s: Scene, x: number, y: number, w: number, h: number, 
   g.beginPath();
   g.moveTo(x + points[0][0], y + points[0][1]);
   for (let i = 1; i < n; i++) g.lineTo(x + points[i][0], y + points[i][1]);
-  if (drawn >= 1) g.closePath();
+  if (drawn >= 1 && !s.event.oneWay) g.closePath();
   g.lineJoin = "round";
   g.lineCap = "round";
   for (const layer of layers) {

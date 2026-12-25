@@ -119,6 +119,22 @@ function timeAtPass(): number {
   check("nothing recorded, nothing shown", !empty.isRace && empty.boardAt(0) === null && empty.battles().length === 0);
 }
 {
+  // A hill climb of 1,800 m on a loop of 4,800: 60 m of waiting for the start, 200 m of road past the finish, and back to
+  // the wait by hand. Two runs, 50 m/s and then 60
+  const climb = new ReplayBuffer();
+  const runs = [{ at: 5, v: 50 }, { at: 60, v: 60 }];
+  for (let t = 0; t < 110; t += 1 / 20) {
+    const run = runs[t < 55 ? 0 : 1];
+    const s = -60 + Math.min(2060, Math.max(0, t - run.at) * run.v);
+    climb.push(t, [{ id: "player", x: s, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, speedKmh: run.v * 3.6, steer: 0, throttle: 1, brake: 0, gear: 5, rpm: 9000, s: (s + 4800) % 4800, lap: 1, pit: false }]);
+  }
+  const timed = new ReplayTiming(climb, { lengthM: 4800, finishM: 1800 });
+  const [waiting, up, over, again, end] = [3, 16.2, 50, 70, 105].map((t) => timed.lapClock("player", t)!);
+  check("a hill climb's clock starts at its start line", waiting.currentMs === null && near(up.currentMs, 10000, 2) && up.lastMs === null, `${up.currentMs?.toFixed(1)}`);
+  check("and stops at its finish", near(over.currentMs, 36000, 2) && near(over.lastMs, 36000, 2) && near(over.lastAtS, 42.2, 0.01), `${over.lastMs?.toFixed(1)}`);
+  check("the next run starts it again", again.lap === 2 && near(again.currentMs, 9000, 2) && again.lastLap === 1 && near(end.lastMs, 30000, 2) && near(end.bestMs, 30000, 2) && end.lastLap === 2);
+}
+{
   // An online race: the others' distances come over the network, a metre and a half off either way from frame to frame
   const rough = new ReplayTiming(race.record(true, ids, END_S, 1.5), { lengthM: LENGTH, totalLaps: LAPS });
   let gapOff = 0;

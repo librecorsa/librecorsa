@@ -6651,7 +6651,7 @@ export class DriveSession {
     const replayTimingNow = (): ReplayTiming => {
       const { buffer } = replay;
       if (timingFound?.buffer !== buffer || timingFound.endS !== buffer.endS || timingFound.laps !== replayRaceLaps) {
-        timingFound = { buffer, endS: buffer.endS, laps: replayRaceLaps, timing: new ReplayTiming(buffer, { lengthM: track.totalLengthM, totalLaps: replayRaceLaps }) };
+        timingFound = { buffer, endS: buffer.endS, laps: replayRaceLaps, timing: new ReplayTiming(buffer, { lengthM: track.totalLengthM, totalLaps: replayRaceLaps, finishM: track.pointToPoint?.finishS }) };
       }
       return timingFound.timing;
     };
@@ -6698,7 +6698,12 @@ export class DriveSession {
       const { buffer } = rp;
       const timing = replayTimingNow();
       if (replaySource?.timing !== timing) {
-        const step = Math.max(1, track.samples.length / 260);
+        // A hill climb's road, from where the cars wait for their start to its end: the line that closes its loop is no road
+        const p2p = track.pointToPoint;
+        const n = track.samples.length;
+        const first = p2p ? Math.ceil((p2p.startS / track.totalLengthM - 1) * n) : 0;
+        const count = p2p ? Math.floor((p2p.endS / track.totalLengthM) * n) - first : n;
+        const step = Math.max(1, count / 260);
         replaySource = {
           buffer,
           timing,
@@ -6708,12 +6713,13 @@ export class DriveSession {
             const name = car.isPlayer ? settings.profile.name : look?.name;
             return { id: car.id, code: car.label, ...(name ? { name } : {}), color: car.color, isPlayer: car.isPlayer, carId: def.id, limiterRpm: limiterRpmOf(def.physics) };
           }),
-          lengthM: track.totalLengthM,
+          lengthM: p2p?.finishS ?? track.totalLengthM,
           totalLaps: replayRaceLaps,
-          outline: Array.from({ length: Math.floor(track.samples.length / step) }, (_, i) => {
-            const { x, z } = track.samples[Math.floor(i * step)].position;
+          outline: Array.from({ length: Math.floor(count / step) }, (_, i) => {
+            const { x, z } = track.samples[(first + Math.floor(i * step) + n) % n].position;
             return { x, z };
           }),
+          oneWay: p2p !== undefined,
           timeS: rp.timeS,
           focusId: rp.focusedCarId,
           frame: null,

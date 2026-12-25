@@ -24,11 +24,14 @@ export interface ReplayBroadcastSource {
   readonly buffer: ReplayBuffer;
   readonly timing: ReplayTiming;
   readonly cars: readonly ReplaySourceCar[];
+  /** One lap, or a hill climb from its start line to its finish (m) */
   readonly lengthM: number;
   /** The race's length (laps); null when it has none, or isn't a race */
   readonly totalLaps: number | null;
   /** The centreline, evenly spaced */
   readonly outline: readonly { x: number; z: number }[];
+  /** A hill climb: the outline has two ends */
+  readonly oneWay?: boolean;
   /** Now: the replay's clock (s), the car followed, and every car then */
   timeS: number;
   focusId: string;

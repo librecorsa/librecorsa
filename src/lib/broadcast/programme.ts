@@ -41,6 +41,8 @@ export interface BroadcastEvent {
   totalLaps: number | null;
   /** The centreline, evenly spaced, for the circuit's map */
   outline: readonly { x: number; z: number }[];
+  /** A hill climb: the outline has two ends */
+  oneWay?: boolean;
   /** The recording's first moment (s), and whether that is the run's own beginning */
   startS: number;
   fromTheStart: boolean;
