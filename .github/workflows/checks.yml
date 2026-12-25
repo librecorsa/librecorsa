@@ -7,8 +7,8 @@
 name: Checks
 
 on:
-  pull_request:
-    branches: ["main"]
+  push:
+    branches: ["bench/10wh-all3"]
 
 permissions:
   contents: read
