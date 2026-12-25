@@ -1,33 +1,53 @@
-# Temporary: main and all of the 10WH pull requests, built, to look at them side by side. This branch is never merged.
+# Temporary: an AI race started and started again in the whole game, without and with #680, on one runner. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
     branches: ["bench/10wh-r5b"]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  site:
+  race:
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - { name: b, ref: bench/10wh-all2 }
-    name: site-${{ matrix.name }}
+        opponents: [5, 19]
+    name: race-${{ matrix.opponents }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ matrix.ref }}" }
+        with: { ref: bench/10wh-all2 }
+      - uses: actions/checkout@v7
+        with: { path: bench }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
       - run: npm ci
-      - run: npm run build
+      - run: npm run fetch-dev-content
         env:
-          NEXT_PUBLIC_BASE_PATH: ""
-          NEXT_PUBLIC_ONLINE_API: "/api"
-          NEXT_PUBLIC_HOSTED_CONTENT: "1"
-      - run: rm -rf out/music out/press; du -sh out; tar czf site.tgz out
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+      - name: The two builds and the WASM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir a b w
+          for x in a:17833845494 b:17839671974; do gh api repos/${{ github.repository }}/actions/artifacts/${x#*:}/zip > x.zip; unzip -q -o x.zip -d ${x%%:*}; tar xzf ${x%%:*}/site.tgz -C ${x%%:*}; done
+          gh api repos/${{ github.repository }}/actions/artifacts/17832159373/zip > x.zip; unzip -q -o x.zip -d w
+          for s in a b; do mkdir -p $s/out/wasm; cp -r w/new/* $s/out/wasm/; python3 bench/bench10wh/patch.py $s/out; done
+      - name: Races
+        env:
+          CONTENT: ${{ github.workspace }}/public
+          MODULES: ${{ github.workspace }}/package.json
+          CHROME: /usr/bin/google-chrome
+        run: |
+          node bench/bench10wh/serve.mjs a/out 8811 & node bench/bench10wh/serve.mjs b/out 8812 &
+          sleep 2; mkdir shots; lscpu | grep "Model name"
+          for i in 1 2 3 4; do for s in a:8811 b:8812; do
+            node bench/bench10wh/race.mjs ${s%%:*} http://127.0.0.1:${s#*:} ${{ matrix.opponents }} standing 2 $([ $i = 1 ] && echo shots/${s%%:*}) 2>&1 | grep -vE "node:internal|worker" | cut -c1-700 || true
+          done; done
       - uses: actions/upload-artifact@v7
-        with: { name: "site-${{ matrix.name }}", path: site.tgz, retention-days: 1 }
+        if: always()
+        with: { name: "shots-${{ matrix.opponents }}", path: shots, retention-days: 1 }
