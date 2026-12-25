@@ -10,6 +10,7 @@ import { BROADCAST_CHOICES, type BroadcastChoice } from "@/lib/broadcast/program
 import { ALL_CAMERA_MODES, CAMERA_MODES } from "@/lib/render/camera-modes";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { useEdgeFade } from "@/components/ui/edge-fade";
 import { Icon } from "@/components/ui/icons/Icon";
 import { ArrowKeys, KeyCap } from "@/components/ui/prompts";
 import { useFocusNav } from "@/components/menu/useFocusNav";
@@ -390,6 +391,15 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   const speedText = (s: number) => (s < 0 ? `\u2212${Math.abs(s)}×` : `${s}×`);
   const visibleSpeeds = phone ? PHONE_SPEEDS : SPEEDS;
   const btnSize = phone ? "xs" : "sm";
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const toolsFade = useEdgeFade(toolsRef, phone && !controlsHidden);
+  const graphicsSelect = (className: string) =>
+    graphics ? <Select aria-label={tg("label")} options={graphicsOptions} value={graphics.choice} onChange={graphics.onChoose} compact={phone} className={className} /> : null;
+  const exitButton = (
+    <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
+      {L.exit}
+    </Button>
+  );
 
   return (
     <>
@@ -538,6 +548,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
             </div>
           </div>
 
+          {/* A phone held sideways has room for it beside the timeline, and none to spare below */}
+          {phone ? graphicsSelect("shrink-0 max-sm:hidden") : null}
           {onToggleMusicReplay ? (
             <button
               type="button"
@@ -589,133 +601,130 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
           </button>
         </div>
 
-        <div className={`flex items-center justify-between ${phone ? "flex-nowrap gap-1.5 overflow-x-auto" : "flex-wrap gap-2"}`}>
+        {/* On a phone what doesn't fit is swiped to, and the way out stays in sight beside it */}
+        <div className={`flex items-center ${phone ? "gap-1.5" : "flex-wrap justify-between gap-2"}`}>
           <div
-            role="group"
-            aria-label={L.playbackSpeed}
-            className={`flex shrink-0 rounded-lc-row border border-lc-line bg-lc-void ${phone ? "p-0.5" : "p-1"}`}
+            ref={toolsRef}
+            className={phone ? "flex min-w-0 flex-1 items-center justify-between gap-1.5 overflow-x-auto [scrollbar-width:none]" : "contents"}
+            style={toolsFade}
           >
-            {visibleSpeeds.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => onSpeed(s)}
-                aria-pressed={speed === s}
-                className={`lc-data rounded-lc-nub ${HUD_CONTROL} ${
-                  phone
-                    ? "inline-flex h-7 min-w-8 items-center justify-center px-1.5 text-[11px]"
-                    : `h-8 min-w-9.5 px-2 text-[12px] ${Math.abs(s) === 4 ? "hidden sm:inline-flex items-center justify-center" : "inline-flex items-center justify-center"}`
-                } ${speed === s ? HUD_CHOSEN : HUD_IDLE}`}
-              >
-                {speedText(s)}
-              </button>
-            ))}
-          </div>
-
-          <div className={`flex items-center ${phone ? "shrink-0 flex-nowrap gap-1.5" : "flex-wrap gap-2"}`}>
-            {cars.length > 1 && focusedCar && onCycleCar ? (
-              <div
-                role="group"
-                aria-label={L.focusedCar}
-                className="inline-flex shrink-0 items-center rounded-lc-row border border-lc-line bg-lc-void p-0.5"
-              >
+            <div
+              role="group"
+              aria-label={L.playbackSpeed}
+              className={`flex shrink-0 rounded-lc-row border border-lc-line bg-lc-void ${phone ? "p-0.5" : "p-1"}`}
+            >
+              {visibleSpeeds.map((s) => (
                 <button
+                  key={s}
                   type="button"
-                  onClick={() => onCycleCar(-1)}
-                  aria-label={L.previousCar}
-                  title={L.previousCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  onClick={() => onSpeed(s)}
+                  aria-pressed={speed === s}
+                  className={`lc-data rounded-lc-nub ${HUD_CONTROL} ${
+                    phone
+                      ? "inline-flex h-7 min-w-8 items-center justify-center px-1.5 text-[11px]"
+                      : `h-8 min-w-9.5 px-2 text-[12px] ${Math.abs(s) === 4 ? "hidden sm:inline-flex items-center justify-center" : "inline-flex items-center justify-center"}`
+                  } ${speed === s ? HUD_CHOSEN : HUD_IDLE}`}
                 >
-                  <Icon name="previous" size="xs" />
+                  {speedText(s)}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onCycleCar(1)}
-                  title={L.switchCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 font-semibold text-lc-chalk ${phone ? "h-7 min-w-12 px-1.5 text-[11px]" : "h-8 min-w-16 px-2 text-[12px]"}`}
+              ))}
+            </div>
+
+            <div className={`flex items-center ${phone ? "shrink-0 flex-nowrap gap-1.5" : "flex-wrap gap-2"}`}>
+              {cars.length > 1 && focusedCar && onCycleCar ? (
+                <div
+                  role="group"
+                  aria-label={L.focusedCar}
+                  className="inline-flex shrink-0 items-center rounded-lc-row border border-lc-line bg-lc-void p-0.5"
                 >
-                  <span
-                    aria-hidden
-                    className="h-3 w-1 shrink-0 rounded-full"
-                    style={{ backgroundColor: focusedCar.color }}
-                  />
-                  <span className="lc-mono tracking-[0.06em]">{focusedCar.label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCycleCar(1)}
-                  aria-label={L.nextCar}
-                  title={L.nextCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
-                >
-                  <Icon name="next" size="xs" />
-                </button>
-              </div>
-            ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(-1)}
+                    aria-label={L.previousCar}
+                    title={L.previousCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  >
+                    <Icon name="previous" size="xs" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(1)}
+                    title={L.switchCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 font-semibold text-lc-chalk ${phone ? "h-7 min-w-12 px-1.5 text-[11px]" : "h-8 min-w-16 px-2 text-[12px]"}`}
+                  >
+                    <span
+                      aria-hidden
+                      className="h-3 w-1 shrink-0 rounded-full"
+                      style={{ backgroundColor: focusedCar.color }}
+                    />
+                    <span className="lc-mono tracking-[0.06em]">{focusedCar.label}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(1)}
+                    aria-label={L.nextCar}
+                    title={L.nextCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  >
+                    <Icon name="next" size="xs" />
+                  </button>
+                </div>
+              ) : null}
 
-            {graphics ? (
-              <Select
-                aria-label={tg("label")}
-                options={graphicsOptions}
-                value={graphics.choice}
-                onChange={graphics.onChoose}
-                compact={phone}
-                className={phone ? "min-w-26 shrink-0" : "h-9 min-w-34 text-[12px]"}
-              />
-            ) : null}
+              {graphicsSelect(phone ? "min-w-26 shrink-0 sm:hidden" : "h-9 min-w-34 text-[12px]")}
 
-            {onSelectCamera ? (
-              <Select
-                aria-label={L.cameraAngle}
-                options={cameraOptions}
-                value={directing && !inFreeCam ? "director" : cameraMode}
-                onChange={chooseCamera}
-                compact={phone}
-                className={phone ? "min-w-26 shrink-0" : "h-9 min-w-34 text-[12px]"}
-              />
-            ) : (
-              <Button variant="secondary" size={btnSize} icon={<Icon name="camera" />} onClick={onCycleCamera} title={L.cycleCamera} className="shrink-0">
-                {cameraLabel}
-              </Button>
-            )}
-
-            {reel && onSkipHighlight ? (
-              <>
-                <Button variant="primary" size={btnSize} icon={<Icon name="skip" />} prompt={phone ? undefined : <KeyCap tone="ink">N</KeyCap>} onClick={onSkipHighlight} title={L.skipHighlightTitle} className="shrink-0">
-                  {L.skipHighlight}
+              {onSelectCamera ? (
+                <Select
+                  aria-label={L.cameraAngle}
+                  options={cameraOptions}
+                  value={directing && !inFreeCam ? "director" : cameraMode}
+                  onChange={chooseCamera}
+                  compact={phone}
+                  className={phone ? "min-w-26 shrink-0" : "h-9 min-w-34 text-[12px]"}
+                />
+              ) : (
+                <Button variant="secondary" size={btnSize} icon={<Icon name="camera" />} onClick={onCycleCamera} title={L.cycleCamera} className="shrink-0">
+                  {cameraLabel}
                 </Button>
-                {onStopHighlights ? (
-                  <Button variant="secondary" size={btnSize} icon={<Icon name="close" />} onClick={onStopHighlights} title={L.stopHighlightsTitle} className="shrink-0">
-                    {L.stopHighlights}
+              )}
+
+              {reel && onSkipHighlight ? (
+                <>
+                  <Button variant="primary" size={btnSize} icon={<Icon name="skip" />} prompt={phone ? undefined : <KeyCap tone="ink">N</KeyCap>} onClick={onSkipHighlight} title={L.skipHighlightTitle} className="shrink-0">
+                    {L.skipHighlight}
                   </Button>
-                ) : null}
-              </>
-            ) : onPlayHighlights && highlights.length > 0 ? (
-              <Button variant="secondary" size={btnSize} icon={<Icon name="flyingLap" />} onClick={onPlayHighlights} title={highlightsTitle} className="shrink-0">
-                {L.highlights}
-              </Button>
-            ) : null}
+                  {onStopHighlights ? (
+                    <Button variant="secondary" size={btnSize} icon={<Icon name="close" />} onClick={onStopHighlights} title={L.stopHighlightsTitle} className="shrink-0">
+                      {L.stopHighlights}
+                    </Button>
+                  ) : null}
+                </>
+              ) : onPlayHighlights && highlights.length > 0 ? (
+                <Button variant="secondary" size={btnSize} icon={<Icon name="flyingLap" />} onClick={onPlayHighlights} title={highlightsTitle} className="shrink-0">
+                  {L.highlights}
+                </Button>
+              ) : null}
 
-            {onFlashback ? (
-              <Button
-                variant="primary"
-                size={btnSize}
-                icon={<Icon name="restart" />}
-                prompt={<KeyCap tone="ink">F</KeyCap>}
-                onClick={onFlashback}
-                title={L.flashbackTitle}
-                className="shrink-0"
-              >
-                {L.flashback}
-              </Button>
-            ) : null}
+              {onFlashback ? (
+                <Button
+                  variant="primary"
+                  size={btnSize}
+                  icon={<Icon name="restart" />}
+                  prompt={<KeyCap tone="ink">F</KeyCap>}
+                  onClick={onFlashback}
+                  title={L.flashbackTitle}
+                  className="shrink-0"
+                >
+                  {L.flashback}
+                </Button>
+              ) : null}
 
-            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} overlay={clip.overlay} cuts={musicReplay && !musicSilent && !inFreeCam} directed={directing && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
+              {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} overlay={clip.overlay} cuts={musicReplay && !musicSilent && !inFreeCam} directed={directing && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
 
-            <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
-              {L.exit}
-            </Button>
+              {phone ? null : exitButton}
+            </div>
           </div>
+          {phone ? exitButton : null}
         </div>
       </section>
       )}
