@@ -34,6 +34,26 @@ Converted packages preserve the source's credit and licence, shown when conversi
 
 **Import .zip** in the **Mods** panel (**Import .zip, .7z or .rar** in the launcher) is for LibreCorsa mod packages only, not files from other games. If you select an Assetto Corsa or Speed Dreams download there by mistake (including a 7z or RAR archive renamed to `.zip`), the panel identifies it and, in the launcher, offers **Put it in the import folder** to move it to **Convert from another game**.
 
+### Choices for a car
+
+An Assetto Corsa car converts on its own, and most need nothing chosen. For the ones that do, the panel offers:
+
+- **Problems in a car's data:** what to do with data the car can't drive on. **Fix them** (the default) makes the changes below and lists each one with its value before and after. **Ask me** checks the car first and lets you pick. **Leave them** keeps the car as its author made it; one that then doesn't drive at all uses its base car's physics, with a warning.
+
+  | Fix | When | What it does |
+  | --- | --- | --- |
+  | Brake balance | The rear wheels lock first and spin the car, on the brakes or on its test lap | Moved forward 2 % at a time to the first value that keeps it straight, 75 % front at most |
+  | Idle speed | An idle so low that the engine counts as stalled, so the car never pulls away | Raised to a quarter of the limiter, at most 1000 rpm |
+  | Engine | An engine with no power far below its limiter (a traffic car made for a server's AI) | The base car's engine |
+
+- **Check first:** reads and drives the car as the conversion would, without converting it. It shows the base car, class, sound, and liveries it would get, and lets you choose others: its own physics or its base car's, any base car, class or game car's engine sound, and which liveries to take.
+- **Keep its own physics:** offered when a car only spins or slides on the test drive. A drift car's setup does that by design; without this choice the car drives on its base car's physics.
+- **Convert again:** lists the mods an older version of the converter made, and converts them again from the same download, with the choices you made for them the first time. The download must still be in the import folder. The launcher keeps these records on your computer, never inside the package.
+
+Choices only matter to you: online, a mod car with its own physics is swapped for its base car (see [How mods behave in-game and online](modding.md#how-mods-behave-in-game-and-online)).
+
+A car that falls well short of its own specs (top speed, 0–100 km/h) or brakes weakly converts with a warning that names what in its data holds it back, such as its gearing or brake torque. Those are never changed: the figures in a mod's description are often a guess, or another version's of the car.
+
 ### Archives and folders the launcher reads
 
 - **Formats:** `.zip` (including legacy DOS code-page filenames), `.7z`, and `.rar` (RAR 4 and 5) are read directly by the launcher without 7-Zip or WinRAR installed. Formats are detected by file signature rather than extension, so a `.7z` renamed to `.zip` still opens. Other formats (`.tar.gz`, `.cab`) and split archives (`.7z.001`, `.part1.rar`, `.r00`) are not supported; extract those manually into a folder inside `import`.
@@ -54,6 +74,9 @@ The converter's output serves both human readers and the launcher UI. Alongside 
 | `==> <step>`             | A step begins (for example, `==> Converting the model`). Shown in the panel checklist.       |
 | `progress: <n>% <what>`  | Progress within the current step. Shown in the panel progress bar.                           |
 | `warning: <sentence>`    | A workaround applied during conversion. Listed with the result.                              |
+| `fix: <JSON>`            | A change the import made so that a car drives: `kind`, `from`, `to`, and `why` (also printed as a `warning:`). Listed with its values before and after. |
+| `offer: keep-physics`    | The car's own physics were left out only because it spins or slides on the test drive, so they can be kept with `--keep-physics`. Shown as a button. |
+| `car: <JSON>`            | What `npm run mod -- inspect` found of a car: name, base, class, physics, sound, and liveries. Fills in the panel's choices. |
 | `done: <summary>`        | Final line on success, summarising what was written (for example, `wrote … with 2 circuits: …`). |
 | `failed: <reason>`       | Final line on failure, giving the reason in plain words. Shown first in the panel.           |
 | `result: <sentence>`     | A finding of `npm run mod -- test` (a car drives sanely, the AI laps a circuit cleanly). Listed in the panel's test result. |
@@ -211,8 +234,11 @@ The package ID is generated from the author and circuit name (override with `--p
 ### Cars
 
 ```bash
-npm run mod -- import ac-car <car folder> [--class <class>] [--base <model>] [--no-physics] [--skins all|<skin,skin,…>]
+npm run mod -- import ac-car <car folder> [--class <class>] [--base <model>] [--no-physics | --keep-physics]
+    [--skip-fixes all|<fix,fix,…>] [--skins all|<skin,skin,…>] [--sound own|<game car>]
 ```
+
+`npm run mod -- inspect <car folder>` takes the same choices and says what the import would make of the car, without converting it. `npm run mod -- options` prints the values each choice takes, as JSON. `--skip-fixes` leaves out the [fixes](#choices-for-a-car) named (`brake-balance`, `idle`, `engine`), or `all`; `--keep-physics` keeps physics that only spin or slide on the test drive.
 
 Pass the car's folder (`content/cars/<car>`) containing `data/` or `data.acd`. Preserve the original folder name, as packed `data.acd` archives are keyed by it. When both exist, `data.acd` is read first (matching Assetto Corsa), falling back to `data/` only if `data.acd` cannot be read. A folder renamed after the download (`my_car (1)`, `my_car - Copy`) still converts when its original name can be told from its own files.
 
@@ -223,7 +249,7 @@ One command builds the complete package:
 - **Body:** Converts the 3D model to LibreCorsa's car rig. If a preset exists in `scripts/cars/port_ac_car.py`, it is used; otherwise the importer detects tyres (via tyre shader, name, or outermost wheel ring), paint (via material name and skin overrides), and windscreen glass automatically and logs its choices. If any detection is wrong, add a preset in `scripts/cars/port_ac_car.py` (see [Porting cars](PORTING-CARS.md)).
 - **Liveries:** Converts every skin, or only those listed in `--skins` (the first becomes the model's baked default paint). Each skin's `preview.jpg` serves as its thumbnail, and the first skin's preview (or the car badge) serves as the car thumbnail.
 - **Damaged files:** Triangles with impossible positions are left out, and a missing colour texture is drawn grey, with a warning. A model cut short by an interrupted download is refused by name: get the mod again.
-- **Sound:** Converts the FMOD bank in `sfx/` by matching sample names. Without a bank, or with a damaged one, the car uses its base model's sound.
+- **Sound:** Converts the FMOD bank in `sfx/` by matching sample names. Without a bank, or with a damaged one, the car uses its base model's sound. `--sound <game car>` uses that car's instead.
 - **Physics:** Converts the car's data into a physics patch on a built-in base model (see [Custom physics patches](modding.md#custom-physics-patches)). The base model is selected from drivetrain, class, tags, year, mass, and power: four-wheel-drive cars always use `nissan-r32-jtcc` and front-wheel-drive cars use `liana` or `vw-scirocco-gtx`; street cars with no race-class tags (such as a McLaren F1 or 911 GT3 RS) map to road cars; remaining cars map by class (open-wheelers to `f12026-car`, prototypes to `lc-lmdh` or `mtr-496r`, modern GTs to `amg-gt3`, 1990s GTs to `nissan-r33-jgtc`, classic racers to `porsche-934-rsr` or `bmw-m1-procar`, and road cars to `liana` or `vw-scirocco-gtx`). Use `--base` to override. The importer logs any unsupported values, then runs a headless test drive (top speed, full braking, and an autopilot lap of RISE) to verify stability. If the car's brake bias causes a spin under heavy braking or mid-lap, the importer shifts bias forward (up to 75% front) to the first stable value and logs the adjustment. If it still fails, the importer tries other base models with the same driven wheels and reports which one succeeded. A car that fails on every base still imports using the first base model's unmodified physics, with a warning. When `--base` is specified explicitly, the importer keeps that base and stops if the test fails; try another `--base` or pass `--no-physics` to use the base model's physics directly.
 - **Class:** The class the car joins in the menus comes from what kind of car it is: its class, tags and name in `ui_car.json`, not its base model.
   - A street car is a road car.

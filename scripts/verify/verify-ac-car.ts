@@ -23,7 +23,7 @@ import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiC
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
 import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
 import { formerNames, lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
-import importer from '../mods/importers/ac-car';
+import importer, { fixesToSkip } from '../mods/importers/ac-car';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -659,6 +659,21 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     ]));
     const cmRead = readCarDataWithReason(cmDir);
     check('Content Manager cm_decrypt_key data.acd without [BASIC] is still rejected as locked', cmRead.locked === true && cmRead.missing !== null);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  console.log("\n== The import's choices");
+  {
+    const refused = (value: string) => {
+      try {
+        fixesToSkip(value);
+        return '';
+      } catch (err) {
+        return (err as Error).message;
+      }
+    };
+    check('--skip-fixes: none, all of them, or those named', fixesToSkip(undefined).size === 0 && fixesToSkip('all').size === 3 && [...fixesToSkip('idle, engine')].join() === 'idle,engine');
+    check("... one there isn't: refused, naming those there are", /--skip-fixes tyres: the fixes are brake-balance, idle, engine \(or all\)/.test(refused('tyres')), refused('tyres'));
   }
 
   // ---------------------------------------------------------------------------------------------------------------------

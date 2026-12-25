@@ -18,7 +18,7 @@ import { MAX_CAR_LIVERIES, MOD_CAR_CLASSES, type ModSkin } from '../../../src/li
 import { VEHICLE_CLASS_OF } from '../../../src/lib/cars/vehicle-class';
 import type { VehicleModelId } from '../../../src/types/f1';
 import { carModelPath, findKn5, kn5Refusal, kunosContent, kunosSound, readLicence, readUiCar } from '../../cars/ac-car-info';
-import { acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, notCarriedLines, uiCarFacts, type AcPhysicsPatch, type DrivablePhysics } from '../../cars/ac-physics-patch';
+import { acCarFacts, BASE_MODELS, chooseBaseModel, chooseCarClass, drivablePhysics, FIX_KINDS, notCarriedLines, onlyHandling, uiCarFacts, type FixKind, type PhysicsFix, type AcPhysicsPatch, type DrivablePhysics } from '../../cars/ac-physics-patch';
 import { classBase, classLabel, classOption } from '../lib/car-classes';
 import { ffbWords, fitFfbReference, withFfbReference } from '../lib/ffb-fit';
 import { ModData } from '../../lib/mod-data';
@@ -285,17 +285,36 @@ export function neighbourCars(carDir: string): string[] {
   return out;
 }
 
+/** The fixes a player leaves out (`--skip-fixes`): all of them, or those named; throws on one there isn't */
+export function fixesToSkip(value: string | undefined): ReadonlySet<FixKind> {
+  if (!value) return new Set();
+  if (value === 'all') return new Set(FIX_KINDS);
+  const named = value.split(',').map((s) => s.trim()).filter(Boolean);
+  const unknown = named.find((n) => !(FIX_KINDS as readonly string[]).includes(n));
+  if (unknown) throw new Error(`--skip-fixes ${unknown}: the fixes are ${FIX_KINDS.join(', ')} (or all)`);
+  return new Set(named as FixKind[]);
+}
+
+/** A fix the import made, on a line the launcher reads (docs/importing-mods.md, "What the converter prints") */
+export const fixLine = (f: PhysicsFix): void => console.log(`fix: ${JSON.stringify({ kind: f.kind, from: f.from, to: f.to, why: f.why })}`);
+
 const importer: Importer = {
   needs: neighbourCars,
   summary: 'an Assetto Corsa car mod (its content/cars/<car> folder): body, liveries, sound and physics',
-  usage: `<car folder> [--class <class>] [--base <model>] [--no-physics] [--skins all|<skin,skin,…>] [--id <car id>]
+  usage: `<car folder> [--class <class>] [--base <model>] [--no-physics | --keep-physics] [--skip-fixes all|<fix,fix,…>]
+                [--skins all|<skin,skin,…>] [--sound own|<game car>] [--id <car id>]
   --class <class>          the game's class it joins in the menus: ${MOD_CAR_CLASSES.join(', ')} (default: its kind,
                            from its class, tags and name); without --base its physics start on that class's base
   --base <model>           the vehicle model it drives on (default: chosen by its class, drivetrain, mass and power):
                            ${BASE_MODELS.join(', ')}
   --no-physics             drive exactly as the base model, with none of the car's own physics
+  --keep-physics           keep the car's own physics when it only spins or slides on the import's test drive (a drift
+                           car's setup), rather than drive as the base model does
+  --skip-fixes all|<list>  leave the car's data as its author made it: all the fixes, or some of them, comma-separated:
+                           ${FIX_KINDS.join(', ')}
   --skins all|<list>       the liveries to package: all (the default) or skin folders, comma-separated, the first the
                            paint the model is made in
+  --sound own|<game car>   its engine sound: its own (the default), or one of the game's cars' by its id
   --id <id>                the car's id in the package (default: made from its name)
 ${PACKAGE_USAGE}`,
   async run(argv) {
@@ -303,6 +322,9 @@ ${PACKAGE_USAGE}`,
       class: { type: 'string' },
       base: { type: 'string' },
       'no-physics': { type: 'boolean' },
+      'keep-physics': { type: 'boolean' },
+      'skip-fixes': { type: 'string' },
+      sound: { type: 'string' },
       skins: { type: 'string' },
       id: { type: 'string' },
     });
@@ -331,6 +353,9 @@ ${PACKAGE_USAGE}`,
     if (model.warning) warn(model.warning);
     if (values.base && !BASE_MODELS.includes(values.base as VehicleModelId)) throw new Error(`--base ${values.base}: the bases are ${BASE_MODELS.join(', ')}`);
     const askedClass = classOption(values.class);
+    const skipFixes = fixesToSkip(values['skip-fixes']);
+    const askedSound = values.sound && values.sound !== 'own' ? values.sound : undefined;
+    if (askedSound && !BUILT_IN_CAR_IDS.has(askedSound)) throw new Error(`--sound ${askedSound}: the game has no such car (own keeps the car's own sound)`);
 
     // The package: named for the author and the car, its credit with what the author allows
     // By the folder's own name when it was renamed: the same car downloaded again ("ks_car (1)") is one package, not two
@@ -369,7 +394,7 @@ ${PACKAGE_USAGE}`,
       // The base chosen for it, and when its physics don't drive there, the next bases that suit it (none past one named
       // with --base)
       try {
-        fitted = await drivablePhysics(carDir, { base: values.base as VehicleModelId | undefined, prefer: classStart, ui, lap: true });
+        fitted = await drivablePhysics(carDir, { base: values.base as VehicleModelId | undefined, prefer: classStart, ui, lap: true, skipFixes });
       } catch (err) {
         // Data this converter can't make sense of: the car on its base's physics, as a locked one is
         unreadPhysics(err);
@@ -392,8 +417,13 @@ ${PACKAGE_USAGE}`,
           (drive.lap ? `; a RISE lap on the autopilot ${drive.lap.done ? `${drive.lap.lapS.toFixed(2)} s` : 'not finished'}` : ''),
       );
       if (drive.lapWhy) console.log(`  not lapped: ${drive.lapWhy}`);
-      if (drive.ok) for (const w of new Set(physics.warnings)) warn(w);
-      else {
+      // A car that only spins or slides, whose player keeps its physics all the same: as it drove, and said
+      const kept = !drive.ok && !!values['keep-physics'] && onlyHandling(drive.problems);
+      if (drive.ok || kept) {
+        for (const w of new Set(physics.warnings)) warn(w);
+        for (const x of physics.fixes) fixLine(x);
+        if (kept) warn(`on the import's test drive ${drive.problems.join('; ')}: it keeps its own physics all the same, as you chose`);
+      } else {
         const also = fitted.tried.map((t) => t.base).filter((b) => b !== physics?.base);
         // A base named with --base: the reason, and no package
         if (values.base)
@@ -408,6 +438,8 @@ ${PACKAGE_USAGE}`,
           `its own physics didn't drive sanely on any base tried (on ${physics.base} ${drive.problems.join('; ')}` +
             `${also.length ? `; on ${listed(also)} as well` : ''}), so it drives as ${physics.base} with none of its own physics`,
         );
+        // Whether its own physics can be kept all the same (--keep-physics), for the panel to offer it
+        if (onlyHandling(drive.problems)) console.log('offer: keep-physics');
         ownPhysicsFailed = true;
         physics = null;
       }
@@ -471,10 +503,11 @@ ${PACKAGE_USAGE}`,
         }
       }
       const audio = join(work, 'audio');
-      let sound: { dir: string; limiterRpm: number } | { car: string } = { car: borrowed };
+      let sound: { dir: string; limiterRpm: number } | { car: string } = { car: askedSound ?? borrowed };
       const kunosBank = kunosSound(soundFolder === folder ? carDir : join(dirname(carDir), soundFolder));
       if (kunosBank) console.log(`  ${kunosBank}: its own bank is converted all the same`);
-      if (banks.length) {
+      if (askedSound) console.log(`sound: the ${carTitle(askedSound)}'s from the game, as asked for`);
+      else if (banks.length) {
         mkdirSync(audio, { recursive: true });
         try {
           runStep(

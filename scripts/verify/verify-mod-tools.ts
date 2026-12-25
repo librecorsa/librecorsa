@@ -35,6 +35,8 @@ import { DEFAULT_TRACK_FILE } from "../../src/lib/track-data";
 import type { Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
 import { VEHICLE_CLASS_OF } from "../../src/lib/cars/vehicle-class";
 import { BUILT_IN_CAR_IDS } from "../../src/lib/cars/car-registry";
+import type { CarFinding } from "../mods/inspect";
+import type { ImportOptions } from "../mods/lib/import-options";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -357,8 +359,8 @@ void (async () => {
   // --- inspect: whether an Assetto Corsa folder will convert, reading it only ---
   const uv = spawnSync("uv", ["--version"], { encoding: "utf8" });
   const uvHere = !uv.error && uv.status === 0;
-  const inspected = (dir: string) => {
-    const r = tool("inspect", dir);
+  const inspected = (dir: string, ...choices: string[]) => {
+    const r = tool("inspect", dir, ...choices);
     const text = `${r.stdout}${r.stderr}`;
     return { code: r.status, text, last: text.split(/\r?\n/).filter((l) => /^(done|failed):/.test(l)).pop() ?? text.trim().split("\n").pop() ?? "" };
   };
@@ -384,6 +386,24 @@ void (async () => {
   check("inspect, a car: it converts on the base its class chooses, exit 0", car1.code === 0 && /^done: test_gt converts: Test GT on .*amg-gt3/.test(car1.last), car1.last);
   check("... saying what its physics carry, what they leave out, and the drive", /physics: \d+ of the car's values carried onto amg-gt3, \d+ not/.test(car1.text) && /driven on a flat pad: 0–100 km\/h in [\d.]+ s \(ui_car.json says "4.1s 0-100"\)/.test(car1.text) && /2 liveries/.test(car1.last) && /no bank in sfx/.test(car1.text), car1.text.split("\n").filter((l) => /physics:|driven/.test(l)).join(" | "));
   check("... and leaves the folder as it found it", listing(acCar) === carBefore);
+  // What the launcher reads of it, and the import's choices taken by the check too
+  const finding = (text: string) => JSON.parse(/^car: (.*)$/m.exec(text)?.[1] ?? "{}") as Partial<CarFinding>;
+  const found = finding(car1.text);
+  check("... and one line for the launcher: its base, class, sound and liveries", found.base?.id === "amg-gt3" && found.class?.id === "gt3" && found.physics === "own" && found.ownSound === false && found.liveries?.join() === "blue,red", JSON.stringify(found));
+  const chosen = inspected(acCar, "--base", "bmw-m1-procar", "--class", "classic", "--skip-fixes", "all", "--skins", "red", "--sound", "liana");
+  const asChosen = finding(chosen.text);
+  check("inspect with an import's choices: on the base and in the class chosen", chosen.code === 0 && asChosen.base?.id === "bmw-m1-procar" && asChosen.class?.id === "classic", chosen.last);
+  const asBase = finding(inspected(acCar, "--no-physics").text);
+  check("... and with none of its own physics", asBase.physics === "base" && asBase.base?.id === "amg-gt3", JSON.stringify(asBase));
+  const badBase = inspected(acCar, "--base", "no-such-car");
+  check("... a base there isn't: refused, exit 1", badBase.code === 1 && /--base no-such-car: the bases are/.test(badBase.text), badBase.last);
+
+  // --- options: what the launcher offers a player ---
+  const opts = tool("options");
+  const offered = JSON.parse(opts.stdout) as ImportOptions;
+  check("options: JSON alone, with every class, base, game car and fix", opts.status === 0 && offered.car.classes.map((c) => c.id).join() === MOD_CAR_CLASSES.join() && offered.car.bases.length === PHYSICS_BASES.length && offered.car.sounds.length === BUILT_IN_CAR_IDS.size && offered.car.fixes.join() === "brake-balance,idle,engine", `${offered.car.bases.length} bases, ${offered.car.sounds.length} sounds`);
+  check("... each with a title, not its id", [...offered.car.classes, ...offered.car.bases, ...offered.car.sounds].every((c) => c.title && c.title !== c.id), [...offered.car.bases, ...offered.car.sounds].filter((c) => c.title === c.id).map((c) => c.id).join());
+  check("... and each importer's version", Number.isInteger(offered.revisions["ac-car"]) && offered.revisions["ac-car"] >= 2, JSON.stringify(offered.revisions));
   // lods.ini naming a model the folder hasn't got, and no other: an incomplete install
   const noModel = join(acRoot, "cars", "test_nomodel");
   for (const [f, text] of Object.entries(AC_CAR_DATA)) write(join(noModel, "data", f), text);
