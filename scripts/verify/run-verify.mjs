@@ -3,12 +3,15 @@
 //                                                         collider-build fingerprint tool, several at once)
 //        node scripts/verify/run-verify.mjs --record   (the same, then writes each suite's time to verify-timings.json)
 //        node scripts/verify/run-verify.mjs driver-laps [args...]   (one named suite on its own, extra args passed through)
+//        VERIFY_SHARD=2/4 node scripts/verify/run-verify.mjs   (the second of four parts, for CI's parallel machines)
 //
 // A full run starts several suites at once: as many as it takes for the longest one to set the run's length, and no
 // more than the machine has cores (VERIFY_JOBS sets the number; VERIFY_JOBS=1 runs them one after another). They
 // start longest first, by the times in verify-timings.json, so the slowest suite never starts last; a suite with no
 // recorded time starts first. The few that check real timers (ALONE) run one at a time after the rest, on an idle
-// machine. Each suite's output is held back and printed whole when it ends. A failing suite doesn't
+// machine. VERIFY_SHARD=i/n runs part i of n: the suites are dealt out by those same times, each to the part with the
+// least work so far, so every suite is in exactly one part and the parts end close together.
+// Each suite's output is held back and printed whole when it ends. A failing suite doesn't
 // stop the others: the run ends with a list of every suite that failed and the command that reruns each one.
 // In GitHub Actions a passing suite's output folds into a group and a failure is also an error annotation.
 import { spawn, spawnSync } from "node:child_process";
@@ -38,6 +41,8 @@ const ALONE = new Set([
   "verify-live-braking-guide.ts",
 ]);
 const TIMINGS = join(scriptsDir, "verify-timings.json");
+// What a suite with no recorded time counts as when the parts are dealt out: about the average suite in CI
+const UNTIMED_S = 20;
 
 const args = process.argv.slice(2);
 const record = args[0] === "--record";
@@ -72,6 +77,23 @@ if (only) {
   await runAll();
 }
 
+/** Part i of n of the suites (VERIFY_SHARD=i/n), or all of them without it. Every part deals the same list the same way. */
+function shardOf(suites, recorded) {
+  const spec = process.env.VERIFY_SHARD;
+  if (!spec) return suites;
+  const [, part, parts] = (/^(\d+)\/(\d+)$/.exec(spec) ?? []).map(Number);
+  if (!(part >= 1 && part <= parts)) throw new Error(`VERIFY_SHARD is "${spec}": write part 2 of 4 as 2/4`);
+  const time = (suite) => (Number.isFinite(recorded(suite)) ? recorded(suite) : UNTIMED_S);
+  const load = new Array(parts).fill(0);
+  return [...suites]
+    .sort((a, b) => time(b) - time(a) || (a < b ? -1 : 1))
+    .filter((suite) => {
+      const to = load.indexOf(Math.min(...load));
+      load[to] += time(suite);
+      return to === part - 1;
+    });
+}
+
 async function runAll() {
   let timings = {};
   try {
@@ -80,9 +102,8 @@ async function runAll() {
     // No times recorded: the suites start in name order
   }
   const recorded = (suite) => (typeof timings[suite] === "number" ? timings[suite] : Infinity);
-  const suites = readdirSync(scriptsDir)
-    .filter((f) => /^verify-.*\.ts$/.test(f) && !SLOW.has(f) && !NEEDS_ARGS.has(f))
-    .sort((a, b) => recorded(b) - recorded(a) || a.localeCompare(b));
+  const every = readdirSync(scriptsDir).filter((f) => /^verify-.*\.ts$/.test(f) && !SLOW.has(f) && !NEEDS_ARGS.has(f));
+  const suites = shardOf(every, recorded).sort((a, b) => recorded(b) - recorded(a) || a.localeCompare(b));
   const together = suites.filter((s) => !ALONE.has(s));
   const alone = suites.filter((s) => ALONE.has(s));
 
@@ -100,7 +121,8 @@ async function runAll() {
   const wanted = Number.parseInt(process.env.VERIFY_JOBS ?? "", 10);
   const jobs = Math.max(1, Math.min(together.length, wanted > 0 ? wanted : enough));
   const then = alone.length ? `, then ${alone.map(shortName).join(" and ")} on their own` : "";
-  console.log(`Running ${suites.length} verify suites, ${jobs} at a time, longest first${then}.`);
+  const part = process.env.VERIFY_SHARD ? ` (part ${process.env.VERIFY_SHARD} of all ${every.length})` : "";
+  console.log(`Running ${suites.length} verify suites${part}, ${jobs} at a time, longest first${then}.`);
 
   const startedAll = Date.now();
   let started = 0;

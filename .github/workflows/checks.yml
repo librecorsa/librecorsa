@@ -16,9 +16,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The verify suites, dealt over four machines by their recorded times (scripts/verify/run-verify.mjs, VERIFY_SHARD):
+  # on one they took 42 minutes of the job's 47
+  verify:
+    name: verify (${{ matrix.part }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # Every part reports its failures, not just the first to fail
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Hosted on librecorsa.org, not in the checkout: most suites drive on RISE Motordrome. If the site can't be
+      # reached, those suites skip and the step's warning says why
+      - name: Fetch RISE Motordrome, the LC26 and the LC25
+        run: npm run fetch-dev-content
+        continue-on-error: true
+        env:
+          # Opens the sealed models (docs/HOSTED-CONTENT.md); without it (a fork's pull request) they're left out
+          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
+
+      - name: Verify suites
+        run: npm run verify
+        env:
+          VERIFY_SHARD: ${{ matrix.part }}/4
+
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,18 +72,6 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
-
-      # Hosted on librecorsa.org, not in the checkout: most suites drive on RISE Motordrome. If the site can't be
-      # reached, those suites skip and the step's warning says why
-      - name: Fetch RISE Motordrome, the LC26 and the LC25
-        run: npm run fetch-dev-content
-        continue-on-error: true
-        env:
-          # Opens the sealed models (docs/HOSTED-CONTENT.md); without it (a fork's pull request) they're left out
-          LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
-
-      - name: Verify suites
-        run: npm run verify
 
       # The sim's WASM bundles into public/wasm/{st,mt} (scripts/build-wasm.sh), so the static export serves them from
       # /wasm/; the same toolchain pins as rust-determinism.yml
