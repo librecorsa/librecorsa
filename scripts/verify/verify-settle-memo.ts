@@ -13,6 +13,7 @@
  *  4. It stays off where it can't be sure: the track-sample ground (it remembers where it last projected), a car that
  *     differs in one setting
  *  5. Building a car on the track settles it once
+ *  6. A V4 race's grid settled ahead a part at a time (`src/lib/sim/v4-grid-ahead.ts`): the race's cars are given it
  */
 import '../lib/needs-rise';
 import { readFileSync } from 'node:fs';
@@ -23,6 +24,14 @@ import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { MTR_496R_SIM_PROFILE } from '../../src/lib/sim/proto/Mtr496rSim';
 import { AiOpponentField } from '../../src/lib/sim/ai-opponents';
 import { clearSettleMemo, setSettleMemoEnabled, settleMemoStats } from '../../src/lib/sim/f12026-car/settle-memo';
+import { aiDriversFor } from '../../src/lib/sim/ai-opponents';
+import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
+import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
+import { TrackEnvironment } from '../../src/lib/sim/track-environment';
+import { V4AiField, type V4FieldLinkLike } from '../../src/lib/sim/v4-ai-field';
+import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from '../../src/lib/sim/v4-field-car';
+import { settleV4GridAhead } from '../../src/lib/sim/v4-grid-ahead';
+import type { RaceSetup } from '../../src/lib/sim/race-setup';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 
 const failures: string[] = [];
@@ -216,6 +225,65 @@ for (const [flying, slot] of [[false, 4], [true, 3]] as const) {
   proto.reset = reset;
   setSettleMemoEnabled(true);
   check('Build: a car built on the track settles once', settles === 1, `${settles}`);
+}
+
+// ---- 6. A V4 race's grid settled ahead
+{
+  const refusedBefore = settleMemoStats().refused;
+  const drivers = aiDriversFor(5);
+  const n = drivers.length;
+  const noV4 = () => ({
+    pose: () => null, leadS: 0, place: () => {}, capMs: new Float64Array(20), biasM: new Float64Array(20), frame() {}, dispose() {}, setHold() {}, carFlags: new Uint32Array(20),
+    carFuelKg: new Float32Array(20), retire() {}, onIncident: null, setDriver() {}, recoverable: () => false, pits: 'none', carPitState: new Uint8Array(20), pitRequest: () => false,
+    pitCancel() {}, snapshotSlots: 0, snapshotSave() {}, snapshotHeld: () => false, snapshotRestore: () => false,
+  }) as unknown as V4FieldPort & V4FieldLinkLike;
+  type Setup = Pick<RaceSetup, 'aiGrid' | 'grid' | 'startMode'>;
+  /** The page's V4 race, made and started: its cars, and how many settles each half was given */
+  const race = (player: F12026CarSim, setup: Setup) => {
+    const link = noV4();
+    const h0 = hits();
+    const cars = drivers.map((_, i) => V4FieldCar.of(player, i + 1, link));
+    const standIn = V4FieldPlayerCar.ofPlayer(player, link, player, () => {});
+    const h1 = hits();
+    const field = new V4AiField(link, track, standIn, drivers, new TrackEnvironment(track), cars, 85, { info: () => {} }, 11);
+    field.gridOrder = setup.aiGrid;
+    field.playerGrid = setup.grid;
+    const t = performance.now();
+    field.startRace(setup.startMode !== 'rolling');
+    return { sims: [...cars, standIn], made: h1 - h0, started: hits() - h1, startMs: performance.now() - t };
+  };
+  const setups: Setup[] = [
+    { aiGrid: 'pace', grid: 'back', startMode: 'standing' },
+    { aiGrid: 'reversed', grid: 'middle', startMode: 'rolling' },
+  ];
+  for (const [car, make] of [['GT3', createAmgGt3Sim], ['LC26', createLc26Sim]] as const) for (const setup of setups) {
+    const tag = `Ahead: ${car}, ${setup.startMode}`;
+    setSettleMemoEnabled(false);
+    const real = race(make(track, root), setup);
+    setSettleMemoEnabled(true);
+    clearSettleMemo();
+    const player = make(track, root);
+    const before = flatten(player).vals;
+    // The page's other cars go on between the parts, on the same scratch numbers: one drives here
+    const other = new F12026CarSim(track, root);
+    let parts = 0;
+    let longestMs = 0;
+    for (const ahead = settleV4GridAhead(player, track, drivers, setup); ; parts++) {
+      const t = performance.now();
+      const { done } = ahead.next();
+      longestMs = Math.max(longestMs, performance.now() - t);
+      if (done) break;
+      if (parts % 4 === 0) drive([other], 1 / 120);
+    }
+    const after = flatten(player).vals;
+    check(`${tag}: the player's car is left alone`, before.length === after.length && before.every((v, i) => Object.is(v, after[i])));
+    const given = race(player, setup);
+    // (n cars and the player's stand-in; the player's own car, driven till now, settles for itself)
+    check(`${tag}: every car of the race is given its settles`, given.made === n + 1 && given.started === n + 1, `${given.made} made, ${given.started} on the grid, of ${n + 1}; start ${real.startMs.toFixed(0)} -> ${given.startMs.toFixed(0)} ms; ${parts} parts, the longest ${longestMs.toFixed(1)} ms`);
+    const diffs = real.sims.flatMap((sim, i) => differences(sim, given.sims[i]).slice(0, 1).map((d) => `car ${i}: ${d}`));
+    check(`${tag}: ... and is the car a real settle makes`, diffs.length === 0, diffs.slice(0, 3).join('; '));
+  }
+  check('Ahead: no settle was refused', settleMemoStats().refused === refusedBefore, JSON.stringify(settleMemoStats()));
 }
 
 if (failures.length) {
