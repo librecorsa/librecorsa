@@ -178,7 +178,7 @@ pub fn make_import_dir(dir: &Path) -> io::Result<()> {
         Ok(m) if m.is_file() && !is_link(&m) && m.len() < 64 << 10 && earlier_readme(&readme) => {}
         _ => return Ok(()),
     }
-    let text = if cfg!(windows) { IMPORT_README.replace('\n', "\r\n") } else { IMPORT_README.to_string() };
+    let text = crate::system_text(IMPORT_README);
     let tmp = dir.join(format!(".README.txt.{}.tmp", crate::random_hex(6)));
     let written = (|| {
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
@@ -687,34 +687,38 @@ fn tag_has_attr(text: &[u8], tag: &[u8], attr: &[u8], value: &[u8]) -> bool {
     false
 }
 
-/// `launcher/imports.go`, where what [`describe_unknown`] says is written with the original game's name.
-const GO_IMPORTS: &str = include_str!("../../../launcher/imports.go");
+/// `launcher/imports.go`, where what [`describe_unknown`] says is written with the original game's name. It is read a
+/// line at a time, for a checkout may have given it either line end: one look across a line end and a build from such a
+/// checkout has no words.
+struct GoImports<'a>(&'a str);
+
+const GO_IMPORTS: GoImports<'static> = GoImports(include_str!("../../../launcher/imports.go"));
 
 /// The strings a line of Go quotes, in order (none of those read here holds an escape).
-fn quoted(line: &'static str) -> Vec<&'static str> {
+fn quoted(line: &str) -> Vec<&str> {
     line.split('"').skip(1).step_by(2).collect()
 }
 
-/// What Go's `describeUnknown` answers in the case `case` of its last switch: the pieces around the word it puts in,
-/// one piece when it puts in none.
-fn unknown_text(case: &str) -> Vec<&'static str> {
-    let body = GO_IMPORTS.split_once("func describeUnknown(").map_or("", |(_, b)| b);
-    let body = body.split_once("walk(\"\", 0)").map_or("", |(_, b)| b);
-    let mut lines = body.lines().map(str::trim);
-    if lines.any(|l| l == case) { lines.next().map(quoted).unwrap_or_default() } else { Vec::new() }
-}
+impl<'a> GoImports<'a> {
+    /// What `describeUnknown` answers in the case `case` of its last switch: the pieces around the word it puts in, one
+    /// piece when it puts in none.
+    fn unknown(&self, case: &str) -> Vec<&'a str> {
+        let body = self.0.split_once("func describeUnknown(").map_or("", |(_, b)| b);
+        let body = body.split_once("walk(\"\", 0)").map_or("", |(_, b)| b);
+        let mut lines = body.lines().map(str::trim);
+        if lines.any(|l| l == case) { lines.next().map(quoted).unwrap_or_default() } else { Vec::new() }
+    }
 
-/// What a package already made for the game is told (Go's `alreadyAPackage`).
-fn already_a_package() -> &'static str {
-    GO_IMPORTS.lines().find(|l| l.starts_with("const alreadyAPackage = ")).and_then(|l| quoted(l).first().copied()).unwrap_or_default()
-}
+    /// `alreadyAPackage`.
+    fn package(&self) -> &'a str {
+        self.0.lines().find(|l| l.starts_with("const alreadyAPackage = ")).and_then(|l| quoted(l).first().copied()).unwrap_or_default()
+    }
 
-/// The game a file of the extension `ext` (lowercase, with its dot) is made for, when that tells (Go's `otherGame`).
-fn other_game(ext: &str) -> Option<&'static str> {
-    static GAMES: LazyLock<BTreeMap<&'static str, &'static str>> = LazyLock::new(|| {
+    /// `otherGame`: the game each extension is made for.
+    fn games(&self) -> BTreeMap<&'a str, &'a str> {
         let mut games = BTreeMap::new();
         let mut exts = Vec::new();
-        let body = GO_IMPORTS.split_once("func otherGame(").map_or("", |(_, b)| b);
+        let body = self.0.split_once("func otherGame(").map_or("", |(_, b)| b);
         for l in body.lines().map(str::trim).take_while(|l| *l != "}") {
             if l.starts_with("case ") {
                 exts = quoted(l);
@@ -723,7 +727,21 @@ fn other_game(ext: &str) -> Option<&'static str> {
             }
         }
         games
-    });
+    }
+}
+
+fn unknown_text(case: &str) -> Vec<&'static str> {
+    GO_IMPORTS.unknown(case)
+}
+
+/// What a package already made for the game is told.
+fn already_a_package() -> &'static str {
+    GO_IMPORTS.package()
+}
+
+/// The game a file of the extension `ext` (lowercase, with its dot) is made for, when that tells.
+fn other_game(ext: &str) -> Option<&'static str> {
+    static GAMES: LazyLock<BTreeMap<&'static str, &'static str>> = LazyLock::new(|| GO_IMPORTS.games());
     GAMES.get(ext).copied()
 }
 
@@ -1452,6 +1470,20 @@ mod tests {
         assert_eq!(other_game(".jbeam"), Some("BeamNG.drive"));
         assert!(other_game(".pak").is_some_and(|g| g.contains("Unreal")));
         assert_eq!((other_game(""), other_game(".txt")), (None, None));
+        assert!(GO_IMPORTS.games().iter().all(|(ext, game)| ext.starts_with('.') && !game.is_empty()));
+
+        // Whatever line ends the build's checkout gave the file, the words are there
+        let lf = GO_IMPORTS.0.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        assert_ne!(lf, crlf);
+        for go in [GoImports(&lf), GoImports(&crlf)] {
+            let cases = ["carData && !kn5", "kn5", "trackData", "skins", "sounds", "game != \"\"", "apps", "extension", "cmPresets", "installer != \"\"", "!files"];
+            for case in cases.map(|c| format!("case {c}:")) {
+                let t = go.unknown(&case);
+                assert!(!t.concat().is_empty() && t == unknown_text(&case), "{case} {t:?}");
+            }
+            assert_eq!((go.package(), go.games()), (already_a_package(), GO_IMPORTS.games()));
+        }
     }
 
     #[test]
@@ -1597,7 +1629,8 @@ mod tests {
         make_import_dir(&dir).unwrap();
         let readme = dir.join("README.txt");
         let b = std::fs::read_to_string(&readme).unwrap();
-        assert_eq!(b.replace("\r\n", "\n"), IMPORT_README);
+        assert_eq!(b, crate::system_text(IMPORT_README));
+        assert!(b.contains(".7z") && !b.contains("\r\r") && b.contains("\r\n") == cfg!(windows), "{b:?}");
         // A README the player changed is kept
         std::fs::write(&readme, "mine").unwrap();
         make_import_dir(&dir).unwrap();
@@ -1606,9 +1639,12 @@ mod tests {
         const TEST_GO: &str = include_str!("../../../launcher/imports_test.go");
         let start = TEST_GO.find("const earlierReadmeText = `").unwrap() + "const earlierReadmeText = `".len();
         let earlier = &TEST_GO[start..start + TEST_GO[start..].find('`').unwrap()];
-        std::fs::write(&readme, earlier.replace('\n', "\r\n")).unwrap();
-        make_import_dir(&dir).unwrap();
-        assert!(std::fs::read_to_string(&readme).unwrap().contains(".7z"), "the earlier README stayed");
+        let earlier = earlier.replace("\r\n", "\n");
+        for written in [earlier.clone(), earlier.replace('\n', "\r\n")] {
+            std::fs::write(&readme, written).unwrap();
+            make_import_dir(&dir).unwrap();
+            assert!(std::fs::read_to_string(&readme).unwrap().contains(".7z"), "the earlier README stayed");
+        }
         // Nothing left behind
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left.len(), 1, "{left:?}");

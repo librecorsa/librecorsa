@@ -71,8 +71,28 @@ pub fn random_hex(bytes: usize) -> String {
     s
 }
 
+/// A text built into the launcher, with the line ends a text file has on this system: Windows' own there, a bare LF
+/// anywhere else. The source it was built from may have been checked out with either.
+#[must_use]
+pub(crate) fn system_text(text: &str) -> String {
+    with_line_ends(text, cfg!(windows))
+}
+
+fn with_line_ends(text: &str, crlf: bool) -> String {
+    let lf = text.replace("\r\n", "\n");
+    if crlf { lf.replace('\n', "\r\n") } else { lf }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_built_in_text_has_one_kind_of_line_end() {
+        for checked_out in ["a\n\nb\n", "a\r\n\r\nb\r\n"] {
+            assert_eq!(super::with_line_ends(checked_out, true), "a\r\n\r\nb\r\n");
+            assert_eq!(super::with_line_ends(checked_out, false), "a\n\nb\n");
+        }
+    }
+
     #[test]
     fn crate_name() {
         assert_eq!(super::CRATE_NAME, "lc-desktop");

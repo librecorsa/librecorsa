@@ -78,8 +78,7 @@ pub fn make_mods_dir(dir: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(dir)?;
-    let text = if cfg!(windows) { README.replace('\n', "\r\n") } else { README.to_owned() };
-    fs::write(dir.join(README_FILE), text)
+    fs::write(dir.join(README_FILE), crate::system_text(README))
 }
 
 /// Whether `s` is a package id, as `src/lib/mods/mod-manifest.ts` `PACKAGE_ID` checks it:
@@ -1724,7 +1723,8 @@ mod tests {
         let dir = t.0.join("a/mods");
         make_mods_dir(&dir).unwrap();
         let text = fs::read_to_string(dir.join(README_FILE)).unwrap();
-        assert_eq!(text, if cfg!(windows) { README.replace('\n', "\r\n") } else { README.to_owned() });
+        assert_eq!(text, crate::system_text(README));
+        assert!(text.lines().count() > 3 && !text.contains("\r\r") && text.contains("\r\n") == cfg!(windows), "{text:?}");
         // A folder that is there, even empty, is left as it is (Go's makeModsDir)
         let empty = t.0.join("empty");
         fs::create_dir_all(&empty).unwrap();
