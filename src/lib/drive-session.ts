@@ -1494,6 +1494,8 @@ export class DriveSession {
     let wizardStep = "device";
     let rumbleEnabled = false;
     this.setPhase = (phase) => {
+      // The menus are in: the next V4 grid, which does nothing where it was asked for behind the loading screen
+      if (appPhaseNow === "loading" && phase !== "loading" && v4FieldWanted) this.prepareAiField();
       appPhaseNow = phase;
       // Back behind the loading screen (a drive asked for before the circuit was ready): its warm-up may run now;
       // arriving on the title screen or the first-run setup (the garage behind both) may start the non-blocking
@@ -2904,8 +2906,8 @@ export class DriveSession {
       aiPrepQueued = false;
       if (disposed || raceOverride || appPhaseNow === "driving" || appPhaseNow === "loading") return;
       const base = (physics as { twin?: SimulatorCar }).twin ?? physics;
-      // (no race starts on a free-roam map or a hill climb)
-      if (freeRoam || track.pointToPoint || !(base instanceof F12026CarSim)) return;
+      // (no race starts on a free-roam map or a hill climb; before the circuit's own ground is in, no settle there is known)
+      if (freeRoam || track.pointToPoint || !(base instanceof F12026CarSim) || !base.onTrackColliders) return;
       const setup = raceSetupNow();
       const drivers = driversNow(setup.opponents);
       const key = `${drivers.length}:${setup.startMode}:${setup.grid}`;
@@ -4106,6 +4108,8 @@ export class DriveSession {
       aiFieldOf(raceNow())?.attachTrackRoot(root);
       aiFieldSpare?.field.attachTrackRoot(root);
       for (const peer of sparePeers?.cars ?? []) peer.attachTrackRoot?.(root);
+      // Its ground is what the next V4 grid waited for
+      if (v4FieldWanted) this.prepareAiField();
       // Move broadcast cameras that would film the inside of a grandstand: about a second of raycasts on a scan,
       // spread over idle slices so neither the loading screen nor the menus freeze (until done, the TV view uses
       // the stations as built)
