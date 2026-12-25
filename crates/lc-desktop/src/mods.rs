@@ -1401,7 +1401,9 @@ mod tests {
     #[test]
     fn pre_1970_times_count_down() {
         assert_eq!(unix_nano(UNIX_EPOCH - Duration::new(1, 500)), -1_000_000_500);
-        assert_eq!(unix_nano(UNIX_EPOCH + Duration::new(2, 7)), 2_000_000_007);
+        // Windows keeps a time in steps of 100 ns: the 7 ns the other systems hold are no time of its
+        let ns = if cfg!(windows) { 700 } else { 7 };
+        assert_eq!(unix_nano(UNIX_EPOCH + Duration::new(2, ns)), 2_000_000_000 + i64::from(ns));
     }
 
     #[cfg(unix)]
