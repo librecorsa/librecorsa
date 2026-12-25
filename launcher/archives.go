@@ -69,6 +69,11 @@ const (
 	maxNestedArchive = 16 << 30
 	// maxRARDictionary bounds the memory a RAR file's decoder may ask for (RAR 7 allows far more than any mod needs)
 	maxRARDictionary = 1 << 30
+	// maxSolidRARSniffEntries, maxSolidRARSniffBytes and maxSolidRARSniffTotalBytes bound sequential reads when
+	// sniffing headers (e.g. Speed Dreams XMLs) inside solid RAR archives so large solid archives never stall scanning.
+	maxSolidRARSniffEntries    = 64
+	maxSolidRARSniffBytes      = 8 << 20
+	maxSolidRARSniffTotalBytes = 16 << 20
 )
 
 var (
@@ -108,6 +113,8 @@ type archive struct {
 	// rarFS and rarName open the RAR file again for a pass through it
 	rarFS   fs.FS
 	rarName string
+	// solidSniffBytes tracks cumulative decompressed bytes scanned during solid RAR header sniffing
+	solidSniffBytes int64
 }
 
 // openArchive opens name in root as the archive format says, and reads its directory
@@ -283,7 +290,8 @@ func portablePath(p string) bool {
 	return true
 }
 
-// readHead reads up to n bytes of a file entry (nil when it can't be read cheaply: a file of a solid RAR, a link)
+// readHead reads up to n bytes of a file entry (nil when it can't be read cheaply: a link, or a solid RAR entry past
+// the sequential sniff budget)
 func (a *archive) readHead(e archiveMember, n int64) []byte {
 	if e.dir || e.link || e.skipped || a.encrypted {
 		return nil
@@ -297,6 +305,9 @@ func (a *archive) readHead(e archiveMember, n int64) []byte {
 		rc, err = a.sz.File[e.index].Open()
 	case formatRAR:
 		rc, err = a.rar[e.index].Open()
+		if err != nil {
+			return a.readHeadSolidRAR(e, n)
+		}
 	}
 	if err != nil {
 		return nil
@@ -304,6 +315,54 @@ func (a *archive) readHead(e archiveMember, n int64) []byte {
 	defer rc.Close()
 	b, _ := io.ReadAll(io.LimitReader(rc, n))
 	return b
+}
+
+// readHeadSolidRAR performs a bounded sequential read to fetch up to n bytes of a file inside a solid RAR archive.
+func (a *archive) readHeadSolidRAR(e archiveMember, n int64) []byte {
+	if e.index < 0 || e.index >= len(a.rar) || e.index >= maxSolidRARSniffEntries {
+		return nil
+	}
+	var priorBytes int64
+	for i := 0; i < e.index; i++ {
+		f := a.rar[i]
+		if f.IsDir {
+			continue
+		}
+		if f.UnKnownSize || f.UnPackedSize < 0 {
+			return nil
+		}
+		priorBytes += f.UnPackedSize
+		if priorBytes > maxSolidRARSniffBytes || a.solidSniffBytes+priorBytes > maxSolidRARSniffTotalBytes {
+			return nil
+		}
+	}
+	rr, err := rardecode.OpenReader(a.rarName, rardecode.FileSystem(a.rarFS), rardecode.MaxDictionarySize(maxRARDictionary))
+	if err != nil {
+		return nil
+	}
+	defer rr.Close()
+	var scanned int64
+	for i := 0; i <= e.index; i++ {
+		hdr, err := rr.Next()
+		if err != nil {
+			return nil
+		}
+		if i == e.index {
+			b, _ := io.ReadAll(io.LimitReader(rr, n))
+			a.solidSniffBytes += scanned + int64(len(b))
+			return b
+		}
+		if !hdr.IsDir {
+			if hdr.UnKnownSize || hdr.UnPackedSize < 0 {
+				return nil
+			}
+			scanned += hdr.UnPackedSize
+			if scanned > maxSolidRARSniffBytes || a.solidSniffBytes+scanned > maxSolidRARSniffTotalBytes {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // unpackLimit is what the archive may unpack to in all

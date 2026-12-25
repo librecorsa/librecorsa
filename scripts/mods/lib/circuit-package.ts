@@ -97,6 +97,16 @@ const gameListsCircuit = (builtId: string): boolean => {
   return existsSync(index) && (JSON.parse(readFileSync(index, "utf8")) as { id: string }[]).some((e) => e.id === builtId);
 };
 
+/** Deletes a working copy in public/tracks/<builtId> (never the folder itself, never one listed in public/tracks/index.json) */
+export function removeWorkingTrackBuild(builtId: string, buildDir?: string): void {
+  if (!buildDir && !/^[A-Za-z0-9_-]+$/.test(builtId)) return;
+  if (gameListsCircuit(builtId)) return;
+  const dir = resolve(buildDir ?? join(BUILT_TRACKS_DIR, builtId));
+  if (dir.startsWith(BUILT_TRACKS_DIR + sep) && isInside(BUILT_TRACKS_DIR, dir)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * A built circuit's URL for one of its files as the file's path in the build (`rel`), checked: one of the circuit's
  * own files (`/tracks/<built id>/…`), a path a package may use (no `..`), a plain file inside the build. Anything
@@ -187,8 +197,8 @@ export function packageCircuit(opts: CircuitPackageOptions): PackagedCircuit {
   writeManifest(opts.packageDir, withTrack(manifest, track), opts.info.importedFrom);
 
   // Only a working copy in public/tracks/ (never the folder itself, never one the game lists)
-  if (opts.removeBuild && !gameListsCircuit(opts.builtId) && buildDir.startsWith(BUILT_TRACKS_DIR + sep) && isInside(BUILT_TRACKS_DIR, buildDir)) {
-    rmSync(buildDir, { recursive: true, force: true });
+  if (opts.removeBuild) {
+    removeWorkingTrackBuild(opts.builtId, buildDir);
   }
   return { contentId: `mod:${opts.info.id}/${localId}`, checked: checkPackage(opts.packageDir), skipped };
 }
