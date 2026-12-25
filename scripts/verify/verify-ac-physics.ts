@@ -469,6 +469,50 @@ async function main(): Promise<void> {
   const torqueHolds = told({}, { brakeG: 0.5 }, { ...itsData, profile: softBrakes });
   check('... under brakes with no more torque: that', torqueHolds.length === 1 && /have the torque for [\d.]+ g and no more/.test(torqueHolds[0]), torqueHolds.join(' '));
 
+  console.log("\n== DRS: the car's own flap on a base with flaps");
+  // Three wings by the rear axle and ahead of it: a plain rear wing (CL 0.05 and CD 0.01 a degree, 2 m², at 10 deg), a
+  // dummy that does nothing shut and takes lift and drag away open, and a front flap
+  const wing = (n: number, name: string, z: number, angle: number, span: number, cl: string, cd: string) =>
+    `[WING_${n}]\nNAME=${name}\nCHORD=1\nSPAN=${span}\nPOSITION=0,0.5,${z}\nLUT_AOA_CL=(${cl})\nLUT_AOA_CD=(${cd})\nLUT_GH_CL=(0=1|2=1)\nLUT_GH_CD=(0=1|2=1)\nCL_GAIN=1\nCD_GAIN=1\nANGLE=${angle}\n`;
+  const winged = (t: string) =>
+    t + wing(1, 'REAR', -2, 10, 2, '0=0|20=1', '0=0|20=0.2') + wing(2, 'DRS', -2, 15, 1, '-10=-0.5|0=-0.4|15=0', '-10=-0.3|0=-0.25|15=0') + wing(3, 'DRSFW', 2, 30, 1, '0=-0.2|30=0', '0=-0.05|30=0');
+  const withDrs = (name: string, drs: string | null, base: VehicleModelId = 'f12026-car') =>
+    acPhysicsPatch(variant(name, { 'aero.ini': winged, ...(drs === null ? {} : { 'drs.ini': () => drs }) }), { base });
+  const flap = (p: ReturnType<typeof withDrs>) => ({ on: p.profile.hasDrs, ...p.profile.config.aero.rhMap!.activeAero });
+  const opens = (p: ReturnType<typeof withDrs>, front: number, rear: number, drag: number) => {
+    const f = flap(p);
+    return f.on && near(f.dClAFront, front, 1e-4) && near(f.dClARear, rear, 1e-4) && near(f.dCdA, drag, 1e-4);
+  };
+  const noFlap = (p: ReturnType<typeof withDrs>) => JSON.stringify(flap(p)) === JSON.stringify({ on: false, dClAFront: 0, dClARear: 0, dCdA: 0 });
+  const dummy = withDrs('drs-dummy', '[WING_2]\nEFFECT=0\n');
+  check("a wing that does nothing shut: its table at 0 deg, on the rear axle behind it", opens(dummy, 0, -0.4, -0.25), JSON.stringify(flap(dummy)));
+  check('... the shut car as it was without DRS', JSON.stringify({ ...dummy.profile.config.aero, rhMap: { ...dummy.profile.config.aero.rhMap, activeAero: 0 } }) === JSON.stringify({ ...withDrs('drs-none', null).profile.config.aero, rhMap: { ...withDrs('drs-none', null).profile.config.aero.rhMap, activeAero: 0 } }));
+  const half = withDrs('drs-half', '[WING_1]\nEFFECT=0.5\n');
+  check('EFFECT multiplies the angle (10 deg to 5)', opens(half, 0, -0.5, -0.1), JSON.stringify(flap(half)));
+  check('... and left out is 0', opens(withDrs('drs-noeffect', '[WING_1]\nOTHER=1\n'), 0, -1, -0.2));
+  check('MODE=ANGLE with a VERSION of 2: ANGLE in its place, a comment after it or not', opens(withDrs('drs-angle', '[HEADER]\nVERSION=2\n[WING_1]\nMODE=ANGLE   ; replaces\nEFFECT=0.5\nANGLE=2\n'), 0, -0.8, -0.16));
+  check('... with no HEADER, MODE and ANGLE count for nothing', opens(withDrs('drs-oldangle', '[WING_1]\nMODE=ANGLE\nEFFECT=0.5\nANGLE=2\n'), 0, -0.5, -0.1));
+  const past20 = withDrs('drs-pastend', '[WING_2]\nEFFECT=-200\n');
+  check("an angle past the table's end: its last value", opens(past20, 0, -0.5, -0.3), JSON.stringify(flap(past20)));
+  const pair = withDrs('drs-pair', '[WING_2]\nEFFECT=0\n[WING_3]\nEFFECT=0\n');
+  check('two flaps: together, each on its own axle', opens(pair, -0.2, -0.4, -0.3), JSON.stringify(flap(pair)));
+  check('no drs.ini, or one that names no wing of the car: no flaps', noFlap(withDrs('drs-none', null)) && noFlap(withDrs('drs-other', '[WING_9]\nEFFECT=0\n')));
+  const slower = withDrs('drs-slower', '[WING_1]\nEFFECT=2\n');
+  check('a flap that adds drag when open: left shut, and said', noFlap(slower) && slower.unmapped.some((u) => /WING_1/.test(u.from) && /adds drag/.test(u.why)));
+  const limited = withDrs('drs-limit', '[WING_2]\nEFFECT=0\n[DEACTIVATION]\nLIMIT_G=0.5\n[DRS_ZONES]\nIGNORE_ZONES=1\n');
+  check("its own rules on when it shuts: listed as left out", flap(limited).on && limited.unmapped.filter((u) => /LIMIT_G|IGNORE_ZONES/.test(u.from)).length === 2);
+  check('a base without flaps takes none', withDrs('drs-gt', '[WING_2]\nEFFECT=0\n', 'amg-gt3').profile.hasDrs === false);
+  // Geared long enough that the air stops it, not its limiter
+  const long = acPhysicsPatch(variant('drs-long', { 'aero.ini': winged, 'drs.ini': () => '[WING_2]\nEFFECT=0\n', 'drivetrain.ini': (t) => t.replace('FINAL=3.9', 'FINAL=2.8') }), { base: 'f12026-car' }).profile;
+  const [shutRun, openRun] = await Promise.all([driveCheck({ ...long, hasDrs: false }), driveCheck(long)]);
+  check(
+    'driven: the same car until the flap opens, then faster',
+    shutRun.topOpenKmh === undefined && openRun.t100 === shutRun.t100 && Math.abs(openRun.topKmh - shutRun.topKmh) < 1e-6 && (openRun.topOpenKmh ?? 0) > openRun.topKmh + 5,
+    `${openRun.topKmh.toFixed(0)} -> ${openRun.topOpenKmh?.toFixed(0)} km/h`,
+  );
+  const shortOfSpecs = told({ topspeed: '350 km/h' }, { topKmh: 270, topOpenKmh: 290 });
+  check('a top speed short of its specs: the one with its DRS open counts, and is named', shortOfSpecs.length === 1 && /290 km\/h with its DRS open/.test(shortOfSpecs[0]) && told({ topspeed: '350 km/h' }, { topKmh: 290, topOpenKmh: 305 }).length === 0, shortOfSpecs.join(' '));
+
   rmSync(tmp, { recursive: true, force: true });
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll AC physics checks passed');
   process.exitCode = failed ? 1 : 0;
