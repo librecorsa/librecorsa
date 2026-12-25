@@ -19,7 +19,7 @@ use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
-use crate::planner::{CarLimits, DrivePlan, PlanWork};
+use crate::planner::{CarLimits, DrivePlan, GgvTable, PlanWork};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
 use crate::v4_calibration::ai_plan_share;
@@ -91,6 +91,8 @@ const MAX_CAP_MS: f64 = 150.0;
 pub struct FieldCar {
     /// The line its driver was built on and the plan's grip share ([`SimWorld::enable_ai_driver_on_line`]).
     pub line: Option<(u8, f64)>,
+    /// The limits that plan is on where they are the car's own and not a model's ([`SimWorld::car_limits_json`]).
+    pub limits: Option<&'static GgvTable>,
     /// Withdrawn from the race ([`SimWorld::retire_car`]): parked where it stood, out of contact, no longer stepped.
     pub withdrawn: bool,
     /// Its hold, and the step it is let go at.
@@ -109,7 +111,7 @@ pub struct FieldCar {
 
 impl Default for FieldCar {
     fn default() -> Self {
-        Self { line: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
+        Self { line: None, limits: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
     }
 }
 
@@ -332,11 +334,17 @@ impl SimWorld {
         let model = slot.calibration.physics_model.clone().unwrap_or_else(|| "f12026-car".to_string());
         // A V4 car plans on its V4 table where it has one: V4's car brakes and corners as V4 measures it
         let v4 = slot.vehicle.model == lc_sim::PhysicsModel::V4;
-        let v4_table = if v4 { ggv_table_v4(&model) } else { None };
+        // … a mod car, which is no model's, on its own where they were measured ([`Self::car_limits_json`])
+        let own = if v4 && slot.calibration.physics_model.is_none() { self.own_limits(slot.vehicle_code) } else { None };
+        let v4_table = own.map(|l| l.table).or_else(|| if v4 { ggv_table_v4(&model) } else { None });
         // … and on the share of its grip its driver can hold
-        let planned = if v4 { ai_plan_share(&model).map_or(grip, |share| grip * share) } else { grip };
+        let planned = if v4 && own.is_none() { ai_plan_share(&model).map_or(grip, |share| grip * share) } else { grip };
         let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), planned).with_lock_of(&slot.vehicle.config);
-        let model = if v4_table.is_some() { format!("{model} (V4)") } else { model };
+        let model = match own {
+            Some(l) => format!("measured {} (V4)", l.measured),
+            None if v4_table.is_some() => format!("{model} (V4)"),
+            None => model,
+        };
         #[allow(clippy::cast_possible_truncation)]
         let key = (id as u8, model, planned.to_bits(), limits.lock_kappa.to_bits());
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
@@ -349,6 +357,7 @@ impl SimWorld {
         };
         self.enable_ai_driver(car_idx, plan, cfg).map_err(|e| e.to_string())?;
         self.slots[k].field.line = Some((key.0, grip));
+        self.slots[k].field.limits = own.map(|l| l.table);
         self.plan_for_water(k, 0.0);
         Ok(())
     }
@@ -914,6 +923,11 @@ impl SimWorld {
             let (line, grip) = s.field.line.map_or((u64::MAX, 0.0), |(l, g)| (u64::from(l), g));
             h.update(line.to_le_bytes());
             h.update(grip.to_bits().to_le_bytes());
+            if let Some(t) = s.field.limits {
+                for x in [t.speeds_ms, t.lat_g, t.brake_g, t.accel_g].into_iter().flatten() {
+                    h.update(x.to_bits().to_le_bytes());
+                }
+            }
             h.update(u64::from(s.field.withdrawn).to_le_bytes());
             h.update((s.field.hold as u64).to_le_bytes());
             h.update(s.field.release_at.unwrap_or(u64::MAX).to_le_bytes());

@@ -46,6 +46,7 @@ import { WET_TYRE_TRAITS, type WetTyreTraits } from '../../src/lib/sim/wet-tyres
 import type { VehicleModelId } from '../../src/types/f1';
 import { lutAt, ModData, type Lut, type Table2d } from '../lib/mod-data';
 import { readUiCar, type UiCar } from './ac-car-info';
+import { roadDiscs } from './disc-size';
 
 const G = 9.81;
 const RHO = 1.225;
@@ -3843,7 +3844,11 @@ function mapPlanning(mod: ModData, m: Mapper, base: CarSimProfile, ride: ReturnT
   m.set('speedProfile.rearWeightFraction', 1 - cgLoc, `${from}: CG_LOCATION`);
   m.set('speedProfile.maxBrakeForceN', (2 * acBrakes(mod).maxTorqueNm) / radius, `${from}: the brakes' torque (MAX_TORQUE, or the advanced brakes') ÷ RADIUS`);
   m.set('speedProfile.maxDrivePowerW', peakW, `${from}: its peak`);
-  m.set('speedProfile.vMaxMs', Number.isFinite(top) ? Math.min(top, vDrag) : vDrag, `${from}: the limiter in top gear, or power against drag`);
+  const vMaxMs = Number.isFinite(top) ? Math.min(top, vDrag) : vDrag;
+  m.set('speedProfile.vMaxMs', vMaxMs, `${from}: the limiter in top gear, or power against drag`);
+  const rim = (axle: 'FRONT' | 'REAR') => mod.num('tyres.ini', `${axle}${c}`, 'RIM_RADIUS');
+  const discs = roadDiscs(base, { massKg: mass, vMaxMs, frontShare: acBrakes(mod).frontShare, rimRadiusM: { front: rim('FRONT'), rear: rim('REAR') } });
+  if (discs) for (const ax of ['front', 'rear'] as const) for (const k of ['diameterMm', 'thicknessMm', 'vented'] as const) m.set(`config.brakes.discGeometry.${ax}.${k}`, discs[ax][k], "car.ini, aero.ini, brakes.ini, tyres.ini RIM_RADIUS (no file gives its brake discs: the base's, for this car's weight, top speed and rims)");
   // Grip: the base's planning μ, scaled by the data's peak μ against the base's at each one's static front load
   const bc = base.config;
   const baseTyre = bc.tyreCompounds[bc.compoundSlots.soft]!.modelData;

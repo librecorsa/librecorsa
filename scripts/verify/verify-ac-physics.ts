@@ -22,6 +22,7 @@ import { ABS_LEVEL_PEAK_SHARE } from '../../src/lib/sim/abs-levels';
 import { tcLevelsForPeak } from '../../src/lib/sim/tc-levels';
 import { lutAt, parseInlineLut, parseLut, readNumber } from '../lib/mod-data';
 import { parseUiCar } from '../cars/ac-car-info';
+import { roadDiscs } from '../cars/disc-size';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -68,6 +69,25 @@ async function main(): Promise<void> {
   const negative = acPhysicsPatch(variant('negsteer', { 'car.ini': (t) => t.replace('STEER_RATIO=15', 'STEER_RATIO=-15') }), { base: 'bmw-m1-procar' });
   const nv = (path: string) => valueAt(negative.file.profile, path);
   check('a negative steer ratio: its size, the lock the same as a positive one', nv('steerRatio') === 15 && near(nv('config.chassis.maxRoadWheelDeg'), 18), `${nv('steerRatio')} ${nv('config.chassis.maxRoadWheelDeg')}`);
+
+  // The brake discs V4 heats: no file gives them, and a 1985 hatchback's under a fast car lost half its braking to heat
+  const road = VEHICLE_MODELS['vw-scirocco-gtx'].simProfile!;
+  const rims = (r: number) => ({ front: r, rear: r });
+  const plan = road.speedProfile!;
+  const itself = { massKg: plan.massKg, vMaxMs: plan.vMaxMs, frontShare: road.config.brakes.front_bias, rimRadiusM: rims(0.2) };
+  const discsOf = (c: Partial<typeof itself>) => roadDiscs(road, { ...itself, ...c })!;
+  const size = (d: { diameterMm: number; thicknessMm: number; vented: boolean }) => `${d.diameterMm}x${d.thicknessMm}${d.vented ? ' vented' : ''}`;
+  check("a car's discs: its base's own on the base's weight and speed", JSON.stringify(discsOf({})) === JSON.stringify(road.config.brakes.discGeometry));
+  check("... never smaller for a lighter, slower car", JSON.stringify(discsOf({ massKg: 700, vMaxMs: 40 })) === JSON.stringify(road.config.brakes.discGeometry));
+  const fast = discsOf({ massKg: 1250, vMaxMs: 90, frontShare: 0.62, rimRadiusM: rims(0.2286) });
+  check('... larger for a 1250 kg car of 324 km/h, up to its 18 in rims, vented at the rear too', fast.front.diameterMm === 338 && fast.front.thicknessMm > 28 && fast.front.thicknessMm <= 36 && fast.rear.vented && fast.rear.duct === 0, `${size(fast.front)}, ${size(fast.rear)}`);
+  check('... no larger than a small rim holds, nor smaller than any disc is', discsOf({ rimRadiusM: rims(0.127) }).front.diameterMm === 188 && discsOf({ rimRadiusM: rims(0) }).front.diameterMm === 150);
+  check('... where the diameter is known, that', discsOf({ massKg: 1250, vMaxMs: 90, diameterMm: { front: 300, rear: 280 } } as Partial<typeof itself>).front.diameterMm === 300);
+  check("... and a base that states none keeps V4's own", roadDiscs(VEHICLE_MODELS['bmw-m1-procar'].simProfile!, itself) === null);
+  const onRoad = acPhysicsPatch(variant('discs'), { base: 'vw-scirocco-gtx' });
+  const d = onRoad.profile.config.brakes.discGeometry!;
+  check('a conversion on a road base carries them', d.front.diameterMm > 256 && d.front.diameterMm <= 335 && d.rear.diameterMm > 226 && d.front.duct === 0 && onRoad.mapped.some((m) => m.path === 'config.brakes.discGeometry.front.diameterMm'), `${size(d.front)}, ${size(d.rear)}`);
+  check('... and one on a racing base has none', plain.profile.config.brakes.discGeometry === undefined && !plain.unmapped.some((u) => /disc/i.test(u.why)));
 
   // The aids the real car races with at Pro, from electronics.ini PRESENT (the AMG GT3 base has both)
   const amgPro = VEHICLE_MODELS['amg-gt3'].simProfile!.assistDials.pro;
