@@ -123,6 +123,9 @@ export interface DeviceGridCapEnv {
  *
  * `cores` is no sign of a weak phone: WebKit reports 4 for every iPhone (any machine under 8 cores). `deviceMemoryGb` is
  * Chromium's only.
+ *
+ * A desktop of 4 logical cores or fewer has too few for the page, the graphics, V4's worker and its threads at once, so
+ * it gets the small grid (decided 17 Dec 2026: 5 to 10 cars on such laptops). WebKit's 4 there is a Mac under 8 cores.
  */
 export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
   const mem =
@@ -136,7 +139,7 @@ export function estimateDeviceGridCap(env: DeviceGridCapEnv): number {
     if (mem !== undefined && mem <= 4) return threaded ? 5 : 4;
     return threaded ? 10 : 6;
   }
-  if ((mem !== undefined && mem < 4) || (cores !== undefined && cores <= 2)) return threaded ? 10 : 8;
+  if ((mem !== undefined && mem < 4) || (cores !== undefined && cores <= 4)) return threaded ? 10 : 8;
   return threaded ? 20 : 12;
 }
 

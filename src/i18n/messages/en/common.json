@@ -177,5 +177,11 @@
   "hold": {
     "again": "Press again to confirm",
     "spoken": "Hold to confirm, or press twice."
+  },
+  "holiday": {
+    "holidays": "Happy holidays",
+    "christmas": "Merry Christmas",
+    "newYear": "Happy New Year",
+    "turnOff": "Turn off the holiday decorations"
   }
 }

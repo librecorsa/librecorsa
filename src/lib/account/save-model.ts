@@ -133,6 +133,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // The music's shuffle (audio/bgm-controller.ts): each pool's run carries on across visits on this device
   "librecorsa.musicShuffle": "device",
   "librecorsa.boardFilters": "device",
+  // The season the holiday decorations were turned off in (lib/holiday.ts)
+  "librecorsa.holidayOff": "device",
   // URL flags
   "librecorsa.simMode": "device",
   "librecorsa.lc26Engine": "device",
@@ -141,6 +143,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>": "device",
   // Free roam: the best speed per speed trap and time per sprint, per car (street-events/bests.ts)
   "librecorsa.streetBests": "device",
+  // The player's own trackside cameras per circuit (replay/camera-sets.ts): saved to and opened from files
+  "librecorsa.tvCameras.<circuit>": "device",
   // Laps waiting to post
   "lc.boardMiss": "device",
   // Not game data

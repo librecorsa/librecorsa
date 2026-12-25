@@ -1,13 +1,18 @@
 "use client";
 
 import React, { useEffect, useReducer, useState } from "react";
-import { buildHudMap, mapPoint, SECTOR_COLORS, type HudMap } from "@/components/hud/styles/hud-style-parts";
+import { buildHudMap, SECTOR_COLORS, type HudMap } from "@/components/hud/styles/hud-style-parts";
 import { withBasePath } from "@/lib/base-path";
+import { loadCircuitOutlines } from "@/lib/home/home-lazy-data";
+import type { LapOutline } from "@/lib/home/lap-outline";
 import { ACTIVE_TRACK_ID, getTrackData, type RawTrackJson, type TrackMetaExtras } from "@/lib/track-data";
 import type { TrackInfo } from "@/lib/track-registry";
 
+/** What a drawing of a circuit needs of its map: the first point is the start line, and `sectors` needs the sector paths */
+export type CircuitOutline = Pick<HudMap, "w" | "h" | "path" | "points"> & Partial<Pick<HudMap, "sectorPaths">>;
+
 /** Circuit outline from a centreline: a volt thumbnail, or coloured by sector with the flow dashes */
-export const TrackOutline: React.FC<{ map: HudMap; sectors?: boolean; className?: string; label?: string; thin?: boolean }> = ({
+export const TrackOutline: React.FC<{ map: CircuitOutline; sectors?: boolean; className?: string; label?: string; thin?: boolean }> = ({
   map,
   sectors = false,
   className,
@@ -15,7 +20,7 @@ export const TrackOutline: React.FC<{ map: HudMap; sectors?: boolean; className?
   thin = false,
 }) => {
   const pad = 60;
-  const [sx, sy] = mapPoint(map, 0);
+  const [sx, sy] = map.points[0] ?? [0, 0];
   return (
     <svg
       viewBox={`${-pad} ${-pad} ${map.w + pad * 2} ${map.h + pad * 2}`}
@@ -26,7 +31,7 @@ export const TrackOutline: React.FC<{ map: HudMap; sectors?: boolean; className?
     >
       <path d={map.path} fill="none" stroke={sectors ? "var(--color-lc-carbon)" : "var(--color-lc-titanium)"} strokeWidth={sectors ? 52 : thin ? 44 : 56} strokeLinejoin="round" />
       {sectors ? (
-        map.sectorPaths.map((d, i) => (
+        map.sectorPaths?.map((d, i) => (
           <path key={i} d={d} fill="none" stroke={SECTOR_COLORS[i]} strokeWidth={16} strokeLinejoin="round" strokeLinecap="round" />
         ))
       ) : (
@@ -41,16 +46,22 @@ export const TrackOutline: React.FC<{ map: HudMap; sectors?: boolean; className?
 };
 
 /**
- * Outlines of circuits other than the loaded one, drawn from each circuit's own `track_data.json` centreline (the same
- * samples the scene is built from). Fetched on demand, one at a time, and kept for the session; the loaded circuit and
- * the bundled default circuit need no fetch. A failed fetch is retried the next time the outline is wanted, once
- * RETRY_AFTER_MS has passed (or at once when the browser comes back online).
+ * Outlines of circuits other than the loaded one. The site's own circuits all come in one file, the home page's
+ * `circuit-outlines.json` (under 40 KB on the wire for every circuit; lap-outline.ts says how close they are). What
+ * isn't in it is drawn from the circuit's own `track_data.json` centreline, the samples the scene is built from and
+ * about 90 KB a circuit: an imported mod, a circuit newer than the file, a hill climb (the file draws only its timed
+ * run, not the road before and after it) and a drawing coloured by sector. Loaded on demand, one at a time, and kept for
+ * the session; the loaded circuit and the bundled default circuit need no fetch. A failed load is retried the next time
+ * the outline is wanted, once RETRY_AFTER_MS has passed (or at once when the browser comes back online).
  */
 const outlines = new Map<string, HudMap>();
+/** The circuits of the one file, once it is loaded */
+let listed: Map<string, CircuitOutline> | undefined;
+let listedFailedAt = -Infinity;
 /** When each circuit's last fetch failed */
 const failedAt = new Map<string, number>();
 const listeners = new Set<() => void>();
-const queue: TrackInfo[] = [];
+const queue: { t: TrackInfo; sectors: boolean }[] = [];
 let fetching = false;
 const RETRY_AFTER_MS = 15_000;
 /** A request that hangs gives up after this, so the outlines queued behind it still load */
@@ -62,6 +73,7 @@ const notify = () => {
 
 if (typeof window !== "undefined") {
   window.addEventListener("online", () => {
+    listedFailedAt = -Infinity;
     if (failedAt.size === 0) return;
     failedAt.clear();
     notify();
@@ -75,9 +87,32 @@ const outlineOfRaw = (raw: RawTrackJson): HudMap =>
     samples: raw.samples.map((s) => ({ position: { x: s.p[0], z: s.p[2] }, sector: s.sec })),
   });
 
+/** The file's circuits as the menu draws them. A hill climb's path is open (lap-outline.ts) and stays out */
+function outlinesOfFile(file: Record<string, LapOutline>): Map<string, CircuitOutline> {
+  const out = new Map<string, CircuitOutline>();
+  for (const [id, o] of Object.entries(file)) {
+    if (o.d.endsWith("Z")) out.set(id, { w: o.w, h: o.h, path: o.d, points: [[o.start[0], o.start[1]]] });
+  }
+  return out;
+}
+
+async function loadListed(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timed out")), FETCH_TIMEOUT_MS);
+  });
+  try {
+    listed = outlinesOfFile(await Promise.race([loadCircuitOutlines(), late]));
+  } catch {
+    listedFailedAt = performance.now();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The outline when it is at hand: `undefined` = not loaded yet (or due a retry), `null` = it could not be loaded */
-function outlineNow(t: TrackInfo): HudMap | null | undefined {
-  const known = outlines.get(t.id);
+export function outlineNow(t: TrackInfo, sectors = false): CircuitOutline | null | undefined {
+  const known = outlines.get(t.id) ?? (sectors || t.mod || t.id === ACTIVE_TRACK_ID ? undefined : listed?.get(t.id));
   if (known !== undefined) return known;
   const failed = failedAt.get(t.id);
   if (failed !== undefined) {
@@ -96,8 +131,12 @@ async function pump(): Promise<void> {
   fetching = true;
   try {
     while (queue.length) {
-      const t = queue.shift()!;
-      if (outlines.has(t.id) || failedAt.has(t.id) || !t.dataUrl) continue;
+      const { t, sectors } = queue.shift()!;
+      if (!sectors && !t.mod && !listed && performance.now() - listedFailedAt >= RETRY_AFTER_MS) {
+        await loadListed();
+        notify();
+      }
+      if (outlineNow(t, sectors) !== undefined || !t.dataUrl) continue;
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
       try {
@@ -117,23 +156,24 @@ async function pump(): Promise<void> {
 }
 
 /** Queues a circuit's outline; `urgent` (the detail pane) goes to the front */
-function request(t: TrackInfo, urgent: boolean): void {
-  if (outlineNow(t) !== undefined) return;
-  const i = queue.findIndex((q) => q.id === t.id);
+export function requestOutline(t: TrackInfo, urgent: boolean, sectors = false): void {
+  if (outlineNow(t, sectors) !== undefined) return;
+  const i = queue.findIndex((q) => q.t.id === t.id && q.sectors === sectors);
   if (i >= 0) {
     if (!urgent) return;
     queue.splice(i, 1);
   }
-  if (urgent) queue.unshift(t);
-  else queue.push(t);
+  if (urgent) queue.unshift({ t, sectors });
+  else queue.push({ t, sectors });
   void pump();
 }
 
 /**
  * A circuit's real outline. `want` starts the load (a card once it scrolls near the view, the detail pane at once);
- * until it arrives this returns undefined, and null when the data could not be fetched.
+ * until it arrives this returns undefined, and null when the data could not be fetched. `sectors` for a drawing coloured
+ * by sector.
  */
-export function useCircuitOutline(track: TrackInfo | undefined, want: boolean, urgent = false): HudMap | null | undefined {
+export function useCircuitOutline(track: TrackInfo | undefined, want: boolean, urgent = false, sectors = false): CircuitOutline | null | undefined {
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     listeners.add(refresh);
@@ -141,10 +181,10 @@ export function useCircuitOutline(track: TrackInfo | undefined, want: boolean, u
       listeners.delete(refresh);
     };
   }, []);
-  const map = track ? outlineNow(track) : undefined;
+  const map = track ? outlineNow(track, sectors) : undefined;
   useEffect(() => {
-    if (track && want && map === undefined) request(track, urgent);
-  }, [track, want, urgent, map]);
+    if (track && want && map === undefined) requestOutline(track, urgent, sectors);
+  }, [track, want, urgent, sectors, map]);
   return map;
 }
 

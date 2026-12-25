@@ -22,8 +22,14 @@
 }
 
 .header {
+  position: relative;
   padding-top: max(18px, env(safe-area-inset-top));
   padding-bottom: 14px;
+}
+
+/* The holiday lights hang in the gap between the header and the tiles */
+.lights {
+  top: calc(100% - 9px);
 }
 
 .header > :first-child {
@@ -50,6 +56,7 @@
 }
 
 .start {
+  position: relative;
   display: grid;
   min-height: 100%;
   grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
@@ -65,6 +72,13 @@
   isolation: isolate;
   min-height: 360px;
   background: var(--color-lc-carbon);
+}
+
+.greeting {
+  position: absolute;
+  z-index: 1;
+  top: clamp(16px, 1.6vw, 30px);
+  inset-inline-start: clamp(18px, 3vw, 60px);
 }
 
 .driveCopy {
@@ -239,6 +253,9 @@
   .header {
     padding-top: max(10px, env(safe-area-inset-top));
     padding-bottom: 4px;
+  }
+  .lights {
+    top: 100%;
   }
   .headerAction {
     max-width: 45%;

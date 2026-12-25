@@ -124,7 +124,8 @@ This is the physics the game ran before V4. It still runs underneath for the ses
 - **Setup and start:** `race-setup.ts`, `race-rules.ts`, `race-start.ts` (jump starts and rolling-start speed gauge), `qualifying.ts`, `time-trial.ts`, and `pit/` (pit lane and stops).
 - **Race control:** track limits, penalties (`penalty-ledger.ts`), blue and yellow flags, the Virtual Safety Car, and incidents.
 - **Laps:** `lap-recorder.ts` records and validates laps and plays ghosts; `ghost-store.ts` persists them in IndexedDB; `lap-plausibility.ts` is shared with the Cloudflare Worker's lap check.
-- **Replays:** `replay-buffer.ts`, a ring buffer of typed-array chunks.
+- **Replays:** `replay-buffer.ts`, a ring buffer of typed-array chunks. The broadcast over one follows from the recording and its time alone, so a replay looks the same played, sought or exported as a clip: `src/lib/broadcast/` works out the timing (`replay-timing.ts`), the graphics on air (`programme.ts`, drawn by `src/components/hud/broadcast/`) and the car and camera (`director.ts`).
+- **Trackside cameras:** `src/lib/replay/circuit-cameras.ts` plans a circuit's cameras as a CamTool document, `src/lib/replay/camtool/` plays it (ported from CamTool 3), and `camera-desk.ts` edits the player's own set.
 - **Results** feed the HUD (`RaceResults`, `PodiumOverlay`), local history (`race-history.ts`), and one official result per race from the race server or room host (`net/official-result.ts`).
 
 ## Multiplayer

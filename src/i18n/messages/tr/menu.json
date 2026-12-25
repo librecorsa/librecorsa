@@ -617,6 +617,7 @@
     "contentLocked": "LibreCorsa’nın bu kopyası librecorsa.org üzerinde barındırılan araçları ve pistleri açamıyor, bu yüzden yerlerine yedek modeller gösteriliyor. Onları librecorsa.org üzerinden veya masaüstü uygulamasında sürün.",
     "drawing": "{circuit} yüklenirken çiziliyor",
     "trackLine": "{place} · {length} · {turns, plural, one {# viraj} other {# viraj}}",
+    "trackHeight": "{height} yükseklik farkı",
     "slowShaders": "Bu tarayıcı grafikleri tek tek hazırlıyor. Oyun Chrome veya Edge’de daha hızlı yüklenir."
   },
   "raceRules": {

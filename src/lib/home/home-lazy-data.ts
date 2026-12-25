@@ -12,8 +12,11 @@ import type { LapOutline } from "@/lib/home/lap-outline";
 let cachedOutlines: Record<string, LapOutline> | null = null;
 let outlinesPromise: Promise<Record<string, LapOutline>> | null = null;
 
-/** All circuit outlines as a separate chunk, loaded once per page (a failed load is retried on next demand) */
-function loadCircuitOutlines(): Promise<Record<string, LapOutline>> {
+/**
+ * All circuit outlines as a separate chunk, loaded once per page (a failed load is retried on next demand). The menu's
+ * circuit list draws from it too (components/menu/circuit-outline.tsx).
+ */
+export function loadCircuitOutlines(): Promise<Record<string, LapOutline>> {
   if (!outlinesPromise) {
     outlinesPromise = import("@/lib/home/circuit-outlines.json").then((m) => {
       cachedOutlines = m.default as unknown as Record<string, LapOutline>;

@@ -708,7 +708,7 @@ export const IrDashiesHud: React.FC<HudDesignProps> = ({
       </div>
     ) : null}
 
-    <div className="absolute top-[clamp(14px,2.2cqw,24px)] right-[clamp(14px,2.2cqw,24px)] hidden w-[210px] md:block" style={anchor(scale, "top right")}>
+    <div data-hud-top-right="" className="absolute top-[clamp(14px,2.2cqw,24px)] right-[clamp(14px,2.2cqw,24px)] hidden w-[210px] md:block" style={anchor(scale, "top right")}>
       <MapPanel map={map} t={t} mapMode={mapMode} />
       {!t.race && weather ? (
         <div className="mt-2">

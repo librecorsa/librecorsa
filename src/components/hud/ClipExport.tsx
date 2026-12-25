@@ -30,6 +30,7 @@ import { clipFrameCount, clipSampleCount, type ClipSink } from "@/lib/replay-cli
 import { deliverFile } from "@/lib/desktop/player-files";
 
 type ClipModule = typeof import("@/lib/replay-clip/clip-export");
+type ClipOverlay = import("@/lib/replay-clip/clip-export").ClipOverlay;
 
 /** A finished file's link and private-storage copy outlive the dialog this long, so a save under way completes (ms) */
 const KEEP_FILE_MS = 120_000;
@@ -49,6 +50,10 @@ export interface ClipExportProps {
   trackId: string;
   /** Music replay is on: a clip with the music gets its camera cuts */
   cuts?: boolean;
+  /** The television director has the replay: a clip is filmed as it directs */
+  directed?: boolean;
+  /** What a clip starting now has drawn over its frames (the television graphics); null for nothing */
+  overlay?: () => ClipOverlay | null;
   /** Compact sizing for dense mobile replay toolbars */
   compact?: boolean;
   /** The dialog is open: the replay bar's keys stand aside */
@@ -135,6 +140,8 @@ function ClipExportDialog({
   record,
   trackId,
   cuts,
+  directed,
+  overlay,
   withSound,
   silent,
   onClose,
@@ -188,8 +195,10 @@ function ClipExportDialog({
   const goneRef = useRef(false);
 
   // Closed or gone mid-clip: the drive and the encoders stop and the file goes; a finished file goes a little later
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // (React's development mode mounts every component twice)
+    goneRef.current = false;
+    return () => {
       goneRef.current = true;
       stopRef.current?.();
       dropRef.current?.();
@@ -200,9 +209,8 @@ function ClipExportDialog({
           keep.discard();
         }, KEEP_FILE_MS);
       }
-    },
-    []
-  );
+    };
+  }, []);
 
   const start = useCallback(async () => {
     const clipStartS = Math.max(startS, endS - lengthS);
@@ -252,6 +260,7 @@ function ClipExportDialog({
     if (!audio) {
       try {
         encoder = new mod.ClipEncoder(format, output, total, null);
+        encoder.overlay = overlay?.() ?? null;
       } catch {
         return fail();
       }
@@ -337,6 +346,7 @@ function ClipExportDialog({
                     if (ended) return;
                     try {
                       encoder = new mod.ClipEncoder(format, output, total, track);
+                      encoder.overlay = overlay?.() ?? null;
                     } catch {
                       fail();
                     }
@@ -351,7 +361,7 @@ function ClipExportDialog({
     const stop = record(sink);
     if (!stop) return fail();
     stopRef.current = stop;
-  }, [startS, endS, lengthS, format, record, trackId, diskRoom, loadModule, touch]);
+  }, [startS, endS, lengthS, format, record, overlay, trackId, diskRoom, loadModule, touch]);
 
   const cancel = useCallback(() => {
     stopRef.current?.();
@@ -401,7 +411,7 @@ function ClipExportDialog({
     <Modal open onClose={cancel} title={tx("title")} size="md">
       {stage.kind === "setup" ? (
         <>
-          <p className="m-0 text-[14px] text-lc-fog">{tx(cuts && musicOn && soundOn && withSound ? "introCuts" : "intro")}</p>
+          <p className="m-0 text-[14px] text-lc-fog">{tx(directed ? "introDirector" : cuts && musicOn && soundOn && withSound ? "introCuts" : "intro")}</p>
           <SettingRow label={tx("length")}>
             <Select
               options={lengths.map((l) => ({ id: String(l.s), label: lengthLabel(l) }))}

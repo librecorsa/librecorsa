@@ -341,6 +341,9 @@ interface MuxWriter {
   finalize(): ArrayBuffer | null;
 }
 
+/** Draws over a clip's frame of `width` × `height` pixels */
+export type ClipOverlay = (ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void;
+
 export class ClipEncoder {
   private readonly encoder: VideoEncoder;
   private readonly mux: MuxWriter;
@@ -353,6 +356,8 @@ export class ClipEncoder {
   private writes: Promise<void> = Promise.resolve();
   private failure: Error | null = null;
   private closed = false;
+  /** Drawn over each frame of the clip, once the picture is on it (the broadcast's graphics) */
+  overlay: ClipOverlay | null = null;
 
   constructor(
     readonly format: ClipFormat,
@@ -465,6 +470,7 @@ export class ClipEncoder {
     const cropW = Math.min(sw, sh * aspect);
     const cropH = cropW / aspect;
     this.ctx.drawImage(source, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, 0, 0, width, height);
+    this.overlay?.(this.ctx, width, height);
     const usPerFrame = 1_000_000 / fps;
     const frame = new VideoFrame(this.canvas, { timestamp: Math.round(index * usPerFrame), duration: Math.round(usPerFrame) });
     try {

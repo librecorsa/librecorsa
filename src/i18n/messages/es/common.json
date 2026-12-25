@@ -177,5 +177,11 @@
   "hold": {
     "again": "Pulsa otra vez para confirmar",
     "spoken": "Mantén pulsado para confirmar o pulsa dos veces."
+  },
+  "holiday": {
+    "holidays": "Felices fiestas",
+    "christmas": "Feliz Navidad",
+    "newYear": "Feliz Año Nuevo",
+    "turnOff": "Quitar la decoración navideña"
   }
 }

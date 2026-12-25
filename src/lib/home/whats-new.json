@@ -1,13 +1,29 @@
 [
   {
-    "date": "2026-12-26",
-    "title": "A 3-2-1 before every flying lap, a Very Low graphics setting, a new LC25 cockpit, and fixes online and on Ultra",
+    "date": "2026-12-25",
+    "part": 3,
+    "title": "25 December, part 3: TV cameras, a TV director and TV graphics for replays",
+    "items": [
+      "Replays now look like a race on TV. Every circuit has its own trackside cameras that turn, zoom and focus on the car, and the picture cuts from one to the next as it goes round.",
+      "A TV director picks the car and the camera in race replays, and goes to the fights, the passes and the finish. Pick a car or a view yourself to take over; TV director, at the top of the camera list, hands it back.",
+      "TV graphics in race replays: a timing tower, driver cards and a race clock, in a Grand Prix, an Endurance or a Sprint look, or none. The clips you export have them too.",
+      "From a trackside camera you hear the race from where the camera stands: the car comes, goes by and fades away.",
+      "Tyre smoke, spray and sparks now show in replays as they happened.",
+      "New: a Camera desk, the camera button on the replay bar. Place your own cameras for a circuit, let them follow a path you fly, and save them to a file. Files made with CamTool 2 or 3 for the same circuit open here too.",
+      "The trackside cameras run on code from CamTool by kasperski95 and tmeedend (GPL-3.0).",
+      "Your own headlights no longer glare into a trackside camera at night."
+    ],
+    "commits": 11,
+    "lastSha": "2fce55a578e45bfd0d0681cb58d26debd50252ac"
+  },
+  {
+    "date": "2026-12-25",
+    "part": 2,
+    "title": "25 December, part 2: a 3, 2, 1 before every flying lap, Very Low graphics, a new LC25 cockpit and two new open-wheel cars",
     "items": [
       "Every flying lap now starts with a 3, 2, 1. You see your car coming for the last few seconds and it's yours at GO, and a steering wheel stays limp until then, so you have time to get hold of it. Hill climbs and online rooms start as before.",
       "I added a Very Low graphics setting for slow computers, first in the list under Graphics quality. It draws less: simpler cars, thinner trees and plainer circuits.",
       "New under Graphics: a Custom tile where you set each thing yourself, and a frame limit of your own from 20 to 360 fps. The 30, 60, 90 and 120 limits now hold on every screen.",
-      "Fixed on Ultra: pit boards and drain covers could hang in front of the camera and move along with it.",
-      "Exhausts on the MX-5 Cup and the Aston Martin Vantage GTE no longer jump about by a metre, and the Aston's exhaust smoke is soft puffs now instead of flat grey discs.",
       "The white grains that still showed on car paint up close are gone, on High and on Ultra.",
       "The LC25 has a proper cockpit and a new halo, its sponsors fit its body, and I rebuilt its engine sound, so the drivetrain rumble no longer comes through as wind and tyre noise. On the LC26 and LC25 you can hide the halo's middle pillar (Settings > Display > Camera).",
       "Force feedback now comes in gently after a restart or a reset instead of hitting at full force, and the LC26's wheel on screen turns as far as yours does.",
@@ -16,11 +32,23 @@
       "Race control: a course cut costs at most 30 seconds, riding along a wall is a strike every 3 seconds, being pushed off is no illegal overtake, and you're no longer blamed for the spin of a car that was already spinning when you touched it.",
       "Every session starts in the car's own ERS mode.",
       "The MX-5s' lamps sit on their lenses, and a wet road no longer shows tail lamps in front of a car.",
+      "The Porsche 911 RSR and the Ferrari 488 GTE now have yellow headlights.",
+      "Fixed races without clouds after a while in the menu.",
       "Picking a car stalls the game less.",
-      "Desktop app: download everything to play offline, window, wheel and force feedback settings, Quit to desktop, join links, and a MoTeC log of every stint."
+      "In Firefox, the page freezes less while a car or a race loads.",
+      "Fixed many laps not reaching the leaderboard, most of all in the LC25 and LC26.",
+      "Added the McLaren MP4-13 of 1998 (3.0 L V10, no driver aids) and the Formula Renault 3.5 of 2014 (3.4 L V8) by Virtua Simulazioni, used with permission, to the Open-wheel class.",
+      "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
+      "Mouse steering: at speed, the first half of the mouse's travel now stays within the grip of the front tyres, so moving it further doesn't just make them slide.",
+      "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
+      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering.",
+      "AI races on computers with four processor threads or fewer now have at most 10 cars, which is less work for the processor.",
+      "Restarting a race against AI is quicker, and the page stands still for less time.",
+      "Lights and a little snow on the home page and the main menu until 7 January. The × beside the greeting turns them off.",
+      "A new loading screen: your circuit stands up in 3D with its real hills and lights up as it loads."
     ],
-    "commits": 209,
-    "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
+    "commits": 260,
+    "lastSha": "70c58e5a8f70cbed84be80a99bb4d123a44f84fa"
   },
   {
     "date": "2026-12-25",
@@ -91,6 +119,7 @@
       "Fixed DRS on the LC25 and Straight Mode on the LC26, which only ever opened in AI races. They work in practice, qualifying, time trial and online again, and their energy limit per lap resets there too.",
       "Fixed force feedback doing nothing in AI races on a wheel connected straight to the browser (Chrome and Edge).",
       "Fixed loading that could stop at 99%: if a file for the physics doesn't arrive, the game asks for it again by itself, and the loading screen says so and has a reload button.",
+      "On a phone or tablet driven with a controller, the Menu button is a small icon in the corner instead of a button in the middle of the screen.",
       "Added a Discord tile to the home page, and a Discord link to the footer on wide screens.",
       "Fixed RISE Motordrome's trees, the Nordschleife's scenery or the free roam city sometimes missing when you drive straight from the home page, mostly on a second visit.",
       "Exhaust smoke is soft puffs now instead of flat discs, and the exhaust of the MX-5 Cup and parts of the Aston Martin Vantage GTE no longer jump about by a metre or two.",
@@ -99,8 +128,8 @@
       "A connection drop of a second or two no longer puts you out of a scheduled race.",
       "Donate opens the Buy Me a Coffee popup over the page again."
     ],
-    "commits": 1456,
-    "lastSha": "bc9e69ab79057af7a9842a7f67309b42abf6eb60"
+    "commits": 1493,
+    "lastSha": "deb51279dd951354c57cbeab3e3e0a238012cfb7"
   },
   {
     "date": "2026-12-14",

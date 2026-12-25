@@ -235,7 +235,7 @@ import {
   mergeLapWindows,
   STRAIGHT_NOTICE_M,
 } from '../straight-mode-zones';
-import { beginSettle } from './settle-memo';
+import { beginSettle, settlesPutOff, type SettleRun } from './settle-memo';
 import { GRIP_TEMP_SURFACE_SHARE, TYRE_SUBSURFACE_CAPACITY_SHARE } from '../tyre-grip-temp';
 
 const G = 9.81;
@@ -3377,10 +3377,7 @@ export class VehiclePhysics {
     const savedAiLite = this.aiLitePhysics;
     this.aiLitePhysics = false;
     this.probeElapsedS = 0;
-    const substeps = VehiclePhysics.SUBSTEPS;
-    const h = VehiclePhysics.FIXED_DT / substeps;
     const rolling = speedMs > 0;
-    const hold: VehicleInputs = { throttle: 0, brake: rolling ? 0 : 1, steer: 0 };
     if (rolling) this.gear = this.gearForSpeed(speedMs);
     // A car in exactly the state of one settled before takes that settle's result (`settle-memo.ts`), on ground and
     // barriers whose answers never depend on their earlier queries. The step size is the class's, not the car's (a test
@@ -3391,38 +3388,16 @@ export class VehiclePhysics {
     try {
       const memo =
         !keepTyres && this.ground.stateless === true && (this.walls === undefined || this.walls.stateless === true)
-          ? beginSettle(this, opaque, [x, z, speedMs, VehiclePhysics.FIXED_DT, substeps])
+          ? beginSettle(this, opaque, [x, z, speedMs, VehiclePhysics.FIXED_DT, VehiclePhysics.SUBSTEPS])
           : null;
       if (!memo?.applied) {
-        // Events seen here (a barrier hit) would not be seen by a car given this settle's result: it is not kept then
-        let events = 0;
-        const onEvent = this.onEvent;
-        this.onEvent = (e) => {
-          events++;
-          onEvent?.(e);
-        };
-        try {
-          this.pinnedForSettle = true;
-          for (let k = 0; k < 300 * substeps; k++) {
-            this.updateBasis();
-            this.velocity.x = speedMs * _ez.x;
-            this.velocity.z = speedMs * _ez.z;
-            // Free-rolling at the road speed under each tyre: held at speed / r, the tyres would drive (or brake) the
-            // pinned car through the whole settle, and on a grade that thrust pitches it up
-            for (const w of this.wheels) w.omega = (k === 0 ? speedMs : Math.max(0, w.vx)) / Math.max(MIN_ROLLING_RADIUS_M, w.rollingRadius || 0.35);
-            if (rolling) this.engineOmega = this.drivenOmega() * this.totalRatio();
-            this.substep(h, hold, true);
-            this.position.x = x;
-            this.position.z = z;
-            this.angularVelocity.y = 0;
-          }
-          this.pinnedForSettle = false;
-          if (!rolling) for (let k = 0; k < 600 * substeps; k++) this.substep(h, hold, true);
-        } finally {
-          this.pinnedForSettle = false;
-          this.onEvent = onEvent;
+        const settle = this.settleAt(x, z, speedMs);
+        if (settlesPutOff()) memo?.putOff(settle);
+        else {
+          settle.run(Infinity);
+          // Events seen here (a barrier hit) would not be seen by a car given this settle's result: it is not kept then
+          memo?.store(settle.events > 0);
         }
-        memo?.store(events > 0);
       }
     } finally {
       this.aiLitePhysics = savedAiLite;
@@ -3468,6 +3443,51 @@ export class VehiclePhysics {
     this.lastCmdSteerRad = Number.NaN;
     this.cmdSteerRateRadS = 0;
     this.updateOutputs(0);
+  }
+
+  /** The settle of the car just seated at (x, z) (`reset`), to run in one go or in parts */
+  private settleAt(x: number, z: number, speedMs: number): SettleRun {
+    const substeps = VehiclePhysics.SUBSTEPS;
+    const h = VehiclePhysics.FIXED_DT / substeps;
+    const rolling = speedMs > 0;
+    const hold: VehicleInputs = { throttle: 0, brake: rolling ? 0 : 1, steer: 0 };
+    const pinned = 300 * substeps;
+    const last = rolling ? pinned : pinned + 600 * substeps;
+    let k = 0;
+    const settle = {
+      events: 0,
+      run: (n: number): boolean => {
+        const to = Math.min(last, k + n);
+        const onEvent = this.onEvent;
+        this.onEvent = (e) => {
+          settle.events++;
+          onEvent?.(e);
+        };
+        try {
+          this.pinnedForSettle = k < pinned;
+          for (; k < to && k < pinned; k++) {
+            this.updateBasis();
+            this.velocity.x = speedMs * _ez.x;
+            this.velocity.z = speedMs * _ez.z;
+            // Free-rolling at the road speed under each tyre: held at speed / r, the tyres would drive (or brake) the
+            // pinned car through the whole settle, and on a grade that thrust pitches it up
+            for (const w of this.wheels) w.omega = (k === 0 ? speedMs : Math.max(0, w.vx)) / Math.max(MIN_ROLLING_RADIUS_M, w.rollingRadius || 0.35);
+            if (rolling) this.engineOmega = this.drivenOmega() * this.totalRatio();
+            this.substep(h, hold, true);
+            this.position.x = x;
+            this.position.z = z;
+            this.angularVelocity.y = 0;
+          }
+          this.pinnedForSettle = false;
+          for (; k < to; k++) this.substep(h, hold, true);
+        } finally {
+          this.pinnedForSettle = false;
+          this.onEvent = onEvent;
+        }
+        return k >= last;
+      },
+    };
+    return settle;
   }
 
   /**

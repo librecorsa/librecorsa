@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import type { GpuFrameTime, GpuLayer } from "./gpu-layer";
 import { describeLoadSession, noteDrivingFrame, withLoadReport, type RendererHeader } from "./load-profiler";
 import { addTotals, diffTotals, emptyTotals, perFrameRow, type PassMeter, type PassTotals } from "./pass-meter";
+import { linkFencesOf } from "./link-fences";
 
 /**
  * `?perf=1`: a second-by-second report of the first 30 s on track, for stalls that only show on some browsers (the
@@ -151,7 +152,8 @@ export class StartupMonitor {
       renderer: layer.backend,
       gpuTimer: layer.timer?.source ?? null,
       // WebGPU compiles its pipelines asynchronously by design
-      parallelShaderCompile: gl ? !!gl.getExtension("KHR_parallel_shader_compile") : true,
+      // (Firefox's fences answer for the extension it lacks: link-fences.ts)
+      parallelShaderCompile: gl ? !!gl.getExtension("KHR_parallel_shader_compile") && !linkFencesOf(gl) : true,
     };
   }
 

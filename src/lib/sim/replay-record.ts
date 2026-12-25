@@ -49,6 +49,8 @@ export class ReplayFramePool {
         pit: undefined,
         gearEstimated: undefined,
         offTrack: undefined,
+        wheelFx: undefined,
+        sparks: undefined,
       };
       this.slots.push(c);
     }
@@ -60,6 +62,8 @@ export class ReplayFramePool {
     c.pit = undefined;
     c.gearEstimated = undefined;
     c.offTrack = undefined;
+    c.wheelFx = undefined;
+    c.sparks = undefined;
     this.count++;
     return c;
   }

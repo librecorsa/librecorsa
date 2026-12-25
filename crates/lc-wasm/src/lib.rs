@@ -457,6 +457,25 @@ impl WasmSimWorld {
         self.world.retire_car(car_idx as usize).map_err(|e| js_err(&e))
     }
 
+    /// Grid place `car_idx`'s car leaves a race that is over (`SimWorld::withdraw_car`): as `retire_car`, not seated on
+    /// the ground first.
+    ///
+    /// # Errors
+    /// No car there.
+    pub fn withdraw_car(&mut self, car_idx: u32) -> Result<(), JsValue> {
+        self.world.withdraw_car(car_idx as usize).map_err(|e| js_err(&e))
+    }
+
+    /// Settles cars about to be spawned, one a thread of the pool, for `spawn_car` to take (`SimWorld::settle_ahead`):
+    /// `places` is six numbers a car, grid place, vehicle code, x, z, heading and speed. How many are still to settle.
+    ///
+    /// # Errors
+    /// `places` is not that.
+    pub fn settle_ahead(&mut self, places: &[f64]) -> Result<u32, JsValue> {
+        let places = lc_ai::world::SpawnPlace::list(places).map_err(|e| JsValue::from_str(&e))?;
+        Ok(u32::try_from(self.world.settle_ahead(&places)).unwrap_or(u32::MAX))
+    }
+
     /// Holds grid place `car_idx`'s driven car (`SimWorld::set_car_hold`): `mode` 1 GRID, 2 PARKED, 0 FREE after
     /// `release_in_steps` steps.
     ///
@@ -558,6 +577,11 @@ impl WasmSimWorld {
     #[must_use]
     pub fn battery_shares(&self) -> Vec<f32> {
         self.world.battery_shares().to_vec()
+    }
+
+    /// Whether each HUD frame carries the start of the state's digest (`SimWorld::hash_in_hud`): on unless set.
+    pub fn set_hash_in_hud(&mut self, on: bool) {
+        self.world.hash_in_hud = on;
     }
 
     /// `steps` fixed steps on the worker's 27,648-byte image of the shared buffer; the tick.

@@ -150,6 +150,7 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
         <div
           data-gt-block
           className={timerCentred ? "absolute left-1/2 -translate-x-1/2" : "absolute"}
+          data-hud-top-right={timerCentred ? undefined : ""}
           style={timerCentred ? { top: topInset ?? EDGE, ...topCentre } : { top: topInset ?? EDGE, right: EDGE, ...topCentre, transformOrigin: "top right" }}
         >
           <GtLapTimer t={t} deltaS={deltaS} showDelta={showDeltaBar !== false} lapInvalid={lapInvalid} chimes={g.chimes} w={w} />
@@ -158,7 +159,7 @@ export const GtLikeHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: the session strip, the circuit, the last laps; the shared weather panel when the strip is off */}
       {sideShown || weatherShown ? (
-        <div data-gt-block className="absolute flex flex-col items-end gap-1.5" style={{ top: EDGE, right: EDGE, width: SIDE_W, ...topRight }}>
+        <div data-hud-top-right="" data-gt-block className="absolute flex flex-col items-end gap-1.5" style={{ top: EDGE, right: EDGE, width: SIDE_W, ...topRight }}>
           {sideShown && g.session ? <GtSessionStrip t={t} weather={weather} w={w} /> : null}
           {sideShown && g.map ? <GtMap map={map} t={t} local={mapMode === "local"} w={w} /> : null}
           {sideShown && lapListOn ? <GtLapList t={t} w={w} /> : null}

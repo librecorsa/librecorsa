@@ -82,14 +82,13 @@ import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
 import { LeadInCountdown } from "./hud/LeadInCountdown";
+import { TOUCH_MENU_ROOM, TouchMenuButton, touchMenuMayFade, useCoarsePointer } from "./hud/TouchMenuButton";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
 import { DamageWidget } from "./hud/DamageWidget";
 import { carClassCode } from "./hud/styles/game-style-parts";
 import { DamageAlert, useDamageAlert } from "./hud/DamageAlert";
-import { ReplayBar } from "./hud/ReplayBar";
-import { ReplayHud } from "./hud/ReplayHud";
+import { ReplayLayer, type ReplayLayerProps } from "./hud/ReplayLayer";
 import type { ReplayCarView } from "@/lib/sim/replay-view";
-import type { ReplayCarOption } from "@/lib/drive-session";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
@@ -369,7 +368,7 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   /** The career's pre-race show: its scenes, its clock, Skip and Start */
   preRaceShow?: { ui: PreRaceShowUi; timeS: () => number; onNext: () => void; onSkip: () => void; onStart: () => void };
   /** Instant replay in progress: only the transport bar shows */
-  replay?: React.ComponentProps<typeof ReplayBar> | null;
+  replay?: ReplayLayerProps | null;
   /** Watching a room's race or lobby with no car of its own: the spectator's HUD in place of the driver's */
   watch?: WatchHudProps | null;
   /** The followed car in the replay, for the replay HUD (shown while the replay bar's HUD switch is on) */
@@ -411,12 +410,6 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
  * The HUD's buttons sit over the driving view, where the mouse may be steering: hovering one must not give it the
  * focus (the kit's buttons take it on hover, for menus), or Space, a driving key, would press it
  */
-/** The replay HUD for the followed car, named and coloured as the replay bar shows it */
-const ReplayHudFor: React.FC<{ view: ReplayCarView; cars: readonly ReplayCarOption[] }> = ({ view, cars }) => {
-  const car = cars.find((c) => c.id === view.id);
-  return car ? <ReplayHud view={view} label={car.label} color={car.color} /> : null;
-};
-
 const keepFocusOffHover = (e: React.PointerEvent<HTMLElement>) => {
   if (document.activeElement === e.currentTarget) e.currentTarget.blur();
 };
@@ -504,7 +497,6 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       keyRestart: tx("telemetryHud.keyRestart"),
       keyBoard: tx("telemetryHud.keyBoard"),
       keyLights: tx("telemetryHud.keyLights"),
-      replay: tx("telemetryHud.replay"),
     }),
     [tx]
   );
@@ -804,7 +796,12 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const showTrace = !phone && !style?.ownTrace && hud?.inputTrace === true;
   const scale = (hud?.scale ?? 1) * uiZoom;
   const { s: perfFit } = useBladeFit(scale);
-  const phoneLayout = usePhoneHudLayout(hudRootRef, phone, scale, touch);
+  // Touch screens have no Esc key: with no touch controls up (they carry a pause button of their own), a menu button
+  // takes a top corner, the top-left on the Phone HUD and else the top-right, and the layout's group there makes room.
+  // Not in the HUD editor, which shows the parts where they are saved
+  const coarsePointer = useCoarsePointer();
+  const menuShown = coarsePointer && !touch && !editMode;
+  const phoneLayout = usePhoneHudLayout(hudRootRef, phone, scale, touch, menuShown);
   // A style's own top-centre group (under the virtual mirror when that is up): the notices start below it
   const topClearance = phone
     ? 0
@@ -834,25 +831,6 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
                   ? style.topClearanceWithoutDelta
                   : (style?.topClearance ?? 0);
 
-  // Touch screens have no Esc key: a Menu button opens the pause menu
-  const menuButton = (
-    <span className="pointer-events-auto hidden pointer-coarse:block">
-      {isThirdParty ? (
-        <SkinButton
-          onClick={props.onTogglePause}
-          onPointerEnter={keepFocusOffHover}
-          className="h-9 gap-2 px-3.5 text-[12px] font-bold uppercase"
-        >
-          <Icon name="menu" size="sm" />
-          {words.menu}
-        </SkinButton>
-      ) : (
-        <Button variant="secondary" size="md" icon={<Icon name="menu" />} onClick={props.onTogglePause} onPointerEnter={keepFocusOffHover}>
-          {words.menu}
-        </Button>
-      )}
-    </span>
-  );
   // A layout whose corners are full starts the MFD as its status pill (its `mfdFolded`)
   // The lap summary toast lifts itself above anything marked data-hud-avoid
   const mfdNode = (
@@ -931,6 +909,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     <div
       ref={hudRootRef}
       data-hud-root=""
+      data-hud-menu-room={menuShown ? "" : undefined}
       inert={hudMode === "hidden" || Boolean(props.watch)}
       dir="ltr"
       className={`lc-safe-frame pointer-events-none fixed z-20 mx-auto max-w-[calc(100vh*2.4)] supports-[height:100dvh]:max-w-[calc(100dvh*2.4)] select-none p-3 sm:p-4 ${hidden ? "invisible" : ""} ${skinRootClass(thirdPartySkin) ?? ""}`}
@@ -985,6 +964,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           limiterKey={props.keyNames?.pitLimiter}
           liveTelemetry={telemetrySource?.getSnapshot}
           sabHud={props.sabHud ?? null}
+          menuRoom={menuShown ? TOUCH_MENU_ROOM : 0}
         />
       ) : (
         /* Fallback top-left: timing tower (race) and lap timing */
@@ -1043,8 +1023,6 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         }
       >
       <div ref={callsRef} className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(scale, "top center")}>
-        {/* The touch controls carry their own pause button */}
-        {style && !touch ? menuButton : null}
         {/* A free-roam map's speed traps and sprints: first, so a notice that comes under them never moves them */}
         {freeRoam && !props.replay && !props.watch && !hudHidden ? <StreetEventsHud compact={compactNotices} /> : null}
         {/* The gantry counts down and a rolling start shows the pace speed: live while either runs, idle otherwise */}
@@ -1264,6 +1242,15 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
       </div>
 
+      {/* With the HUD hidden too: without it a touch screen has no way to the pause menu. Not behind a phone's results card,
+          which fills the screen and would leave half a button showing: its Close brings this back */}
+      {menuShown && !(phone && hudMode === "results")
+        ? live(
+            (t) => [touchMenuMayFade(t)],
+            (t) => <TouchMenuButton label={words.menu} corner={phone ? "left" : "right"} mayFade={hudMode === "live" && touchMenuMayFade(t)} onPress={props.onTogglePause} />,
+          )
+        : null}
+
       {/* A manual start's checklist on the right edge, between the right-hand corners, as the F1 games place it: the
           centre stays the lights' own */}
       <div className="pointer-events-none absolute top-1/2 end-3 -translate-y-1/2 sm:end-4">
@@ -1278,13 +1265,6 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
 
       {hudHidden ? null : (
       <>
-      {/* Fallback top-right: on touch screens (no Esc key) a button for the pause menu */}
-      {!style ? (
-        <div className="pointer-events-auto absolute top-3 end-3 flex flex-col items-end gap-2 sm:top-4 sm:end-4" style={anchor(scale, "top right")}>
-          {menuButton}
-        </div>
-      ) : null}
-
       {/* Bottom-left: LibreCorsa badge and key hints */}
       {/* data-hud-floor: the lap board above this corner keeps clear of it */}
       <div data-hud-floor className="absolute bottom-3 start-3 flex flex-col items-start gap-2 sm:bottom-4 sm:start-4" style={anchor(scale, "bottom left")}>
@@ -1498,21 +1478,14 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
     ) : null}
 
-    {/* Instant replay: only the badge and the transport bar show (under the pause menu, neither) */}
+    {/* Instant replay: only what belongs to it shows (under the pause menu, nothing) */}
     {props.replay && !paused ? (
-      <div dir="ltr" className="lc-safe-frame pointer-events-none fixed z-20 select-none">
-        <div
-          role="status"
-          className={`lc-ui-zoom absolute top-13 left-1/2 inline-flex h-9.5 -translate-x-1/2 items-center gap-2.5 rounded-full pe-4.5 ps-3.5 text-lc-chalk sm:top-17 short:top-2 short:h-7 short:gap-1.5 short:px-3 ${HUD_GLASS}`}
-        >
-          <Icon name="replay" size="sm" className="short:size-3.5" />
-          <span className="lc-disp text-[18px] short:text-[13px]">{words.replay}</span>
-        </div>
-        {props.replay.hudShown && props.replayView ? <ReplayHudFor view={props.replayView} cars={props.replay.cars} /> : null}
-        <div className="pointer-events-auto">
-          <ReplayBar {...props.replay} freeCameraKeyLabel={props.keyNames?.freeCamera} />
-        </div>
-      </div>
+      <ReplayLayer
+        replay={{ ...props.replay, freeCameraKeyLabel: props.keyNames?.freeCamera }}
+        view={props.replayView ?? null}
+        context={props.preRaceShow?.ui.context ?? props.raceEnd?.podium.context ?? null}
+        venue={trackInfo.name}
+      />
     ) : null}
 
     {editMode ? (

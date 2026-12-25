@@ -40,6 +40,10 @@ pub fn measured_on(car: &VehiclePhysics, car_id: &str) -> String {
     if car.v4_ride_offset_m != [0.0; 2] {
         h.update(format!("|{:?}", car.v4_ride_offset_m).as_bytes());
     }
+    // And one whose rear wheels are sprung on their own
+    if let Some(spring_base) = car.v4_solid_rear_axle {
+        h.update(format!("|solid rear axle {spring_base:?}").as_bytes());
+    }
     h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
@@ -266,7 +270,7 @@ pub const GGV4_LC26: GgvTable = GgvTable {
 /// `legends-car` on V4, on the GT3 hard.
 pub const GGV4_LEGENDS_CAR: GgvTable = GgvTable {
     speeds_ms: &[10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0],
-    lat_g: &[1.044, 1.114, 1.142, 1.145, 1.131, 1.123, 1.111, 1.097, 1.096],
+    lat_g: &[0.887, 0.986, 1.038, 1.053, 1.071, 1.08, 1.078, 1.087, 1.108],
     brake_g: &[1.127, 1.236, 1.288, 1.291, 1.31, 1.305, 1.328, 1.364, 1.387],
     accel_g: &[0.715, 0.608, 0.401, 0.41, 0.354, 0.263, 0.197, 0.131, 0.074],
     compression_gain: 1.0,
@@ -467,7 +471,7 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("lc-lmdh", "ec64fd3bc3ce048e"),
     ("lc25", "93ddf5a9b3cefbbf"),
     ("lc26", "7fac97b3909bea2f"),
-    ("legends-car", "9a3118772de597a3"),
+    ("legends-car", "7f2aaffca84622fa"),
     ("liana", "4df0cf3db94a1b03"),
     ("ligier-jsp4", "667c2bee188a651e"),
     ("mclaren-mp4-13", "c7e0dc172bbf2935"),

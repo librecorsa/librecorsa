@@ -700,7 +700,7 @@ export const HeadToHeadHud: React.FC<HudDesignProps> = ({
       ) : null}
 
       {weather || rightExtra ? (
-        <div className="absolute hidden w-[236px] flex-col items-end gap-2 md:flex" style={{ top, right: EDGE, ...anchor(scale, "top right") }}>
+        <div data-hud-top-right="" className="absolute hidden w-[236px] flex-col items-end gap-2 md:flex" style={{ top, right: EDGE, ...anchor(scale, "top right") }}>
           {weather ? <WeatherCard weather={weather} /> : null}
           {rightExtra}
         </div>

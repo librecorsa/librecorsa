@@ -1300,7 +1300,8 @@ class TexturePool:
             return self._add(key, baked_image(key, self.src, self.mats, limit), limit, False)
         im = decode(self.src[key])
         has_alpha = (alpha or key in self.alpha_keys) and np.asarray(im)[..., 3].min() < 255
-        return self._add(key, im, cap or self.small_tex, has_alpha)
+        # A tyre atlas is made at the size it is drawn at (`tile_tyre_textures`)
+        return self._add(key, im, max(im.size) if key.startswith('atlas:') else cap or self.small_tex, has_alpha)
 
     def image(self, key, im, alpha):
         if key in self.cache:
@@ -1313,7 +1314,8 @@ class TexturePool:
             return self.cache[key]
         # A merged tyre normal map holds a band per map (`merge_tyre_textures`): twice the cap keeps each one's size
         cap = self.normal_tex * (2 if name.startswith('merged:') else 1)
-        return self._add(key, normal_image(self.src[name]), cap, False, normal=True)
+        im = normal_image(self.src[name])
+        return self._add(key, im, max(im.size) if name.startswith('atlas:') else cap, False, normal=True)
 
     def mean_colour(self, name):
         return channel_stats(np.asarray(decode(self.src[name])))[0] * 255.0
@@ -1939,6 +1941,8 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
         paint_file = files[0][0]
 
     def sources(key):
+        if key == TYRE_ATLAS:
+            return [b['diffuse'] for b in preset['tyre_atlas']['bands']]
         if key.startswith(('bake:', 'bakemean:')):
             maps = by_name[key.split(':', 1)[1]]['maps']
             # (txMaps too: where it marks metal, the bake brightens it, `baked_image`)
@@ -1946,6 +1950,8 @@ def export_auto_skins(car_dir, preset, textures, materials, skin_files, out_dir,
         return [key]
 
     def image(key, src):
+        if key == TYRE_ATLAS:
+            return decode(tyre_atlas_textures(preset['tyre_atlas'], src, normals=False)[key])
         im = baked_image(key, src, by_name, max_tex) if key.startswith(('bake:', 'bakemean:')) else decode(src[key])
         if max(im.size) > max_tex:
             k = max_tex / max(im.size)
@@ -2444,24 +2450,30 @@ def apply_extension_tyres(car_dir, data, textures, materials, nodes, cfg=None):
     return done
 
 
-def merge_tyre_textures(textures, materials, nodes):
+def merge_tyre_textures(textures, materials, nodes, car_dir=None, max_tex=2048, small_tex=1024, normal_tex=512):
     """A tyre drawn in several kn5 materials with textures of their own (a tread and a sidewall) as one material over
     one texture of them all: each material's maps in a band of its own, top to bottom, and its meshes' UVs moved into
-    that band. Only where every such mesh's UVs stay within one tile, which a band can hold. Returns the merged
+    that band. A tread that repeats round the tyre (UVs running past one tile along U) has its repeats drawn into its
+    band (`tile_tyre_textures`); only UVs that run past one tile down V are left as they are. Returns the merged
     material's name, or None"""
     tyre = detect_tyres(nodes, materials)
     mats = list(dict.fromkeys(nodes[i]['mesh']['mat'] for i in tyre['nodes']))
     diffuse = [materials[m]['maps'].get('txDiffuse') for m in mats]
     if len(mats) < 2 or len(set(diffuse)) < 2 or not all(d in textures for d in diffuse):
         return None
-    tiles = {}
+    tiles, repeats = {}, False
     for i in tyre['nodes']:
         uv = nodes[i]['mesh']['uv']
         u0, u1, v0, v1 = uv[:, 0].min(), uv[:, 0].max(), uv[:, 1].min(), uv[:, 1].max()
         tile = math.floor(v0 + 1e-3)
-        if u0 < -1e-3 or u1 > 1 + 1e-3 or v1 > tile + 1 + 1e-3:
+        if v1 > tile + 1 + 1e-3:
             return None
+        repeats = repeats or u0 < -1e-3 or u1 > 1 + 1e-3
         tiles[i] = tile
+    if repeats:
+        # (`detect_tyres`'s first material names the atlas, as it would name the tyre drawn without one)
+        mats.sort(key=lambda m: tyre['materials'].index(materials[m]['name']))
+        return tile_tyre_textures(textures, materials, nodes, tyre, mats, tiles, car_dir, max_tex, small_tex, normal_tex)
     k = len(mats)
     side = 1024
 
@@ -2492,6 +2504,157 @@ def merge_tyre_textures(textures, materials, nodes):
         uv[:, 1] = tiles[i] + (b + np.clip(uv[:, 1] - tiles[i], 0.5 / side, 1 - 0.5 / side)) / k
         nodes[i]['mesh'] = {**me, 'uv': uv, 'mat': merged}
     return 'tyre_merged'
+
+
+# A tyre atlas's textures (`tile_tyre_textures`): its colour map (and the name its livery file takes) and normal map
+TYRE_ATLAS = 'atlas:tyre_atlas.png'
+TYRE_ATLAS_NM = 'atlas:tyre_atlas_nm.png'
+# Repeats of a tread round the tyre past which its band would hold too little of each
+TYRE_MAX_REPEATS = 32
+
+
+def uv_densities(meshes):
+    """(U, V) per metre across the triangles of `meshes` [(positions, uvs, triangles)]: the median of each one's
+    gradient"""
+    grads = ([], [])
+    for pos, uv, tris in meshes:
+        e1, e2 = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+        g11, g12, g22 = (e1 * e1).sum(1), (e1 * e2).sum(1), (e2 * e2).sum(1)
+        det = g11 * g22 - g12 * g12
+        ok = det > 1e-9 * g11 * g22
+        for k in (0, 1):
+            a, b = (uv[tris[ok, j], k].astype(np.float64) - uv[tris[ok, 0], k] for j in (1, 2))
+            grads[k].append(np.sqrt(np.maximum(g22[ok] * a * a - 2 * g12[ok] * a * b + g11[ok] * b * b, 0) / det[ok]))
+    return tuple(float(np.median(np.concatenate(g))) for g in grads)
+
+
+def tile_tyre_textures(textures, materials, nodes, tyre, mats, tiles, car_dir, max_tex, small_tex, normal_tex):
+    """`merge_tyre_textures` for a tyre whose tread repeats round it. The sampler can't repeat one band of a shared
+    picture, so the picture holds the repeats: each material's band is as wide as the whole picture, a repeating one
+    drawn over all the repeats its meshes' U runs over, and U is scaled to 0..1 across it. The first material takes the
+    atlas as its maps (keeping its name), the others are drawn by nothing; how the atlas is made goes on it
+    (`tyre_atlas`), for a livery's own (`tyre_atlas_textures`). Returns its name, or None"""
+    # Nothing but the tyres may draw these materials: the first one's maps are replaced
+    if any(n['mesh'] is not None and i not in tyre['nodes'] and n['mesh']['mat'] in mats for i, n in enumerate(nodes)):
+        return None
+    ranges = {}  # material -> (U0, U1), each mesh's U brought to start in the first tile
+    shifts = {}
+    for i in tyre['nodes']:
+        me = nodes[i]['mesh']
+        shifts[i] = math.floor(float(me['uv'][:, 0].min()) + 1e-3)
+        u0, u1 = float(me['uv'][:, 0].min()) - shifts[i], float(me['uv'][:, 0].max()) - shifts[i]
+        a, b = ranges.get(me['mat'], (u0, u1))
+        ranges[me['mat']] = (min(a, u0), max(b, u1))
+    spans = {}
+    for m, (u0, u1) in ranges.items():
+        if u0 >= -1e-3 and u1 <= 1 + 1e-3:
+            spans[m] = None
+            continue
+        span = u1 - u0
+        spans[m] = round(span) if abs(span - round(span)) < 1e-2 else span
+        if spans[m] > TYRE_MAX_REPEATS:
+            return None
+
+    # Each band's native size: the largest of the kn5's texture and every skin's
+    sizes, skinned = {}, False
+    for m in mats:
+        name = materials[m]['maps']['txDiffuse']
+        found = [decode(textures[name]).size]
+        for skin in skin_folders(car_dir) if car_dir else ():
+            found += [decode(raw).size for raw in skin_overrides(car_dir, skin, textures, {name.lower()}).values()]
+        skinned = skinned or len(found) > 1
+        sizes[m] = (max(w for w, _ in found), max(h for _, h in found))
+    # As wide as the sidewall (the band that doesn't repeat) would be on its own: a livery's parts at the paint's cap
+    cap = max_tex if skinned else small_tex
+    width = min(cap, max((sizes[m][0] for m in mats if spans[m] is None), default=small_tex))
+    rows = {m: min(sizes[m][1], width) for m in mats if spans[m] is None}
+    # A tread needs far fewer rows than a sidewall: an eighth of the sidewall's, 256 at least
+    most = max(256, max(rows.values(), default=0) // 8)
+    rows.update({m: min(sizes[m][1], most, width) for m in mats if spans[m] is not None})
+    height = sum(rows.values())
+
+    bands = []
+    for m in mats:
+        maps = materials[m]['maps']
+        meshes = [world_mesh(nodes[i]) for i in tyre['nodes'] if nodes[i]['mesh']['mat'] == m]
+        a, b = uv_densities([(pos, uv, tris) for pos, _, uv, tris in meshes])
+        # three.js scales a normal map's X and Y by its U's and V's density over the larger of the two, and the atlas
+        # changes both: the normals are bent so each axis keeps the strength it had on the material's own UVs
+        a1, b1 = a / (spans[m] or 1), b * rows[m] / height
+        bend = (a / max(a, b) / (a1 / max(a1, b1)), b / max(a, b) / (b1 / max(a1, b1))) if a > 0 and b > 0 else (1.0, 1.0)
+        bands.append({'diffuse': maps['txDiffuse'], 'normal': maps.get('txNormal') if maps.get('txNormal') in textures else None,
+                      'rows': rows[m], 'u0': ranges[m][0] if spans[m] else 0.0, 'span': spans[m], 'bend': bend})
+    recipe = {'width': width, 'normal_width': min(normal_tex, width), 'bands': bands,
+              'gone': [materials[m]['name'] for m in mats[1:]]}
+    textures.update(tyre_atlas_textures(recipe, textures))
+
+    first = materials[mats[0]]
+    maps = {'txDiffuse': TYRE_ATLAS, **({'txNormal': TYRE_ATLAS_NM} if TYRE_ATLAS_NM in textures else {})}
+    materials[mats[0]] = {**first, 'maps': maps, 'tyre_atlas': recipe}
+    top = 0
+    into = {}
+    for m, band in zip(mats, bands):
+        into[m] = (top, band)
+        top += band['rows']
+    for i in tyre['nodes']:
+        me = nodes[i]['mesh']
+        top, band = into[me['mat']]
+        uv = me['uv'].astype(np.float64)
+        if band['span']:
+            uv[:, 0] = (uv[:, 0] - shifts[i] - band['u0']) / band['span']
+        # v runs down the image from the tile's top; the band holds it at its rows of the height, half a texel in
+        half = 0.5 / band['rows']
+        uv[:, 1] = tiles[i] + (top + np.clip(uv[:, 1] - tiles[i], half, 1 - half) * band['rows']) / height
+        nodes[i]['mesh'] = {**me, 'uv': uv.astype(np.float32), 'mat': mats[0]}
+    return first['name']
+
+
+def tyre_atlas_textures(recipe, src, normals=True):
+    """A tyre atlas (`tile_tyre_textures`) made from textures `src`: {key: PNG bytes}, its colour map and, with
+    `normals` and where a band has one, its normal map"""
+    height = sum(b['rows'] for b in recipe['bands'])
+
+    def fitted(im, band, width):
+        if not band['span']:
+            return im.resize((width, band['rows']), Image.LANCZOS)
+        # The repeats the meshes' U runs over, laid side by side, one more at each end for the filter
+        w, h = im.size
+        start = band['u0'] - math.floor(band['u0'])
+        count = int(math.ceil(start + band['span'])) + 2
+        strip = Image.new('RGB', (w * count, h))
+        for k in range(count):
+            strip.paste(im, (k * w, 0))
+        x0 = (1 + start) * w
+        return strip.resize((width, band['rows']), Image.LANCZOS, box=(x0, 0, x0 + band['span'] * w, h))
+
+    def bent(im, bend):
+        if all(abs(k - 1) < 0.02 for k in bend):
+            return im
+        n = np.asarray(im, np.float32) / 127.5 - 1.0
+        n[..., 0] *= bend[0]
+        n[..., 1] *= bend[1]
+        n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+        return Image.fromarray(np.clip((n + 1) * 127.5 + 0.5, 0, 255).astype(np.uint8), 'RGB')
+
+    def png(width, band_image, fill):
+        atlas = Image.new('RGB', (width, height), fill)
+        top = 0
+        for band in recipe['bands']:
+            im = band_image(band, width)
+            if im is not None:
+                atlas.paste(im, (0, top))
+            top += band['rows']
+        buf = io.BytesIO()
+        atlas.save(buf, format='PNG')
+        return buf.getvalue()
+
+    # (colour alone, never premultiplied: AC's tyre alpha is a mask)
+    out = {TYRE_ATLAS: png(recipe['width'], lambda b, w: fitted(decode(src[b['diffuse']]).convert('RGB'), b, w), (0, 0, 0))}
+    if normals and any(b['normal'] for b in recipe['bands']):
+        out[TYRE_ATLAS_NM] = png(recipe['normal_width'],
+                                 lambda b, w: bent(fitted(normal_image(src[b['normal']]), b, w), b['bend']) if b['normal'] else None,
+                                 (128, 128, 255))
+    return out
 
 
 def item_surface_depth(nodes, materials, world, position, reach=0.015):
@@ -3203,6 +3366,8 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     skin_tex = {}
     if auto:
         skin_tex = skin_overrides(car_dir, skin, textures)
+        if preset.get('tyre_atlas'):
+            skin_tex.update(tyre_atlas_textures(preset['tyre_atlas'], {**textures, **skin_tex}))
     elif skin:
         for f in preset['skin_files']:
             p = os.path.join(car_dir, 'skins', skin, f)
@@ -3247,6 +3412,8 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     def skinnable(tex):
         if not tex or not skin_names:
             return False
+        if tex == TYRE_ATLAS:
+            return any(b['diffuse'].lower() in skin_names for b in preset['tyre_atlas']['bands'])
         if tex.startswith(('bake:', 'bakemean:')):
             maps = by_name[tex.split(':', 1)[1]]['maps']
             return any((maps.get(s) or '').lower() in skin_names for s in ('txDiffuse', 'txDetail'))
@@ -3568,8 +3735,13 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
     # Every material first, so each palette knows all its colours before any UVs point into it
     order0 = {m['name']: i for i, m in enumerate(materials)}
     if auto:
-        for k in sorted(used, key=lambda k: order0[k]):
-            material_for(k)
+        # (a tread's material in a tyre atlas keeps its number, so no other material's name moves)
+        gone = set((preset.get('tyre_atlas') or {}).get('gone', ())) - used
+        for k in sorted(used | gone, key=lambda k: order0[k]):
+            if k in gone:
+                shared[('gone', k)] = None
+            else:
+                material_for(k)
 
     # Wheels: hub pivots at the (mirrored) tyre centres; rim parts one primitive per material. A tyre in several kn5
     # materials (`tyre_materials`: tread and sidewall) is one primitive in the first's
@@ -3958,7 +4130,8 @@ def main():
                       f"extra shapes {extra_shapes}")
         # The tyres as the mod's extension config draws them on the default compound, in one material
         ext = apply_extension_tyres(a.car_dir, data, *loaded, cfg=base_cfg)
-        merged = merge_tyre_textures(*loaded)
+        merged = merge_tyre_textures(*loaded, car_dir=a.car_dir, max_tex=a.max_tex, small_tex=a.small_tex,
+                                     normal_tex=a.normal_tex)
         if ext['hidden'] or ext['textures'] or merged:
             print(f"  extension tyres ({ext['compound']}): {len(ext['hidden'])} meshes hidden, textures {ext['textures']}, "
                   f"merged {merged}")
@@ -3966,6 +4139,9 @@ def main():
         title = str(ui.get('name') or '').strip() or None
         preset = auto_preset(a.car_dir, loaded, data, kn5_name, title=title)
         preset.update(AUTO_EXTRAS.get(os.path.basename(os.path.normpath(a.car_dir)), {}))
+        atlas = next((m['tyre_atlas'] for m in loaded[1] if m.get('tyre_atlas')), None)
+        if atlas:
+            preset['tyre_atlas'] = atlas
         mark_maps_alpha_coverage(loaded[1], preset)
         # Material/shader replacements from both extension/ext_config.ini and the selected skin's ext_config.ini
         target_skin = a.skin or preset['default_skin']

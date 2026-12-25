@@ -617,6 +617,7 @@
     "contentLocked": "Questa copia di LibreCorsa non può aprire le auto e i circuiti ospitati su librecorsa.org, quindi vengono mostrati dei sostituti. Usali su librecorsa.org o nell’app desktop.",
     "drawing": "{circuit} si disegna mentre carica",
     "trackLine": "{place} · {length} · {turns, plural, one {# curva} other {# curve}}",
+    "trackHeight": "{height} di dislivello",
     "slowShaders": "Questo browser prepara la grafica un pezzo alla volta. Il gioco si carica più in fretta in Chrome o Edge."
   },
   "raceRules": {

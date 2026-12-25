@@ -177,5 +177,11 @@
   "hold": {
     "again": "Onaylamak için tekrar bas",
     "spoken": "Onaylamak için basılı tut veya iki kez bas."
+  },
+  "holiday": {
+    "holidays": "İyi tatiller",
+    "christmas": "Mutlu Noeller",
+    "newYear": "Mutlu yıllar",
+    "turnOff": "Yılbaşı süslerini kapat"
   }
 }

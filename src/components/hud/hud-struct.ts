@@ -167,7 +167,12 @@ export class HudShellStructWatch {
     const r = t.race;
     k[n++] = r !== undefined;
     k[n++] = r?.phase;
-    k[n++] = r?.rollingFormation;
+    // The formation lap's reading is built again every commit, its distance and speed moving with it. The start lights
+    // read those live (F1TelemetryHud); the layer shows only its stage and its countdown
+    const rolling = r?.rollingFormation;
+    k[n++] = rolling !== undefined;
+    k[n++] = rolling?.stage;
+    k[n++] = rolling?.countdown;
     k[n++] = Boolean(r?.multiplayer);
     k[n++] = r?.totalLaps;
     k[n++] = r?.lap;

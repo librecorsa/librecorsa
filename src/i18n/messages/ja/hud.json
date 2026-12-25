@@ -983,6 +983,8 @@
     "nextCar": "次のマシン",
     "nextCarTitle": "次のマシン（{key}）",
     "cameraAngle": "リプレイカメラ視点",
+    "director": "TVディレクター",
+    "directorDetail": "バトル、オーバーテイク、フィニッシュとレースを追います",
     "cycleCamera": "リプレイカメラを切替",
     "flashbackTitle": "フラッシュバック: この時点から走行再開（{key}、現在のラップは無効）",
     "flashback": "フラッシュバック",
@@ -1017,6 +1019,7 @@
       "title": "クリップ書き出し",
       "intro": "現在のカメラアングルで一時停止位置までの動画を書き出します。",
       "introCuts": "ミュージックリプレイのカメラ切り替え付きで、一時停止位置までの動画を書き出します。",
+      "introDirector": "一時停止した位置までの動画を、TVディレクターの映像どおりに書き出します。",
       "length": "クリップの長さ",
       "sound": "音声",
       "soundNote": "リプレイの走行音を含みます。",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car}がコースアウト",
       "slide": "{car}がスライド",
       "fastestLap": "ファステストラップ: {car}"
-    }
+    },
+    "cameraDesk": "カメラデスク",
+    "cameraDeskTitle": "このコースに自分のトラックサイドカメラを置きます"
+  },
+  "replayGraphics": {
+    "label": "TVグラフィック",
+    "choice": {
+      "auto": "TVグラフィック",
+      "grandPrix": "グランプリ",
+      "endurance": "耐久",
+      "sprint": "スプリント",
+      "off": "TVグラフィックなし"
+    },
+    "detail": {
+      "auto": "コース上の車に合うスタイル",
+      "grandPrix": "フォーミュラカーのスタイル",
+      "endurance": "プロトタイプと混走クラスのスタイル",
+      "sprint": "GTカーとツーリングカーのスタイル",
+      "off": "映像のみ"
+    },
+    "pitLane": "ピットレーン",
+    "lap": "ラップ"
   },
   "replayHud": {
     "region": "注目マシン",
@@ -2257,5 +2281,45 @@
     "zoomIn": "拡大",
     "zoomOut": "縮小",
     "mapMove": "マークに合わせて選びます"
+  },
+  "cameraDesk": {
+    "title": "カメラデスク",
+    "yours": "自分のカメラ",
+    "close": "カメラデスクを閉じる",
+    "lap": "ラップのカメラ",
+    "keyframe": "キーフレーム {number}",
+    "newCamera": "新しいカメラ",
+    "newCameraTitle": "この映像の位置にカメラを置き、車の現在地から放送に入れます",
+    "fly": "ここから飛ぶ",
+    "flyTitle": "フリーカメラでこの映像を動かし、もっと良い位置を探します",
+    "undo": "元に戻す",
+    "redo": "やり直す",
+    "name": "名前",
+    "deleteCamera": "カメラを削除",
+    "pin": "この視点を固定",
+    "pinTitle": "選んだカメラが、ラップのこの地点でこの位置、角度、レンズを使います",
+    "deleteKeyframe": "キーフレームを削除",
+    "lens": "レンズ",
+    "follow": "車を追う",
+    "lead": "先を狙う",
+    "shake": "手ブレ",
+    "drift": "構図の揺れ",
+    "pitOnly": "ピットレーンの車専用",
+    "path": "軌道",
+    "stopPath": "停止（{points, plural, other {#点}}）",
+    "recordPath": "軌道を記録",
+    "recordPathTitle": "リプレイの再生中にフリーカメラで飛ぶと、カメラが毎周同じ道をたどります",
+    "removePath": "軌道を削除",
+    "pathStrength": "軌道の強さ",
+    "pathSpeed": "軌道の速度",
+    "empty": "ラップ上のカメラを選ぶか、この映像から新しいカメラを作ってください。",
+    "open": "ファイルを開く",
+    "openTitle": "ここ、またはCamTool 2か3でこのコース用に保存したカメラを開きます",
+    "save": "ファイルに保存",
+    "saveTitle": "CamTool 3でも開けるファイルにカメラを保存します",
+    "reset": "コースのカメラ",
+    "resetTitle": "コースのカメラに戻しますか？",
+    "resetText": "このコース用に作ったカメラは削除されます。残すには先にファイルへ保存してください。",
+    "openFailed": "そのファイルには、このコースで使えるカメラがありません。"
   }
 }

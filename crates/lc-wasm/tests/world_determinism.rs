@@ -271,3 +271,30 @@ fn world_scenario_v4_hashes() {
     assert_eq!(sab, expect["sab_sha256"].as_str().unwrap());
     assert_eq!(chain, expect["sab_chain_sha256"].as_str().unwrap());
 }
+
+/// The digest left out of the HUD frames, as the browser's worker leaves it out: the same race, the same image but for
+/// those 8 bytes, which read 0.
+#[test]
+fn the_hud_digest_off_changes_only_its_own_bytes() {
+    for (name, v3) in [("world_scenario.json", true), ("world_scenario_v4.json", false)] {
+        let f = load_fixture(name);
+        // One world at a time, each run boxed: a debug build has no room for several on a test thread's 2 MB stack
+        let run = |hash_in_hud| {
+            let mut world = if v3 { SimWorld::on_flat_ground_v3() } else { SimWorld::on_flat_ground() };
+            world.hash_in_hud = hash_in_hud;
+            Box::new(run_on(world, &f, &[0, 1, 2]))
+        };
+        let (with, mut without) = (run(true), run(false));
+        assert_eq!(without.world.state_sha256_hex(), with.world.state_sha256_hex(), "{name}: the state");
+        assert_eq!(without.ticks, with.ticks, "{name}");
+
+        let at = abi::sab_hud_offset(0);
+        let digest = HudFrame::read_le(&with.image[at..]).state_hash_lo;
+        assert_eq!(digest.to_le_bytes()[..], with.world.state_sha256()[..8], "{name}: on, the start of the digest");
+        let mut hud = HudFrame::read_le(&without.image[at..]);
+        assert_eq!(hud.state_hash_lo, 0, "{name}: off");
+        hud.state_hash_lo = digest;
+        hud.write_le(&mut without.image[at..]);
+        assert!(without.image == with.image, "{name}: another byte moved");
+    }
+}

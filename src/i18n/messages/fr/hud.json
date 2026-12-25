@@ -983,6 +983,8 @@
     "nextCar": "Voiture suivante",
     "nextCarTitle": "Voiture suivante ({key})",
     "cameraAngle": "Angle de caméra du replay",
+    "director": "Réalisation TV",
+    "directorDetail": "Suit la course : les duels, les dépassements et l’arrivée",
     "cycleCamera": "Changer de caméra du replay",
     "flashbackTitle": "Flashback : reprendre la conduite à cet instant ({key}, annule le tour en cours)",
     "flashback": "Flashback",
@@ -1017,6 +1019,7 @@
       "title": "Exporter un clip",
       "intro": "Une vidéo du replay jusqu’à l’endroit où il est en pause, depuis la caméra affichée.",
       "introCuts": "Une vidéo du replay jusqu’à l’endroit où il est en pause, avec les changements de caméra du Replay musical.",
+      "introDirector": "Exporte la vidéo jusqu’au point de pause, filmée comme le montre la réalisation TV.",
       "length": "Durée du clip",
       "sound": "Son",
       "soundNote": "Les voitures telles que vous les entendez dans le replay.",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car} sort de la piste",
       "slide": "{car} part en glisse",
       "fastestLap": "Tour le plus rapide : {car}"
-    }
+    },
+    "cameraDesk": "Régie caméras",
+    "cameraDeskTitle": "Placez vos propres caméras de bord de piste sur ce circuit"
+  },
+  "replayGraphics": {
+    "label": "Habillage TV",
+    "choice": {
+      "auto": "Habillage TV",
+      "grandPrix": "Grand Prix",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Sans habillage TV"
+    },
+    "detail": {
+      "auto": "Le style qui va aux voitures en piste",
+      "grandPrix": "Le style des monoplaces",
+      "endurance": "Le style des prototypes et des plateaux multiclasses",
+      "sprint": "Le style des GT et des voitures de tourisme",
+      "off": "L’image seule"
+    },
+    "pitLane": "Voie des stands",
+    "lap": "Tour"
   },
   "replayHud": {
     "region": "Voiture suivie",
@@ -2257,5 +2281,45 @@
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
     "mapMove": "Placez le curseur sur un repère pour le choisir"
+  },
+  "cameraDesk": {
+    "title": "Régie caméras",
+    "yours": "Les vôtres",
+    "close": "Fermer la régie caméras",
+    "lap": "Les caméras du tour",
+    "keyframe": "Image clé {number}",
+    "newCamera": "Nouvelle caméra",
+    "newCameraTitle": "Une caméra à l’endroit d’où cette image est prise, à l’antenne à partir de la position actuelle de la voiture",
+    "fly": "Voler d’ici",
+    "flyTitle": "Déplace cette image avec la caméra libre pour trouver un meilleur endroit",
+    "undo": "Annuler",
+    "redo": "Rétablir",
+    "name": "Nom",
+    "deleteCamera": "Supprimer la caméra",
+    "pin": "Fixer cette vue",
+    "pinTitle": "La caméra choisie prend cette place, cet angle et cette focale à cet endroit du tour",
+    "deleteKeyframe": "Supprimer l’image clé",
+    "lens": "Focale",
+    "follow": "Suivre la voiture",
+    "lead": "Viser devant",
+    "shake": "Tremblement",
+    "drift": "Dérive du cadre",
+    "pitOnly": "Seulement pour les voitures dans les stands",
+    "path": "Trajet",
+    "stopPath": "Arrêter ({points, plural, one {# point} other {# points}})",
+    "recordPath": "Enregistrer un trajet",
+    "recordPathTitle": "Volez avec la caméra libre pendant la lecture : la caméra refera ce chemin à chaque tour",
+    "removePath": "Retirer le trajet",
+    "pathStrength": "Force du trajet",
+    "pathSpeed": "Vitesse du trajet",
+    "empty": "Choisissez une caméra du tour, ou créez-en une à partir de l’image.",
+    "open": "Ouvrir un fichier",
+    "openTitle": "Ouvre des caméras enregistrées ici ou dans CamTool 2 ou 3 pour ce circuit",
+    "save": "Enregistrer",
+    "saveTitle": "Enregistre les caméras dans un fichier que CamTool 3 ouvre aussi",
+    "reset": "Caméras du circuit",
+    "resetTitle": "Revenir aux caméras du circuit ?",
+    "resetText": "Vos caméras pour ce circuit seront supprimées. Enregistrez-les d’abord dans un fichier pour les garder.",
+    "openFailed": "Ce fichier ne contient aucune caméra utilisable sur ce circuit."
   }
 }

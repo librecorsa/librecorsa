@@ -132,6 +132,7 @@ class FakeWorld implements WasmSimWorldLike {
   freed = false;
   stepCalls = 0;
   zeroStepCalls = 0;
+  hashInHud = true;
   /** FieldCommands latched as abi.rs latches them (whole: seq = seq_end; new: not 0, not the last), with car 1's cap */
   fieldLatches = 0;
   lastFieldSeq = 0;
@@ -169,6 +170,9 @@ class FakeWorld implements WasmSimWorldLike {
   }
   init_track_evolution(lengthM: number, baseC: number): void {
     this.evolution = [lengthM, baseC];
+  }
+  set_hash_in_hud(on: boolean): void {
+    this.hashInHud = on;
   }
   step_500hz(img: Uint8Array, steps: number): number {
     if (this.freed) throw new Error("freed");
@@ -362,6 +366,7 @@ async function sixHundred(label: string, shared: boolean, mode: "mt" | "st"): Pr
     check(`${label}: threads and grid`, mode === "mt" ? ready.threads === 4 && ready.gridCap === 20 : ready.threads === 1 && ready.gridCap === 20 && ready.fallbackReason === null, JSON.stringify(ready));
     const world = FakeWorld.instances.at(-1)!;
     check(`${label}: golden hash = a fresh world's`, ready.goldenSha256 === new FakeWorld().state_sha256_hex() && FakeWorld.instances.pop() !== undefined);
+    check(`${label}: the worker's world leaves the state's digest out of the HUD frames`, !world.hashInHud);
     check(`${label}: buffer kind`, (t.sab.buffer instanceof SharedArrayBuffer) === shared && t.sab.buffer.byteLength === SAB_TOTAL_BYTES);
 
     const before = r.transfers.length;

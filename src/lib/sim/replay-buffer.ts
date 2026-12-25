@@ -8,6 +8,7 @@ import type { CarTelemetry, PlayerDamageStatus } from "@/types/f1";
 import type { ReplayCarState, ReplayFrame } from "./lap-types";
 import { nlerpQuat } from "./lap-recorder";
 import { carHasDrs } from "./overtaking-rules";
+import { packWheelFx, unpackWheelFx } from "./tyre-slide-fx";
 
 export interface ReplayBufferOptions {
   /** Seconds of history kept (default 1200 = 20 minutes) */
@@ -60,10 +61,13 @@ export const REPLAY_FIELD = {
   flags: 16,
 } as const;
 
-/** The flags field's bits: in the pit lane, gear guessed from the speed, every wheel off the track */
+/** The flags field's bits: in the pit lane, gear guessed from the speed, every wheel off the track, sparks off its plank */
 export const REPLAY_FLAG_PIT = 1;
 export const REPLAY_FLAG_GEAR_ESTIMATED = 2;
 export const REPLAY_FLAG_OFF_TRACK = 4;
+export const REPLAY_FLAG_SPARKS = 8;
+/** The wheels (`packWheelFx`, 20 bits) are above them: 24 in all, as many as the field's Float32 holds exactly */
+const WHEEL_FX_SHIFT = 4;
 
 /**
  * A moment recorded beside the frames: a car touching another ('contact', `b` the other when known) or a wall
@@ -121,6 +125,8 @@ function blendCar(a: ReplayCarState, b: ReplayCarState, f: number): ReplayCarSta
     ...((f < 0.5 ? a.pit : b.pit) ? { pit: true } : {}),
     ...((f < 0.5 ? a.gearEstimated : b.gearEstimated) ? { gearEstimated: true } : {}),
     ...((f < 0.5 ? a.offTrack : b.offTrack) ? { offTrack: true } : {}),
+    ...((f < 0.5 ? a.sparks : b.sparks) ? { sparks: true } : {}),
+    ...((f < 0.5 ? a.wheelFx : b.wheelFx) ? { wheelFx: f < 0.5 ? a.wheelFx : b.wheelFx } : {}),
     ...(a.distM !== undefined && b.distM !== undefined
       ? { distM: lerp(a.distM, b.distM, f) }
       : a.distM !== undefined
@@ -241,7 +247,7 @@ export class ReplayBuffer {
       data[o + 13] = c.s ?? Number.NaN;
       data[o + 14] = c.outLap ? -1 : (c.lap ?? Number.NaN);
       data[o + 15] = c.distM ?? Number.NaN;
-      data[o + 16] = (c.pit ? REPLAY_FLAG_PIT : 0) | (c.gearEstimated ? REPLAY_FLAG_GEAR_ESTIMATED : 0) | (c.offTrack ? REPLAY_FLAG_OFF_TRACK : 0);
+      data[o + 16] = (c.pit ? REPLAY_FLAG_PIT : 0) | (c.gearEstimated ? REPLAY_FLAG_GEAR_ESTIMATED : 0) | (c.offTrack ? REPLAY_FLAG_OFF_TRACK : 0) | (c.sparks ? REPLAY_FLAG_SPARKS : 0) | (c.wheelFx ? packWheelFx(c.wheelFx) << WHEEL_FX_SHIFT : 0);
     }
 
     this.tailSeq++;
@@ -704,6 +710,8 @@ export class ReplayBuffer {
       ...((d[o + 16] & REPLAY_FLAG_PIT) !== 0 ? { pit: true } : {}),
       ...((d[o + 16] & REPLAY_FLAG_GEAR_ESTIMATED) !== 0 ? { gearEstimated: true } : {}),
       ...((d[o + 16] & REPLAY_FLAG_OFF_TRACK) !== 0 ? { offTrack: true } : {}),
+      ...((d[o + 16] & REPLAY_FLAG_SPARKS) !== 0 ? { sparks: true } : {}),
+      ...(d[o + 16] >> WHEEL_FX_SHIFT !== 0 ? { wheelFx: unpackWheelFx(d[o + 16] >> WHEEL_FX_SHIFT) } : {}),
     };
   }
 }

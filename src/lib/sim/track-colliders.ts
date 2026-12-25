@@ -1396,14 +1396,16 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
     const mesh = getActiveTrackMetadata().mesh;
     const conformSurfaces = mesh?.conformSurfaces === true;
     const track = getActiveTrackData(1200);
-    // A GLB without a road collider (none of the shipped circuits) leaves the cars on the track samples' ground
-    let ground = root.getObjectByName('Track_Collider_Road')
+    // A GLB without a road collider (none of the shipped circuits) leaves the cars on the track samples' ground. A draft
+    // first: the pit road and the holes in the ground are found with it, and it is finished with what they add
+    const draft = root.getObjectByName('Track_Collider_Road')
       ? TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
           conformSurfaces,
           scanRunoff: mesh?.scanRunoff === true,
           ownGround: mesh?.ownGround === true,
           // Where the circuit's drawn surfaces say what its physics got wrong (drawn-surfaces.ts)
           prepare: (r) => applyDrawnSurfaceRules(r, track, mesh?.roadMaterials, undefined, getActiveSurfaceTable()),
+          draft: true,
         })
       : null;
     const buildWalls = (edges: THREE.Mesh | null, unseen?: (ax: number, az: number, bx: number, bz: number) => boolean) => {
@@ -1422,15 +1424,15 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
       return build([edges, fix.add], (ax, az, bx, bz) => fix.leaveOut(ax, az, bx, bz) || exclude?.(ax, az, bx, bz) === true);
     };
     // Ground the converted colliders lack where the circuit draws it (ground-corrections.ts)
-    const added = ground ? groundCorrections(getActiveTrackSource().id, root, ground) : [];
+    const added = draft ? groundCorrections(getActiveTrackSource().id, root, draft) : [];
     let walls: TrackWallQuery;
-    if (ground && track.pitLane) {
+    if (draft && track.pitLane) {
       // The pit road knows the circuit's walls, to lie near the lap only behind one; the pit ground's edges know the pit
       // road, so none stands where the drawn road runs on past the circuit's own ground
       const own = buildWalls(null);
-      const road = buildPitRoad(root, ground, track.pitLane, track, own);
+      const road = buildPitRoad(root, draft, track.pitLane, track, own);
       const roadGround = road.length ? new TrackColliderQuery(road.map((object) => ({ object })), getActiveSurfaceTable()) : null;
-      const { bridge, edges } = buildPitLaneGround(ground, track.pitLane, track, roadGround);
+      const { bridge, edges } = buildPitLaneGround(draft, track.pitLane, track, roadGround);
       // The converted walls no one can see standing on the pit road are left out
       const unseen = roadGround ? invisiblePitWalls(root, own, roadGround, track.pitLane) : undefined;
       walls = edges || unseen ? buildWalls(edges, unseen) : own;
@@ -1438,15 +1440,10 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
     } else {
       walls = buildWalls(null);
     }
-    if (added.length) {
-      root.add(...added);
-      ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), {
-        // Already conformed and prepared above; rebuild spatial grid with the pit lane's bridge and road included
-        conformSurfaces,
-        skipConformPass: true,
-      });
-      root.remove(...added);
-    }
+    // With the pit lane's bridge and road and the filled holes included, in the root's space
+    if (added.length) root.add(...added);
+    const ground = draft ? draft.withAdded(added) : null;
+    if (added.length) root.remove(...added);
     colliders = { ground, walls, conformSurfaces };
     cache.set(root, colliders);
   }

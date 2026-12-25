@@ -1,0 +1,431 @@
+/**
+ * The trackside TV cameras of a circuit as a CamTool document (replay/camtool): which camera films which stretch of the
+ * lap, how it zooms as the car goes by, and how far its aim leads the car.
+ *
+ * The cameras are the circuit's own, where its author placed them (track data `cameras`). A stretch they leave out, or
+ * where theirs can't see the road, goes to the stations the game places itself (render/camera-rig.ts), and a shot too
+ * short to watch goes to a neighbour. No DOM and no three.js in here.
+ */
+import { decodeFov, encodeFov } from "./camtool/fov";
+import { interpolateSin } from "./camtool/interpolation";
+import { newDocument } from "./camtool/data";
+import { SMOOTHNESS } from "./camtool/tracking";
+import type { CamToolCamera, CamToolDocument, CamToolKeyframe, CamToolVec3 } from "./camtool/types";
+
+/** A place on the lap, evenly spaced from the start line (a BuiltTrackData sample) */
+export interface LapPoint {
+  position: Readonly<CamToolVec3>;
+  tangent: Readonly<CamToolVec3>;
+  optimalSpeedKmh: number;
+}
+
+/** A camera the plan can put on air. Places are in the world (y up) */
+export interface TvSource {
+  id: number;
+  name: string;
+  /** Placed by the circuit's author, for this stretch: goes before the game's own */
+  authored: boolean;
+  /** The stretch it is there for (m along the lap); a `toM` short of `fromM` is across the start line */
+  fromM: number;
+  toM: number;
+  /** Where it stands: one place, or the points of a dolly, evenly spaced over its stretch */
+  stand: readonly Readonly<CamToolVec3>[];
+  minFovDeg: number;
+  maxFovDeg: number;
+}
+
+/** Whether a source sees the car at a cell of the lap; null when that was not tested */
+export type SightLines = (source: TvSource, cell: number) => boolean | null;
+
+/** The lap is planned in steps about this long */
+const CELL_M = 10;
+/** A car further than this is not worth a shot, however long the lens: the shot starts when it gets nearer */
+const MAX_SHOT_M = 450;
+/** No shot is shorter than this, at the speed of the lap's own fast car */
+const MIN_SHOT_S = 2;
+/** A camera that sees less of its stretch than this is left out */
+const MIN_CLEAR_SHARE = 0.6;
+/** How much further than its stretch a camera is tested, for the shots it may take over from a neighbour (m) */
+const REACH_MARGIN_M = 80;
+
+/** The aim, over the road under the car (m) */
+export const AIM_HEIGHT_M = 0.55;
+/** A racing car, seen from the side and from the front (m) */
+const CAR_LENGTH_M = 5.2;
+const CAR_WIDTH_M = 2;
+/** How much of the picture's width it takes up, coming at the camera and going past it */
+const FRAME_SHARE_ENDS = 0.27;
+const FRAME_SHARE_SIDE = 0.36;
+const ASPECT = 16 / 9;
+/** Close to the road the lens opens at least this wide, whatever the circuit's file says: the car goes by in one piece */
+const CLOSE_M = 25;
+const CLOSE_MAX_FOV_DEG = 42;
+
+/** Every camera can zoom in this far: the circuits' files stop at 5 degrees or wider, which leaves a far car a speck */
+const LONGEST_LENS_DEG = 3;
+
+/** A zoom keyframe is added while the lens is off by more than this (a ratio of picture sizes)... */
+const ZOOM_TOLERANCE = 1.22;
+/** ...up to this many, no closer together than an operator turns the ring (s) */
+const MAX_ZOOM_KEYS = 6;
+const MIN_ZOOM_S = 0.9;
+/** The lens changes the picture's size by no more than this much a second (a natural log: 0.9 is ×2.5) */
+const MAX_ZOOM_RATE = 0.9;
+
+/** The room in front of the car: this share of the picture's width, and never more than this far along the road (m) */
+const LEAD_SHARE = 0.09;
+const MAX_LEAD_M = 4;
+/** How long the mean of the car's last places is behind it (tracking.ts) */
+const LAG_S = (SMOOTHNESS - 1) / 2 / 60;
+
+/** The operator's hands: the tremble of the head, and how far the car wanders in the frame */
+const SHAKE = 0.35;
+const WANDER = 0.2;
+
+interface Run {
+  source: TvSource;
+  first: number;
+  count: number;
+}
+
+export class CircuitCameraPlan {
+  readonly cells: number;
+  readonly cellM: number;
+  private readonly seconds: Float64Array;
+
+  constructor(
+    private readonly lap: readonly LapPoint[],
+    private readonly lengthM: number
+  ) {
+    this.cells = Math.max(12, Math.round(lengthM / CELL_M));
+    this.cellM = lengthM / this.cells;
+    this.seconds = Float64Array.from({ length: this.cells }, (_, c) => this.cellM / this.speedAt(c));
+  }
+
+  /** The cells a source may film, its stretch and a little either side: the ones worth testing its sight lines over */
+  reach(source: TvSource): { first: number; count: number } {
+    const margin = Math.ceil(REACH_MARGIN_M / this.cellM);
+    const count = Math.min(this.cells, this.span(source) + 2 * margin);
+    return { first: this.wrap(Math.round(source.fromM / this.cellM) - margin), count };
+  }
+
+  /** The car at a cell: on the centreline, at the height the cameras aim */
+  carAt(cell: number, out: CamToolVec3 = { x: 0, y: 0, z: 0 }): CamToolVec3 {
+    const { position } = this.pointAt(cell);
+    out.x = position.x;
+    out.y = position.y + AIM_HEIGHT_M;
+    out.z = position.z;
+    return out;
+  }
+
+  /** Where a source stands while the car is at a cell */
+  standAt(source: TvSource, cell: number, out: CamToolVec3 = { x: 0, y: 0, z: 0 }): CamToolVec3 {
+    const { stand } = source;
+    const along = stand.length > 1 ? Math.min(1, Math.max(0, this.into(source, cell) / Math.max(1, this.span(source)))) * (stand.length - 1) : 0;
+    const i = Math.min(stand.length - 1, Math.floor(along));
+    const a = stand[i];
+    const b = stand[Math.min(stand.length - 1, i + 1)];
+    const w = along - i;
+    out.x = a.x + (b.x - a.x) * w;
+    out.y = a.y + (b.y - a.y) * w;
+    out.z = a.z + (b.z - a.z) * w;
+    return out;
+  }
+
+  /** The lap's cameras. Null when no source can film any of it */
+  document(sources: readonly TvSource[], sees: SightLines = () => null): CamToolDocument | null {
+    const runs = this.runs(sources, sees);
+    if (runs.length === 0) return null;
+    const doc = newDocument();
+    doc.pos = runs.map((run) => this.camera(run, runs.length)).sort((a, b) => a.camera_in - b.camera_in);
+    doc.next_camera_id = Math.max(...doc.pos.map((c) => c.id ?? 0)) + 1;
+    return doc;
+  }
+
+  private runs(sources: readonly TvSource[], sees: SightLines): Run[] {
+    const near = (source: TvSource, cell: number) => this.distanceAt(source, cell) <= MAX_SHOT_M;
+    const good = (source: TvSource, cell: number) => near(source, cell) && sees(source, cell) !== false;
+    const usable = sources.filter((source) => {
+      let clear = 0;
+      const span = Math.max(1, this.span(source));
+      const first = Math.round(source.fromM / this.cellM);
+      for (let i = 0; i < span; i++) if (sees(source, this.wrap(first + i)) !== false) clear++;
+      return clear / span >= MIN_CLEAR_SHARE;
+    });
+
+    // The circuit's own first. Where two overlap, the one that came on last
+    const owner: (TvSource | null)[] = Array.from({ length: this.cells }, (_, cell) => {
+      let best: TvSource | null = null;
+      let bestInto = Infinity;
+      for (const source of usable) {
+        if (!source.authored) continue;
+        const into = this.into(source, cell);
+        if (into >= 0 && into < Math.max(1, this.span(source)) && into < bestInto) {
+          best = source;
+          bestInto = into;
+        }
+      }
+      return best;
+    });
+    // A camera doesn't go on air before it can see the car, nor stay on past it: the ends of its stretch it is blind to,
+    // or too far from, are open again. A post or a tree in passing, in the middle of a shot, is part of the picture
+    for (const run of runsOf(owner)) {
+      let from = 0;
+      let to = run.count;
+      while (from < to && !good(run.source, this.wrap(run.first + from))) from++;
+      while (to > from && !good(run.source, this.wrap(run.first + to - 1))) to--;
+      for (let i = 0; i < run.count; i++) if (i < from || i >= to) owner[this.wrap(run.first + i)] = null;
+    }
+    // Then whoever stands nearest: a neighbour that still sees the car, or one of the game's own
+    const own = usable.filter((source) => !source.authored);
+    for (let cell = 0; cell < this.cells; cell++) {
+      if (owner[cell]) continue;
+      let best: TvSource | null = null;
+      let bestOff = Infinity;
+      for (const source of own) {
+        if (!good(source, cell)) continue;
+        const off = Math.abs(this.into(source, cell) - this.span(source) / 2);
+        if (off < bestOff) {
+          best = source;
+          bestOff = off;
+        }
+      }
+      if (best && bestOff <= this.span(best)) owner[cell] = best;
+    }
+    // What is left nobody films well (a forest over the road, a cutting): whichever camera sees the car there from
+    // nearest, however little it sees of the rest, and failing one the nearest there is
+    for (const passes of [good, () => true]) {
+      for (let cell = 0; cell < this.cells; cell++) {
+        if (owner[cell]) continue;
+        let nearest = Infinity;
+        for (const source of sources) {
+          const distanceM = this.distanceAt(source, cell);
+          if (distanceM < nearest && passes(source, cell)) {
+            owner[cell] = source;
+            nearest = distanceM;
+          }
+        }
+      }
+    }
+    this.dropShort(owner, good);
+    return runsOf(owner);
+  }
+
+  private dropShort(owner: (TvSource | null)[], good: (source: TvSource, cell: number) => boolean): void {
+    for (let guard = 0; guard < this.cells; guard++) {
+      const runs = runsOf(owner);
+      if (runs.length <= 2) return;
+      const secondsOf = (run: Run) => {
+        let s = 0;
+        for (let i = 0; i < run.count; i++) s += this.seconds[this.wrap(run.first + i)];
+        return s;
+      };
+      const short = runs.map((run) => ({ run, s: secondsOf(run) })).filter(({ s }) => s < MIN_SHOT_S);
+      if (short.length === 0) return;
+      const { run } = short.reduce((a, b) => (b.s < a.s ? b : a));
+      this.give(owner, run.first, run.count, good);
+    }
+  }
+
+  /** Hands a stretch to the camera before it or the one after it, whichever sees more of it */
+  private give(owner: (TvSource | null)[], first: number, count: number, good: (source: TvSource, cell: number) => boolean): void {
+    const before = owner[this.wrap(first - 1)]!;
+    const after = owner[this.wrap(first + count)]!;
+    const seen = (source: TvSource) => {
+      let n = 0;
+      for (let i = 0; i < count; i++) if (good(source, this.wrap(first + i))) n++;
+      return n;
+    };
+    const to = after && seen(after) > seen(before) ? after : before;
+    for (let i = 0; i < count; i++) owner[this.wrap(first + i)] = to;
+  }
+
+  private camera(run: Run, runCount: number): CamToolCamera {
+    const { source, first, count } = run;
+    // Track positions of the shot, a lap back when it runs on across the start line (CamTool's way of storing one)
+    const across = runCount > 1 && first + count > this.cells ? 1 : 0;
+    const at = (i: number) => (first + i) / this.cells - across;
+
+    const zoom = this.zoom(run);
+    const keyframes: CamToolKeyframe[] = zoom.keys.map((i) => ({
+      keyframe: at(i),
+      interpolation: { camera_fov: zoom.fovDeg[i], tracking_offset: this.leadOffset(source, this.wrap(first + i), zoom.fovDeg[i]) },
+    }));
+
+    const place = (p: Readonly<CamToolVec3>) => ({ loc_x: p.x, loc_y: p.z, loc_z: p.y });
+    if (source.stand.length === 1) Object.assign(keyframes[0].interpolation, place(source.stand[0]));
+    else {
+      // A dolly runs over its own stretch, wherever the shot begins and ends
+      const start = this.into(source, first);
+      source.stand.forEach((p, j) => {
+        const i = (j / (source.stand.length - 1)) * this.span(source) - start;
+        keyframes.push({ keyframe: at(i), interpolation: place(p) });
+      });
+      keyframes.sort((a, b) => a.keyframe - b.keyframe);
+    }
+
+    return {
+      id: source.id,
+      // (one that is only numbered goes by its place in the list)
+      ...(/^(TV )?\d+$/.test(source.name) ? {} : { name: source.name }),
+      camera_in: runCount > 1 ? first / this.cells : 0,
+      camera_use_tracking_point: 1,
+      tracking_strength_heading: 1,
+      tracking_strength_pitch: 1,
+      camera_shake_strength: SHAKE,
+      camera_offset_shake_strength: WANDER,
+      keyframes,
+    };
+  }
+
+  /** The lens over a shot: the field of view it wants at each cell, and the few it is keyframed at */
+  private zoom({ source, first, count }: Run): { fovDeg: number[]; keys: number[] } {
+    // No two cameras frame alike: some keep the car small in its corner, some fill the picture with it
+    const variety = 0.74 + 0.48 * ((source.id * 0.618034) % 1);
+    const fovDeg: number[] = [];
+    const clock: number[] = [];
+    let t = 0;
+    for (let i = 0; i < count; i++) {
+      const cell = this.wrap(first + i);
+      const { distanceM, across } = this.lookAt(source, cell);
+      const seenM = CAR_WIDTH_M + (CAR_LENGTH_M - CAR_WIDTH_M) * across;
+      const widthM = (seenM / (FRAME_SHARE_ENDS + (FRAME_SHARE_SIDE - FRAME_SHARE_ENDS) * across)) * variety;
+      const want = (2 * Math.atan(widthM / ASPECT / 2 / Math.max(1, distanceM)) * 180) / Math.PI;
+      const widest = distanceM < CLOSE_M ? Math.max(source.maxFovDeg, CLOSE_MAX_FOV_DEG) : source.maxFovDeg;
+      fovDeg.push(Math.min(widest, Math.max(source.minFovDeg, want)));
+      clock.push(t);
+      t += this.seconds[cell];
+    }
+
+    // An operator sees the car coming: the lens is wide in time for it, and closes in again behind it
+    for (let i = 1; i < count; i++) fovDeg[i] = Math.max(fovDeg[i], tighter(fovDeg[i - 1], clock[i] - clock[i - 1]));
+    for (let i = count - 2; i >= 0; i--) fovDeg[i] = Math.max(fovDeg[i], tighter(fovDeg[i + 1], clock[i + 1] - clock[i]));
+
+    // Keyframes where the lens is furthest off, as CamTool will play it between the ones there are
+    const keys = count > 1 ? [0, count - 1] : [0];
+    const offBy = (i: number) => {
+      const stored = interpolateSin(i, keys, keys.map((k) => encodeFov(fovDeg[k])))!;
+      const size = (deg: number) => Math.tan((deg * Math.PI) / 360);
+      return Math.abs(Math.log(size(decodeFov(stored)) / size(fovDeg[i])));
+    };
+    while (keys.length > 1 && keys.length < MAX_ZOOM_KEYS) {
+      let worst = -1;
+      let worstOff = Math.log(ZOOM_TOLERANCE);
+      for (let i = 1; i < count - 1; i++) {
+        if (keys.some((k) => Math.abs(clock[k] - clock[i]) < MIN_ZOOM_S)) continue;
+        const off = offBy(i);
+        if (off > worstOff) {
+          worst = i;
+          worstOff = off;
+        }
+      }
+      if (worst < 0) break;
+      keys.push(worst);
+      keys.sort((a, b) => a - b);
+    }
+    return { fovDeg, keys };
+  }
+
+  /** CamTool's tracking offset that leaves the car its room in front, in this lens, at the lap's speed */
+  private leadOffset(source: TvSource, cell: number, fovDeg: number): number {
+    const { distanceM, across } = this.lookAt(source, cell);
+    const widthM = 2 * distanceM * Math.tan((fovDeg * Math.PI) / 360) * ASPECT;
+    const leadM = Math.min(MAX_LEAD_M, (LEAD_SHARE * widthM) / Math.max(0.35, across));
+    return -leadM / (this.speedAt(cell) * LAG_S);
+  }
+
+  /** How far the car is from a source's camera at a cell, and how much of its side it shows (0 end on, 1 side on) */
+  private lookAt(source: TvSource, cell: number): { distanceM: number; across: number } {
+    const car = this.carAt(cell);
+    const cam = this.standAt(source, cell);
+    const { tangent: t } = this.pointAt(cell);
+    const dx = car.x - cam.x;
+    const dy = car.y - cam.y;
+    const dz = car.z - cam.z;
+    const distanceM = Math.hypot(dx, dy, dz);
+    const along = distanceM > 0 ? Math.abs(dx * t.x + dy * t.y + dz * t.z) / distanceM : 0;
+    return { distanceM, across: Math.sqrt(Math.max(0, 1 - along * along)) };
+  }
+
+  private distanceAt(source: TvSource, cell: number): number {
+    return this.lookAt(source, cell).distanceM;
+  }
+
+  private pointAt(cell: number): LapPoint {
+    return this.lap[Math.round((this.wrap(cell) / this.cells) * this.lap.length) % this.lap.length];
+  }
+
+  private speedAt(cell: number): number {
+    return Math.max(14, this.pointAt(cell).optimalSpeedKmh / 3.6);
+  }
+
+  /** A source's stretch in cells */
+  private span(source: TvSource): number {
+    const m = (((source.toM - source.fromM) % this.lengthM) + this.lengthM) % this.lengthM;
+    // The whole lap, from the line to the line
+    return Math.round((m === 0 && source.toM !== source.fromM ? this.lengthM : m) / this.cellM);
+  }
+
+  /** Cells from the start of a source's stretch to a cell, negative ahead of it (by up to half of what is not its own) */
+  private into(source: TvSource, cell: number): number {
+    const d = this.wrap(cell - Math.round(source.fromM / this.cellM));
+    const span = this.span(source);
+    return d > span + (this.cells - span) / 2 ? d - this.cells : d;
+  }
+
+  private wrap(cell: number): number {
+    return ((cell % this.cells) + this.cells) % this.cells;
+  }
+}
+
+/** The longest lens reached from this one in `seconds` */
+function tighter(fovDeg: number, seconds: number): number {
+  return (2 * Math.atan(Math.tan((fovDeg * Math.PI) / 360) * Math.exp(-MAX_ZOOM_RATE * seconds)) * 180) / Math.PI;
+}
+
+/** The stretches of the lap by who films them, the one across the start line in one piece */
+function runsOf(owner: readonly (TvSource | null)[]): Run[] {
+  const n = owner.length;
+  let start = 0;
+  while (start < n && owner[start] === owner[(start - 1 + n) % n]) start++;
+  if (start === n) return owner[0] ? [{ source: owner[0], first: 0, count: n }] : [];
+  const runs: Run[] = [];
+  for (let i = 0; i < n; ) {
+    const first = (start + i) % n;
+    let count = 1;
+    while (i + count < n && owner[(first + count) % n] === owner[first]) count++;
+    const source = owner[first];
+    if (source) runs.push({ source, first, count });
+    i += count;
+  }
+  return runs;
+}
+
+/** A trackside camera as the circuits' data has it (track-data.ts TracksideTvCameraDef) */
+interface CameraDef {
+  name: string;
+  position: readonly [number, number, number];
+  minFov: number;
+  maxFov: number;
+  inPoint: number;
+  outPoint: number;
+}
+
+/**
+ * The circuit's own cameras. The ones its import made up for a circuit that came without any are left out ("TV 1" and
+ * on, evenly spaced, one lens for all): the stations the game places itself are better placed, and checked for sight lines
+ */
+export function authoredSources(cameras: readonly CameraDef[], lengthM: number): TvSource[] {
+  return cameras
+    .filter((c) => !(/^TV \d+$/.test(c.name) && c.minFov === 12 && c.maxFov === 48))
+    .map((c, i) => ({
+      id: i + 1,
+      name: c.name,
+      authored: true,
+      fromM: c.inPoint * lengthM,
+      toM: c.outPoint * lengthM,
+      stand: [{ x: c.position[0], y: c.position[1], z: c.position[2] }],
+      minFovDeg: Math.min(c.minFov, LONGEST_LENS_DEG),
+      maxFovDeg: c.maxFov,
+    }));
+}

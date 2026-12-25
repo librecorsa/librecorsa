@@ -719,6 +719,8 @@ pub struct VehiclePhysics {
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
     /// V4: how far above their drawn position each axle's wheels stand at static ride (m; [`Self::set_v4_ride_offset_m`]).
     pub v4_ride_offset_m: [f64; 2],
+    /// V4: the rear axle is solid, and how far out its springs sit ([`Self::set_v4_solid_rear_axle`]).
+    pub v4_solid_rear_axle: Option<f64>,
     /// V4: where the ends of the car's underside meet the road ([`Self::set_v4_underside`]).
     pub v4_underside: Option<V4Underside>,
     /// V4: the dirty air a car of this class leaves the one behind ([`Self::set_v4_dirty_air`]).
@@ -1360,6 +1362,7 @@ impl VehiclePhysics {
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
             v4_ride_offset_m: [0.0; 2],
+            v4_solid_rear_axle: None,
             v4_underside: None,
             v4_dirty_air: None,
             v4_inerters_banned: false,
@@ -1974,6 +1977,16 @@ impl VehiclePhysics {
     pub fn set_v4_ride_offset_m(&mut self, offset_m: [f64; 2]) {
         self.v4_ride_offset_m = offset_m;
         self.v4_susp.params = None;
+    }
+
+    /// V4: the rear wheels sit on a solid axle, whose springs and dampers stand `spring_base` of the way from the car's
+    /// centreline to its wheels (`None`: each on its own). The config's rear arms stand in for its links: they meet on the
+    /// centreline at the height the axle is located at across the car. The wheels then stay square to the axle, it takes its
+    /// lateral force to the body in one place, and its springs, dampers and stops hold it by their own spread as it tilts. V3
+    /// ignores it.
+    pub fn set_v4_solid_rear_axle(&mut self, spring_base: Option<f64>) {
+        self.v4_solid_rear_axle = spring_base.map(|s| clamp(if s.is_finite() { s } else { 1.0 }, 0.0, 1.0));
+        self.rear_kin_key = [f64::NAN; 4];
     }
 
     /// V4: where the ends of the underside meet the road while the car is upright (`None`: the plank alone). V3 ignores it.

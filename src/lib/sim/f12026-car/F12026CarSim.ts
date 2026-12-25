@@ -5058,12 +5058,16 @@ export class F12026CarSim implements SimulatorCar {
     this.resetVehicle(x, z, Math.atan2(sample.tangent.x, sample.tangent.z), speedMs, keepTyres);
   }
 
+  /** The spot the car was last put on: where it was meant to go, before it settled there (world m, rad, m/s) */
+  public placedOn: { readonly x: number; readonly z: number; readonly yawRad: number; readonly speedMs: number } | null = null;
+
   /**
    * Every placement goes through here: VehiclePhysics.reset() puts the tyres back in their blankets at the
    * compound's optimal pressure, so the driver's cold pressures are set again right after it
    */
   private resetVehicle(x: number, z: number, yawRad: number, speedMs = 0, keepTyres = false): void {
     this.invalidateTickProjection();
+    this.placedOn = { x, z, yawRad, speedMs };
     this.vehicle.reset(x, z, yawRad, speedMs, keepTyres);
     // The corner the own driver is in was only partly seen (`ownLearnObserve`)
     this.ownLearnPlaced = true;

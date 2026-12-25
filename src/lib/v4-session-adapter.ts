@@ -453,7 +453,7 @@ export class V4PlaySession {
   private fxReady = false;
   private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
-  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
+  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number]; pageLapClock?: boolean } = {
     telemetry: null as unknown as V4VisualBase["telemetry"],
     tyreVisuals: undefined,
     maxSteerAngleRad: 0,
@@ -799,6 +799,18 @@ export class V4PlaySession {
   /** The drawn car is at lap fraction `progress` (the page's projection, as `placeOnLap`'s): `car`'s notices are judged there */
   noticeAt(progress: number, car: Parameters<V4VisualBridge["noticeAt"]>[1]): void {
     this.visual.noticeAt(progress, car);
+  }
+
+  /**
+   * The lap clock's own reading for the next `placeOnLap()` (v4-lap-reading.ts): [0] the sim's clock at the pose V4
+   * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The drawn car `placeOnLap` is
+   * given is that pose carried ahead, a different lead every frame
+   */
+  timeOnLap(reading: Float64Array): void {
+    const hud = this.hudTold;
+    if (hud === null) return;
+    hud.lapAt.set(reading);
+    hud.lapAtGiven = true;
   }
 
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
@@ -1177,6 +1189,8 @@ export class V4PlaySession {
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
     const config = this.spawnedVehicle !== null ? CAR_CONFIGS[this.spawnedVehicle] : undefined;
     vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    // With the page's lap clock, the sectors are that clock's too (never the sim's beside the page's lap time)
+    vb.pageLapClock = this.drive.sabHud?.hasLapClock === true;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
     if (this.drawnTel) this.hudTold?.setBrakeSlip(worstBrakingSlip(this.drawnTel, V4_BRAKE_PEAKS));
