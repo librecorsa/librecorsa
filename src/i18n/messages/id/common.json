@@ -177,5 +177,11 @@
   "hold": {
     "again": "Tekan lagi untuk konfirmasi",
     "spoken": "Tahan untuk konfirmasi, atau tekan dua kali."
+  },
+  "holiday": {
+    "holidays": "Selamat berlibur",
+    "christmas": "Selamat Natal",
+    "newYear": "Selamat Tahun Baru",
+    "turnOff": "Matikan dekorasi liburan"
   }
 }

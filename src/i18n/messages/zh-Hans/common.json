@@ -177,5 +177,11 @@
   "hold": {
     "again": "再按一次以确认",
     "spoken": "长按以确认，或按两次。"
+  },
+  "holiday": {
+    "holidays": "节日快乐",
+    "christmas": "圣诞快乐",
+    "newYear": "新年快乐",
+    "turnOff": "关闭节日装饰"
   }
 }
