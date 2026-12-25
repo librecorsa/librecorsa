@@ -68,8 +68,15 @@ export const OFF_TRACK_NOTE_HOLD_MS = 600;
  */
 export class OffTrackNoteHold {
   private lastOffMs = -Infinity;
+  private runId: number | undefined;
 
-  at(offTrack: boolean, nowMs: number): boolean {
+  at(offTrack: boolean, nowMs: number, runId?: number): boolean {
+    // A restart ends the run before's note at once. It has to: a flying lap's countdown holds V4's car, so no later
+    // reading would come to end it, and the note stayed up until GO
+    if (runId !== this.runId) {
+      this.runId = runId;
+      this.lastOffMs = -Infinity;
+    }
     if (offTrack) {
       this.lastOffMs = nowMs;
       return true;

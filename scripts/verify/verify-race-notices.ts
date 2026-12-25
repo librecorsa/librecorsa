@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import type { RaceControlFeedMessage } from "../../src/types/f1";
 import { DEFAULT_HUD_SETTINGS, defaultHudSettings, defaultPlayerSettings, parsePlayerSettings } from "../../src/lib/settings/player-settings";
 import { PHONE_SCREEN_QUERY } from "../../src/lib/settings/hud-layouts";
-import { feedMessageShown, firstFeedMessage, flagChipShown, noticesCompact, offTrackNoteShown, trackLimitsCallShown } from "../../src/components/hud/race-messages";
+import { feedMessageShown, firstFeedMessage, flagChipShown, noticesCompact, OFF_TRACK_NOTE_HOLD_MS, OffTrackNoteHold, offTrackNoteShown, trackLimitsCallShown } from "../../src/components/hud/race-messages";
 
 let passed = 0;
 function check(name: string, cond: boolean, detail = ""): void {
@@ -83,6 +83,17 @@ console.log("Penalties only");
   const keptCalls = calls.filter((k) => trackLimitsCallShown(k, "penalties")).join(",");
   check("Penalties only: strikes, penalties, a deleted lap and a disqualification; not 'cleared' or 'no advantage'", keptCalls === "warning,final_warning,penalty,disqualified,lap_invalid", keptCalls);
   check("the plain off-track state and an excursion under review: with All only", offTrackNoteShown("all") && !offTrackNoteShown("penalties"));
+}
+
+console.log("the off-track note's hold");
+{
+  const hold = new OffTrackNoteHold();
+  check("off the track: the note is up", hold.at(true, 1000, 1));
+  check("back on: held for a moment, then gone", hold.at(false, 999 + OFF_TRACK_NOTE_HOLD_MS, 1) && !hold.at(false, 1000 + OFF_TRACK_NOTE_HOLD_MS, 1));
+  hold.at(true, 3000, 1);
+  check("a restart ends it at once (a countdown holds the car, so no later reading would)", !hold.at(false, 3010, 2));
+  check("…and the new run has its own", hold.at(true, 3020, 2) && hold.at(false, 3030, 2));
+  check("the HUD gives it the run", readFileSync("src/components/F1TelemetryHud.tsx", "utf8").includes("performance.now(), t.runId)"));
 }
 
 console.log("the banners use them");
