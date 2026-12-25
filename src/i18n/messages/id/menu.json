@@ -594,6 +594,8 @@
     "tipAltitude": "Ketinggian {altitude} m: udara lebih tipis mengurangi downforce dan hambatan udara.",
     "ready": "Siap",
     "startingUp": "Memulai",
+    "startingPhysics": "Memulai fisika",
+    "startingPhysicsNote": "Fisika perlu waktu lebih lama dari biasanya untuk dimulai. Aku terus mencoba. Kamu juga bisa memuat ulang halaman.",
     "preparingGarage": "Menyiapkan garasi",
     "menusReady": "Garasi sudah siap. Aku masih memuat sirkuit.",
     "preparingGraphics": "Menyiapkan grafis untuk kartu grafis ini",

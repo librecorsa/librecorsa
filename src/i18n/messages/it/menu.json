@@ -594,6 +594,8 @@
     "tipAltitude": "Altitudine {altitude} m: l’aria più rarefatta riduce deportanza e resistenza.",
     "ready": "Pronto",
     "startingUp": "Avvio in corso",
+    "startingPhysics": "Avvio della fisica",
+    "startingPhysicsNote": "La fisica impiega più del solito ad avviarsi. Continuo a provare. Puoi anche ricaricare la pagina.",
     "preparingGarage": "Preparazione del garage",
     "menusReady": "Il garage è pronto. Sto ancora caricando il circuito.",
     "preparingGraphics": "Preparazione della grafica per questa scheda video",
