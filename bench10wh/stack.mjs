@@ -1,5 +1,6 @@
 // stack.mjs <wasm folder> <fixtures folder>: how deep into its stack the sim's WASM goes, call by call. The stack lies at the start of the memory (--stack-first) and is empty between calls, so it is painted before a call and read after it
 import { readFileSync } from 'node:fs'; import { join, resolve } from 'node:path'; import { pathToFileURL } from 'node:url';
+globalThis.self ??= globalThis;
 const [dir, fix] = process.argv.slice(2).map((p) => resolve(p));
 const leb = (b, p) => { let r = 0n, s = 0n, x; do { x = b[p++]; r |= BigInt(x & 127) << s; s += 7n; } while (x & 128); return [Number(r), p]; };
 const sleb = (b, p) => { let r = 0n, s = 0n, x; do { x = b[p++]; r |= BigInt(x & 127) << s; s += 7n; } while (x & 128); if (x & 64) r -= 1n << s; return [Number(r), p]; };
@@ -22,7 +23,7 @@ for (const [name, threads] of [['st', false], ['mt', true]]) {
     if (!v3) for (let k = 0; k < 20; k++) spawn({ car: k, vehicle: k % 2, x: (k % 2) * 6, y: 0, z: -k * 9, yaw: 0, speed: 0 });
     const image = new Uint8Array(27648), view = new DataView(image.buffer); s.commands.slice(0, 12).forEach((c, k) => { image.fill(0, 64, 192); view.setUint32(64, k + 1, true); view.setUint32(68, c.flags, true); view.setFloat64(80, s.steps_per_call * 0.002, true); view.setFloat32(88, c.throttle, true); view.setFloat32(92, c.brake, true); view.setFloat32(96, c.steer, true); view.setUint32(132, 1, true); call(t + 'step', () => w.step_500hz(image, s.steps_per_call)); });
     if (!v3) for (let k = 0; k < 20; k++) spawn({ car: k, vehicle: k % 2, x: (k % 2) * 6, y: 0, z: -k * 9, yaw: 0, speed: 0 });
-    if (w.withdraw_car) call(t + 'withdraw_car', () => w.withdraw_car(5)); if (w.settle_ahead) for (const n of [0, 1]) call(t + 'settle_ahead', () => w.settle_ahead(new Float64Array([1, 1, 3, 4, 0, 0])));
+    if (!v3 && w.withdraw_car) call(t + 'withdraw_car', () => w.withdraw_car(5)); if (!v3 && w.settle_ahead) for (const n of [0, 1]) call(t + 'settle_ahead', () => w.settle_ahead(new Float64Array([1, 1, 3, 4, 0, 0])));
     call(t + 'state hash', () => w.state_sha256_hex()); w.free(); }
   console.log(Object.entries(most).map(([k, v]) => `   ${k.padEnd(18)} ${(v / 1024).toFixed(0).padStart(5)} KB of ${(top / 1024).toFixed(0)}`).join('\n'));
 }
