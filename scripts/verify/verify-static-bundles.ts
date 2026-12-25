@@ -439,6 +439,21 @@ function makeStaticMesh(name: string, material: MeshStandardMaterial): Mesh {
     bothDrawn === "static-road static-post" && bundler.stats.records === recorded,
     bothDrawn
   );
+
+  // Every opaque draw in the bundle: three skips _renderObjects for an empty list, so the bundle must not wait for it
+  const executed = executedBundles.length;
+  const bundles: unknown[] = [];
+  const emptied = { opaque: [] as { object: Mesh }[], bundles, pushBundle: (x: unknown) => bundles.push(x) };
+  bundler.beginList(emptied, scene, camera, context);
+  inOrder.forEach((mesh, z) => bundler.take(mesh, mesh.geometry, opaqueMat, 0, z, null, clippingContext));
+  bundler.finishList(emptied);
+  renderer._renderBundles(emptied.bundles, scene, lightsNode);
+  if (emptied.opaque.length > 0) renderer._renderObjects(emptied.opaque);
+  check(
+    "a render whose whole opaque list is in the bundle still draws it",
+    executedBundles.length === executed + 1,
+    `executed ${executedBundles.length - executed}`
+  );
 }
 
 console.log(failed === 0 ? "\nAll static bundle checks pass" : `\n${failed} static bundle check(s) FAILED`);
