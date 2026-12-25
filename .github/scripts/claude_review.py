@@ -387,11 +387,11 @@ def main() -> int:
             annotate("error", f"Claude rejected the key or the model ({reply.status_code}): {reply.message}")
             return 1
         if isinstance(reply, anthropic.BadRequestError):
-            # An empty credit balance comes back as a bad request; that is not a fault in the push. Either way the
-            # parts that were read still make the review
-            if re.search(r"credit|billing|spend", reply.message, re.IGNORECASE):
-                annotate("warning", f"{label} not reviewed, the API account is out of credit: {reply.message}")
-                unread.append(("the API account is out of credit", paths))
+            # An empty credit balance and a reached usage limit come back as a bad request; that is not a fault in the
+            # push. Either way the parts that were read still make the review
+            if re.search(r"credit|billing|spend|usage limit", reply.message, re.IGNORECASE):
+                annotate("warning", f"{label} not reviewed, the API account has no budget left: {reply.message}")
+                unread.append(("the API account is out of credit or at its usage limit", paths))
             else:
                 annotate("error", f"{label}: Claude rejected the request (400): {reply.message}")
                 unread.append(("Claude rejected the request", paths))
@@ -425,6 +425,7 @@ def main() -> int:
     if not summaries:
         reasons = "; ".join(sorted({reason for reason, _ in unread}))
         annotate("warning", f"Not reviewed: {reasons}.")
+        write_summary(f"### Claude review of `{head[:7]}`: not reviewed\n\nNot reviewed: {reasons}.")
         return 1 if rejected else 0
     if unread:
         annotate("warning", f"{len(unread)} of {len(batches)} parts of the push were not reviewed; the review names "
