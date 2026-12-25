@@ -62,6 +62,7 @@ function hasTyreDeformationHook(mat: THREE.Material): boolean {
  * onto LibreCorsa's `TireCompound` union.
  */
 function normalizeCompoundKey(raw: string): TireCompound | null {
+  if (typeof raw !== "string") return null;
   const k = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!k) return null;
   if (
@@ -421,14 +422,14 @@ export class CarExtMaterials {
         for (let i = 0; i < mesh.material.length; i++) {
           const mat = mesh.material[i];
           if (!mat) continue;
-          if (mat.name) {
+          if (typeof mat.name === "string" && mat.name) {
             pushMap(meshesByMatName, mat.name, { mesh, slot: i, mat });
             pushMap(meshesByMatLower, mat.name.toLowerCase(), { mesh, slot: i, mat });
           }
         }
       } else if (mesh.material) {
         const mat = mesh.material;
-        if (mat.name) {
+        if (typeof mat.name === "string" && mat.name) {
           pushMap(meshesByMatName, mat.name, { mesh, slot: -1, mat });
           pushMap(meshesByMatLower, mat.name.toLowerCase(), { mesh, slot: -1, mat });
         }
@@ -436,6 +437,7 @@ export class CarExtMaterials {
     });
 
     const findNodes = (name: string): THREE.Object3D[] => {
+      if (typeof name !== "string" || !name) return [];
       const exact = nodesByName.get(name);
       if (exact && exact.length > 0) return exact;
       for (const k of extNodeNameKeys(name)) {
@@ -446,6 +448,7 @@ export class CarExtMaterials {
     };
 
     const findMaterialSlots = (name: string): { mesh: THREE.Mesh; slot: number; mat: THREE.Material }[] => {
+      if (typeof name !== "string" || !name) return [];
       const exact = meshesByMatName.get(name);
       if (exact && exact.length > 0) return exact;
       return meshesByMatLower.get(name.toLowerCase()) ?? [];
@@ -454,17 +457,17 @@ export class CarExtMaterials {
     let anyFound = false;
 
     // 1. Custom paint, glass, exhaust heating, reflection boost & dynamic adjustments
-    if (extFx.materialFx && extFx.materialFx.length > 0) {
+    if (Array.isArray(extFx.materialFx) && extFx.materialFx.length > 0) {
       // Pre-scan which materials need MeshPhysicalMaterial so multiple entries sharing one material
       // never create a superseded intermediate MeshStandardMaterial clone.
       const physicalMatNames = new Set<string>();
       for (const entry of extFx.materialFx) {
-        if (entry.material && this.entryNeedsPhysical(entry)) {
+        if (typeof entry?.material === "string" && entry.material && this.entryNeedsPhysical(entry)) {
           physicalMatNames.add(entry.material.toLowerCase());
         }
       }
       for (const entry of extFx.materialFx) {
-        if (!entry.material) continue;
+        if (typeof entry?.material !== "string" || !entry.material) continue;
         const slots = findMaterialSlots(entry.material);
         if (slots.length === 0) continue;
         const upgradePhysical = physicalMatNames.has(entry.material.toLowerCase());
@@ -632,7 +635,7 @@ export class CarExtMaterials {
       }
 
       // Dynamic material adjustments
-      if (entry.adjustments && entry.adjustments.length > 0) {
+      if (Array.isArray(entry.adjustments) && entry.adjustments.length > 0) {
         for (const adj of entry.adjustments) {
           this.registerDynamicAdjustment(mat, adj);
         }
@@ -985,7 +988,7 @@ export class CarExtMaterials {
     // 1. Check node and ancestor names for explicit corner tags (LF/FL, RF/FR, LR/RL, RR)
     let cur: THREE.Object3D | null = mesh;
     while (cur && cur !== root) {
-      const n = cur.name.toUpperCase();
+      const n = typeof cur.name === "string" ? cur.name.toUpperCase() : "";
       if (/(?:^|[_-])(?:LF|FL)(?:$|[_-])|WHEEL_LF|HUB_LF|DISC_LF/.test(n)) return 0;
       if (/(?:^|[_-])(?:RF|FR)(?:$|[_-])|WHEEL_RF|HUB_RF|DISC_RF/.test(n)) return 1;
       if (/(?:^|[_-])(?:LR|RL)(?:$|[_-])|WHEEL_LR|HUB_LR|DISC_LR/.test(n)) return 2;
@@ -1017,7 +1020,7 @@ export class CarExtMaterials {
   ): boolean | null {
     let cur: THREE.Object3D | null = mesh;
     while (cur && cur !== root) {
-      const n = cur.name.toUpperCase();
+      const n = typeof cur.name === "string" ? cur.name.toUpperCase() : "";
       if (/(?:^|[_-])(?:LF|RF|FL|FR|FRONT)(?:$|[_-])|WHEEL_[LR]F|HUB_[LR]F/.test(n)) return true;
       if (/(?:^|[_-])(?:LR|RR|RL|REAR)(?:$|[_-])|WHEEL_[LR]R|HUB_[LR]R/.test(n)) return false;
       cur = cur.parent;
@@ -1051,35 +1054,39 @@ export class CarExtMaterials {
       [];
 
     // Match explicit node names (traversing subtrees if a node is a Group)
-    for (const nodeName of cfg.nodes) {
-      for (const obj of findNodes(nodeName)) {
-        obj.traverse((child) => {
-          const mesh = child as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          if (Array.isArray(mesh.material)) {
-            for (let i = 0; i < mesh.material.length; i++) {
-              const m = mesh.material[i];
-              if (isStandardMaterial(m)) {
-                candidateSlots.push({ mesh, slot: i, mat: m, explicitNode: true });
+    if (Array.isArray(cfg.nodes)) {
+      for (const nodeName of cfg.nodes) {
+        for (const obj of findNodes(nodeName)) {
+          obj.traverse((child) => {
+            const mesh = child as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            if (Array.isArray(mesh.material)) {
+              for (let i = 0; i < mesh.material.length; i++) {
+                const m = mesh.material[i];
+                if (isStandardMaterial(m)) {
+                  candidateSlots.push({ mesh, slot: i, mat: m, explicitNode: true });
+                }
               }
+            } else if (isStandardMaterial(mesh.material)) {
+              candidateSlots.push({ mesh, slot: -1, mat: mesh.material, explicitNode: true });
             }
-          } else if (isStandardMaterial(mesh.material)) {
-            candidateSlots.push({ mesh, slot: -1, mat: mesh.material, explicitNode: true });
-          }
-        });
+          });
+        }
       }
     }
 
     // Match material names
-    for (const matName of cfg.materials) {
-      for (const s of findMaterialSlots(matName)) {
-        if (!isStandardMaterial(s.mat)) continue;
-        // When both axles share a material name, filter material-only matches to this axle
-        if (hasBothAxles) {
-          const inferredFront = this.inferMeshIsFront(s.mesh, axleMidZ, root, rootInvWorld);
-          if (inferredFront !== null && inferredFront !== isFront) continue;
+    if (Array.isArray(cfg.materials)) {
+      for (const matName of cfg.materials) {
+        for (const s of findMaterialSlots(matName)) {
+          if (!isStandardMaterial(s.mat)) continue;
+          // When both axles share a material name, filter material-only matches to this axle
+          if (hasBothAxles) {
+            const inferredFront = this.inferMeshIsFront(s.mesh, axleMidZ, root, rootInvWorld);
+            if (inferredFront !== null && inferredFront !== isFront) continue;
+          }
+          candidateSlots.push({ mesh: s.mesh, slot: s.slot, mat: s.mat, explicitNode: false });
         }
-        candidateSlots.push({ mesh: s.mesh, slot: s.slot, mat: s.mat, explicitNode: false });
       }
     }
 
@@ -1146,7 +1153,7 @@ export class CarExtMaterials {
 
     // 3a. Per-compound mesh visibility
     const seenCompoundObjs = new Set<THREE.Object3D>();
-    if (cfg.allCompoundMeshes) {
+    if (Array.isArray(cfg.allCompoundMeshes)) {
       for (const name of cfg.allCompoundMeshes) {
         for (const obj of findNodes(name)) {
           if (!seenCompoundObjs.has(obj)) {
@@ -1182,7 +1189,7 @@ export class CarExtMaterials {
     if (this.allCompoundObjects.length > 0) anyFound = true;
 
     // 3b. Ice/snow spike meshes
-    if (cfg.spikeNodes && cfg.spikeNodes.length > 0) {
+    if (Array.isArray(cfg.spikeNodes) && cfg.spikeNodes.length > 0) {
       const seenSpikes = new Set<THREE.Object3D>();
       for (const name of cfg.spikeNodes) {
         for (const obj of findNodes(name)) {

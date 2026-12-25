@@ -74,6 +74,7 @@
     "leftStick": "左搖桿",
     "pressFor": "請按下要指派給「{action}」的按鈕",
     "boundAria": "{action}：{button}。變更",
+    "automatic": "{button}（自動）",
     "unboundAria": "{action}：未設定。變更",
     "unbind": "解除 {button} 與「{action}」的綁定",
     "pressButton": "請按下按鈕",

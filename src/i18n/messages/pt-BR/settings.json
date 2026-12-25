@@ -2,23 +2,18 @@
   "screen": {
     "title": "Configurações",
     "dialogLabel": "Configurações",
-    "detailLabel": "Quantas configurações mostrar",
-    "simple": "Simples",
-    "advanced": "Avançado",
     "close": "Fechar",
     "categoriesLabel": "Categorias de configurações",
     "sectionsLabel": "Seções de {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Sem configurações avançadas nesta página",
-    "moreInAdvanced": "Mais configurações em Avançado",
-    "steeringInAdvanced": "A ajuda de direção está em Avançado",
     "categories": {
       "driving": "Pilotagem",
       "controls": "Controles",
       "ffb": "Force feedback",
       "display": "Tela",
       "audio": "Áudio",
-      "profile": "Perfil e dados"
+      "profile": "Perfil e dados",
+      "wheel": "Volante e FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Alterar",
       "tabs": "Abas",
       "resetRow": "Redefinir linha",
-      "showAdvanced": "Mostrar avançado",
-      "showSimple": "Mostrar simples",
       "back": "Voltar"
-    }
+    },
+    "search": "Buscar configurações",
+    "instruments": "Instrumentos",
+    "timing": "Tempos e dados",
+    "presentation": "Apresentação da corrida",
+    "performance": "Desempenho",
+    "imageQuality": "Qualidade da imagem",
+    "steeringPedals": "Direção e pedais",
+    "desktopLayouts": "Layouts para computador",
+    "touchHud": "HUD de toque"
   },
   "field": {
     "resetRow": "Redefinir {setting} para o padrão",
@@ -67,8 +69,7 @@
     "resetTitle": "Redefinir {card}?",
     "resetConfirm": "Redefinir",
     "resetBody": "Redefine {what} para o padrão.",
-    "resetBodyDefault": "Redefine estas configurações para o padrão.",
-    "showAdvanced": "Mostrar avançado"
+    "resetBodyDefault": "Redefine estas configurações para o padrão."
   },
   "values": {
     "off": "Desl.",
@@ -82,7 +83,16 @@
     "triggerPedals": "Exige pedais nos gatilhos",
     "touchScreen": "Exige tela de toque",
     "mouseSteer": "Exige direção com mouse",
-    "mousePedals": "Exige pedais com mouse"
+    "mousePedals": "Exige pedais com mouse",
+    "keysAndTouchButtons": "Só teclas e botões de toque",
+    "carsOwnAids": "Não com TC e ABS “{preset}”",
+    "tcOff": "Funciona com o TC desligado",
+    "absOff": "Funciona com o ABS desligado",
+    "tcOrAbsOff": "Funciona com o TC ou o ABS desligado",
+    "needsPedalHelp": "Exige {throttle} ou {brake}",
+    "padStickOnly": "Só para o analógico do controle",
+    "phoneTiltSteers": "A inclinação do celular dirige",
+    "needsPadAssist": "Exige {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Cuida da embreagem para você, e o motor nunca apaga · Desligado: embreagem manual. Os carros de corrida antigos com pedal de embreagem apagam sempre que você para engatado sem pisar nela",
       "off": {
         "gearbox": "Exige câmbio manual",
-        "wheel": "Atribua a embreagem em Controles > Volante",
+        "wheel": "Atribua a embreagem em Volante e FFB > Volante",
         "controller": "Atribua a embreagem em Controles > Controle",
         "touch": "Indisponível com controles por toque",
         "keyboard": "Atribua a embreagem em Controles > Teclado"
       },
       "overridden": {
         "gearbox": "Mantida ativa temporariamente (exige câmbio manual); ative para restaurar o padrão",
-        "wheel": "Mantida ativa temporariamente (atribua a embreagem em controles > volante); ative para restaurar o padrão",
+        "wheel": "Mantida ativa temporariamente (atribua a embreagem em Volante e FFB > Volante); ative para restaurar o padrão",
         "controller": "Mantida ativa temporariamente (atribua a embreagem em controles > controle); ative para restaurar o padrão",
         "touch": "Mantida ativa temporariamente (indisponível com controles por toque); ative para restaurar o padrão",
         "keyboard": "Mantida ativa temporariamente (atribua a embreagem em controles > teclado); ative para restaurar o padrão"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Assistência de direção do controle",
-      "hint": "Limita o esterçamento à aderência dianteira e corrige escorregadas"
+      "hint": "Limita o esterçamento à aderência dianteira e corrige escorregadas. Desligada: só menos esterçamento quanto maior a velocidade"
     },
     "exitAssist": {
       "label": "Ajuda de acelerador",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Ajuda de freio",
       "hint": "Modula o freio no travamento (teclado, ABS desligado)"
-    },
-    "realism": {
-      "label": "Realismo da simulação"
     },
     "launch": {
       "label": "Arrancada"
@@ -313,8 +320,17 @@
       "label": "Curva do acelerador",
       "hint": "Acima de 1 suaviza entradas leves"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva do freio",
+      "hintCar": "Ajustada aos freios deste carro",
+      "hintStandard": "A curva padrão para todos os carros",
+      "options": {
+        "car": "Carro",
+        "custom": "Personalizada"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva do freio personalizada",
       "hint": "Acima de 1 suaviza frenagens leves"
     },
     "stickPedalDeadzone": {
@@ -577,8 +593,8 @@
       "off": "Exige Qualidade automática ligada"
     },
     "driverBody": {
-      "label": "Corpo do piloto",
-      "hint": "Nas visões de dentro do carro. De fora, nos replays e na TV de pista, o piloto sempre aparece."
+      "label": "Mãos do piloto",
+      "hint": "Mostra as mãos e os braços do piloto no volante nas visões de dentro do carro. De fora, nos replays e na TV de pista, o piloto sempre aparece."
     },
     "carMirrors": {
       "label": "Retrovisores",
@@ -924,9 +940,15 @@
       "label": "Eventos de entrada do controle",
       "hint": "Lê os controles pelos eventos de entrada do Chrome quando ele os tem (atrás de uma flag ou teste). Mesmos valores, às vezes mais recentes."
     },
-    "showFps": {
-      "label": "Contador de quadros",
-      "hint": "Quadros por segundo no canto superior direito enquanto você dirige"
+    "perfOverlay": {
+      "label": "Indicador de desempenho",
+      "hint": "Quadros por segundo e tempo por quadro enquanto você dirige; Médio traz um gráfico e Avançado mostra para onde vai o tempo",
+      "options": {
+        "off": "Desligado",
+        "basic": "Básico",
+        "medium": "Médio",
+        "advanced": "Avançado"
+      }
     },
     "gtLike": {
       "order": {
@@ -1484,7 +1506,8 @@
       "createHint": "Não precisa de outro login",
       "create": "Criar",
       "needsBrowserCode": "Entrar com {providers} exige um navegador. Entre em librecorsa.org/account, escolha Mostrar um código e digite aqui.",
-      "needsBrowser": "Entrar com {providers} exige um navegador."
+      "needsBrowser": "Entrar com {providers} exige um navegador.",
+      "ageNote": "As contas são para jogadores com 13 anos ou mais (ou a idade mínima de consentimento digital no seu país)."
     },
     "signedIn": {
       "yourAccount": "Sua conta",

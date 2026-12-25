@@ -14,12 +14,12 @@ const ID = "now-playing";
 
 /**
  * The music's new track for four seconds: the title, and the composer under it. Each track once (a track picked up
- * again after the grid or a circuit change keeps its announcement); over the menus too. Through the notification centre
+ * again after the grid or a circuit change keeps its announcement). Through the notification centre
  * (docs/DESIGN.md §11) as a low-priority toast: it never waits long for a place and never pushes another message
  * out. On track it is the compact line under the HUD's top row; in Career it goes unannounced, and a card already up as
  * Career opens goes with it. Draws nothing itself.
  */
-export function NowPlayingToast({ nowPlaying }: { nowPlaying: NowPlaying | null }) {
+export function NowPlayingToast({ nowPlaying, quiet }: { nowPlaying: NowPlaying | null; quiet?: boolean }) {
   const lastSeq = useRef(0);
   // Career opening (CareerScreen sets <html data-career-open> while it is mounted) takes a card that is up with it
   useEffect(() => {
@@ -31,10 +31,12 @@ export function NowPlayingToast({ nowPlaying }: { nowPlaying: NowPlaying | null 
     return () => watch.disconnect();
   }, []);
   useEffect(() => {
+    if (quiet) notifications.dismiss(ID, "program");
     if (!nowPlaying || nowPlaying.seq <= lastSeq.current) return;
     lastSeq.current = nowPlaying.seq;
-    // Career has its own music screen
-    if (document.documentElement.hasAttribute("data-career-open")) return;
+    // The title and Career have music controls; a race's results, podium and pre-race show have the screen to themselves.
+    // The song counts as announced, so it doesn't cover the HUD when the player leaves them.
+    if (quiet || document.documentElement.hasAttribute("data-career-open")) return;
     notify({
       id: ID,
       priority: "low",
@@ -48,6 +50,6 @@ export function NowPlayingToast({ nowPlaying }: { nowPlaying: NowPlaying | null 
       // Said as it comes or not at all: a track that waited long would be old news
       ttl: WAIT_MS,
     });
-  }, [nowPlaying]);
+  }, [nowPlaying, quiet]);
   return null;
 }

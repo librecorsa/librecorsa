@@ -176,7 +176,7 @@ export function tinyPedalFuelSummary(
  * for TinyPedal's Trailing widget yellow/magenta overlay traces.
  */
 export function tinyPedalWheelTelemetry(
-  t: Pick<CarTelemetry, "wheelSlipRatios" | "brake" | "throttle" | "speedKmh">,
+  t: Pick<CarTelemetry, "wheelSlipRatios" | "brakeSlipOfPeak" | "brake" | "throttle" | "speedKmh">,
 ): { wheelLock: number; wheelSlip: number } {
   if (t.speedKmh < 8) return { wheelLock: 0, wheelSlip: 0 };
   const slips = t.wheelSlipRatios ?? [0, 0, 0, 0];
@@ -188,7 +188,11 @@ export function tinyPedalWheelTelemetry(
     if (s > 0) worstSpin = Math.max(worstSpin, s);
   }
   // TinyPedal shows lock above ~10% slip under braking and spin above ~12% under throttle
-  const wheelLock = t.brake > 0.05 ? Math.max(0, Math.min(1, (worstLock - 0.08) / 0.45)) : 0;
+  // On V4 the lock starts at the tyre's own peak, over the same span for a tyre that peaks at 0.09: from a fixed slip it
+  // was on for most of a stop with ABS working
+  const ofPeak = t.brakeSlipOfPeak ?? NaN;
+  const lock = Number.isFinite(ofPeak) ? (ofPeak - 1) / 5 : (worstLock - 0.08) / 0.45;
+  const wheelLock = t.brake > 0.05 ? Math.max(0, Math.min(1, lock)) : 0;
   const wheelSlip = t.throttle > 0.05 ? Math.max(0, Math.min(1, (worstSpin - 0.1) / 0.45)) : 0;
   return { wheelLock, wheelSlip };
 }

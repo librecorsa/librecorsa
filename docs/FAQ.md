@@ -47,6 +47,15 @@ No. LibreCorsa is an independent fan project, unaffiliated with Formula 1, the F
 
 See [System requirements](PERFORMANCE.md#system-requirements) for minimum and recommended desktop, mobile, and VR hardware specs.
 
+### LibreCorsa is blocked at my school. Can you unblock it?
+
+No. School and work networks use web filters that sort sites into categories, and they list librecorsa.org as a game, which is correct. If your network blocks games, it blocks LibreCorsa too, and only the network's IT admin can change that.
+
+- **Ask your teacher or IT admin** whether they will allow it, and send them this page.
+- **Don't use "unblocked" copies.** Sites that offer LibreCorsa "unblocked" are not mine. They run ads, some show fake virus warnings, and many host the cars and circuits without permission (see [Is librecorsa.com, or another site with the name, official?](#is-librecorsacom-or-another-site-with-the-name-official)). Getting around the filter with a VPN or proxy usually breaks school rules, so ask first.
+
+**For IT admins:** LibreCorsa is a free, open-source racing simulator with no ads and no paid content, and no account is needed to play. To allow it without unblocking other games, allow `librecorsa.org` and `*.librecorsa.org`, for example as a static URL filter entry with the Allow or Exempt action on a FortiGate. That covers the game, its cars and circuits, lap times, and the scheduled online races. Private multiplayer rooms connect players' browsers directly over WebRTC, which some networks block; everything else works without it. Optional sign-in goes through Discord, Google, or Steam. The source code is at [github.com/librecorsa/librecorsa](https://github.com/librecorsa/librecorsa).
+
 ### Can I play offline?
 
 Yes, in the desktop app. It bundles the game and caches every car and circuit you load, so offline sessions play anything you have previously opened. Because most circuits and cars are licensed for hosting on librecorsa.org rather than redistribution inside installers, load each one once while online to cache it. Online multiplayer still requires a connection.
@@ -58,6 +67,10 @@ Browser offline play is not supported yet. If you clone the repository, you can 
 - **Controllers**: Xbox and PlayStation gamepads with rumble. A DualSense connected in Chrome or Edge also supports adaptive triggers, haptics, and lightbar feedback. Phones and tablets offer touch controls or tilt steering.
 - **Wheels**: any wheel recognised by your OS as a game controller can steer, brake, and accelerate. Force feedback works directly in Chrome or Edge on many bases, or via a lightweight Windows bridge for the rest.
 - I have only tested a MOZA R9 personally, and a player has confirmed force feedback on a PXN V99 in Chrome on Windows; other listed wheels are supported in code but unverified on hardware. [Which wheels work](CONTROLS.md) has the compatibility table, and a wheel report on GitHub adds your wheel to it.
+
+### My Xbox controller doesn't vibrate on my Mac. Why?
+
+Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and later) report the controller's motors but nothing moves. Connect the controller by Bluetooth instead and vibration works, including the brake trigger's warning. See [Controls](CONTROLS.md).
 
 ### How do I race my friends?
 
@@ -72,6 +85,14 @@ Open **Multiplayer** and click **Host a room**, then share the invite link or si
 ### How are lap times checked? Are there cheaters?
 
 The leaderboard checks every lap for plausibility, though it cannot prove a lap was driven legitimately. If a time looks wrong, report the entry in a GitHub issue and I will inspect it.
+
+### What changed in the physics?
+
+LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI drivers run on it. The old one is gone. Tyres heat and wear in full, a hard lock-up leaves a flat spot that stays until you change tyres, and there are no realism levels any more. Online rooms have no AI cars for now: they can't drive on the new physics there yet. If a car feels too hard to drive, turn ABS and TC up: in **Settings**, under **Driving**, set the assist level to **Intermediate** or **Beginner**. I have checked the physics against real telemetry and published figures for the cars that have them, but it will have faults: please report what feels wrong in a [GitHub issue](https://github.com/librecorsa/librecorsa/issues/new/choose).
+
+### Where did my lap times go?
+
+All lap times started again with the new physics: the online leaderboards, personal bests and the weekly challenge. The cars drive differently, so old times can't be compared. The earlier boards are still there to read: pick **Physics V1**, **V2** or **V3** in a board's version picker. New laps go on **Physics V4**, and each board is now one car's: there is no board of every car.
 
 ### Do I need an account? What do you collect?
 
@@ -134,4 +155,4 @@ It depends on the asset; [CREDITS.md](../CREDITS.md) lists every creator and lic
 
 ### Is there a Discord or a subreddit?
 
-I run the [r/librecorsa](https://www.reddit.com/r/librecorsa/) subreddit for clips, setups, lap times, and questions. There is no official Discord; any server using the name is community-run. Report bugs in [GitHub issues](https://github.com/librecorsa/librecorsa/issues/new/choose) (or via **Feedback** in the game), and post ideas in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
+Join the official [Discord](https://discord.gg/hCZCvsksgH) or the [r/librecorsa](https://www.reddit.com/r/librecorsa/) subreddit for clips, setups, lap times, and questions. Report bugs in [GitHub issues](https://github.com/librecorsa/librecorsa/issues/new/choose) (or via **Feedback** in the game), and post ideas in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).

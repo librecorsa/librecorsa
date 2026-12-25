@@ -92,6 +92,13 @@ function smoothstep(x: number, edge0: number, edge1: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** A tail or brake lamp's colour, never an indicator's orange. A model's lamps often share one material here, so one
+ *  orange entry in a mod's list (a running light) turned the MX-5 Cup's whole tail orange */
+function tailColor(rgb: readonly number[], role: string | undefined): readonly number[] {
+  const [r, g, b] = rgb;
+  return (role === "brake" || role === "rear") && r > g && r < 4 * g && b < g ? [r, 0, 0] : rgb;
+}
+
 function defaultFlareSizeForKind(kind: ExtLightEntry["kind"]): number {
   switch (kind) {
     case "headlight":
@@ -250,10 +257,12 @@ interface SelfLightingState {
 }
 
 function collectNodeKeySet(names: readonly string[] | undefined): Set<string> | null {
-  if (!names || names.length === 0) return null;
+  if (!Array.isArray(names) || names.length === 0) return null;
   const set = new Set<string>();
   for (let i = 0; i < names.length; i++) {
-    const trimmed = names[i].trim();
+    const raw = names[i];
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
     if (!trimmed) continue;
     for (const k of extNodeNameKeys(trimmed)) set.add(k);
   }
@@ -261,10 +270,12 @@ function collectNodeKeySet(names: readonly string[] | undefined): Set<string> | 
 }
 
 function collectLowerSet(names: readonly string[] | undefined): Set<string> | null {
-  if (!names || names.length === 0) return null;
+  if (!Array.isArray(names) || names.length === 0) return null;
   const set = new Set<string>();
   for (let i = 0; i < names.length; i++) {
-    const trimmed = names[i].trim();
+    const raw = names[i];
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
     if (trimmed) set.add(trimmed.toLowerCase());
   }
   return set.size > 0 ? set : null;
@@ -423,7 +434,7 @@ export class CarExtLights {
           index: isArr ? i : null,
           original: m,
           nodeNamesLower,
-          matNameLower: (m.name ?? "").toLowerCase(),
+          matNameLower: (typeof m.name === "string" ? m.name : "").toLowerCase(),
           bindings: [],
           needsPhysicalLens: false,
           cabin,
@@ -433,9 +444,13 @@ export class CarExtLights {
 
     // Pass 2: match declarative channels to slots and tag each slot with its controlling channel IDs.
     const emissiveMatches: ScannedSlot[][] = [];
-    if (extFx.emissives && extFx.emissives.length > 0) {
+    if (Array.isArray(extFx.emissives) && extFx.emissives.length > 0) {
       for (let i = 0; i < extFx.emissives.length; i++) {
         const entry = extFx.emissives[i];
+        if (!entry || typeof entry !== "object") {
+          emissiveMatches.push([]);
+          continue;
+        }
         const matched = matchSlots(slots, entry.nodes, entry.materials);
         emissiveMatches.push(matched);
         const tag = `E${i}`;
@@ -444,9 +459,13 @@ export class CarExtLights {
     }
 
     const ledPanelMatches: ScannedSlot[][] = [];
-    if (extFx.ledPanels && extFx.ledPanels.length > 0) {
+    if (Array.isArray(extFx.ledPanels) && extFx.ledPanels.length > 0) {
       for (let i = 0; i < extFx.ledPanels.length; i++) {
         const entry = extFx.ledPanels[i];
+        if (!entry || typeof entry !== "object") {
+          ledPanelMatches.push([]);
+          continue;
+        }
         const matched = matchSlots(slots, entry.nodes, entry.materials);
         ledPanelMatches.push(matched);
         const tag = `P${i}`;
@@ -456,9 +475,14 @@ export class CarExtLights {
 
     const refractingSurfaceMatches: ScannedSlot[][] = [];
     const refractingInsideMatches: ScannedSlot[][] = [];
-    if (extFx.refractingHeadlights && extFx.refractingHeadlights.length > 0) {
+    if (Array.isArray(extFx.refractingHeadlights) && extFx.refractingHeadlights.length > 0) {
       for (let i = 0; i < extFx.refractingHeadlights.length; i++) {
         const entry = extFx.refractingHeadlights[i];
+        if (!entry || typeof entry !== "object") {
+          refractingSurfaceMatches.push([]);
+          refractingInsideMatches.push([]);
+          continue;
+        }
         const surface = matchSlots(slots, entry.surfaceNodes, entry.surfaceMaterials);
         const inside = matchSlots(slots, entry.insideNodes, entry.insideMaterials);
         refractingSurfaceMatches.push(surface);
@@ -592,7 +616,8 @@ export class CarExtLights {
         const targets = collectManaged(emissiveMatches[i]);
         if (targets.length === 0) continue;
         const mult = entry.intensity ?? 1;
-        const off = entry.offColor;
+        const on = tailColor(entry.color, entry.role);
+        const off = entry.offColor && tailColor(entry.offColor, entry.role);
         // The cockpit's lamps dim with the cabin's backlight instead, once
         const useAdaptive =
           !targets.every((t) => t.cabin) &&
@@ -609,9 +634,9 @@ export class CarExtLights {
             invert: entry.invert,
             requireHeadlights: entry.requireHeadlights,
           },
-          onR: Math.max(0, entry.color[0]) * mult,
-          onG: Math.max(0, entry.color[1]) * mult,
-          onB: Math.max(0, entry.color[2]) * mult,
+          onR: Math.max(0, on[0]) * mult,
+          onG: Math.max(0, on[1]) * mult,
+          onB: Math.max(0, on[2]) * mult,
           offR: off ? Math.max(0, off[0]) : 0,
           offG: off ? Math.max(0, off[1]) : 0,
           offB: off ? Math.max(0, off[2]) : 0,

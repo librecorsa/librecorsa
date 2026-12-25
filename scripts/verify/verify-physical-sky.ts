@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AerialPerspectiveEffect, SkyMaterial } from '@takram/three-atmosphere';
-import { CloudsEffect } from '@takram/three-clouds';
+import { CloudsEffect, CloudShape, LocalWeather } from '@takram/three-clouds';
 import { Ellipsoid, Geodetic } from '@takram/three-geospatial';
 import {
   AERIAL_PERSPECTIVE_PATCHES,
@@ -24,12 +24,14 @@ import {
   CLOUDS_REVERSED_DEPTH_PATCHES,
   createSpatiotemporalNoise,
   cubeSphereUv,
+  drawAfterDryRun,
   patchCloudsComposite,
   patchCloudsResolve,
   sceneToECEFMatrix,
   SKY_FRAGMENT_PATCHES,
   SKY_VERTEX_REVERSED_DEPTH_PATCHES,
 } from '../../src/lib/render/physical-sky';
+import { compileDrawn } from '../../src/lib/render/compile-slices';
 import { AZIMUTH_OFFSET_DEG, LATITUDE_DEG, sunPosition, TIME_OF_DAY_HOURS } from '../../src/lib/sim/weather';
 import {
   cloudSkyFor,
@@ -338,5 +340,26 @@ for (const [dx, dz] of [[1, 0], [0, 1], [0.6, -0.8], [-0.7, -0.7]]) {
   worstDrift = Math.max(worstDrift, moved.length() / v.length());
 }
 check('a cloud moves downwind at the wind speed, whichever way it blows', worstDrift < 1e-3, `${worstDrift.toExponential(2)} of a second's drift off`);
+
+// --- The clouds' noise -----------------------------------------------------------------------------------------------
+// It draws once, on the first frame with clouds. The loading's dry run of a frame (every draw turned into a compile)
+// must not count as that draw: the session had no clouds
+for (const [name, make, layers] of [['weather', () => new LocalWeather(), 1], ['shape', () => new CloudShape(), 128]] as const) {
+  let draws = 0;
+  let compiles = 0;
+  const renderer = {
+    render: () => void draws++,
+    compile: () => void compiles++,
+    setRenderTarget: () => {},
+    properties: { get: () => ({}) },
+  } as unknown as THREE.WebGLRenderer;
+  const noise = make() as unknown as { needsRender: boolean; render(r: THREE.WebGLRenderer): void };
+  drawAfterDryRun(noise);
+  compileDrawn(renderer, () => noise.render(renderer));
+  check(`the clouds' ${name} noise is compiled, not drawn, in a dry run`, draws === 0 && compiles > 0);
+  noise.render(renderer);
+  noise.render(renderer);
+  check(`...and drawn once in the first frame after it`, draws === layers, `${draws} draws for ${layers} layers`);
+}
 
 console.log(`\nverify-physical-sky: ${passed} checks passed`);

@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl/react";
 import { focusOnHover } from "@/components/menu/useFocusNav";
 import { Icon } from "@/components/ui/icons/Icon";
 import { CHOSEN_TILE, cx, IDLE_TILE, MOTION } from "@/components/ui/styles";
-import { BUILT_IN_HUD_LAYOUTS, THIRD_PARTY_HUD_LAYOUTS, type HudLayoutInfo, type HudPreset } from "@/lib/settings/hud-layouts";
+import { BUILT_IN_HUD_LAYOUTS, THIRD_PARTY_HUD_LAYOUTS, TOOL_HUD_LAYOUTS, type HudLayoutInfo, type HudPreset } from "@/lib/settings/hud-layouts";
 import { HudPreview } from "./hud-preview";
 
 /** The third-party layouts as plain entries (the list may be empty in a build without them) */
@@ -154,7 +154,7 @@ export function HudLayoutPicker({ value, onChange, navDefault, className }: HudL
   return (
     <div role="radiogroup" aria-label={tx("label")} className={cx("@container flex flex-col gap-4", className)}>
       <div className={GRID}>
-        {BUILT_IN_HUD_LAYOUTS.map((l) => (
+        {[...BUILT_IN_HUD_LAYOUTS, ...TOOL_HUD_LAYOUTS].map((l) => (
           <LayoutTile key={l.id} layout={l} checked={value === l.id} onSelect={onChange} navDefault={navDefault && value === l.id} />
         ))}
       </div>

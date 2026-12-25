@@ -17,6 +17,12 @@ import { effects } from "./effects";
 import type { EffectsGpu } from "../effects-gpu";
 // The world materials' node patches register themselves (node-patches.ts)
 import "./world-patches";
+// The free-roam city's lit windows and street lamps (city-night.ts)
+import "./city-night";
+// The free-roam city's traffic (traffic-material.ts)
+import "./traffic-cars";
+// The people on a free-roam city's pavements (people-material.ts's twin)
+import "./people";
 // Specular anti-aliasing over every standard and physical node material (specular-aa.ts)
 import "./specular-aa";
 // Wires kept about a pixel wide (wire-aa.ts)
@@ -26,7 +32,7 @@ import "./mip-bias";
 // `?profile`: names the object and material behind three's "Vertex attribute not found" warning
 import "./attribute-probe";
 import "./probe-grid";
-import "./asphalt";
+import { bakeTrackFluxCoords, bindAsphaltTrackFlux, enableAsphaltTrackFlux, setAsphaltTrackFluxLive, type TrackFluxCoords, type TrackFluxLine } from "./asphalt";
 import "./scenery";
 import "./surface-detail";
 // The cars' node patches: tyres, paint and liveries, lamp light and the other cars' beams
@@ -46,7 +52,7 @@ import "./ghost-rim";
 import "./occlusion-dither";
 // The AI field's instanced pool's shared emissive copies
 import "./car-pool";
-import { createGpuTimer, inspectorRequested, openInspector } from "./gpu-timing";
+import { createBusyTime, createFrameSampler, createGpuTimer, inspectorRequested, openInspector } from "./gpu-timing";
 import type { GpuTimer } from "../gpu-layer";
 // The sun's cascaded shadow with as many cascades as Ultra asks for (three's, vendored)
 import { SunLightNodeN, sunShadowStats } from "./sun-shadow-node";
@@ -63,6 +69,8 @@ import type { RainGlassGpu, RainGlassOptions } from "../rain-glass-gpu";
 import type { HeadlightSpotParams } from "../car-headlights";
 // Ultra's particles: smoke, spray, dust, gravel, sparks, flames and steam moved in compute shaders
 import { createGpuParticles } from "./gpu-particles";
+// The track's evolving surface (rubber, wetness, marbles, water) from the sim's flux sectors (track-flux.ts)
+import { createTrackFlux, type TrackFluxGpu, type TrackFluxOptions } from "./track-flux";
 import type { GpuParticlesGpu, GpuParticlesOptions } from "../gpu-particles-gpu";
 // Points drawn as sized sprites (WebGPU has no point size)
 import { pointsAsSprites } from "./points-sprites";
@@ -79,6 +87,20 @@ import { installDrawingPipeline } from "./drawing-pipeline";
 import { installStaticBundles, type StaticBundleStats } from "./static-bundles";
 
 export type { HdrStage, WebGPUPostFx } from "./post";
+export type { TrackFluxGpu, TrackFluxOptions } from "./track-flux";
+export type { TrackFluxCoords, TrackFluxLine } from "./asphalt";
+
+/** The V4 sim's flux on the road (asphalt.ts) */
+export interface V4AsphaltFlux {
+  /** The asphalt built from now on reads the flux (weighted 0 until a live one is bound); false: no longer */
+  enable(on?: boolean): void;
+  /** World XZ → the flux's lap coordinates, from the circuit's samples */
+  bake(line: TrackFluxLine): TrackFluxCoords;
+  /** The flux the road reads, null for none: true when bound (the WebGPU backend's expanded flux only) */
+  bind(binding: { flux: { texture: THREE.Texture; webgpu: boolean }; coords: TrackFluxCoords } | null): boolean;
+  /** The sim's sector count at its last flux publish: the road reads the flux only above 0 */
+  setLive(sectorCount: number): void;
+}
 
 export interface WebGPUKit {
   readonly ready: true;
@@ -97,6 +119,9 @@ export interface WebGPUKit {
   readonly effects: EffectsGpu;
   /** The GPU layer's timer on timestamp queries (gpu-layer.ts), or null; `wanted` false switches timestamps off */
   createGpuTimer(renderer: THREE.WebGLRenderer, wanted: boolean): GpuTimer | null;
+  /** The performance overlay's own one-frame timing (gpu-timing.ts) */
+  createFrameSampler: typeof createFrameSampler;
+  createBusyTime: typeof createBusyTime;
   /** `?perf=inspector`: whether the page asked for three's Inspector */
   inspectorRequested(): boolean;
   /** Opens three's Inspector (its own lazily loaded chunk) */
@@ -142,6 +167,13 @@ export interface WebGPUKit {
   createRainGlass(renderer: THREE.WebGLRenderer, opts: RainGlassOptions): RainGlassGpu | null;
   /** Ultra's particles on the GPU (null on three's WebGL2 backend) */
   createGpuParticles(renderer: THREE.WebGLRenderer, opts: GpuParticlesOptions): GpuParticlesGpu | null;
+  /**
+   * The track's surface from the sim's 64 flux sectors (v4-sab-bridge.ts `fluxTexels`): a compute-expanded storage
+   * texture on the WebGPU backend, the 64 × 4 DataTexture on three's WebGL2 backend
+   */
+  createTrackFlux(renderer: unknown, texels: Float32Array, opts?: TrackFluxOptions): TrackFluxGpu;
+  /** The V4 sim's flux on the road (asphalt.ts; `?sim=` pages only): `enable()` before the circuit builds */
+  v4Asphalt: V4AsphaltFlux;
   /** Every THREE.Points under `root` swapped for an instanced sprite at WebGL's size (WebGPU draws points one pixel wide) */
   pointsAsSprites(root: THREE.Object3D): void;
   /** Keeps the renderer's pipelines after their last user (call once, after init); null when three can't */
@@ -173,6 +205,8 @@ export function loadWebGPUKit(): WebGPUKit {
     virtualMirror,
     effects,
     createGpuTimer,
+    createFrameSampler,
+    createBusyTime,
     inspectorRequested: () => inspectorRequested(),
     openInspector,
     createPhysicalSky: createWebGPUPhysicalSky,
@@ -190,6 +224,8 @@ export function loadWebGPUKit(): WebGPUKit {
       (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend
         ? createGpuParticles(opts, (renderer as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer === true)
         : null,
+    createTrackFlux: (renderer, texels, opts) => createTrackFlux(renderer, texels, opts),
+    v4Asphalt: { enable: enableAsphaltTrackFlux, bake: bakeTrackFluxCoords, bind: bindAsphaltTrackFlux, setLive: setAsphaltTrackFluxLive },
     createNightLights: (scene) => createNightLights(scene as unknown as Parameters<typeof createNightLights>[0]),
     pointsAsSprites: (root) => pointsAsSprites(root as unknown as Parameters<typeof pointsAsSprites>[0]),
     retainPipelines: (renderer) => retainPipelines(renderer),

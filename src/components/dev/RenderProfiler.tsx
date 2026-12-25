@@ -20,6 +20,9 @@ let durations: number[] = [];
 
 const onRender: ProfilerOnRenderCallback = (id, _phase, actualDuration, _baseDuration, _startTime, commitTime) => {
   if (!enabled) return;
+  // A monotonic counter also measures silent windows, when there is no next commit to log.
+  const w = window as Window & { __lcReactCommits?: number };
+  w.__lcReactCommits = (w.__lcReactCommits ?? 0) + 1;
   if (windowStart === 0) windowStart = commitTime;
   durations.push(actualDuration);
   const elapsed = commitTime - windowStart;

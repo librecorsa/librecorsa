@@ -38,6 +38,7 @@ type Entry = AutoEntry & {
   physicsNodeOverrides?: [string, string][];
   physicsOverridesFirst?: boolean;
   kn5Placements?: { file: string; position: number[]; rotation: number[] }[];
+  modelledKerbs?: boolean;
   _auto: AutoEntry["_auto"] & { facts: { key: string; value: unknown; from: string }[]; models: string[]; placed?: string[] };
 };
 
@@ -102,6 +103,10 @@ WAV=grass.wav
 KEY=BOX
 FRICTION=0.95
 IS_PITLANE=1
+[SURFACE_6]
+KEY=CORDOLO
+FRICTION=0.95
+IS_VALID_TRACK=1
 `,
   );
   write(
@@ -134,7 +139,9 @@ IS_PITLANE=1
     check("its own surface keys: a paved shoulder is road, OFFTRACK run-off", override(r, "SHLDR") === "road" && override(r, "OFFTRACK") === "runoff");
     check("... grass by its sound, a pit box by its flag", override(r, "PEN") === "grass" && override(r, "BOX") === "pit");
     check("... CARPET, a kerb by the shared names, is run-off by its own values, read first", override(r, "CARPET") === "runoff" && r.physicsOverridesFirst === true);
+    check("... CORDOLO in surfaces.ini is read as kerb", override(r, "CORDOLO") === "kerb");
     check("ROAD, which the shared names know, gets no override", override(r, "ROAD") === undefined);
+    check("modded tracks keep the mod's own kerb shapes by default", r.modelledKerbs === true && guessed(r, "modelledKerbs"), String(r.modelledKerbs));
     check("the credit: its author, version and link", r.credit.author === "J. Doe" && r._auto.version === "v2.1" && r.credit.url === "https://example.org/ring");
     check("the entry's credit: unknown, personal use only, until the mod tool reads its licence", r.credit.license === "unknown" && r.credit.note === PERSONAL_USE_NOTE);
     const lic = trackLicence(ring, "", undefined);
@@ -143,9 +150,9 @@ IS_PITLANE=1
 
   // Overrides merged over it: a licence the modder names is their record of the author's permission
   const overrides = join(tmp, "ring-overrides.json");
-  write(overrides, JSON.stringify({ baseAltitudeM: 120, layout: "Grand Prix", credit: { license: "Used with permission" } }));
+  write(overrides, JSON.stringify({ baseAltitudeM: 120, layout: "Grand Prix", modelledKerbs: false, credit: { license: "Used with permission" } }));
   const { entry: ro } = entryOf("autotest_ring", ["--src", ring, "--settings", overrides]);
-  check("--settings: merged over the entry, the credit key by key", ro?.baseAltitudeM === 120 && ro.layout === "Grand Prix" && ro.credit.author === "J. Doe" && ro.credit.license === "Used with permission");
+  check("--settings: merged over the entry, the credit key by key", ro?.baseAltitudeM === 120 && ro.layout === "Grand Prix" && ro.modelledKerbs === false && ro.credit.author === "J. Doe" && ro.credit.license === "Used with permission");
   check("... a licence in the settings lifts the personal-use note", !!ro && !trackLicence(ring, "", ro.credit).personal && trackLicence(ring, "", ro.credit).fromSettings);
 
   // Several layouts, models INI files, an open licence
@@ -353,6 +360,84 @@ print(json.dumps(failures))
     "--settings overrides and port_ac_track.py sinks reject escaping paths and driftingObjects FILE=",
     travSinks.status === 0 && sinkFailures.length === 0,
     sinkFailures.join("; "),
+  );
+
+  // build_modelled_kerb_mesh: keeps true 3D kerb shape (visible 1KERB and kerb-named visual mesh over flat hidden 1KERB)
+  const kerbCheckScript = `
+import json, sys
+import numpy as np
+sys.path.insert(0, 'scripts/tracks')
+import port_ac_track as p
+
+# Straight 40 m road at y = 0 in mod coords; converted road shifted up by +0.12 m
+shift = 0.12
+n = 9
+xz = np.column_stack([np.zeros(n), np.linspace(0.0, 40.0, n)])
+tan2 = np.tile([0.0, 1.0], (n, 1))
+rgt2 = np.tile([1.0, 0.0], (n, 1))
+width = np.full(n, 10.0)
+ds = 5.0
+off = np.zeros(3)
+
+def quad_tris(x0, x1, z0, z1, y0, y1):
+    a = [x0, y0, z0]; b = [x1, y1, z0]; c = [x1, y1, z1]; d = [x0, y0, z1]
+    return np.array([[a, c, b], [a, d, c]], dtype=np.float64)
+
+phys_road = [quad_tris(-6.0, 6.0, 0.0, 40.0, 0.0, 0.0)]
+conv_road_tris = quad_tris(-6.0, 6.0, 0.0, 40.0, shift, shift)
+conv_pos = conv_road_tris.reshape(-1, 3).astype(np.float32)
+conv_idx = np.arange(len(conv_pos), dtype=np.uint32)
+extra = [('Track_Surface_Road', conv_pos, conv_idx, {'surface': 'road'})]
+
+# 1KERB physics mesh: flat inner strip [5.0..6.0] at y=0.015 and bevelled peak [6.0..6.5] at y=0.045
+k_phys_inner = quad_tris(5.0, 6.0, 5.0, 25.0, 0.015, 0.045)
+k_phys_flat = quad_tris(5.0, 6.0, 26.0, 35.0, 0.0, 0.0)
+phys_kerb = [np.concatenate([k_phys_inner, k_phys_flat], axis=0)]
+
+# Visual item 1: visible 1KERB mesh with exact 3D ridge profile (0.015 -> 0.045 m)
+v1_pos = k_phys_inner.reshape(-1, 3).astype(np.float32)
+v1_idx = np.arange(len(v1_pos), dtype=np.uint32)
+it_vis_kerb = {'name': '1KERB_R', 'matName': 'kerb_main', 'physics': 'kerb', 'pos': v1_pos.copy(), 'idx': v1_idx}
+
+# Visual item 2: kerb-named 3D visual mesh rising 0.09 m above flat hidden 1KERB at z=[26..35]
+v2_tris = quad_tris(5.0, 6.0, 26.0, 35.0, 0.03, 0.09)
+v2_pos = v2_tris.reshape(-1, 3).astype(np.float32)
+v2_idx = np.arange(len(v2_pos), dtype=np.uint32)
+it_sep_kerb = {'name': 'kerb_visual_01', 'matName': 'kerb_green', 'physics': None, 'pos': v2_pos.copy(), 'idx': v2_idx}
+
+# Visual item 3: unrelated asphalt mesh (must not get keepShape)
+v3_pos = phys_road[0].reshape(-1, 3).astype(np.float32)
+v3_idx = np.arange(len(v3_pos), dtype=np.uint32)
+it_road = {'name': '1ROAD_0', 'matName': 'asphalt', 'physics': 'road', 'pos': v3_pos.copy(), 'idx': v3_idx}
+
+ok = p.build_modelled_kerb_mesh(phys_kerb, phys_road, xz, tan2, rgt2, width, ds, off, extra, [it_vis_kerb, it_sep_kerb, it_road])
+errs = []
+if not ok:
+    errs.append('build_modelled_kerb_mesh returned False')
+if not it_vis_kerb.get('keepShape'):
+    errs.append('1KERB_R missing keepShape')
+if not it_sep_kerb.get('keepShape'):
+    errs.append('kerb_visual_01 missing keepShape (9 cm above flat hidden 1KERB)')
+if it_road.get('keepShape'):
+    errs.append('1ROAD_0 unexpectedly got keepShape')
+err_v1 = float(np.max(np.abs((it_vis_kerb['pos'][:, 1] - shift) - v1_pos[:, 1])))
+err_v2 = float(np.max(np.abs((it_sep_kerb['pos'][:, 1] - shift) - v2_pos[:, 1])))
+if err_v1 > 1e-4:
+    errs.append(f'1KERB_R shape drifted by {err_v1:.5f} m')
+if err_v2 > 1e-4:
+    errs.append(f'kerb_visual_01 shape drifted by {err_v2:.5f} m')
+print(json.dumps(errs))
+`;
+  const kerbCheck = spawnSync(
+    "uv",
+    ["run", "--python", "3.14", "--no-project", "--with-requirements", "scripts/tracks/requirements.txt", "python", "-P", "-c", kerbCheckScript],
+    { cwd: REPO_ROOT, encoding: "utf8" },
+  );
+  const kerbErrs: string[] = kerbCheck.status === 0 ? (JSON.parse(kerbCheck.stdout.trim().split("\n").at(-1) || "[]") as string[]) : [kerbCheck.stderr.slice(-400)];
+  check(
+    "build_modelled_kerb_mesh preserves true 3D kerb shapes and tags keepShape (including raised visual kerbs)",
+    kerbCheck.status === 0 && kerbErrs.length === 0,
+    kerbErrs.join("; "),
   );
 
   // NoDerivatives: a conversion is an adaptation, so it can't be shared

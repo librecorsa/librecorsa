@@ -32,7 +32,10 @@ export default defineConfig({
         { tag: "meta", attrs: { property: "og:image:alt", content: "LibreCorsa racing simulator" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://docs.librecorsa.org/opengraph-image.jpg" } },
       ],
-      social: [{ icon: "github", label: "Source on GitHub", href: "https://github.com/librecorsa/librecorsa" }],
+      social: [
+        { icon: "github", label: "Source on GitHub", href: "https://github.com/librecorsa/librecorsa" },
+        { icon: "discord", label: "Discord", href: "https://discord.gg/hCZCvsksgH" },
+      ],
       sidebar: [
         { label: "Play LibreCorsa", link: "https://librecorsa.org/play" },
         { label: "Support LibreCorsa", link: "https://librecorsa.org/support" },
@@ -44,7 +47,7 @@ export default defineConfig({
       components: {
         Search: "./src/components/Search.astro",
       },
-      lastUpdated: false,
+      lastUpdated: true,
       credits: false,
     }),
   ],

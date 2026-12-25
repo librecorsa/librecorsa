@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Primera hora de la tarde, 14:00} night {Noche, 21:30} other {Hora del día fija}}",
     "grip": "{grip, select, natural {Agarre natural} other {Agarre de pista fijo}}"
   },
+  "raceFuel": {
+    "on": "El consumo de combustible está activado",
+    "offTank": "Esta carrera es sin consumo de combustible: necesita {need, number} kg y en el tanque caben {tank, number} kg ({car}), suficientes para {laps, plural, one {# vuelta} other {# vueltas}}.",
+    "offUnmeasured": "Esta carrera es sin consumo de combustible: aún no se sabe cuánto gasta este auto."
+  },
   "seatPanel": {
     "dialog": "Asiento y cámara, {car}",
     "title": "Asiento y cámara",
@@ -215,6 +220,8 @@
       "setByQualifying": "Según la clasificación",
       "aiDrivers": "Pilotos de IA",
       "aiDriversNone": "Ninguno",
+      "aiDriversOff": "Desactivados por ahora",
+      "aiDriversOffHint": "Por ahora las salas en línea no tienen coches de IA: allí todavía no funcionan con la nueva física.",
       "aiDriversHintMax": "Solo en la carrera, nunca en práctica libre ni en clasificación. Funcionan en tu dispositivo: {max} como máximo.",
       "aiDriversHintPhoneMax": "Solo en la carrera, nunca en práctica libre ni en clasificación. Funcionan en tu dispositivo: {max} como máximo en un teléfono o tablet.",
       "start": "Salida",
@@ -297,6 +304,7 @@
       "raceRunning": "Carrera en curso.",
       "qualifyingRunning": "Clasificación en curso.",
       "waitingForHost": "Esperando a que el anfitrión inicie.",
+      "freeRoamHint": "Aquí no hay carreras: cada uno conduce cuando quiere.",
       "confirmEndQualifying": "¿Terminar la clasificación?",
       "confirmEndRace": "¿Terminar la carrera para todos?",
       "confirmEndQualifyingButton": "Terminar clasificación",
@@ -514,6 +522,7 @@
       "conditions": "Condiciones",
       "garage": "Garaje",
       "corners": "Curvas",
+      "map": "Mapa",
       "multiplayer": "Multijugador",
       "lapTimes": "Tiempos de vuelta",
       "feedback": "Comentarios"
@@ -526,6 +535,8 @@
       "applyAndRestartDetail": "{start} · con tus cambios",
       "pending": "Pendiente",
       "gridStart": "Salida de parrilla",
+      "backToStart": "Volver a la salida",
+      "backOnRoad": "Volver a la calle",
       "rollingStart": "Salida lanzada",
       "standingStart": "Salida parada",
       "flyingLap": "Vuelta lanzada",
@@ -588,7 +599,33 @@
       "skipTrack": "Saltar tema",
       "graphicsSettings": "Ajustes gráficos",
       "fullScreen": "Pantalla completa",
-      "fullScreenEsc": "Esc sigue pausando; mantén Esc para salir de la pantalla completa"
+      "fullScreenEsc": "Esc sigue pausando; mantén Esc para salir de la pantalla completa",
+      "traffic": {
+        "label": "Tráfico",
+        "off": "Desactivado",
+        "light": "Poco",
+        "normal": "Normal",
+        "heavy": "Mucho",
+        "time": "Según la hora",
+        "timeDetail": "Mucho en las horas pico, poco de noche",
+        "room": "El anfitrión elige el tráfico de la sala",
+        "autopilot": "Sin tráfico mientras conduce el piloto automático"
+      },
+      "damage": {
+        "label": "Daños del coche",
+        "off": "Los golpes no dañan tu coche",
+        "reduced": "Los golpes dañan tu coche a la mitad. «Volver a la calle» lo repara",
+        "full": "Los golpes dañan tu coche como en una carrera. «Volver a la calle» lo repara"
+      }
+    },
+    "map": {
+      "title": "Mapa",
+      "mapLabel": "Mapa de las calles de la ciudad, con el norte arriba",
+      "you": "Tú",
+      "others": "Otros coches",
+      "sprint": "Salida de sprint",
+      "trap": "Radar",
+      "finish": "Meta"
     },
     "corners": {
       "title": "Curvas",
@@ -628,6 +665,7 @@
     "pb": "MP",
     "invalidWall": "Anulada: tocó la barrera",
     "invalidLimits": "Anulada: límites de pista",
+    "invalidStart": "Anulada: sin salida parada",
     "autopilot": "Piloto automático: sin clasificar",
     "personalBest": "Mejor marca personal",
     "online": "En línea",
@@ -717,6 +755,7 @@
       "wall_impact": "Impacto contra la barrera",
       "suspension": "Fallo de suspensión",
       "damage": "Daños terminales",
+      "fuel": "Sin combustible",
       "disconnected": "Desconectado",
       "time_limit": "Tiempo agotado",
       "race_control": "Dirección de carrera"
@@ -800,6 +839,7 @@
     "body": "Las donaciones mantienen en marcha las carreras en línea y las clasificaciones, y los autos y circuitos son obra de modders.",
     "monthly": "Apoyar cada mes",
     "donate": "Donar",
+    "renewalNote": "El apoyo mensual se renueva automáticamente cada mes en Buy Me a Coffee hasta que lo canceles.",
     "notNow": "Ahora no"
   },
   "podiumOverlay": {
@@ -945,8 +985,12 @@
     "exit": "Salir",
     "lastRace": "Última carrera",
     "lastMinutes": "Últimos {minutes} min",
+    "flashbackReach": "Flashback: últimos {minutes} min",
     "showHud": "Mostrar el HUD de repetición",
     "hideHud": "Ocultar el HUD de repetición",
+    "musicReplay": "Repetición musical",
+    "musicReplayTitle": "Repetición musical: las cámaras cambian al ritmo de la música",
+    "musicReplaySilentTitle": "Repetición musical: activa la música de la repetición para usarla",
     "highlights": "Destacados",
     "highlightsTitle": "Reproducir {count, plural, one {# momento destacado} other {los # momentos destacados seguidos}}",
     "skipHighlight": "Saltar",
@@ -968,10 +1012,13 @@
       "buttonTitle": "Guardar la repetición hasta aquí como video",
       "title": "Exportar clip",
       "intro": "Un vídeo de la repetición hasta donde está en pausa, desde la cámara que estás viendo.",
+      "introCuts": "Un vídeo de la repetición hasta donde está en pausa, con los cambios de cámara de la Repetición musical.",
       "length": "Duración del clip",
       "sound": "Sonido",
-      "soundNote": "Los coches tal como los oyes en la repetición, sin la música.",
+      "soundNote": "Los coches tal como los oyes en la repetición.",
       "soundUnavailable": "Este navegador no puede añadir sonido a un vídeo.",
+      "music": "Música",
+      "musicNote": "La música de la repetición, mezclada como la oyes.",
       "seconds": "{seconds} s",
       "minutes": "{minutes} min",
       "whole": "Repetición completa ({duration})",
@@ -1130,6 +1177,7 @@
       "causingCollisionWith": "Causar una colisión con {driver}",
       "trackLimits": "Límites de pista",
       "damage": "Daños",
+      "outOfFuel": "Sin combustible",
       "givePlaceBackTo": "Devuelve la posición a {driver}",
       "overtakingUnderVsc": "Adelantamiento bajo VSC · {driver}",
       "overtakingUnderDoubleYellow": "Adelantamiento bajo doble amarilla · {driver}",
@@ -1166,6 +1214,22 @@
     "low": "Combustible bajo",
     "critical": "Combustible crítico",
     "lapsLeft": "{laps} vueltas restantes"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · aún sin mejor marca",
+    "startedBest": "{length} · mejor marca {time}",
+    "best": "Mejor {value}",
+    "newBest": "Nueva mejor marca",
+    "newBestBy": "Nueva mejor marca {delta}",
+    "nameBest": "{name} · mejor marca {value}",
+    "autopilot": "Piloto automático: no cuenta como mejor marca",
+    "ended": {
+      "route": "Sprint terminado: te saliste del recorrido",
+      "moved": "Sprint terminado: el coche se ha movido de sitio",
+      "car": "Sprint terminado: cambiaste de coche",
+      "standing": "Sprint terminado: estuviste parado demasiado tiempo",
+      "quit": "Sprint abandonado"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Cámara libre",
@@ -1510,7 +1574,8 @@
       "center": "Radar",
       "bottom-left": "Abajo a la izquierda",
       "bottom-center": "Abajo al centro",
-      "bottom-right": "Abajo a la derecha"
+      "bottom-right": "Abajo a la derecha",
+      "performance": "Indicador de rendimiento"
     },
     "touchParts": {
       "steer": "Dirección",
@@ -1931,9 +1996,46 @@
       "laps": "{count, plural, one {# vuelta} other {# vueltas}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Tasa de fotogramas"
+  "perf": {
+    "label": "Rendimiento",
+    "waiting": "Midiendo…",
+    "rows": {
+      "avg": "Media",
+      "low": "1 % bajo",
+      "worst": "Más lento",
+      "quality": "Gráficos",
+      "picture": "Imagen",
+      "renderer": "Motor",
+      "script": "Scripts",
+      "scene": "Escena",
+      "hud": "HUD",
+      "other": "Resto",
+      "card": "Gráfica",
+      "step": "Paso física",
+      "load": "Carga física",
+      "delay": "Retraso física",
+      "draws": "Dibujados",
+      "triangles": "Triángulos",
+      "textures": "Texturas",
+      "meshes": "Mallas",
+      "memory": "Memoria",
+      "screen": "Pantalla",
+      "limit": "Límite FPS",
+      "auto": "Calidad auto",
+      "ping": "Ping",
+      "loss": "Pérdida"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "{n} %",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Ninguno",
+      "off": "No",
+      "full": "Completa",
+      "steps": "{level} de {floor}"
+    }
   },
   "seatPrompt": {
     "text": "¿Asiento demasiado alto, demasiado lejos o la vista demasiado amplia? Mantén <b>{key}</b> para mover el asiento y ajustar el campo de visión.",
@@ -1964,7 +2066,8 @@
     "retireAsk": "¿Retirarse de la carrera? Hazlo de nuevo para confirmar",
     "towTitle": "Remolque",
     "towing": "En boxes, equipo trabajando · {seconds} s",
-    "recovering": "Comisarios recuperando el auto · {seconds} s"
+    "recovering": "Comisarios recuperando el auto · {seconds} s",
+    "road": "Volver a la calle"
   },
   "stallPrompt": {
     "text": "¿Se te apaga el motor? <b>Embrague automático</b> maneja el embrague por ti, así el motor nunca se apaga.",
@@ -2112,5 +2215,37 @@
       "almost": "Casi calibrada",
       "ready": "Calibrada"
     }
+  },
+  "quickMenu": {
+    "title": "Menú rápido",
+    "map": "Plano de calles",
+    "sprintStart": "Empezar sprint",
+    "sprintGiveUp": "Abandonar sprint",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Vista",
+    "conditions": "Hora y tiempo",
+    "timeOfDay": "Hora del día",
+    "weather": "Tiempo",
+    "music": "Música",
+    "musicNext": "Siguiente tema",
+    "musicOn": "Al conducir",
+    "musicVolume": "Volumen",
+    "car": "Cambiar de coche",
+    "carClass": "Categoría",
+    "carModel": "Coche",
+    "carDrive": "Conducir este coche",
+    "carFromStart": "Un coche nuevo sale desde el inicio del mapa.",
+    "settings": "Ajustes",
+    "on": "Sí",
+    "off": "No",
+    "back": "Atrás",
+    "close": "Cerrar",
+    "select": "Elegir",
+    "change": "Cambiar",
+    "move": "Mover",
+    "zoom": "Zoom",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "mapMove": "Muévete sobre una marca para elegirla"
   }
 }

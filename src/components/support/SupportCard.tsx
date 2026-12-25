@@ -141,6 +141,7 @@ export function SupportCard({ offer, className }: { offer: SupportCardOffer; cla
           </a>
           {offer.modders.length ? null : notNow}
         </div>
+        <p className="lc-hint m-0 text-lc-caption">{t("renewalNote")}</p>
         {offer.modders.length ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-lc-line pt-2">
             {/* Pulled out by the links' own padding, so their icons line up with the text above; on the list, not on a

@@ -338,14 +338,14 @@ export function resolveMirrorOverride(
   index: number,
   nodeName?: string,
 ): ExtMirrorConfigEntry | null {
-  if (!overrides || overrides.length === 0) return null;
-  if (nodeName) {
+  if (!Array.isArray(overrides) || overrides.length === 0) return null;
+  if (typeof nodeName === "string" && nodeName) {
     for (const entry of overrides) {
-      if (entry.node && entry.node === nodeName) return entry;
+      if (entry && typeof entry.node === "string" && entry.node === nodeName) return entry;
     }
     const lower = nodeName.toLowerCase();
     for (const entry of overrides) {
-      if (entry.node && entry.node.toLowerCase() === lower) return entry;
+      if (entry && typeof entry.node === "string" && entry.node.toLowerCase() === lower) return entry;
     }
   }
   for (const entry of overrides) {
@@ -371,6 +371,7 @@ interface SavedMeshMaterial {
 }
 
 function findObjectByNameInsensitive(root: THREE.Object3D, name: string): THREE.Object3D | null {
+  if (typeof name !== "string" || !name) return null;
   const exact = root.getObjectByName(name);
   if (exact) return exact;
   const wanted = new Set(extNodeNameKeys(name));
@@ -407,8 +408,15 @@ function collectMeshesMatching(
   const seen = new Set<string>();
 
   const nodeLower = new Set<string>();
-  for (const n of nodeNames) for (const k of extNodeNameKeys(n)) nodeLower.add(k);
-  const matLower = new Set(materialNames.map((m) => m.toLowerCase()));
+  if (Array.isArray(nodeNames)) {
+    for (const n of nodeNames) for (const k of extNodeNameKeys(n)) nodeLower.add(k);
+  }
+  const matLower = new Set<string>();
+  if (Array.isArray(materialNames)) {
+    for (const m of materialNames) {
+      if (typeof m === "string" && m) matLower.add(m.toLowerCase());
+    }
+  }
 
   const add = (mesh: THREE.Mesh, slot: number) => {
     const key = `${mesh.uuid}:${slot}`;
@@ -461,9 +469,9 @@ function collectMeshesMatching(
       if (Array.isArray(m.material)) {
         for (let i = 0; i < m.material.length; i++) {
           const mat = m.material[i];
-          if (mat?.name && matLower.has(mat.name.toLowerCase())) add(m, i);
+          if (typeof mat?.name === "string" && mat.name && matLower.has(mat.name.toLowerCase())) add(m, i);
         }
-      } else if (m.material?.name && matLower.has(m.material.name.toLowerCase())) {
+      } else if (typeof m.material?.name === "string" && m.material.name && matLower.has(m.material.name.toLowerCase())) {
         add(m, -1);
       }
     });
@@ -486,6 +494,7 @@ function drawSevenSegmentGlyph(
   litColor: string,
   ghostColor: string | null,
 ): void {
+  if (typeof ch !== "string") return;
   const segs = SEVEN_SEG_MAP[ch.toUpperCase()];
   if (segs === undefined) return;
   const th = Math.max(2, h * 0.13);
@@ -519,7 +528,7 @@ function drawSevenSegmentString(
   litColor: string,
   ghostColor: string | null,
 ): void {
-  if (!text) return;
+  if (typeof text !== "string" || !text) return;
   // Weight dots/colons narrower than full digits
   let units = 0;
   for (const ch of text) units += ch === "." || ch === ":" ? 0.36 : 1;
@@ -672,7 +681,7 @@ function drawNavigatorDisplay(
   ctx.fillRect(contentX, topH - 1, contentW, 1);
 
   const turnNum = Number.isFinite(t.currentTurnNumber) && t.currentTurnNumber > 0 ? `T${t.currentTurnNumber}` : `S${t.currentSector || 1}`;
-  const turnLabel = t.currentTurnName?.trim() ? `${turnNum} · ${t.currentTurnName}` : `${turnNum} · Track Ahead`;
+  const turnLabel = typeof t.currentTurnName === "string" && t.currentTurnName.trim() ? `${turnNum} · ${t.currentTurnName}` : `${turnNum} · Track Ahead`;
   ctx.fillStyle = palette.accent;
   ctx.font = `bold ${Math.max(10, Math.round(topH * 0.48))}px Arial, Helvetica, sans-serif`;
   ctx.textAlign = "left";
@@ -849,7 +858,7 @@ function drawNavigatorDisplay(
   ctx.fillStyle = palette.border;
   ctx.fillRect(contentX, footY, contentW, 1);
 
-  const mediaTitle = entry.title?.trim() || (isAndroidAuto ? "Android Auto · Live Telemetry" : "Navigation · Active Route");
+  const mediaTitle = (typeof entry.title === "string" && entry.title.trim()) || (isAndroidAuto ? "Android Auto · Live Telemetry" : "Navigation · Active Route");
   ctx.fillStyle = palette.text;
   ctx.font = `bold ${Math.max(9, Math.round(footH * 0.44))}px Arial, Helvetica, sans-serif`;
   ctx.textAlign = "left";
@@ -1011,10 +1020,13 @@ function drawRaceDashDisplay(
     ctx.fillText(rows[i][1], rightX + colW - 8, ry);
   }
 
-  // ERS / Turbo bar on row 5
+  // ERS / Turbo bar on row 5: the battery's charge, or the boost of a car without one (absolute bar, 1 is no boost). With
+  // neither there is no bar
+  const hybrid = t.ersBatteryPercent > 0.1 || t.f12026?.hasErs === true;
+  const useTurbo = !hybrid && t.turboBoostBar > 1.005;
+  if (!hybrid && !useTurbo) return;
   const barTop = bodyY + rowH * 4.18;
   const barH = Math.max(10, Math.round(rowH * 0.48));
-  const useTurbo = !(t.ersBatteryPercent > 0.1) && (t.turboBoostBar > 0.01);
   const frac = useTurbo
     ? clamp01((t.turboBoostBar || 0) / 2.5)
     : clamp01((t.ersBatteryPercent || 0) / 100);
@@ -1725,7 +1737,7 @@ export class CarExtDisplays {
         // MeshBasicMaterial displays sRGB canvas directly cleanly
         texture.colorSpace = THREE.SRGBColorSpace;
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM), mat);
-        mesh.name = `EXT_ODOMETER_${entry.kind.toUpperCase()}`;
+        mesh.name = `EXT_ODOMETER_${(typeof entry.kind === "string" ? entry.kind : "main").toUpperCase()}`;
         mesh.rotation.y = Math.PI;
         mesh.position.set(entry.position[0], entry.position[1], entry.position[2] - ODOMETER_LIFT_M);
         mesh.renderOrder = 2;
@@ -1860,7 +1872,7 @@ export class CarExtDisplays {
     ctx.strokeRect(4, 4, w - 8, h - 8);
 
     // Kind tag & unit label on right side
-    const unit = (entry.units ?? "km").toUpperCase();
+    const unit = (typeof entry.units === "string" ? entry.units : "km").toUpperCase();
     const tag = entry.kind === "trip" ? "TRIP" : "ODO";
     const rightColW = w * 0.19;
     const segW = w - rightColW - 28;

@@ -100,13 +100,16 @@ export class ShowroomGarage {
     this.group.quaternion.copy(quaternion);
   }
 
-  /** Hides all of the scene but the hall and `keep` (the car), lights the hall; `end` puts everything back */
-  begin(keep: THREE.Object3D): void {
+  /**
+   * Hides all of the scene but the hall and `keep` (the car), lights the hall; `end` puts everything back. `outgoing`:
+   * the car that stays on screen while the one picked loads (car-swap-hold.ts), shown as it stands
+   */
+  begin(keep: THREE.Object3D, outgoing: THREE.Object3D | null = null): void {
     if (this.saved) return;
     if (!this.built) this.build();
     const scene = this.scene;
     for (const child of scene.children) {
-      if (child === this.group || child === keep) continue;
+      if (child === this.group || child === keep || child === outgoing) continue;
       if ((child as THREE.Light).isLight) {
         const light = child as THREE.Light;
         this.dimmed.push({ light, intensity: light.intensity });

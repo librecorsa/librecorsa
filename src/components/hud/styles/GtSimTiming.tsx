@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import type { CarTelemetry } from "@/types/f1";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -147,7 +148,7 @@ export const SessionBar: React.FC<{ t: CarTelemetry; weather: WeatherHudState | 
             <span className={LBL}>{w.timeLeft}</span>
           </>
         ) : (
-          <b className={`${VAL} text-[15px]`}>{w.lap(lap)}</b>
+          <b className={`${VAL} text-[15px] ${onFreeRoamMap() ? "uppercase" : ""}`}>{onFreeRoamMap() ? w.outLap : w.lap(lap)}</b>
         )}
       </span>
       {!race && !q ? (

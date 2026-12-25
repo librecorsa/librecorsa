@@ -80,18 +80,70 @@ function checkPublicHeaders(): void {
     JSON.stringify([...staticChunk]),
   );
 
+  // Every page is cross-origin isolated: /* sets COOP and COEP, and each page resolves to exactly one value of each
+  // (Cloudflare joins a header two matching rules set: "require-corp, require-corp" is not a valid COEP)
   const wildcardRule = rules.find((r) => r.path === "/*");
-  const wildcardSetsCoi = (wildcardRule?.lines ?? []).some((l) => /^cross-origin-(opener|embedder)-policy:/i.test(l));
-  check("/* does not set COOP or COEP", !wildcardSetsCoi);
+  const wildcardLines = (wildcardRule?.lines ?? []).map((l) => l.toLowerCase().replace(/\s+/g, " "));
+  check(
+    "/* sets COOP: same-origin and COEP: require-corp",
+    wildcardLines.includes("cross-origin-opener-policy: same-origin") && wildcardLines.includes("cross-origin-embedder-policy: require-corp"),
+    JSON.stringify(wildcardRule?.lines ?? []),
+  );
 
-  for (const p of ["/", "/about", "/account", "/admin", "/download", "/press", "/privacy", "/support"]) {
+  for (const p of ["/", "/play", "/about", "/account", "/admin", "/download", "/press", "/privacy", "/support"]) {
     const h = headersFor(rules, p);
     check(
-      `${p} does not set COOP or COEP`,
-      !h.has("cross-origin-opener-policy") && !h.has("cross-origin-embedder-policy"),
+      `${p} sets exactly one COOP: same-origin and one COEP: require-corp`,
+      h.get("cross-origin-opener-policy") === "same-origin" && h.get("cross-origin-embedder-policy") === "require-corp",
       JSON.stringify([...h]),
     );
   }
+
+  const root = headersFor(rules, "/");
+  check(
+    "/ omits CORP and keeps frame headers detached for OfficialSiteGate",
+    !root.has("cross-origin-resource-policy") && !root.has("content-security-policy") && !root.has("x-frame-options"),
+    JSON.stringify([...root]),
+  );
+
+  for (const p of ["/wasm/mt/lc-sim-mt.js", "/wasm/mt/lc-sim-mt_bg.wasm", "/wasm/st/lc-sim-st.js", "/wasm/st/lc-sim-st_bg.wasm"]) {
+    const h = headersFor(rules, p);
+    check(
+      `${p}: one COEP: require-corp, CORP: same-origin, must-revalidate`,
+      h.get("cross-origin-embedder-policy") === "require-corp" &&
+        h.get("cross-origin-resource-policy") === "same-origin" &&
+        h.get("cache-control") === "public, max-age=0, must-revalidate",
+      JSON.stringify([...h]),
+    );
+  }
+  for (const p of ["/basis/basis_transcoder.js", "/basis/basis_transcoder.wasm"]) {
+    const h = headersFor(rules, p);
+    check(
+      `${p}: one COEP: require-corp, CORP: same-origin`,
+      h.get("cross-origin-embedder-policy") === "require-corp" && h.get("cross-origin-resource-policy") === "same-origin",
+      JSON.stringify([...h]),
+    );
+  }
+
+  // wasm-bindgen-rayon spawns its thread pool from blob: workers: no Content-Security-Policy may refuse them. A
+  // worker's source falls back worker-src -> child-src -> script-src -> default-src; the first one present must allow blob:
+  const cspValues = rules.flatMap((r) => r.lines.filter((l) => /^content-security-policy:/i.test(l)).map((l) => l.slice(l.indexOf(":") + 1).trim()));
+  const blocksBlobWorkers = (csp: string): boolean => {
+    const directives = new Map(
+      csp
+        .split(";")
+        .map((d) => d.trim().split(/\s+/))
+        .filter((d) => d[0])
+        .map((d) => [d[0].toLowerCase(), d.slice(1)] as const),
+    );
+    const governing = ["worker-src", "child-src", "script-src", "default-src"].find((d) => directives.has(d));
+    return !!governing && !directives.get(governing)!.some((src) => src === "blob:" || src === "*");
+  };
+  check(
+    "Content-Security-Policy never blocks the blob: workers of the sim's thread pool",
+    cspValues.length > 0 && cspValues.every((v) => !blocksBlobWorkers(v)),
+    JSON.stringify(cspValues),
+  );
 }
 
 // --- 2. cloudflare/worker.js (R2 assets) ---
@@ -158,7 +210,7 @@ async function checkCloudflareWorker(): Promise<void> {
   );
 }
 
-// --- 3. public/sw.js (safe shell upgrade & worker chunk COEP handling) ---
+// --- 3. public/sw.js (safe shell upgrade, worker chunk COEP, isolated offline pages, /wasm/*, opaque responses) ---
 
 interface HostedEntry {
   body: Uint8Array;
@@ -214,6 +266,10 @@ async function checkServiceWorkerUpgrade(): Promise<void> {
   const source = readFileSync(path.join(ROOT, "public/sw.js"), "utf8");
   const files = new Map<string, HostedEntry>();
   const fetched: { path: string; cache: RequestCache | undefined }[] = [];
+  /** No network: every fetch fails as a browser's does offline */
+  let offline = false;
+  /** Paths the stand-in server answers with an opaque response (what a no-cors fetch gets) */
+  const opaquePaths = new Set<string>();
 
   const host = (p: string, text: string, headers: Record<string, string> = {}) => {
     files.set(p, { body: enc(text), headers: { "Content-Type": p.endsWith(".js") ? "text/javascript" : "text/html", ...headers } });
@@ -228,7 +284,9 @@ async function checkServiceWorkerUpgrade(): Promise<void> {
   const fakeFetch = async (input: Request | string, init?: RequestInit): Promise<Response> => {
     const req = input instanceof Request ? input : new Request(input, init);
     const p = new URL(req.url).pathname;
+    if (offline) throw new TypeError("Failed to fetch");
     fetched.push({ path: p, cache: init?.cache ?? req.cache });
+    if (opaquePaths.has(p)) return withUrl(Object.defineProperty(new Response(null, { status: 200, headers: { ETag: '"opaque"' } }), "type", { value: "opaque" }), req.url);
     const entry = files.get(p);
     if (!entry) return withUrl(basic(new Response("not found", { status: 404 })), req.url);
     return withUrl(basic(new Response(entry.body.slice(), { status: 200, headers: entry.headers })), req.url);
@@ -257,17 +315,24 @@ async function checkServiceWorkerUpgrade(): Promise<void> {
     fire("message", { data: { type: "librecorsa:sync-shell" }, waitUntil: (w: Promise<unknown>) => work.push(w) });
     await Promise.all(work);
   };
-  const get = async (p: string, destination?: string): Promise<Response> => {
+  const get = async (p: string, destination?: string, navigate = false): Promise<Response> => {
     let answer: Promise<Response> | null = null;
+    const later: Promise<unknown>[] = [];
     const req = new Request(ORIGIN + p);
     if (destination) Object.defineProperty(req, "destination", { value: destination });
+    // A page load: Node won't construct a navigate-mode request
+    if (navigate) Object.defineProperty(req, "mode", { value: "navigate" });
     fire("fetch", {
       request: req,
       clientId: "p1",
       respondWith: (r: Promise<Response>) => (answer = Promise.resolve(r)),
-      waitUntil: () => {},
+      waitUntil: (w: Promise<unknown>) => later.push(w),
     });
-    return await answer!;
+    if (!answer) throw new Error(`${p}: not answered by the worker`);
+    const res: Response = await answer;
+    // The work after the answer (keeping a download) is done before anything is checked
+    await Promise.all(later);
+    return res;
   };
 
   const WORKER_CHUNK = "/_next/static/chunks/sim-worker.js";
@@ -337,6 +402,67 @@ async function checkServiceWorkerUpgrade(): Promise<void> {
       b3Worker?.headers.get("cross-origin-embedder-policy") === "require-corp",
     `fetched=${b3Paths.join(", ")}`,
   );
+
+  // Offline, every page of an isolated shell (one page kept with COEP is enough) carries COOP + COEP, even a page kept
+  // without them (/ here), and never CORP (a foreign frame must still render OfficialSiteGate)
+  offline = true;
+  for (const p of ["/", "/play", "/index.html", "/play?room=abc"]) {
+    const res = await get(p, undefined, true);
+    check(
+      `Offline isolated shell page ${p} carries COOP: same-origin + COEP: require-corp, no CORP`,
+      res.headers.get("cross-origin-opener-policy") === "same-origin" &&
+        res.headers.get("cross-origin-embedder-policy") === "require-corp" &&
+        !res.headers.has("cross-origin-resource-policy"),
+      JSON.stringify([...res.headers]),
+    );
+  }
+  offline = false;
+
+  // /wasm/* keeps its name across builds: the server's copy whenever it answers, the shell's only when it can't
+  const WASM_GLUE = "/wasm/st/lc-sim-st.js";
+  const COI_CODE = { "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin" };
+  host(WASM_GLUE, "glue v1", COI_CODE);
+  setManifest("b4", ["/", "/play", WORKER_CHUNK, EXTRA_CHUNK, WASM_GLUE]);
+  await syncShell();
+  const keptGlue = await (await storage.open("librecorsa-shell-b4")).match(ORIGIN + WASM_GLUE);
+  check("Shell b4 keeps the sim's WASM glue with COEP + CORP", (await keptGlue?.text()) === "glue v1" && keptGlue?.headers.get("cross-origin-resource-policy") === "same-origin");
+
+  host(WASM_GLUE, "glue v2", COI_CODE);
+  const wasmMark = fetched.length;
+  const online = await get(WASM_GLUE);
+  check(
+    "/wasm/* is network-first online: the server's newer copy, not the kept one",
+    (await online.text()) === "glue v2" && fetched.slice(wasmMark).some((f) => f.path === WASM_GLUE),
+    `fetched=${JSON.stringify(fetched.slice(wasmMark))}`,
+  );
+  offline = true;
+  const offlineGlue = await get(WASM_GLUE);
+  check("/wasm/* offline falls back to the shell copy", (await offlineGlue.text()) === "glue v1");
+  offline = false;
+  files.delete(WASM_GLUE);
+  const failedGlue = await get(WASM_GLUE);
+  check("/wasm/* falls back to the shell copy when the server fails it", (await failedGlue.text()) === "glue v1");
+  host(WASM_GLUE, "glue v2", COI_CODE);
+
+  // Opaque (no-cors) responses are never kept: not by the files cache, not by the shell
+  check("public/sw.js never makes a no-cors fetch", !/no-cors/.test(source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")));
+  const OPAQUE_ASSET = "/tracks/opaque/opaque.glb";
+  opaquePaths.add(OPAQUE_ASSET);
+  await get(OPAQUE_ASSET);
+  const keptOpaque = await (await storage.open("librecorsa-files-v1")).match(ORIGIN + OPAQUE_ASSET);
+  check("An opaque asset response is served but never kept in the files cache", !keptOpaque);
+  const OPAQUE_CHUNK = "/_next/static/chunks/opaque.js";
+  opaquePaths.add(OPAQUE_CHUNK);
+  setManifest("b5", ["/", "/play", WORKER_CHUNK, OPAQUE_CHUNK]);
+  await syncShell();
+  const b5 = storage.caches.get("librecorsa-shell-b5");
+  const b5Opaque = b5 ? await b5.match(ORIGIN + OPAQUE_CHUNK) : undefined;
+  const b5Whole = b5 ? await b5.match(`${ORIGIN}/__librecorsa-shell-complete`) : undefined;
+  check(
+    "A shell build with an opaque file is never kept whole, nor the opaque file in it",
+    !b5Opaque && !b5Whole && storage.caches.has("librecorsa-shell-b4"),
+    [...storage.caches.keys()].join(", "),
+  );
 }
 
 // --- 4. next.config.ts (dev server headers) ---
@@ -365,6 +491,22 @@ async function checkNextConfig(): Promise<void> {
       staticMap.get("cross-origin-resource-policy") === "same-origin",
     JSON.stringify([...staticMap]),
   );
+  const allMap = mapOf(devHeaderRules.find((r) => r.source === "/:path*"));
+  check(
+    "next.config.ts dev headers emit universal COOP+COEP (without CORP) on /:path*",
+    allMap.get("cross-origin-opener-policy") === "same-origin" &&
+      allMap.get("cross-origin-embedder-policy") === "require-corp" &&
+      !allMap.has("cross-origin-resource-policy"),
+    JSON.stringify([...allMap]),
+  );
+  for (const source of ["/wasm/:path*", "/basis/:path*"]) {
+    const m = mapOf(devHeaderRules.find((r) => r.source === source));
+    check(
+      `next.config.ts dev headers emit COEP+CORP on ${source}`,
+      m.get("cross-origin-embedder-policy") === "require-corp" && m.get("cross-origin-resource-policy") === "same-origin",
+      JSON.stringify([...m]),
+    );
+  }
 }
 
 // --- 5. ModCatalogue.tsx preview img ---

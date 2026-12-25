@@ -15,13 +15,22 @@
  * 4. The plank's outline (`AeroData.plankOutline`): only its skids spark, where its own probe puts them on the road;
  *    the physics' work at an end goes to that end's skids on the road and nowhere else; it crosses the worker whole.
  *    The LC26's outline is the 2026 rules' plank, and probing it changes nothing the car does.
+ * 5. V4's car, whose frames carry no plank contact: its skids are read against the road at the pose V4 published (not at
+ *    the drawn one, carried ahead of it), on every car that sparks, and a car clear of the road costs two ground lookups.
+ *    Its friction work is worked out on the page with V4's own plank: the numbers are the ones in the Rust source, a hard
+ *    touch throws many times a light one's sparks, and on the physics that logs its own work it comes to the same.
+ * 6. The road the sparks fly over: downhill, uphill, through a dip, over a crest and across a banking they stay on it, on
+ *    High's pool as thrown and on Ultra by the road each spawn is given; the light on the road stays under the car.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { FloorSparks, outlineSparkCounts, plankSparkCounts, SPARK_CLEARANCE_M } from '../../src/lib/render/floor-sparks';
 import type { GpuParticleGroup, GpuParticleSink, GpuParticleSpawn } from '../../src/lib/render/gpu-particles-gpu';
 import { copyPlankContact, drainPlankContact, mergePlankContact, newPlankContact, newPlankOutline, PLANK_FAR_M, PLANK_OUTLINE_MAX } from '../../src/lib/sim/plank-contact';
-import type { PlankContactTelemetry } from '../../src/types/f1';
+import { createGroundHit, type GroundHit } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { PLANK_EXP_CAP_M, PLANK_FRICTION, PLANK_HALF_WIDTH_M, PLANK_RATE, PlankProbe } from '../../src/lib/sim/plank-probe';
+import { v4CarConfig, V4PlaySession } from '../../src/lib/v4-session-adapter';
+import type { PlankContactTelemetry, VehicleModelId } from '../../src/types/f1';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -242,6 +251,220 @@ console.log('\n== The plank\'s outline, from made-up contact');
   check('two outlines merge: time on the road added, least clearance kept', Math.abs(b.outline!.contactS[2] - 0.01) < 1e-12 && b.outline!.minClearanceM[2] === -0.002 && b.outline!.count === 4);
 }
 
+console.log('\n== The road the sparks fly over');
+{
+  /** A road `height(x, z)` high, and a car on it at (10, 50), heading +Z and standing as the road does there */
+  const onRoad = (height: (x: number, z: number) => number) => {
+    const ground = {
+      query(x: number, z: number, probeY: number, out: GroundHit) {
+        const h = height(x, z);
+        Object.assign(out, createGroundHit(), { height: h, ny: 1, surface: 'road' });
+        return h <= probeY;
+      },
+    };
+    const e = 0.5;
+    const ahead = new THREE.Vector3(0, (height(10, 50 + e) - height(10, 50 - e)) / (2 * e), 1).normalize();
+    const left = new THREE.Vector3(1, (height(10 + e, 50) - height(10 - e, 50)) / (2 * e), 0).normalize();
+    const up = new THREE.Vector3().crossVectors(ahead, left).normalize();
+    const c = car(window(400, 0.054));
+    c.worldPosition.set(10, height(10, 50), 50);
+    c.worldQuaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, up, ahead));
+    return { ground, c };
+  };
+  /**
+   * How far from the road, straight up (m), the sparks of 40 strikes get in their lives: the lowest and the highest.
+   * `gpu`: flown by the numbers Ultra's GPU is handed, by its own law (webgpu/gpu-particles.ts), its air drag too
+   */
+  const flown = (height: (x: number, z: number) => number, gpu: boolean, known = true) => {
+    const { ground, c } = onRoad(height);
+    let low = Infinity;
+    let high = -Infinity;
+    let end = 0;
+    let n = 0;
+    const seen = (x: number, y: number, z: number) => {
+      low = Math.min(low, y - height(x, z));
+      high = Math.max(high, y - height(x, z));
+    };
+    const DT = 1 / 60;
+    for (let i = 0; i < 40; i++) {
+      const fs = new FloorSparks();
+      const spawns: GpuParticleSpawn[] = [];
+      if (gpu) fs.gpuSink = { spawn: (_g, s) => void spawns.push({ ...s }), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
+      fs.update(1e-6, { ...c, telemetry: { plankContact: window(0) } }, null, known ? ground : null);
+      fs.update(1e-6, { ...c, telemetry: { plankContact: window(400, 0.054) } }, null, known ? ground : null);
+      for (const s of spawns) {
+        n++;
+        for (let t = 0; t < s.life; t += DT) {
+          const air = Math.exp(-s.drag * DT);
+          s.vx *= air;
+          s.vy = s.vy * air - s.gravity * DT;
+          s.vz *= air;
+          const [x0, z0] = [s.x, s.z];
+          s.x += s.vx * DT;
+          s.y += s.vy * DT;
+          s.z += s.vz * DT;
+          s.ground += s.groundSlopeX * (s.x - x0) + s.groundSlopeZ * (s.z - z0);
+          if (s.y < s.ground) {
+            s.y = s.ground;
+            const away = s.vy - s.groundSlopeX * s.vx - s.groundSlopeZ * s.vz;
+            if (away < 0) {
+              s.vx *= 0.62;
+              s.vz *= 0.62;
+              s.vy = -away * s.bounce + s.groundSlopeX * s.vx + s.groundSlopeZ * s.vz;
+            }
+          }
+          seen(s.x, s.y, s.z);
+          end = Math.max(end, s.z - 50);
+        }
+      }
+      if (gpu) continue;
+      n += live(fs).length;
+      for (let f = 0; f < 40; f++) {
+        fs.update(DT, null);
+        for (const { p } of live(fs)) {
+          seen(p.x, p.y, p.z);
+          end = Math.max(end, p.z - 50);
+        }
+      }
+    }
+    return { low, high, end, n };
+  };
+  // A spark leaves the road at 2.5 m/s at most: 0.32 m up, and 20 mm for where it starts (off a banking, square to it:
+  // further straight up). Through a bend of the road the plane it flies over is a few centimetres off
+  const HIGHEST_M = 0.4;
+  const roads: [string, (x: number, z: number) => number, number, number?][] = [
+    ['level', () => 2, 0.002],
+    ['12 % downhill', (_x, z) => 300 - 0.12 * z, 0.002],
+    ['12 % uphill', (_x, z) => 300 + 0.12 * z, 0.002],
+    ['through a dip (8 % down, 8 % up 200 m on)', (_x, z) => 2 - 0.08 * z + (0.16 / 400) * z * z, 0.15],
+    ['over a crest (6 % up, 6 % down 200 m on)', (_x, z) => 2 + 0.06 * z - (0.12 / 400) * z * z, 0.15],
+    ['on a 30° banking', (x) => 2 + 0.577 * x, 0.002, 1 / Math.cos(Math.PI / 6) ** 2],
+  ];
+  for (const [name, height, off, steeper = 1] of roads) {
+    for (const gpu of [false, true]) {
+      const r = flown(height, gpu);
+      check(`${gpu ? 'Ultra' : 'High'}, ${name}: on the road as far as they fly`, r.n > 400 && r.low >= -off && r.high <= HIGHEST_M * steeper + off, `${(1000 * r.low).toFixed(0)} to ${(1000 * r.high).toFixed(0)} mm over it, ${r.end.toFixed(0)} m on`);
+    }
+  }
+  // No road to read: it goes on as steep as the car stands
+  const blind = flown((_x, z) => 300 - 0.12 * z, false, false);
+  check('with no road to read, it goes on as steep as the car stands', blind.low >= -0.01 && blind.high <= HIGHEST_M + 0.01, `${(1000 * blind.low).toFixed(0)} to ${(1000 * blind.high).toFixed(0)} mm`);
+  // A hole ahead (or a bridge's deck) is no road
+  const hole = flown((_x, z) => (z > 70 ? -40 : 2), true).high;
+  check('a hole in the ground ahead does not pull them down', hole <= 42 + HIGHEST_M, `${hole.toFixed(1)} m over the hole's bottom, 42 deep`);
+
+  // The light on the road: under the car while it shows, not where the floor first touched
+  const { ground, c } = onRoad((_x, z) => 300 - 0.12 * z);
+  const fs = new FloorSparks();
+  fs.update(1e-6, { ...c, telemetry: { plankContact: window(0) } }, null, ground);
+  fs.update(1e-6, { ...c, telemetry: { plankContact: window(400, 0.054) } }, null, ground);
+  const under = fs.contact.clone().sub(c.worldPosition);
+  let astray = 0;
+  let held = 0;
+  // (the 0.08 s it is held and the 0.12 s it fades: 17 m on)
+  for (let f = 0; f < 12; f++) {
+    c.worldPosition.z += SPEED / 60;
+    c.worldPosition.y = 300 - 0.12 * c.worldPosition.z;
+    fs.update(1 / 60, { ...c, telemetry: { plankContact: window(0) } }, null, ground);
+    if (fs.scraping) held++;
+    astray = Math.max(astray, fs.contact.clone().sub(c.worldPosition).distanceTo(under));
+  }
+  check('the light on the road drives on with the car while it shows', held > 0 && held < 12 && astray < 1e-6 && Math.abs(under.z + 1.544) < 0.02, `${(1000 * astray).toFixed(1)} mm astray after ${(12 * SPEED / 60).toFixed(0)} m, held ${held} frames`);
+
+  // Ultra's own numbers, as the GPU gets and uses them
+  const gpuSource = readFileSync('src/lib/render/webgpu/gpu-particles.ts', 'utf8');
+  check(
+    'the GPU bounces them off that road (its height and slope in the record, and in the step)',
+    /recs\[o \+ 11\] = soft \? s\.ground : s\.ground - s\.groundSlopeX \* s\.x - s\.groundSlopeZ \* s\.z;/.test(gpuSource) &&
+      /recs\[o \+ 14\] = soft \? s\.glow : s\.groundSlopeX;\s+recs\[o \+ 15\] = soft \? s\.glowFade : s\.groundSlopeZ;/.test(gpuSource) &&
+      /const ground = S\.element\(instanceIndex\)\.w\.add\(dot\(slope, pos\.xz\)\)/.test(gpuSource)
+  );
+  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
+  check('the page gives the sparks the road', /floorSparks\.update\([^;]*physics\.groundQuery \?\? null\);/.test(page));
+}
+
+console.log('\n== V4\'s car: its plank read against the road at V4\'s own pose');
+{
+  /** A level road at `roadY`, and how often it was asked */
+  const road = { roadY: 0, asked: 0 };
+  const ground = {
+    query(_x: number, _z: number, _probeY: number, out: GroundHit) {
+      road.asked++;
+      Object.assign(out, createGroundHit(), { height: road.roadY, ny: 1, surface: 'road' });
+      return true;
+    },
+  };
+  /** V4's session as it is with `vehicle` at `pose` (its sim and HUD left out), drawn at `at` */
+  const drawing = (vehicle: VehicleModelId, pose: { pos: number[]; quat: number[] }, at: THREE.Vector3, q: THREE.Quaternion) =>
+    Object.assign(Object.create(V4PlaySession.prototype) as Pick<V4PlaySession, 'sparkCar'>, {
+      spawnedVehicle: vehicle, fxReady: true, drawnTel: {}, plank: null, sparkProxy: { vxMs: 0, telemetry: {} },
+      fxProxy: { worldPosition: at, worldQuaternion: q, vxMs: SPEED },
+      drive: { coordinator: { bridge: { poses: [{ valid: true, vel: [0, 0, SPEED], ...pose }] } } },
+    });
+  const DT = 1 / 60;
+  /** Sparks a second off a car held `clearM` over the road at 300 km/h (drawn `drawnUpM` higher), and what it takes to know */
+  const thrown = (vehicle: VehicleModelId, clearM: number, pitchRad = 0, drawnUpM = 0) => {
+    const cfg = v4CarConfig(vehicle)!;
+    const y = cfg.chassis.cgHeight + (cfg.aero.plankOutline?.y ?? cfg.aero.plank?.y ?? cfg.aero.floorOffsetY);
+    const at = new THREE.Vector3(10, road.roadY + clearM - y, 50);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchRad);
+    const pose = { pos: at.toArray(), quat: q.toArray() };
+    at.y += drawnUpM;
+    const v4 = drawing(vehicle, pose, at, q);
+    const fs = new FloorSparks();
+    fs.update(DT, v4.sparkCar(ground, DT));
+    road.asked = 0;
+    const live0: number[] = [];
+    const heights: number[] = [];
+    fs.gpuSink = { spawn: (_g, s) => (live0.push(s.z - at.z), void heights.push(s.y - at.y)), thicken: { smoke: 2, spray: 2, dust: 2, sparks: 4 } };
+    // (driving on: the road's texture under it changes)
+    for (let f = 0; f < 60; f++) {
+      at.z = pose.pos[2] += SPEED * DT;
+      fs.update(DT, v4.sparkCar(ground, DT));
+    }
+    return { n: live0.length, z: live0, y: heights, asked: road.asked / 60 };
+  };
+  // (well past the road's own texture, some 3 mm of it)
+  const down = thrown('lc26', -0.01);
+  check('the LC26\'s skids pressed into the road throw sparks', down.n > 60, `${down.n} a second`);
+  const clear = thrown('lc26', 0.04);
+  check('clear of the road by 40 mm: none, for two ground lookups a frame', clear.n === 0 && clear.asked === 2, `${clear.n} sparks, ${clear.asked} lookups`);
+  // The nose down under braking: the front skid alone (its leading end 20 mm lower than the middle)
+  const nose = thrown('lc26', 0.012, 0.015);
+  check('nose down they come off the front', nose.n > 0 && nose.z.every((z) => z > 0), `${nose.n} from z ${Math.min(...nose.z).toFixed(2)} on`);
+  for (const id of ['lc25', 'f12026-car', 'f1-2007', 'mclaren-mp4-13', 'fr35-2014'] as const) {
+    const on = thrown(id, -0.01);
+    const off = thrown(id, 0.04);
+    check(`${id}: from both ends of its plank on the road, none off it`, on.z.some((z) => z > 0) && on.z.some((z) => z < 0) && off.n === 0, `${on.n} and ${off.n} a second`);
+  }
+  // The pose V4 published, not the one carried ahead for drawing, which puts the nose in the road under braking
+  const drawnIn = thrown('lc26', 0.012, 0, -0.022);
+  check('drawn 10 mm into the road, clear of it on V4: none', drawnIn.n === 0, `${drawnIn.n} a second`);
+  const drawnOff = thrown('lc26', -0.01, 0, 0.022);
+  check('on the road on V4, drawn clear of it: they come off the drawn car', drawnOff.n > 60 && drawnOff.y.every((y) => y > 0 && y < 0.12), `${drawnOff.n} a second`);
+  // Its friction work: V4's own plank, worked out here
+  const rust = readFileSync('crates/lc-sim/src/vehicle/helpers.rs', 'utf8');
+  for (const [name, here] of Object.entries({ PLANK_RATE, PLANK_FRICTION, PLANK_HALF_WIDTH_M, PLANK_EXP_CAP_M })) {
+    const there = Number(new RegExp(`pub const ${name}: f64 = ([\\d_.]+);`).exec(rust)?.[1].replaceAll('_', ''));
+    check(`${name} is V4's (crates/lc-sim/src/vehicle/helpers.rs)`, there === here, `${here} here, ${there} there`);
+  }
+  const pressed = (depthM: number) => {
+    const cfg = v4CarConfig('lc26')!;
+    const probe = new PlankProbe(cfg);
+    const c = probe.probe([10, road.roadY - depthM - cfg.chassis.cgHeight - cfg.aero.plank!.y, 50], [0, 0, 0, 1], ground, DT, SPEED);
+    return c.workJ[0];
+  };
+  check('1 mm into the road at 300 km/h: 2,000 N at each end, 35 % of it friction', Math.abs(pressed(0.001) - 0.35 * 2000 * SPEED * DT) < 1e-6, `${pressed(0.001).toFixed(0)} J a frame`);
+  const light = thrown('lc26', -0.0001);
+  const hard = thrown('lc26', -0.002);
+  check('a hard touch bursts, a light one throws a few', light.n > 0 && hard.n > 4 * light.n, `${hard.n} a second 2 mm in, ${light.n} at 0.1 mm`);
+  check('a burst over the most a frame throws is shared by both ends', hard.z.filter((z) => z > 0).length > hard.n / 4 && hard.z.filter((z) => z < 0).length > hard.n / 4, `${hard.z.filter((z) => z > 0).length} front, ${hard.z.filter((z) => z < 0).length} rear`);
+  const block = new PlankProbe(v4CarConfig('lc-lmdh')!);
+  check('a car with a wearing skid block is read at its four corners', block.contact.count === 4 && block.contact.points.slice(0, 6).filter((x) => Math.abs(x) === PLANK_HALF_WIDTH_M).length === 2);
+  const page = readFileSync('src/lib/drive-session.ts', 'utf8');
+  check('the page gives the sparks the car V4 draws', /v4Play\.sparkCar\(/.test(page) && !/v4Fx === null \? fxCar : null/.test(page));
+}
+
 async function main(): Promise<void> {
   console.log('\n== Across the worker');
   const RISE = ['public/tracks/rwanda_official/track_data.json', 'public/tracks/rwanda_official/rwanda_official.glb'];
@@ -392,6 +615,8 @@ async function main(): Promise<void> {
     let outlineOnS = 0;
     let skidOnS = 0;
     let apart = 0;
+    // The same car read by the page's probe of its pose, as V4's is
+    const probe = new PlankProbe(v4CarConfig('lc26')!);
     // From the flying start past the T1 kerb and on to s ≈ 2800 m, where the front of the floor strikes
     for (let t = 0; t < 70; t += 1 / 120) {
       car.step(1 / 120, {});
@@ -405,6 +630,8 @@ async function main(): Promise<void> {
       work += w.workJ[0] + w.workJ[1];
       minClear = Math.min(minClear, w.minClearanceM[0], w.minClearanceM[1]);
       drainPlankContact(w);
+      const { x, y, z } = car.worldPosition;
+      probe.probe([x, y, z], car.worldQuaternion.toArray(), car.groundQuery!, 1 / 120, car.vxMs);
     }
     proto.addForceAt = add;
     proto.applyPlankContact = plank;
@@ -413,6 +640,8 @@ async function main(): Promise<void> {
     check('the export logs the contact time of exactly the substeps the plank pushed', Math.abs(contactS - pushedS) <= 1e-9 * Math.max(pushedS, 1e-3),`${(contactS * 1000).toFixed(2)} ms logged, ${(pushedS * 1000).toFixed(2)} ms pushed`);
     check('its peak normal force within the pushes (friction on top: ≤ √(1 + 0.35²))', peak > 0 && peak <= maxPush + 1e-6 && peak >= maxPush / Math.hypot(1, 0.35) - 1e-6, `${peak.toFixed(0)} N, push ${maxPush.toFixed(0)} N`);
     check('and friction work slid off', work > 0, `${work.toFixed(0)} J`);
+    const read = probe.contact.workJ[0] + probe.contact.workJ[1];
+    check('read off its pose 120 times a second, as V4\'s car is, the work comes to the same', Math.abs(read / work - 1) < 0.1, `${read.toFixed(0)} J`);
     check('probing the plank\'s outline changes nothing the car does', apart === 0 && bare.vehicle.config.aero.plankOutline === undefined, `${apart} m (or m/s) apart`);
     check('the outline meets the road where the floor strikes, its skids too', outlineOnS + skidOnS > 0 && skidOnS > 0, `skids ${(skidOnS * 1000).toFixed(0)} ms, plank ${(outlineOnS * 1000).toFixed(0)} ms`);
     // The rules' plank (Section C, C3.6 and RV-PLANK) from the axles: XF = 430 to XR = -350, the front skid at XF = 500

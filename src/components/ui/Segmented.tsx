@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { focusOnHover, useMoveHandler } from "@/components/menu/useFocusNav";
+import { focusOnHover, pushStartedIn, useMoveHandler } from "@/components/menu/useFocusNav";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
 import { useSlidingIndicator } from "./sliding-indicator";
 import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, CURSOR_PILL, cx, DISABLED, HOVER_PILL, MOTION, PRESSED_PILL } from "./styles";
@@ -101,7 +101,12 @@ export function Segmented<T extends string>({
   }, [value]);
 
   // A D-pad left / right never reaches the keydown handler: the navigation asks this first
-  useMoveHandler((dir) => (dir === "left" ? step(-1) : dir === "right" ? step(1) : false));
+  useMoveHandler((dir) => {
+    if (dir !== "left" && dir !== "right") return false;
+    // Right to left the options run the other way on screen
+    const rtl = groupRef.current !== null && getComputedStyle(groupRef.current).direction === "rtl";
+    return step((dir === "right") !== rtl ? 1 : -1);
+  });
 
   return (
     <div
@@ -110,6 +115,8 @@ export function Segmented<T extends string>({
       {...a11y}
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        // A held arrow that only arrived here changes nothing
+        if (e.repeat && !pushStartedIn(e.currentTarget)) return void e.preventDefault();
         // Right to left the options run the other way on screen
         const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
         if (step((e.key === "ArrowRight") !== rtl ? 1 : -1)) e.preventDefault();

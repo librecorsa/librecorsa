@@ -43,6 +43,13 @@ export type SimulatorWheel = Pick<
 export interface TyreVisualState {
   /** Loaded radius R_unloaded − δ (m) */
   loadedRadiusM: number;
+  /**
+   * The unloaded radius the physics runs this tyre at when it is not the car's own data's (m): V4's (`tyre_radii_m`,
+   * the car's real tyre where it has one). The rigs draw the tyre at it (scaled where the model's differs by more than
+   * 5 mm) and lift by it. Absent or NaN: the model's tyre against `loadedRadiusM` + `verticalDeflectionM`, as ever
+   * (kept a number where it is written each frame: a field written as a number and as undefined is boxed each time)
+   */
+  r0M?: number;
   /** Radial deflection δ = Fz / radial rate (m) */
   verticalDeflectionM: number;
   /** Lateral tyre force in the wheel frame (N, + left) */
@@ -106,6 +113,13 @@ export interface SimulatorCar {
   readonly worldVelocity?: THREE.Vector3;
   /** Fixed-step models: simulated time not yet stepped this frame (s); the pose is drawn carried forward by it */
   readonly renderLeadS?: number;
+  /**
+   * The turn (rad, + left, about the car's own up) its drawn heading takes over `renderLeadS`: a car followed from
+   * another sim is drawn as far ahead in heading as in place (the drawn player's V4 car is, `drawnPose`). Absent: 0
+   */
+  readonly renderYawLeadRad?: number;
+  /** Its drawn wheels are held under the model's arches (arch-room.ts): a V4 car, whose travel and tyre are the real car's */
+  readonly drawnArchClamp?: boolean;
   /**
    * Time into the lap (s) at the instant the car is drawn: the lap clock carried forward as the pose is, for drawing
    * the lap ghost beside it. The telemetry's lap time moves in whole physics steps (and, from the worker, arrives with
@@ -232,6 +246,8 @@ export interface SimulatorCar {
   readonly tyreCompounds?: readonly TireCompound[];
   /** A compound that is a qualifying tyre, which an AI car neither starts a race on nor fits at a stop; absent: none */
   readonly qualifyingCompound?: TireCompound;
+  /** The dry compound the car starts on when V4 drives it (`v4StartCompoundSlot`); absent: its softest */
+  readonly v4StartCompound?: TireCompound;
 
   /** Advance by a render frame */
   step(dtSeconds: number, inputs: Partial<ControlInputs>): unknown;
@@ -295,6 +311,8 @@ export interface SimulatorCar {
   /** Read or update the live in-race MFD tuner state */
   getLiveTunerState?(): LiveTunerState;
   setLiveTuner?(patch: LiveTunerPatch): void;
+  /** V4 drives the car, braking with this front share (0..1): the dials show it and start from it (v4-brake-bias.ts) */
+  useV4Brakes?(frontShare: number): void;
 
   /** Apply the car's damage (`car-damage.ts`): aero, per-wheel grip and toe, engine; null = undamaged */
   setDamageEffects?(effects: Readonly<import('./car-damage').CarDamageEffects> | null): void;
@@ -320,6 +338,12 @@ export interface SimulatorCar {
   raceFuelLap?(plan: import('./ai/drive-plan').AiDrivePlan): import('./race-fuel').RaceFuelLap | null;
   /** A time trial is driven (true) or practice (false): a 2026 F1 car's energy allowances (qualifying's or practice's) */
   setEnergySession?(timeTrial: boolean): void;
+  /** What the session has told the car, for the V4 sim (v4-session-inputs.ts); changes nothing */
+  v4SessionState?(out: import('@/lib/v4-session-inputs').V4SessionState): void;
+  /** The circuit as the car is built with it, for the V4 sim */
+  v4CircuitRules?(): import('@/lib/v4-session-inputs').V4CircuitRules;
+  /** The circuit's air at 27 °C (kg/m³), for the V4 sim */
+  readonly v4AirDensity27?: number;
   /** An AI car that fits the tyres the weather calls for (`TrackEnvironment` swaps them) */
   aiAutoTyres?: boolean;
   /** AI driver skill level (0..100, default 70 = Pro); informs autopilot exit throttle, TC/ABS dials and ERS strategy */

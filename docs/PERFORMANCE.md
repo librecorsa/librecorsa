@@ -70,7 +70,7 @@ On desktop browsers, **High** enables hardware MSAA anti-aliasing (and **Ultra**
 - **Sharpen:** Post-scaling edge and tarmac sharpening (`"Crisps edges and tarmac after scaling"`). Enabled by default on phones and tablets.
 - **Frame rate:** `Full`, `120 fps`, `90 fps`, `60 fps`, or `30 fps` (`"30 fps lowers heat on mobile"`). Caps rendering only: input polling, 500 Hz vehicle physics, multiplayer networking, and lap timing still run at full rate.
 - **Automatic quality:** Trims visual load on sustained slowdowns (`"Steps down on sustained frame drops"`). On by default on both desktop and mobile (on desktop, steps back up once sustained headroom returns).
-- **Lowest resolution (Advanced):** Sets the floor for **Automatic quality** between `60%` and `100%` (`60%` default). Setting it to `100%` limits automatic scaling to visual effects only.
+- **Lowest resolution:** Sets the floor for **Automatic quality** between `60%` and `100%` (`60%` default). Setting it to `100%` limits automatic scaling to visual effects only.
 
 To restore your device's default graphics settings, use **Reset all settings** under **Settings > Profile and data > Data**.
 
@@ -221,9 +221,8 @@ Append query parameters to `https://librecorsa.org/play` (or `http://localhost:3
 | `mods` | `?mods=off` | Safe mode (desktop app and dev server): lists installed mod packages in the Mods panel without loading their content |
 | `colliders` | `?colliders=1` | Renders physics collider surfaces overlaid on the 3D circuit |
 | `profile` | `?profile` | Enables the on-screen render profiler overlay |
-| `sim` | `?sim=main` / `?sim=worker` | Forces physics onto the main thread or back into the simulation Web Worker (persisted in `localStorage`) |
+| `sim` | `?sim=wasm-st` / `wasm-mt` / `sidecar` | Picks how the physics runs: its single-thread build, its threaded build, or the desktop app's own process. Without it the page picks |
 | `f1physics` | `?f1physics=lc26` / `f12026-car` | Selects which open-wheel physics model drives ported F1 cars |
-| `lc26engine` | `?lc26engine=classic` / `rigid` | Switches the LC26 between its legacy engine and the shipping rigid-body engine (persisted in `localStorage`) |
 | `sky` | `?sky=classic` | Disables the volumetric physical sky and uses the classic skybox |
 | `depth` | `?depth=standard` | Disables reversed depth buffer rendering (useful for isolating WebGL depth bugs) |
 | `ktx2` | `?ktx2=off` / `on` / `etc` / `astc` | Overrides GPU-compressed KTX2 circuit textures (auto-enabled on phones/tablets; `off` forces WebP) |

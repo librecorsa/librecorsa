@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useTranslations } from "use-intl/react";
 import { formatOnce, liveMessage } from "./hud-style-parts";
+import { untimedLapWord } from "@/lib/free-roam";
 
 /**
  * What the Endurance layout's four corners share: the hard plate, its hairline and label, the ink that reads on a
@@ -51,7 +52,7 @@ export function useEnduranceWords() {
       lapOf: formatOnce((lap: number, total: number) => tx("lapOf", { lap: String(lap), total: String(total) })),
       lap: formatOnce((lap: number) => tx("lap", { lap: String(lap) })),
       run: formatOnce((lap: number) => tx("run", { lap: String(lap) })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       flag: {
         green: tx("flag.green"),
         yellow: tx("flag.yellow"),

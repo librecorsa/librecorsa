@@ -89,7 +89,8 @@ console.log("every layout");
 {
   const hud = readFileSync("src/components/F1TelemetryHud.tsx", "utf8");
   const notice = readFileSync("src/components/hud/LowFuelNotice.tsx", "utf8");
-  check("the HUD mounts the notice in the shared column, in a live slot", /live\(LIVE_KEYS, \(t\) => <LowFuelNotice/.test(hud));
+  check("the shared HUD observes live fuel without rendering on each reading",
+    /<LowFuelNotice\s+t=\{telemetry\}/.test(hud) && notice.includes("useHudCue(t,"));
   check("it reads the shared fuel-per-lap estimate", notice.includes("useFuelPerLap()"));
 }
 

@@ -1,0 +1,25 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://librecorsa.org/api",
+      "service-desc": [
+        {
+          "href": "https://librecorsa.org/openapi.json",
+          "type": "application/openapi+json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://docs.librecorsa.org/",
+          "type": "text/html"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://librecorsa.org/api/config",
+          "type": "application/json"
+        }
+      ]
+    }
+  ]
+}

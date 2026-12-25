@@ -2,17 +2,13 @@
 
 LibreCorsa models tyre thermodynamics, standing water and aquaplaning, evolving track rubber, FIA 2026 active aerodynamics and hybrid deployment, and class-specific garage setups on top of its 500 Hz rigid-body simulation.
 
-## Realism levels
+## What is always simulated
 
-Choose a realism level in the session menu or under **Driving**. All races are sprints: cars carry their chosen fuel load as fixed ballast and never burn fuel at any realism level.
+There are no realism levels: tyre wear, flat spots, tyre temperatures and rain are always simulated in full. To make a car easier, use the driving aids: the assist level, traction control, and ABS under **Settings > Driving**.
 
-| Level | Tyre wear & flat-spotting | Tyre temperature grip loss | Wet-weather severity | Cold garage starts |
-| :-- | :-- | :-- | :-- | :-- |
-| **Casual** | Off (`0%`) | `25%` of full thermal loss | `50%` | Off (always starts warm) |
-| **Standard** | On (`100%`) | `50%` of full thermal loss | `75%` | Off (always starts warm) |
-| **Full** (default) | On (`100%`) | `100%` (full thermal model) | `100%` | On for non-blanket cars |
+Cars without tyre blankets in their regulations leave the garage on cold tyres and cold brakes. Standing and rolling race starts follow a formation lap, so tyres and brakes start warm on the grid.
 
-Under **Full** realism, cars without tyre blankets in their regulations leave the garage on cold tyres and cold brakes. Standing and rolling race starts follow a formation lap, so tyres and brakes start warm on the grid.
+All races are sprints. Cars carry their chosen fuel load as fixed ballast, unless a race has **Fuel use** on: then every car starts with fuel for the distance plus one lap and gets lighter as it burns it.
 
 ## Tyres, temperatures, and wet grip
 
@@ -190,7 +186,7 @@ You can maintain multiple active careers across both Road and Historic ladders. 
 
 - **Cameras:** The default driving camera is **T-Cam (`tv_pod`)**. Press `C` to cycle driving views (`F7` for free camera, `F8` for trackside TV camera), or hold `C` (or press `Alt` + arrow keys) to adjust cockpit seating. On a controller, the right stick looks around in in-car views.
 - **Head movement:** **Locked** by default under **Settings > Display > Camera** (the driver's eye stays fixed to the car). **Natural** lets the head move with pitch and roll and turn slightly into corners.
-- **Helmet cam:** Off by default under **Settings > Display > Camera** (head motion can cause motion sickness for some players). With **Head movement** on **Natural**, the driver's head responds to g-forces (forward and down under braking, back under acceleration, outward in corners, and downward over bumps), and in open-wheelers shakes in the wind at high speed like onboard helmet footage. **Helmet cam strength** (Advanced) scales the effect. Never used in VR.
-- **HUD layouts:** 15 layouts ship out of the box with **Blade** as the default (including a bottom-left live input trace when no force-feedback wheel is active), plus a layout editor to move, resize, or hide widgets and touch controls. On phones, an optional tyre temperature and wear panel can be enabled in the editor. Career pre-race shows, offline AI full-screen podiums, and broadcast event cards can each be toggled under **Settings > Display > HUD**.
+- **Helmet cam:** Off by default under **Settings > Display > Camera** (head motion can cause motion sickness for some players). With **Head movement** on **Natural**, the driver's head responds to g-forces (forward and down under braking, back under acceleration, outward in corners, and downward over bumps), and in open-wheelers shakes in the wind at high speed like onboard helmet footage. **Helmet cam strength** scales the effect. Never used in VR.
+- **HUD layouts:** 17 layouts ship out of the box with **Blade** as the default (including a bottom-left live input trace when no force-feedback wheel is active), plus a layout editor to move, resize, or hide widgets and touch controls. On phones, an optional tyre temperature and wear panel can be enabled in the editor. Career pre-race shows, offline AI full-screen podiums, and broadcast event cards can each be toggled under **Settings > HUD > Race messages**.
 - **Instant replay and Flashback:** Press `T` to open instant replay. In offline sessions, press `F` (or click **Flashback**) inside replay to rewind and resume driving from that moment (invalidating the current lap in practice and time trials).
 - **Voice spotter:** Off by default under **Settings > Audio**. When enabled, it calls nearby cars (`"car left"`, `"car right"`, `"three wide"`, `"still there"`, `"clear"`) using three **Kokoro-82M** (Apache-2.0) voices (**George**, **Emma**, and **Adam**) with an optional pit-wall radio filter.

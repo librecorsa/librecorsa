@@ -659,7 +659,7 @@ def surface_kind(key, sec):
     fr = num('FRICTION', 1.0)
     if num('IS_PITLANE', 0) >= 1:
         return 'pit'
-    if re.search(r'KERB|CURB|RUMBLE|CUBE', key) or (valid and 'kerb' in wav):
+    if re.search(r'KERB|CURB|RUMBLE|CUBE|CORDOL|VIBREUR', key) or (valid and 'kerb' in wav):
         return 'kerb'
     if re.search(r'SAND|GRAVEL', key) or 'sand' in wav or num('DAMPING', 0) >= 0.05:
         return 'gravel'
@@ -1054,6 +1054,7 @@ def auto_entry(tid, src, layout=None, settings=None, classify=lambda name: None)
         cfg['physicsOverridesFirst'] = True
     note('physicsNodeOverrides', surface_notes or ['the shared surface names'], os.path.join(lay, 'data', 'surfaces.ini') if lay else 'data/surfaces.ini')
     cfg['hideTextures'] = note('hideTextures', AC_GAME_TEXTURES, "guessed: Assetto Corsa's own crew, marshals and props")
+    cfg['modelledKerbs'] = note('modelledKerbs', True, "guessed: keep the mod's own kerb shapes")
 
     # The credit: ui_track.json's author, else the readme's. The licence is the mod tool's to decide (see above): until
     # it does, the circuit is for personal use only

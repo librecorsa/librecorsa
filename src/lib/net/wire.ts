@@ -21,6 +21,8 @@ import type { DamageLevel } from '../sim/car-damage';
 import type { CarClassId } from '../cars/car-registry';
 import { isRaceMinutes, TIMED_RACE_MAX_LAPS } from '../sim/race-length';
 import { entryFields } from './entry-list';
+import { type CityHit, sanitizeCityHit } from './traffic-codec';
+import { TRAFFIC_LEVELS, type TrafficLevel } from '../traffic/level';
 
 // The car state packet travels in binary (state-codec.ts); everything else is JSON
 export {
@@ -57,6 +59,11 @@ export const MAX_ROOM_AI = 6;
 export const ROOM_AI_PHONE_CAP = 2;
 /** The most AI cars this device runs as a room's host */
 export const roomAiCapFor = (phoneClass: boolean): number => (phoneClass ? ROOM_AI_PHONE_CAP : MAX_ROOM_AI);
+/**
+ * Rooms offer no AI cars while a host can only drive them on the game's earlier physics, not V4 (22 Dec 2026). A saved
+ * room setting keeps its number; turning this on brings the row and the cars back
+ */
+export const ROOM_AI_ENABLED = false;
 /**
  * The AI cars a build from before #328 takes in a lobby and a grid: one whose hello says `ai` without `aiMax` drops
  * any past these, so a host never runs more while such a build is in its room
@@ -274,6 +281,8 @@ export interface LobbySettings {
    * friend on the phone can't tell a driver what is coming. Private rooms only; absent: live
    */
   watchDelayS?: WatchDelayS;
+  /** A free-roam room's traffic, as the host has chosen it; absent: none (a host from before it, or another map) */
+  traffic?: TrafficLevel;
 }
 
 /** The spectator delays a room's host can pick (s); 0 is live */
@@ -633,7 +642,8 @@ export type ControlMessage =
    * `proto`, `sim`: the sender's protocol version and physics revision (absent from older clients). `ai`: the sender
    * knows a room's AI drivers (`LobbyState.ai`); absent from builds before them. `aiMax`: the most AI drivers its build
    * takes (MAX_ROOM_AI); absent from builds before #328, which take LEGACY_ROOM_AI (`helloRoomAiLimit`). `timed`: the
-   * sender knows timed races (`LobbySettings.raceMinutes`, race-length.ts); absent from builds before them
+   * sender knows timed races (`LobbySettings.raceMinutes`, race-length.ts); absent from builds before them. `traffic`:
+   * the sender shows its host's free-roam traffic (traffic-codec.ts); absent from builds before it
    */
   | {
       type: 'hello';
@@ -647,6 +657,7 @@ export type ControlMessage =
       ai?: true;
       aiMax?: number;
       timed?: true;
+      traffic?: true;
       /** Joins to watch, not to drive: a spectator, never on a grid */
       watch?: true;
     }
@@ -668,6 +679,8 @@ export type ControlMessage =
   | { type: 'finish'; id: string; timeS: number; penaltyS: number; laps: number; bestLapMs: number | null; dq?: boolean; tl?: number }
   /** The official result, only ever from the race server or the room's host; final once it no longer changes */
   | { type: 'result'; id: string; final: boolean; rows: OfficialResultRow[] }
+  /** A free-roam guest's car met one of its host's traffic (to the host, traffic-codec.ts) */
+  | ({ type: 'city_hit' } & CityHit)
   /** The driver key, once after hello on a race server's socket (never in a URL): proves the name for the results */
   | { type: 'identify'; driverKey: string }
   /** A driver's valid best lap during a private room's qualifying session (sent to host) */
@@ -900,6 +913,7 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'lc-gt3': 'gt3',
   'bmw-m6-gt3': 'gt3',
   'mx5-gt4': 'gt3',
+  'mx5-cup': 'gt3',
   'aston-vantage-gte': 'gt3',
   'porsche-911-rsr': 'gt3',
   'ferrari-488-gte': 'gt3',
@@ -916,11 +930,16 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'nissan-r32-jtcc': 'classic',
   'bmw-m1-procar': 'classic',
   'vw-scirocco-gtx': 'road',
+  'lamborghini-diablo-se30-jota': 'road',
   'chaparral-2d': 'classic',
   'chaparral-2d-67': 'classic',
   'porsche-934-rsr': 'classic',
   'copa-montana': 'stock',
+  euronascar: 'stock',
+  'legends-car': 'stock',
   'f1-2007': 'f1',
+  'mclaren-mp4-13': 'f1',
+  'fr35-2014': 'f1',
   cat04: 'fs',
   ka100: 'road',
 };
@@ -1065,6 +1084,8 @@ export function sanitizeLobbySettings(v: unknown, roomKind?: RoomKind): LobbySet
   if (roomKind !== 'public' && WATCH_DELAYS_S.includes(st.watchDelayS as WatchDelayS) && st.watchDelayS !== 0) out.watchDelayS = st.watchDelayS as WatchDelayS;
   // A timed race is a private room's choice: an open race's length is its server's (the start says it)
   if (roomKind !== 'public' && isRaceMinutes(st.raceMinutes)) out.raceMinutes = st.raceMinutes;
+  // A free-roam room's traffic is its host's choice
+  if (roomKind !== 'public' && TRAFFIC_LEVELS.includes(st.traffic as TrafficLevel)) out.traffic = st.traffic as TrafficLevel;
   // Only the package the circuit comes from: a reference left from the room's last mod circuit (settings are merged
   // over the old ones) or one naming another package says nothing about this circuit
   const trackMod = asModRef(st.trackMod);
@@ -1578,6 +1599,7 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
         ...(m.ai === true ? { ai: true as const } : {}),
         ...(typeof m.aiMax === 'number' && Number.isFinite(m.aiMax) ? { aiMax: Math.max(0, Math.min(64, Math.floor(m.aiMax))) } : {}),
         ...(m.timed === true ? { timed: true as const } : {}),
+        ...(m.traffic === true ? { traffic: true as const } : {}),
         ...(m.watch === true ? { watch: true as const } : {}),
       };
     }
@@ -1672,6 +1694,10 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
       if (m.car === undefined) return { type: 'resume', id: m.id.slice(0, 32) };
       const car = sanitizeRejoinRecord(m.car);
       return car ? { type: 'resume', id: m.id.slice(0, 32), car } : null;
+    }
+    case 'city_hit': {
+      const hit = sanitizeCityHit(m);
+      return hit ? { type: 'city_hit', ...hit } : null;
     }
     default:
       return null;

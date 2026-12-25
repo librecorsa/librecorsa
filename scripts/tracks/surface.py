@@ -78,6 +78,29 @@ class TriSoup:
         y = a[:, 1] + u * (c[:, 1] - a[:, 1]) + v * (b[:, 1] - a[:, 1])
         return [(float(y[k]), int(self.mat[ids[k]]), self.col[ids[k]]) for k in np.nonzero(inside)[0]]
 
+    def covers(self, points, window, chunk=100_000):
+        """Whether a triangle lies over or under each of `points` (n, 3) within `window` m of its height"""
+        out = np.zeros(len(points), bool)
+        for s in range(0, len(points), chunk):
+            p = points[s:s + chunk]
+            cx = ((p[:, 0] - self.lo[0]) / self.cell).astype(np.int64)
+            cz = ((p[:, 2] - self.lo[1]) / self.cell).astype(np.int64)
+            key = np.where((cx >= 0) & (cz >= 0) & (cx < self.nx) & (cz < self.nz), cz * self.nx + cx, -1)
+            a = np.searchsorted(self.cells_sorted, key, 'left')
+            cnt = np.searchsorted(self.cells_sorted, key, 'right') - a
+            q = np.repeat(np.arange(len(p)), cnt)
+            t = self.t[self.ids_sorted[np.arange(len(q)) + np.repeat(a - (np.cumsum(cnt) - cnt), cnt)]]
+            u, v, w = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0], p[q] - t[:, 0]
+            den = u[:, 0] * v[:, 2] - u[:, 2] * v[:, 0]
+            flat = np.abs(den) < 1e-12
+            den[flat] = 1.0
+            f = (w[:, 0] * v[:, 2] - w[:, 2] * v[:, 0]) / den
+            g = (u[:, 0] * w[:, 2] - u[:, 2] * w[:, 0]) / den
+            ok = ~flat & (f >= -1e-6) & (g >= -1e-6) & (f + g <= 1 + 1e-6)
+            ok &= np.abs(w[:, 1] - f * u[:, 1] - g * v[:, 1]) <= window
+            out[s:s + chunk][q[ok]] = True
+        return out
+
     def height_near(self, x, z, y_pred, window=2.5, prefer=None):
         """Surface height closest to y_pred (within window); `prefer` mats win when within 0.6 m of the best."""
         hs = self.hits(x, z)

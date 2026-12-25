@@ -6,11 +6,11 @@ LibreCorsa supports keyboards, gamepads, touch screens, and racing wheels with p
 
 Open **Settings** from the title menu or the pause menu (`Esc`, or `Menu` / `Options` on a controller).
 
-- **Controls tabs:** Input settings sit under **Controls** across five tabs: **Device**, **Keyboard**, **Controller**, **Wheel**, and **Touch**. Force feedback has its own top-level category (**Force feedback**), and driving assists live under **Driving**.
+- **Where input settings are:** **Controls** has the tabs **Device**, **Keyboard**, **Controller**, and **Touch**. **Wheel & FFB** has wheel calibration, pedals, and force feedback. Driving assists live under **Driving**.
 - **Active device:** Choose your driving device under **Controls > Device**. Viewing another input tab does not switch your active device.
 - **Connected devices:** Lists every controller and wheel visible to the browser. If yours is missing, press any button on it to wake it.
 - **Run setup:** Under **Controls > Device**, replays the first-launch wizard (device selection, calibration, assists, HUD layout, and driver profile).
-- **Simple vs. Advanced mode:** Toggle at the top of Settings (`Y` on keyboard, `Y` / `△` on controller). Controls marked **(Advanced)** below are hidden in Simple mode.
+- **Search:** Press `Y` (keyboard), `Y` / `△` (controller), or the magnifier at the top of Settings, and type part of a setting's name to jump to it.
 - **Resetting values:** Every settings card has a **Reset** button (with confirmation). To reset a single highlighted row, press `Delete` on keyboard or `X` / `□` on a controller.
 
 ![Settings > Controls > Device, with the Active device cards for Keyboard, Controller and Wheel, the Connected devices list and the Run setup button](media/controls/device.png)
@@ -33,6 +33,7 @@ Default bindings follow physical key position, so an AZERTY keyboard automatical
 | Camera (hold: seat & camera), free camera, trackside TV camera | `C`, `F7`, `F8` |
 | Racing line, autopilot, mouse steering | `R`, `P`, `V` |
 | Restart, restart lap (flying start), instant replay (`F` inside offline replay: Flashback) | `Backspace`, `L`, `T` |
+| Back on the road (free roam) | `4` |
 | Headlights on / off, flash headlights (hold) | `U`, `Y` |
 | Pit speed limiter | `\` |
 | Show / hide HUD, open / close lap board | `H`, `J` |
@@ -62,16 +63,16 @@ If you played before the layouts existed, your keys stay as they were (both `W A
 
 - **Rebinding keys:** Open **Controls > Keyboard**, select a slot, and press the key you want. Most actions have two slots; assigning a key already in use swaps the two bindings. Press `Esc` to cancel, or wait 6 seconds for key capture to time out.
 - **Reserved keys:** `Esc` always opens the pause menu, and `/` opens the boost chat command. Neither can be rebound.
-- **Pedal and steering feel:** Throttle and brake inputs ramp smoothly like pedals, and steering keys turn the front wheels only as far as the front tyres can grip rather than snapping to full lock. Tune **Throttle rise**, **Brake rise**, **Steering smoothing**, **Steering return**, **Half throttle**, and **Half brake** under **Keyboard feel (Advanced)**.
+- **Pedal and steering feel:** Throttle and brake inputs ramp smoothly like pedals, and steering keys turn the front wheels only as far as the front tyres can grip rather than snapping to full lock. Tune **Throttle rise**, **Brake rise**, **Steering smoothing**, **Steering return**, **Half throttle**, and **Half brake** under **Keyboard feel**.
 - **Mouse steering:** Press `V` or enable it in the **Mouse** card to steer with horizontal cursor position.
 - **Mouse pedals:** With mouse steering on, **Mouse pedals** in the same card chooses how you control throttle and brake: **Off** (keyboard keys), **Mouse height**, or **Buttons**. `V` toggles steering and mouse pedals together. Keyboard throttle and brake remain active alongside them, with whichever input is pressed further taking precedence.
   - **Mouse height:** The horizontal centre of the screen is neutral; move the cursor up for throttle and down for brake, proportional to distance.
   - **Buttons:** Left-click for throttle and right-click for brake, ramping with the same **Throttle rise**, **Brake rise**, and pedal help as the keys. Clicks register only on the track view (not on HUD buttons), and the right-click menu stays suppressed while driving.
-  - **Tuning (Advanced, Mouse height):** **Pedal travel** sets the distance from centre to full pedal (default 70% of half screen height), **Centre dead zone** sets the neutral band around the middle (default 8% of travel), and **Invert pedals** swaps the axes (down for throttle, up for brake).
+  - **Tuning (Mouse height):** **Pedal travel** sets the distance from centre to full pedal (default 70% of half screen height), **Centre dead zone** sets the neutral band around the middle (default 8% of travel), and **Invert pedals** swaps the axes (down for throttle, up for brake).
   - **Releasing:** Pedals release whenever you pause, open the seat panel, switch windows or tabs, resize the window, or move the cursor off the page. After a pause or window switch, mouse height stays disengaged until you return the cursor to the centre line (prompted on the HUD), so clicking **Resume** near the top never floors the throttle. Because mouse steering does not use pointer lock, play in fullscreen if the cursor drifts out of a windowed browser. Held mouse buttons release at the same triggers and re-engage on a fresh press.
 - **Mouse buttons shift:** When mouse steering is on and **Mouse pedals** is not set to **Buttons**, enable this to shift down with left-click and up with right-click.
 - **MFD keys:** The MFD's four directions, its next-tab key, and open / close are bindings like any other (**MFD up**, **MFD down**, **MFD left**, **MFD right**, **Next MFD page**, **Open / close MFD**).
-- **Fixed keys (Advanced):** Lists reserved built-in shortcuts, such as `Alt` + arrow keys to adjust cockpit seating.
+- **Fixed keys:** Lists reserved built-in shortcuts, such as `Alt` + arrow keys to adjust cockpit seating.
 
 ![Controls > Keyboard, with the Key bindings card: two key slots for most actions, such as W and Up for Throttle, and an Add button on each empty slot](media/controls/keyboard.png)
 
@@ -93,6 +94,7 @@ Xbox and PlayStation controllers work out of the box through the browser's Gamep
 | MFD (tap: next tab, hold: open / close); show / hide HUD | `B`, `LB` | `○`, `L1` |
 | MFD: pick a row, change it (on Info, left / right switch the sheet) | D-pad up / down, left / right | D-pad up / down, left / right |
 | Restart, pause menu | `View`, `Menu` | `Create`, `Options` |
+| Back on the road (free roam) | Hold `View` | Hold `Create` |
 
 Pressing gear up and gear down simultaneously shifts into neutral. All controller options live under **Controls > Controller**:
 
@@ -100,11 +102,11 @@ Pressing gear up and gear down simultaneously shifts into neutral. All controlle
 - **Input check:** Shows live steering, throttle, and brake input as read by the game.
 - **Button layouts:** Choose **GT style**, **GT classic**, **Formula style**, **Forza style**, or **Bumper shift**. **GT classic** maps throttle and brake to the right stick and gear shifts to `RT` / `LT`.
 - **Pedal mapping:** Choose **Triggers** or **Right stick** (push up for throttle, pull down for brake).
-- **Look around:** In in-car views, the right stick pans the driver's head in any direction and centres on release. Enabled by default, except when pedals or clutch are mapped to the right stick. **Look range** (Advanced) sets maximum pan angle; **Invert look up and down** flips the vertical axis.
+- **Look around:** In in-car views, the right stick pans the driver's head in any direction and centres on release. Enabled by default, except when pedals or clutch are mapped to the right stick. **Look range** sets maximum pan angle; **Invert look up and down** flips the vertical axis.
 - **Custom button bindings:** Select any slot and press a controller button to rebind it. Buttons mapped to pedals cannot be bound to other actions.
 - **Handbrake:** Unbound in all presets because every button already has a binding. Assigning **Handbrake (hold)** to a button unbinds that button's previous action.
-- **Fine tuning (Advanced):** Adjust **Steering speed**, **Inner dead zone**, **Outer dead zone**, **Stick linearity**, **Throttle curve**, **Brake curve**, **Pedal stick dead zone**, **Trigger rumble**, and **Trigger slip with ABS/TC on**. Trigger rumble requires pedals on the triggers.
-- **Controller steering assist:** Under **Driving > Assists** (visible by default when **Controller** is active; otherwise in Advanced). On by default, it caps steering lock to available front-tyre grip and helps catch slides. Fine-tune it under **Driving > Steering help (Advanced)**.
+- **Fine tuning:** Adjust **Steering speed**, **Inner dead zone**, **Outer dead zone**, **Stick linearity**, **Throttle curve**, **Brake curve**, **Pedal stick dead zone**, **Trigger rumble**, and **Trigger slip with ABS/TC on**. Trigger rumble requires pedals on the triggers. **Brake curve** is **Car** (one fitted to the brakes of the car you drive) or **Custom**, which adds a slider.
+- **Controller steering assist:** Under **Driving > Assists**. On by default, it caps steering lock to available front-tyre grip and helps catch slides. Fine-tune it under **Driving > Steering help**.
 
 ![Controls > Controller, scrolled to Button layout: GT style selected out of GT classic, Formula style, Forza style and Bumper shift, Pedals set to Triggers, and the button of each action below](media/controls/controller-layout.png)
 
@@ -125,7 +127,7 @@ In Chrome and Edge, LibreCorsa communicates directly with PlayStation controller
 - **Driving help:** In the **Driving help** card on the same tab, configure **Auto accelerate** (holds throttle automatically; pressing brake lifts it, and in reverse the throttle pedal still drives) and **Auto brake** (`Off`, `Low`, or `High`). Auto brake follows the racing line's braking guide when you approach a corner too fast: **Low** brakes lightly and late so you still do most of the braking, while **High** slows the car down to corner speed. Manual braking always adds to it. Both options also appear in the pause menu's quick settings.
 - **Tilt steering:** In the **Tilt steering** card, configure **Tilt to steer**, **Tilt range** (tilt angle each way for full lock, `10°`–`60°`, default `30°`), **Tilt dead zone** (`0°`–`5°`, default `2°`; lower it if small tilts do not register), and **Invert tilt** (swaps left and right). Tilt maps directly to steering without controller steering assist, and a live bar shows the resulting steering angle. To calibrate, hold the screen as you drive and tap **Recentre** to save that angle as straight ahead (preserved when you flip landscape orientation). Until you recentre, each drive uses your starting hold as straight ahead. Tap **Reset** on the card to clear a saved centre, or use the **Recentre tilt** button on track or in the pause menu.
 - **Size and position:** Set **Size** (`70%`–`150%`, default `100%`) for steering, pedals, and driving buttons together, plus **Distance from edge** and **Height** to bring controls inward and up toward your thumbs on tablets. Both position sliders scale across the available screen space: at `100%`, controls move as far as they can without overlapping each other or the HUD. A preview below the sliders shows where they land and warns if the requested size will not fit. Settings stay per device.
-- **Move and resize:** **Edit layout** (also under **Display > HUD > Edit layout**) opens the live editor with frames around the steering, pedals, round driving buttons, and HUD panels. Drag a frame to move it; pinch or drag a corner handle to resize it. **Swap sides** mirrors all touch controls left to right for left-handed play (steering under the right thumb, pedals under the left); tap again to restore. Clusters stay inside the screen, clear of notches and the home indicator. Manually placed controls ignore **Size**, **Distance from edge**, and **Height**, while unmoved ones still follow them. Portrait and landscape orientations keep separate layouts; **Reset layout** in the editor or **Reset** on the card restores defaults.
+- **Move and resize:** **Edit layout** (also under **HUD > Layout**) opens the live editor with frames around the steering, pedals, round driving buttons, and HUD panels. Drag a frame to move it; pinch or drag a corner handle to resize it. **Swap sides** mirrors all touch controls left to right for left-handed play (steering under the right thumb, pedals under the left); tap again to restore. Clusters stay inside the screen, clear of notches and the home indicator. Manually placed controls ignore **Size**, **Distance from edge**, and **Height**, while unmoved ones still follow them. Portrait and landscape orientations keep separate layouts; **Reset layout** in the editor or **Reset** on the card restores defaults.
 - **Tilt permission on iOS and iPadOS:** Safari prompts for motion access when you enable tilt steering or tap **Recentre**. Declining falls back to the on-screen slider. Tilt requires HTTPS.
 - **Back gesture:** On phones and tablets, the system Back gesture or button closes the active overlay (resuming from the pause menu, closing Settings, or returning to the title screen).
 - **On-track layout:** **Pause** and **Camera** sit in the top-left corner, joined by **Recentre tilt** when tilt steering is active. **Shift up** and **Shift down** appear with a manual gearbox; an automatic gearbox shows a **Drive** / **Reverse** toggle when needed. **Boost**, **Overtake** (`OT`, in 2026 races), **Active aero**, and **Headlights** appear only on cars equipped with them.
@@ -134,22 +136,22 @@ In Chrome and Edge, LibreCorsa communicates directly with PlayStation controller
 
 Steering axes, pedals, and wheel buttons are read through the browser's Gamepad API, so almost any wheel recognised as a game controller by your OS can drive. When LibreCorsa detects a known wheel base by name, it automatically binds steering, selects the wheel type, and enables force feedback, though you should still calibrate.
 
-All wheel settings live under **Controls > Wheel**:
+All wheel settings live under **Wheel & FFB > Wheel**:
 
 - **Wheel type:** Choose **Direct drive** (raw, unfiltered signal; `1080°` default rotation) or **Belt or gear** (light smoothing filter; `900°` default rotation).
 - **Calibrate all:** Walks through steering, throttle, and brake in order. Hold the rim straight (or lift off the pedal) and click **Continue**, then turn roughly `90°` left or press the pedal to the stop and release. Inverted pedal axes are handled automatically. Press `Esc` (or `B` / `○` on a controller) to cancel.
 - **Clutch pedal:** Optional, under the **Pedals** card. Because **Calibrate all** skips it, use its own **Calibrate** button (or **Remove** to unbind it).
 - **Handbrake:** Calibrate an analogue handbrake (a USB handbrake or any axis lever) from the **Handbrake** row in the **Pedals** card with its **Calibrate** and **Remove** buttons. Bind a button handbrake as **Handbrake (hold)** under **Buttons**. An analogue handbrake works regardless of your active device (including with a controller), and unplugging it never pauses the drive.
 - **Rotation:** Set to `360°`, `540°`, `900°`, `1080°`, or **Custom** (`180°`–`2520°`) to match your wheel driver's lock. The in-game steering wheel then tracks your rim 1:1 up to the real car's steering lock (`360°` for Formula cars, `390°` for the LC-LMDH, `540°` for the AMG GT3, `1080°` for the Suzuki Liana). With force feedback enabled, a soft lock pushes back past that limit.
-- **Brake curve (Advanced):** Use `1.0` for load-cell pedals, or `1.3`–`1.6` for potentiometer pedals for finer modulation near the top of travel.
-- **Steering filters (Advanced):** Override steering lock per car class for a quicker rack than the real car, and tune **Centre dead zone** and **Input filter**.
+- **Brake curve:** Use `1.0` for load-cell pedals, or `1.3`–`1.6` for potentiometer pedals for finer modulation near the top of travel.
+- **Steering filters:** Override steering lock per car class for a quicker rack than the real car, and tune **Centre dead zone** and **Input filter**.
 - **Wheel buttons:** Unbound by default (uncalibrated wheels also leave MFD dials unbound so non-standard shift paddles, such as on a MOZA R3, never adjust TC or MFD pages). On first setup with no buttons bound, defaults apply automatically: Logitech G29, G920, G923, G PRO, and RS50 bind paddles, face buttons, and D-pad; Logitech G25, G27, Driving Force GT, Thrustmaster bases, and Fanatec bases in PC mode bind paddles and D-pad; and MOZA bases on their default PC-mode ID bind shift paddles (left down, right up) and the left D-pad for the MFD (up / down pick a dial, left / right adjust it, pressing the D-pad or the ES `A` button cycles pages) across the CS, GS, RS, FSR, ES, and KS rims. See the [wheel hardware reference](WHEEL-HARDWARE.md) for every button. Select a slot and press a button or 8-way POV hat direction (such as a Logitech G920 D-pad) on your rim, or clear individual actions to unbind them. At minimum, bind gear paddles and pause; pulling both paddles together selects neutral.
 
 > If you load onto the track with an uncalibrated throttle or brake axis on a wheel, a **Calibrate pedals** shortcut appears on the HUD outside races and jumps straight to this tab.
 >
 > In Chrome and Edge on Windows and macOS, several pedal sets bind automatically the first time you press each pedal: pedals plugged into a MOZA base, standalone USB MOZA CRP and SR-P pedals, Logitech G29, G920, G923, G PRO, and RS50 pedals, and pedals plugged into a Thrustmaster base (except the TS-XW).
 
-![Controls > Wheel with no wheel connected: Wheel type set to Direct drive, Calibrate all and the per-axis Calibrate buttons greyed out under "Needs a wheel", and Rotation at 1080°](media/controls/wheel.png)
+![Wheel & FFB > Wheel with no wheel connected: Wheel type set to Direct drive, Calibrate all and the per-axis Calibrate buttons greyed out under "Needs a wheel", and Rotation at 1080°](media/controls/wheel.png)
 
 ## Clutch, gearbox, and assists
 
@@ -178,7 +180,7 @@ If **Test direction** pulls left first over the bridge, enable **Invert**.
 
 ### Setting up WebHID force feedback
 
-Open **Settings > Force feedback**:
+Open **Settings > Wheel & FFB > Force feedback**:
 
 1. Disable the desktop centring spring in your wheel base's software.
 2. Enable **Force feedback**.
@@ -186,14 +188,14 @@ Open **Settings > Force feedback**:
 4. Hold the rim firmly and click **Test** next to **Test direction**. The wheel should tug right, then left. If it pulls left first, enable **Invert**.
 5. Adjust **Strength** (`0%`–`200%`).
 
-![Settings > Force feedback, with the Forces card: the Force feedback switch, Strength at 100%, Per-car strength, Invert and the Test direction button](media/controls/force-feedback.png)
+![Settings > Wheel & FFB > Force feedback, with the Forces card: the Force feedback switch, Strength at 100%, Per-car strength, Invert and the Test direction button](media/controls/force-feedback.png)
 
 ### Additional force feedback settings
 
-- **Effects (Advanced):** Configure **Damping**, **Kerb vibration**, **ABS vibration**, **Slip vibration**, and **Shift warning**. Slip vibration and shift warning require the direct browser WebHID connection.
-- **Fine tuning (Advanced):** Adjust **Force curve**, **Minimum force**, **Smoothing**, **Downforce compensation**, and **Collision protection**. Hardware **Friction** and **Inertia** sliders appear automatically if your wheel base supports running them on-device.
+- **Effects:** Configure **Damping**, **Kerb vibration**, **ABS vibration**, **Slip vibration**, and **Shift warning**. Slip vibration and shift warning require the direct browser WebHID connection.
+- **Fine tuning:** Adjust **Force curve**, **Minimum force**, **Smoothing**, **Downforce compensation**, and **Collision protection**. Hardware **Friction** and **Inertia** sliders appear automatically if your wheel base supports running them on-device.
 - **Per-car strength:** HUD layouts with a force feedback meter show **In range** or **Clipping** as you drive and offer a one-click gain adjustment if a car clips or feels light. Saved per-car multipliers appear in the **Forces** card, where **Clear** removes individual overrides.
-- **Connection (Advanced):** Toggle **Browser connection** and configure **Rev lights** (supported on Logitech G27, G29, and G923 for PlayStation). Disabling **Browser connection**, or using a wheel the browser cannot drive, falls back to the local Windows bridge.
+- **Connection:** Toggle **Browser connection** and configure **Rev lights** (supported on Logitech G27, G29, and G923 for PlayStation). Disabling **Browser connection**, or using a wheel the browser cannot drive, falls back to the local Windows bridge.
 
 ## Supported wheels
 
@@ -222,11 +224,11 @@ For protocol details and how to add support for a new base, see [Porting wheels]
 
 ## Troubleshooting
 
-Switch **Settings** to **Advanced** mode first: once a wheel is connected, the **Connection** card, bridge status, and **Damping** controls appear only there.
+Once **Force feedback** is on, the **Connection** card, bridge status, and **Damping** are under **Wheel & FFB > Force feedback**.
 
 - **Wheel or controller isn't listed:** Press any button on the hardware to wake it, then reopen **Controls > Device**.
-- **No steering or wrong/inverted pedal range:** Run **Calibrate all** under **Controls > Wheel**, pressing each pedal all the way to its stop.
-- **No "Connect wheel" button:** Your browser does not support WebHID. In Advanced mode, **Browser connection** shows `"WebHID needs Chrome or Edge on https or localhost"`. Switch to Chrome or Edge, or use the Windows bridge.
+- **No steering or wrong/inverted pedal range:** Run **Calibrate all** under **Wheel & FFB > Wheel**, pressing each pedal all the way to its stop.
+- **No "Connect wheel" button:** Your browser does not support WebHID. **Browser connection** shows `"WebHID needs Chrome or Edge on https or localhost"`. Switch to Chrome or Edge, or use the Windows bridge.
 - **Logitech G920 or G923 (Xbox) missing from the picker:** Switch the wheel to PC mode in Logitech G HUB first; the browser cannot see it in Xbox mode.
 - **Thrustmaster wheel rejected:** Thrustmaster bases boot in a start-up mode that needs a system driver (such as Thrustmaster's Windows driver) to switch them over before the browser can access them.
 - **Wheel connects with no force:** Check that the centring spring is off in your wheel software, then click **Test**. Next, set **Damping** to `100%` and turn the rim by hand. If the wheel feels heavier, it accepts condition effects and the issue is isolated to constant force; please file a report.

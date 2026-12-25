@@ -142,6 +142,7 @@ Imports never modify built-in circuits or cars. To check a package as players wi
 Every circuit importer builds with these settings, unless the circuit's own settings (`--settings`) set them otherwise:
 
 - **The road's physics in rows 1 m apart** (`"colliderRowsPerSample": 5` on the builder's 5 m samples), with heights curved through the samples. Built from 5 m rows, every drivable surface was a run of flat 5 m pieces, and the fold at each row is a bump felt through every corner. The game's own circuits were rebuilt the same way: on Okayama, vertical bumps along the racing line at 150 km/h went from 0.19 to 0.10 g rms. It adds about a fifth to the circuit's model (Bridgehampton: 19.8 to 24.2 MB). Point-to-point runs keep 5 m rows; `"colliderRowsPerSample": 1` builds the old 5 m rows on any circuit.
+- **The mod's own kerb shapes** (Assetto Corsa imports: `"modelledKerbs": true`). The mod's kerb meshes keep their modelled ridges and height, stay unquantised in the GLB (`keepShape`), and are left untouched at load while the road beside them fits under them rather than pulling up onto them. Pass `"modelledKerbs": false` in `--settings` to fall back to the generic hump.
 - **An oval's banking as steep as it is.** For a circuit tagged as an oval (Assetto Corsa's tags, Speed Dreams' speedways) the builder also gets:
   - `"maxCrossfall": 0.7` (about 35°, where other roads are held to 15°);
   - `"roadResidualM": 1.5` (the flat apron below the banking);

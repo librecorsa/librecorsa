@@ -71,7 +71,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 const index = JSON.parse(readFileSync("public/tracks/index.json", "utf8")) as { id: string; type?: string; lengthM: number }[];
 const NO_PIT = new Set(["borgloh", "goodwood", "dunsfold", "spielberg_inner", "okayama_drift", "speedvegas_kart"]);
 /** The cars the ladders listed before the registry had them (once ladder.ts `UpcomingCarId`), pinned */
-const UPCOMING = ["mx5-gt4", "copa-montana", "ligier-jsp4", "cat04", "lc-gt3", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "aston-vantage-gte", "nissan-gtr-gt1"];
+const UPCOMING = ["mx5-gt4", "copa-montana", "ligier-jsp4", "cat04", "lc-gt3", "oreca-07", "vanwall-680", "porsche-911-rsr", "ferrari-488-gte", "aston-vantage-gte", "nissan-gtr-gt1", "mx5-cup", "euronascar"];
 /** Upcoming cars that are never a series' only car (not ported yet) */
 const EXTRA_ONLY = ["lc-gt3"];
 /**
@@ -358,7 +358,7 @@ function raceRound(run: CareerRun, playerPlace: number, playerCode = "ZZZ"): Car
   check("every car: Formula starts at Formula Student", ids(startingSeries("formula", fullContent)) === "formulaStudent");
   check("every car: Sports Car starts at the GT4 Cup or the Prototype Sprint", ids(startingSeries("sportsCar", fullContent)) === "gt4Cup,protoSprint");
   check("every car: every start is tier 0", CAREER_DISCIPLINES.every((d) => startingSeries(d, fullContent).every((s) => s.tier === 0)));
-  check("one of the two starters missing: the other alone", ids(startingSeries("sportsCar", without(fullContent, "mx5-gt4"))) === "protoSprint");
+  check("one of the two starters missing: the other alone", ids(startingSeries("sportsCar", without(fullContent, "mx5-gt4", "mx5-cup"))) === "protoSprint");
   check("a ladder with its first two steps missing starts at the third", ids(startingSeries("formula", without(fullContent, "cat04", "f1-2007"))) === "formula25");
   const noFormula = without(fullContent, "cat04", "f1-2007", "lc25", "lc26");
   check("a discipline with nothing to race is not offered", startingSeries("formula", noFormula).length === 0 && !careerDisciplines(noFormula).includes("formula"));

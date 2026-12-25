@@ -5,7 +5,7 @@
  * same values.
  *
  * Every feature has an address switch for A/B shots and cost measurements: `?light-<name>=off` leaves it out
- * (`ao`, `pcss`, `skyfill`, `flood`, `bakedao`, `probes`), and `?light-ao=debug` shows the raw occlusion.
+ * (`ao`, `pcss`, `skyfill`, `flood`, `bakedao`, `probes`, `city`), and `?light-ao=debug` shows the raw occlusion.
  */
 
 /**
@@ -174,6 +174,15 @@ export const PROBES = {
   heightM: 1.2,
   /** Rays reach this far (m): a roof further up than this is open sky */
   rayM: 40,
+  /**
+   * A city's streets (a circuit with city-scenery.ts's buildings): every probe counts its whole sky, the buildings'
+   * included, and the street opens to the sky evenly from the ground up to the roofs. Its rays reach this far (m), the
+   * corridor this far past the road's edge (m, the facades and what is behind them), and roofs count as at least and at
+   * most this high (m)
+   */
+  canyonRayM: 90,
+  canyonMarginM: 34,
+  canyonHeightM: [5, 70] as const,
   /** The zenith cone (half angle, degrees) whose hit share says how covered a probe is */
   coneDeg: 22,
   /** Rays per covered probe over the upper and the lower hemisphere */
@@ -205,7 +214,7 @@ export const PROBES = {
   resunStepsPerS: 12,
 } as const;
 
-export type LightingFeature = "ao" | "pcss" | "skyfill" | "flood" | "bakedao" | "probes";
+export type LightingFeature = "ao" | "pcss" | "skyfill" | "flood" | "bakedao" | "probes" | "city";
 
 /**
  * Features that start off until they're cheap enough (`?light-<name>=on` turns one on). None now: WebGL's floodlights

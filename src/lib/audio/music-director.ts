@@ -90,15 +90,42 @@ export class MusicDirector {
   }
 }
 
+/** Where a shuffle is: the tracks still to come in its run, and the one picked last */
+export interface BagState {
+  queue: string[];
+  last: string | null;
+}
+
 /**
  * A shuffled run through a pool's tracks: each plays once before any plays again, and a new run never starts with
- * the track that ended the last one
+ * the track that ended the last one. Its state can be saved, so a run carries on across visits.
  */
 export class TrackBag {
   private queue: string[] = [];
   private last: string | null = null;
+  /** The last pick before the latest one: a pick put back restores it */
+  private before: string | null = null;
 
-  constructor(private readonly random: () => number = Math.random) {}
+  constructor(
+    private readonly random: () => number = Math.random,
+    state?: BagState | null
+  ) {
+    if (state) {
+      this.queue = [...state.queue];
+      this.last = state.last;
+    }
+  }
+
+  get state(): BagState {
+    return { queue: [...this.queue], last: this.last };
+  }
+
+  /** A pick that never played (loaded beforehand, then left for other music): it comes next again */
+  putBack(id: string): void {
+    if (this.queue.includes(id)) return;
+    this.queue.unshift(id);
+    if (this.last === id) this.last = this.before;
+  }
 
   /** The next track among `ids` (the pool's playable tracks now), or null with none */
   next(ids: readonly string[], prefer?: readonly string[]): string | null {
@@ -117,6 +144,7 @@ export class TrackBag {
     // An opener (the first menu track of all): the first of the preferred tracks still queued
     const preferred = prefer?.length ? this.queue.findIndex((id) => prefer.includes(id)) : -1;
     const [id] = this.queue.splice(Math.max(0, preferred), 1);
+    this.before = this.last;
     this.last = id;
     return id;
   }

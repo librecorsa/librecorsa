@@ -74,6 +74,7 @@
     "leftStick": "왼쪽 스틱",
     "pressFor": "{action}에 할당할 버튼을 누르십시오",
     "boundAria": "{action}: {button}. 변경",
+    "automatic": "{button}(자동)",
     "unboundAria": "{action}: 미지정. 변경",
     "unbind": "{action}에서 {button} 할당 해제",
     "pressButton": "버튼 누르기",

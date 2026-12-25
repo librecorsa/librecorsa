@@ -14,6 +14,7 @@ import { SettingsCard } from "@/components/settings/fields";
 import { useGamepads } from "../useMenuNav";
 import { PadMap } from "./PadMap";
 import { padFamilyOf } from "../input-mode";
+import styles from "./DeviceStep.module.css";
 
 type Choice = InputDevice | "touch" | "tilt" | "tiltAuto";
 
@@ -91,7 +92,7 @@ export function DeviceTiles({
   // The tiles' titles are getters: this also draws them again when the language changes
   const tx = useTranslations("setup.device");
   return (
-    <OptionTileGroup aria-label={tx("tiles")} columns={3}>
+    <OptionTileGroup aria-label={tx("tiles")} columns={3} className={styles.choices}>
       {choices.map((d) => (
         <OptionTile
           key={d.id}
@@ -99,7 +100,7 @@ export function DeviceTiles({
           onSelect={() => onPick(d.id)}
           navDefault={first && value === d.id}
           media={
-            <span className="flex h-12 items-center text-lc-fog [&_svg]:size-7">
+            <span className="flex h-12 items-center text-lc-fog [&_svg]:size-7 phone:h-auto phone:[&_svg]:size-6">
               <Icon name={d.icon} size="lg" />
             </span>
           }

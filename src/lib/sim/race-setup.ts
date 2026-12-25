@@ -80,6 +80,19 @@ export const raceMinutesOf = (setup: Pick<RaceSetup, 'length' | 'minutes'>): num
 /** Every AI car runs the full vehicle model: more cars cost frame time on slower machines */
 export const RACE_OPPONENT_OPTIONS = [3, 5, 7, 9] as const;
 export const MAX_RACE_OPPONENTS = 11;
+/** A V4 race's grid (`?sim=v4&v4field=1`): V4 has 20 cars */
+export const MAX_V4_FIELD_OPPONENTS = 19;
+/**
+ * The most AI cars a quick race offers: 19 on a V4 race's grid, else 11. When `deviceGridCap` (total cars including the
+ * player, e.g. 5, 10, 12 or 20) is finite and >= 2, the cap is lowered to fit `deviceGridCap - 1` opponents.
+ */
+export const raceOpponentCap = (v4Field: boolean, deviceGridCap?: number | null): number => {
+  const baseCap = v4Field ? MAX_V4_FIELD_OPPONENTS : MAX_RACE_OPPONENTS;
+  if (typeof deviceGridCap === 'number' && Number.isFinite(deviceGridCap) && deviceGridCap >= 2) {
+    return Math.min(baseCap, Math.max(1, Math.floor(deviceGridCap) - 1));
+  }
+  return baseCap;
+};
 
 export const PLAYER_GRID_LABELS: Record<PlayerGridSlot, string> = {
   get back() { return t('game.raceSetup.gridBack'); },
@@ -114,17 +127,18 @@ export const RACE_AGGRESSION_OFFSET: Record<RaceAggression, number> = { clean: -
 const pick = <T extends string>(v: unknown, options: readonly T[], fallback: T): T =>
   typeof v === 'string' && (options as readonly string[]).includes(v) ? (v as T) : fallback;
 const int = (v: unknown, lo: number, hi: number, fallback: number) =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : fallback;
+  Math.round(Math.min(hi, Math.max(lo, typeof v === 'number' && Number.isFinite(v) ? v : fallback)));
 
-/** A saved race setup, with anything missing or out of range back at its default */
-export function parseRaceSetup(raw: unknown): RaceSetup {
+/** A saved race setup, with anything missing or out of range back at its default (up to `maxOpponents` AI cars) */
+export function parseRaceSetup(raw: unknown, maxOpponents: number = MAX_RACE_OPPONENTS): RaceSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_RACE_SETUP;
+  const maxOpp = Number.isFinite(maxOpponents) ? Math.max(1, Math.floor(maxOpponents)) : MAX_RACE_OPPONENTS;
   return {
     laps: int(r.laps, 1, 50, d.laps),
     length: pick(r.length, ['laps', 'time'] as const, d.length),
     minutes: isRaceMinutes(r.minutes) ? r.minutes : d.minutes,
-    opponents: int(r.opponents, 1, MAX_RACE_OPPONENTS, d.opponents),
+    opponents: int(r.opponents, 1, maxOpp, d.opponents),
     grid: pick(r.grid, ['back', 'middle', 'front', 'random'] as const, d.grid),
     aiGrid: pick(r.aiGrid, ['pace', 'qualifying', 'reversed'] as const, d.aiGrid),
     damage: pick(r.damage, ['off', 'reduced', 'full'] as const, d.damage),

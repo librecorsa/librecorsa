@@ -31,6 +31,7 @@ export function useLocalizedHome(data: HomeData): HomeData {
       street: t("circuitType.street"),
       oval: t("circuitType.oval"),
       hillclimb: t("circuitType.hillclimb"),
+      freeroam: t("circuitType.freeroam"),
     };
     // GT is the class's name in every language (car-registry CAR_CLASSES)
     const carClass: Record<CarClassId, string> = {

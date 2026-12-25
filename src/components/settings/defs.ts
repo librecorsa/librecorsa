@@ -1,8 +1,12 @@
 import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
+import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
+import { inputsInUse } from "@/lib/input/inputs-in-use";
+import { presetAidLevels } from "@/lib/sim/race-aids";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
+import { PERF_OVERLAY_LEVELS } from "@/lib/perf-overlay/levels";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { F1_WHEEL_CARS } from "@/lib/render/simhub-dash/choices";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
@@ -51,9 +55,8 @@ import {
   type ScreenSettings,
 } from "@/lib/display/screen-layout";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
-import { SIM_REALISM_LABELS, SIM_REALISM_LEVELS } from "@/lib/sim/sim-realism";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
-import { ASSIST_SLIDERS, type AssistSliderSpec } from "@/lib/sim/steering-assist";
+import { ASSIST_SLIDERS, keyboardSelfSteerDefault, type AssistSliderSpec } from "@/lib/sim/steering-assist";
 import { racingLineHeld } from "@/lib/sim/room-racing-line";
 import {
   EDGE_LINE_COLOURS,
@@ -344,17 +347,74 @@ export const autoClutch = toggle({
   ...top("autoClutch"),
 });
 
+// ---- Rows only some inputs use (inputs-in-use.ts): greyed, saying why, when none in use needs them
+
+/** A stick's steering assist: nothing to do for a wheel, the mouse, touch or the phone's tilt */
+export const stickOff = (env: SettingsEnv) => {
+  const use = inputsInUse(env.settings);
+  return use.stickSteering ? null : t(use.phoneTiltSteering ? "settings.off.phoneTiltSteers" : "settings.off.padStickOnly");
+};
+
+/** The stick's own shaping, which the phone's tilt goes round */
+export const tiltSteersOff = (env: SettingsEnv) => (inputsInUse(env.settings).phoneTiltSteering ? t("settings.off.phoneTiltSteers") : null);
+
+const padAssistOn = (env: SettingsEnv) =>
+  env.settings.gamepadAssist ? null : t("settings.off.needsPadAssist", { assist: rt("gamepadAssist.label") });
+
+/** The controller's assist preset and sliders: a stick to steer with, and the assist on */
+export const padAssistRowOff = (env: SettingsEnv) => stickOff(env) ?? padAssistOn(env);
+
+/** The keyboard's assist preset and sliders: the keys, or the touch steering buttons */
+export const keyAssistRowOff = (env: SettingsEnv) => (inputsInUse(env.settings).keySteering ? null : t("settings.off.keysAndTouchButtons"));
+
 export const controllerSteerAssist = toggle({
   id: "gamepadAssist",
   get label() { return rt("gamepadAssist.label"); },
   hint: () => rt("gamepadAssist.hint"),
+  off: stickOff,
   ...top("gamepadAssist"),
 });
+
+/**
+ * Why a pedal help can't act now, or null: nothing in use presses its pedal on or off (a trigger or a pedal is the
+ * driver's own), the car's own aids are chosen, or the car's TC or ABS is at work (drive-session.ts, keyboard-pedals.ts)
+ */
+function pedalHelpStop(env: SettingsEnv, pedal: "throttle" | "brake"): "input" | "carsOwn" | "aid" | null {
+  const use = inputsInUse(env.settings);
+  if (!(pedal === "throttle" ? use.throttleButton : use.brakeButton)) return "input";
+  if (env.settings.assistPreset === "pro") return "carsOwn";
+  const aids = env.carAids ?? presetAidLevels(env.vehicleModel, env.settings.assistPreset);
+  return aids && (pedal === "throttle" ? aids.tc : aids.abs) > 0 ? "aid" : null;
+}
+
+const pedalStopText = (stop: "input" | "carsOwn" | "aid", pedal: "throttle" | "brake") =>
+  stop === "input"
+    ? t("settings.off.keysAndTouchButtons")
+    : stop === "carsOwn"
+      ? t("settings.off.carsOwnAids", { preset: rt("assistPreset.options.pro") })
+      : t(pedal === "throttle" ? "settings.off.tcOff" : "settings.off.absOff");
+
+const pedalHelpOff = (pedal: "throttle" | "brake") => (env: SettingsEnv) => {
+  const stop = pedalHelpStop(env, pedal);
+  return stop && pedalStopText(stop, pedal);
+};
+
+/** The strength is how hard the two helps act: off when neither can, or neither that can is switched on */
+function pedalStrengthOff(env: SettingsEnv): string | null {
+  const throttle = pedalHelpStop(env, "throttle");
+  const brake = pedalHelpStop(env, "brake");
+  const { exitAssist, brakeAssist } = env.settings.keyboardTuning;
+  if ((!throttle && exitAssist) || (!brake && brakeAssist)) return null;
+  if (!throttle || !brake) return t("settings.off.needsPedalHelp", { throttle: rt("exitAssist.label"), brake: rt("brakeAssist.label") });
+  if (throttle === "aid" && brake === "aid") return t("settings.off.tcOrAbsOff");
+  return throttle === "input" ? pedalStopText(brake, "brake") : pedalStopText(throttle, "throttle");
+}
 
 export const throttleHelp = toggle({
   id: "exitAssist",
   get label() { return rt("exitAssist.label"); },
   hint: () => rt("exitAssist.hint"),
+  off: pedalHelpOff("throttle"),
   ...kb("exitAssist"),
 });
 
@@ -362,16 +422,8 @@ export const brakeHelp = toggle({
   id: "brakeAssist",
   get label() { return rt("brakeAssist.label"); },
   hint: () => rt("brakeAssist.hint"),
+  off: pedalHelpOff("brake"),
   ...kb("brakeAssist"),
-});
-
-export const realism = choice("segmented", {
-  id: "realism",
-  get label() { return rt("realism.label"); },
-  hint: (env) => SIM_REALISM_LABELS[env.settings.realism].detail,
-  options: () => SIM_REALISM_LEVELS.map((id) => ({ id, label: SIM_REALISM_LABELS[id].label })),
-  off: (env) => env.rulesFixed,
-  ...top("realism"),
 });
 
 /** What each practice damage level does (an AI race sets its own in the race rules, an online race the room's) */
@@ -414,9 +466,27 @@ export const ghost = toggle({
 
 // ---- Driving > Steering help
 
+/** The keyboard's self-steer while the player hasn't set one, for the physics the settings are shown on (V4's own on V4) */
+export const keyboardSelfSteerUnset = (env: SettingsEnv): number => keyboardSelfSteerDefault(env.v4Physics === true);
+
+/**
+ * The keyboard's self-steer slider: an unset one reads as the physics' default (`keyboardSelfSteerUnset`), and a value at
+ * that default (its Reset, or moved back onto it) is kept unset, so it follows the physics the race runs on
+ */
+const keyboardSelfSteer = {
+  read: (env: SettingsEnv) => env.settings.keyboardTuning.selfSteerStrength ?? keyboardSelfSteerUnset(env),
+  write: (env: SettingsEnv, value: number) => {
+    const step = ASSIST_SLIDERS.find((s) => s.key === "selfSteerStrength")!.step;
+    const unset = Math.abs(value - keyboardSelfSteerUnset(env)) < step / 2;
+    env.update((s) => ({ ...s, keyboardTuning: { ...s.keyboardTuning, selfSteerStrength: unset ? undefined : value } }));
+  },
+  initial: keyboardSelfSteerUnset,
+};
+
 /** A device's steering assist sliders; the countersteer cap stops at the current car's lock */
 export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
-  const field = device === "keyboard" ? kb : pad;
+  const field = (key: AssistSliderSpec["key"]) =>
+    device === "controller" ? pad(key) : key === "selfSteerStrength" ? keyboardSelfSteer : kb(key);
   return ASSIST_SLIDERS.map((spec: AssistSliderSpec) => {
     const lockMax = (env: SettingsEnv) =>
       spec.key === "maxSelfSteerAngleDeg" && env.steerLockDeg !== undefined
@@ -427,6 +497,7 @@ export function assistSliders(device: "keyboard" | "controller"): RowDef[] {
       get label() { return spec.label; },
       hint: () => spec.hint,
       advanced: true,
+      off: device === "controller" ? padAssistRowOff : keyAssistRowOff,
       min: spec.min,
       max: lockMax,
       step: spec.step,
@@ -448,6 +519,7 @@ export const pedalHelpStrength = slider({
   max: 1,
   step: 0.05,
   format: pct,
+  off: pedalStrengthOff,
   ...kb("pedalAssistStrength"),
 });
 
@@ -609,6 +681,8 @@ export const steerStick = choice("segmented", {
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
 
+const customBrakeCurve = (env: SettingsEnv) => env.settings.padTuning.brakeCurve === "custom";
+
 export const controllerFineTuning: RowDef[] = [
   slider({
     id: "steeringRate",
@@ -618,6 +692,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 1.5,
     step: 0.05,
     format: (v) => `${v.toFixed(2)}x`,
+    off: (env) => tiltSteersOff(env) ?? padAssistOn(env),
     ...pad("steeringRate"),
     initial: (env) => feel(env).steeringRate,
   }),
@@ -629,10 +704,11 @@ export const controllerFineTuning: RowDef[] = [
     max: 0.3,
     step: 0.01,
     format: pct,
+    off: tiltSteersOff,
     ...pad("deadzone"),
     initial: (env) => feel(env).deadzone,
   }),
-  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, ...pad("outerDeadzone") }),
+  slider({ id: "outerDeadzone", get label() { return rt("outerDeadzone.label"); }, advanced: true, min: 0, max: 0.3, step: 0.01, format: pct, off: tiltSteersOff, ...pad("outerDeadzone") }),
   slider({
     id: "linearity",
     get label() { return rt("linearity.label"); },
@@ -642,6 +718,7 @@ export const controllerFineTuning: RowDef[] = [
     max: 3,
     step: 0.05,
     format: (v) => (Math.abs(v - 1) < 0.025 ? t("settings.values.linear") : v.toFixed(2)),
+    off: tiltSteersOff,
     ...pad("linearity"),
   }),
   slider({
@@ -655,10 +732,20 @@ export const controllerFineTuning: RowDef[] = [
     format: (v) => curve(v),
     ...pad("throttleGamma"),
   }),
+  // (the car's curve is fitted to its brakes on V4 only, input/v4-brake-map.ts: elsewhere it is the standard one)
+  choice("segmented", {
+    id: "brakeCurve",
+    get label() { return rt("brakeCurve.label"); },
+    hint: (env) => (customBrakeCurve(env) ? undefined : rt(env.v4Physics ? "brakeCurve.hintCar" : "brakeCurve.hintStandard")),
+    advanced: true,
+    options: () => PAD_BRAKE_CURVES.map((id) => ({ id, label: rt(`brakeCurve.options.${id}`) })),
+    ...pad("brakeCurve"),
+  }),
   slider({
     id: "brakeGamma",
     get label() { return rt("brakeGamma.label"); },
     hint: () => rt("brakeGamma.hint"),
+    hidden: (env) => !customBrakeCurve(env),
     advanced: true,
     min: 0.5,
     max: 3,
@@ -1255,6 +1342,14 @@ export const autoQualityMinScale = choice("select", {
   initial: () => defaultPlayerSettings().graphics.autoQualityMinScale.toFixed(1),
 });
 
+export const perfOverlay = choice("select", {
+  id: "perfOverlay",
+  get label() { return rt("perfOverlay.label"); },
+  hint: () => rt("perfOverlay.hint"),
+  options: () => PERF_OVERLAY_LEVELS.map((id) => ({ id, label: rt(`perfOverlay.options.${id}`) })),
+  ...hud("perfOverlay"),
+});
+
 export const driverBody = toggle({
   id: "driverBody",
   get label() { return rt("driverBody.label"); },
@@ -1406,48 +1501,35 @@ export const engineeringTelemetry = toggle({
   ...hud("engineeringTelemetry"),
 });
 
-export const fpsCounter = toggle({
-  id: "showFps",
-  get label() { return rt("showFps.label"); },
-  hint: () => rt("showFps.hint"),
-  ...hud("showFps"),
+export const inputTrace = toggle({
+  id: "inputTrace",
+  get label() { return rt("inputTrace.label"); },
+  ...hud("inputTrace"),
 });
-
-export const hudAdvanced: RowDef[] = [
-  toggle({
-    id: "inputTrace",
-    get label() { return rt("inputTrace.label"); },
-    advanced: true,
-    ...hud("inputTrace"),
-  }),
-  choice("segmented", {
-    id: "towerGaps",
-    get label() { return rt("towerGaps.label"); },
-    advanced: true,
-    options: () => [
-      { id: "interval", label: rt("towerGaps.options.interval") },
-      { id: "leader", label: rt("towerGaps.options.leader") },
-    ],
-    ...hud("towerGaps"),
-  }),
-  choice("segmented", {
-    id: "mapMode",
-    get label() { return rt("mapMode.label"); },
-    advanced: true,
-    options: () => [
-      { id: "full", label: rt("mapMode.options.full") },
-      { id: "local", label: rt("mapMode.options.local") },
-    ],
-    ...hud("mapMode"),
-  }),
-  toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, advanced: true, ...hud("splitGaps") }),
-  toggle({
-    id: "mfdAutoCollapse",
-    get label() { return rt("mfdAutoCollapse.label"); },
-    advanced: true,
-    ...hud("mfdAutoCollapse"),
-  }),
-];
+export const towerGaps = choice("segmented", {
+  id: "towerGaps",
+  get label() { return rt("towerGaps.label"); },
+  options: () => [
+    { id: "interval", label: rt("towerGaps.options.interval") },
+    { id: "leader", label: rt("towerGaps.options.leader") },
+  ],
+  ...hud("towerGaps"),
+});
+export const mapMode = choice("segmented", {
+  id: "mapMode",
+  get label() { return rt("mapMode.label"); },
+  options: () => [
+    { id: "full", label: rt("mapMode.options.full") },
+    { id: "local", label: rt("mapMode.options.local") },
+  ],
+  ...hud("mapMode"),
+});
+export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
+export const mfdAutoCollapse = toggle({
+  id: "mfdAutoCollapse",
+  get label() { return rt("mfdAutoCollapse.label"); },
+  ...hud("mfdAutoCollapse"),
+});
 
 // ---- Display > HUD > GT-Like layout (shown while it is the layout)
 
@@ -1936,7 +2018,7 @@ export const uiSoundVolume = slider({
   },
 });
 
-/** One switch per soundtrack track, by pool (Advanced): a track switched off never plays */
+/** One switch per soundtrack track, by pool: a track switched off never plays */
 export const musicTrackRows = (pool: MusicPool) =>
   MUSIC_TRACKS.filter((track) => track.pool === pool).map((track) =>
     toggle({
@@ -1976,5 +2058,3 @@ export const telemetryOut = toggle({
   advanced: true,
   ...wheel("telemetryOut"),
 });
-
-export const detail = ui("detail");

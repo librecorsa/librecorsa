@@ -807,6 +807,7 @@ testPythonExporter();
 testExtendedPhysics();
 testAuditRegressions();
 testCabinLightFlares();
+testMalformedNonStringFields();
 
 console.log(`\n${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}`);
 process.exit(failed === 0 ? 0 : 1);
@@ -1330,7 +1331,7 @@ function testExtraSwitchControls(): void {
     check("panel car: shut again after 2 s", turned("DOOR_L") < 2 && turned("BONNET") < 2, `${turned("DOOR_L").toFixed(1)} ${turned("BONNET").toFixed(1)}`);
   }
   // The LC-GT3's own model, where it is built locally (git-ignored; the build writes it, hosted copies are sealed)
-  const glb = process.env.LC_GT3_GLB ?? join(process.cwd(), "public/cars/lc-gt3/model/lc-gt3.glb");
+  const glb = process.env.LC_GT3_GLB ?? join(process.cwd(), "public/cars/lc-gt3-r3/model/lc-gt3.glb");
   if (!existsSync(glb)) {
     console.log(`  SKIP  LC-GT3 GLB not at ${glb} (LC_GT3_GLB=<built glb>)`);
     return;
@@ -1340,4 +1341,74 @@ function testExtraSwitchControls(): void {
   if (!extFx) return;
   const { ctrl } = panelRig(extFx);
   check("LC-GT3: doors on A and bonnet on B are its panels", ctrl.panelSlots.join() === "a,b" && ctrl.extraSlots.join() === "a,b", `${ctrl.panelSlots} / ${ctrl.extraSlots}`);
+}
+
+function testMalformedNonStringFields(): void {
+  console.log("\n== 7. Malformed non-string extension manifest inputs (#571)");
+  const badValues: unknown[] = [123, true, false, null, undefined, { nested: "obj" }, ["arr"]];
+  let threw: unknown = null;
+  try {
+    for (const v of badValues) {
+      check(`sanitizeExtNodeName(${typeof v}) returns empty string`, sanitizeExtNodeName(v as string) === "");
+      check(`extNodeNameKeys(${typeof v}) returns empty array`, extNodeNameKeys(v as string).length === 0);
+    }
+
+    const malformed = {
+      version: 1,
+      emissives: [
+        { nodes: badValues, materials: badValues, source: 42 },
+        { nodes: "NOT_AN_ARRAY", materials: { bad: true } },
+        null,
+      ],
+      ledPanels: [{ nodes: badValues, materials: badValues }],
+      refractingHeadlights: [{ surfaceNodes: 1, insideNodes: false, surfaceMaterials: {}, insideMaterials: null }],
+      materialFx: [{ material: 999 }, { material: null }, { material: { a: 1 } }, { material: true }, null],
+      brakeDiscs: { front: { nodes: badValues, materials: badValues }, rear: { nodes: "BAD", materials: 123 } },
+      tyresFx: { allCompoundMeshes: badValues, spikeNodes: 55, compoundMeshes: { soft: badValues } },
+      animations: [{ id: 1, kind: "wiper", clip: 42, procedural: { node: 123, axis: [0, 1, 0], angleDeg: 30 } }, null],
+      animatedNodes: badValues,
+      windscreen: { glassNodes: badValues, wiperNodes: badValues, glassMaterials: badValues },
+      physicsMeshFx: [{ nodes: 123 }],
+      odometers: [{ node: 7, kind: 123, units: false }],
+      instruments: {
+        needles: [{ node: {}, kind: "speed" }],
+        indicators: [{ node: true, material: 99 }],
+      },
+      displays: [{ nodes: badValues, materials: badValues, title: 42 }],
+      mirrors: [{ node: 123, index: 0 }, { node: null, index: 1 }, { node: { x: 1 }, index: 2 }],
+      extraSwitches: [{ slot: 123, name: false }, null],
+    } as unknown as CarExtFx;
+
+    const nodes = collectExtFxPreservedNodes(malformed);
+    const mats = collectExtFxPreservedMaterials(malformed);
+    const slots = extraSlotsInUse(malformed);
+    const stripped = withoutProceduralWipers(malformed);
+    const mirror = resolveMirrorOverride(malformed.mirrors, 0, 999 as unknown as string);
+    check("malformed collectExtFxPreservedNodes returns empty set", nodes.size === 0);
+    check("malformed collectExtFxPreservedMaterials returns empty set", mats.size === 0);
+    check("malformed extraSlotsInUse returns empty array", slots.length === 0);
+    check("malformed withoutProceduralWipers returns object", stripped !== null);
+    check("malformed resolveMirrorOverride returns matching index without throw", mirror?.index === 0);
+
+    // Construct and tick CarExtFxController with malformed fields + non-string mesh/material names
+    const { rigRoot, bodyGroup, clips } = buildTestScene();
+    const oddMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.1, 0.1),
+      new THREE.MeshStandardMaterial({ name: 12345 as unknown as string }),
+    );
+    oddMesh.name = { bad: true } as unknown as string;
+    bodyGroup.add(oddMesh);
+    const oddClip = new THREE.AnimationClip(99 as unknown as string, 1, []);
+    const ctrl = new CarExtFxController(rigRoot, bodyGroup, [...clips, oddClip], malformed, { opponent: false });
+    ctrl.update(makeTelemetry({ currentTurnName: 777 as unknown as string }), 1 / 60);
+    ctrl.dispose();
+
+    // CarHeadlights.applyExtFx with malformed emissives
+    const hl = new CarHeadlights("amg-gt3", { spotCount: 2 });
+    hl.attach(rigRoot);
+    hl.applyExtFx(malformed, new THREE.Vector3());
+  } catch (err) {
+    threw = err;
+  }
+  check("malformed non-string extFx inputs never throw", threw === null, threw instanceof Error ? threw.message : String(threw));
 }

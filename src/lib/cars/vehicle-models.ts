@@ -43,10 +43,16 @@ import { PORSCHE_934_RSR_SIM_PROFILE, createPorsche934RsrSim } from "@/lib/sim/c
 import { PORSCHE_934_RSR_CONFIG } from "@/lib/sim/classic/Porsche934RsrConfig";
 import { COPA_MONTANA_SIM_PROFILE, createCopaMontanaSim } from "@/lib/sim/stock/CopaMontanaSim";
 import { COPA_MONTANA_CONFIG } from "@/lib/sim/stock/CopaMontanaConfig";
+import { EURO_NASCAR_SIM_PROFILE, createEuroNascarSim } from "@/lib/sim/stock/EuroNascarSim";
+import { EURO_NASCAR_CONFIG } from "@/lib/sim/stock/EuroNascarConfig";
+import { createLegendsCarSim, LEGENDS_CAR_SIM_PROFILE } from "@/lib/sim/stock/LegendsCarSim";
+import { LEGENDS_CAR_CONFIG } from "@/lib/sim/stock/LegendsCarConfig";
 import { BMW_M6_GT3_SIM_PROFILE, createBmwM6Gt3Sim } from "@/lib/sim/gt3/BmwM6Gt3Sim";
 import { BMW_M6_GT3_CONFIG } from "@/lib/sim/gt3/BmwM6Gt3Config";
 import { MX5_GT4_SIM_PROFILE, createMx5Gt4Sim } from "@/lib/sim/gt3/Mx5Gt4Sim";
 import { MX5_GT4_CONFIG } from "@/lib/sim/gt3/Mx5Gt4Config";
+import { MX5_CUP_SIM_PROFILE, createMx5CupSim } from "@/lib/sim/gt3/Mx5CupSim";
+import { MX5_CUP_CONFIG } from "@/lib/sim/gt3/Mx5CupConfig";
 import { ASTON_VANTAGE_GTE_SIM_PROFILE, createAstonVantageGteSim } from "@/lib/sim/gt3/AstonVantageGteSim";
 import { ASTON_VANTAGE_GTE_CONFIG } from "@/lib/sim/gt3/AstonVantageGteConfig";
 import { PORSCHE_911_RSR_SIM_PROFILE, createPorsche911RsrSim } from "@/lib/sim/gt3/Porsche911RsrSim";
@@ -57,10 +63,16 @@ import { NISSAN_GTR_GT1_SIM_PROFILE, createNissanGtrGt1Sim } from "@/lib/sim/gt3
 import { NISSAN_GTR_GT1_CONFIG } from "@/lib/sim/gt3/NissanGtrGt1Config";
 import { F12007_SIM_PROFILE, createF12007Sim } from "@/lib/sim/f1-2007/F12007Sim";
 import { F12007_CONFIG } from "@/lib/sim/f1-2007/F12007Config";
+import { MCLAREN_MP4_13_SIM_PROFILE, createMcLarenMp413Sim } from "@/lib/sim/formula/McLarenMp413Sim";
+import { MCLAREN_MP4_13_CONFIG } from "@/lib/sim/formula/McLarenMp413Config";
+import { FR35_SIM_PROFILE, createFr35Sim } from "@/lib/sim/formula/Fr35Sim";
+import { FR35_CONFIG } from "@/lib/sim/formula/Fr35Config";
 import { CAT04_SIM_PROFILE, createCat04Sim } from "@/lib/sim/fs/Cat04Sim";
 import { CAT04_CONFIG } from "@/lib/sim/fs/Cat04Config";
 import { VW_SCIROCCO_SIM_PROFILE, createVwSciroccoSim } from "@/lib/sim/road/VwSciroccoSim";
 import { VW_SCIROCCO_CONFIG } from "@/lib/sim/road/VwSciroccoConfig";
+import { DIABLO_SE30_JOTA_SIM_PROFILE, createDiabloSe30JotaSim } from "@/lib/sim/road/DiabloSe30JotaSim";
+import { DIABLO_SE30_JOTA_CONFIG } from "@/lib/sim/road/DiabloSe30JotaConfig";
 import { KA100_KART_SIM_PROFILE, createKa100KartSim } from "@/lib/sim/kart/Ka100Sim";
 import { KA100_KART_CONFIG } from "@/lib/sim/kart/Ka100Config";
 import { LC26_ENGINE, LC26_TYRE_SETUP_RANGES } from "@/lib/sim/lc26-data";
@@ -113,7 +125,7 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     id: "lc26",
     classId: "f1",
     createSim: (track, trackRoot) => {
-      // On the rigid-body engine, unless the older one was asked for (`lc26-engine.ts`)
+      // On the rigid-body engine, unless a script asked for the older one (`lc26-engine.ts`)
       if (lc26OnRigidBody()) return createLc26Sim(track, trackRoot);
       const car = new F1Physics2026(track);
       if (trackRoot) car.attachTrackRoot(trackRoot);
@@ -337,6 +349,21 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
       return t("game.tyres.street");
     },
   },
+  "lamborghini-diablo-se30-jota": {
+    id: "lamborghini-diablo-se30-jota",
+    classId: "road",
+    createSim: (track, trackRoot) => createDiabloSe30JotaSim(track, trackRoot),
+    limiterRpm: DIABLO_SE30_JOTA_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 9000,
+    tyreSetupRanges: DIABLO_SE30_JOTA_SIM_PROFILE,
+    simProfile: DIABLO_SE30_JOTA_SIM_PROFILE,
+    rigConfig: DIABLO_SE30_JOTA_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+    get onlyTyre() {
+      return t("game.tyres.street");
+    },
+  },
   // NPanic's Chaparrals: each one's only body is its ported GLB, which brings its own cameras
   "chaparral-2d": {
     id: "chaparral-2d",
@@ -388,6 +415,32 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     gt3Cockpit: false,
     floorSparks: false,
   },
+  // Pessio Garage's Euro NASCAR: four bodies on one chassis, each its ported GLB with its own cameras
+  euronascar: {
+    id: "euronascar",
+    classId: "stock",
+    createSim: (track, trackRoot) => createEuroNascarSim(track, trackRoot),
+    limiterRpm: EURO_NASCAR_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 7000,
+    tyreSetupRanges: EURO_NASCAR_SIM_PROFILE,
+    simProfile: EURO_NASCAR_SIM_PROFILE,
+    rigConfig: EURO_NASCAR_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
+  // David125_ITA's Legends '34 coupe: its only body is its ported GLB, which brings its own cameras
+  "legends-car": {
+    id: "legends-car",
+    classId: "stock",
+    createSim: (track, trackRoot) => createLegendsCarSim(track, trackRoot),
+    limiterRpm: LEGENDS_CAR_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 14000,
+    tyreSetupRanges: LEGENDS_CAR_SIM_PROFILE,
+    simProfile: LEGENDS_CAR_SIM_PROFILE,
+    rigConfig: LEGENDS_CAR_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
   // vityaz's M6 GT3: its only body is its ported GLB, which brings its own cameras
   "bmw-m6-gt3": {
     id: "bmw-m6-gt3",
@@ -411,6 +464,19 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: MX5_GT4_SIM_PROFILE,
     simProfile: MX5_GT4_SIM_PROFILE,
     rigConfig: MX5_GT4_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
+  },
+  // PedroW.C's MX-5 Cup: its only body is its ported GLB, which brings its own cameras
+  "mx5-cup": {
+    id: "mx5-cup",
+    classId: "gt3",
+    createSim: (track, trackRoot, bodyPlan) => createMx5CupSim(track, trackRoot, bodyPlan),
+    limiterRpm: MX5_CUP_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 8000,
+    tyreSetupRanges: MX5_CUP_SIM_PROFILE,
+    simProfile: MX5_CUP_SIM_PROFILE,
+    rigConfig: MX5_CUP_CONFIG,
     gt3Cockpit: false,
     floorSparks: false,
   },
@@ -477,6 +543,32 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     tyreSetupRanges: F12007_SIM_PROFILE,
     simProfile: F12007_SIM_PROFILE,
     rigConfig: F12007_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: true,
+  },
+  // Virtua Simulazioni's MP4-13: its only body is its ported GLB, which brings its own cameras
+  "mclaren-mp4-13": {
+    id: "mclaren-mp4-13",
+    classId: "f1",
+    createSim: (track, trackRoot) => createMcLarenMp413Sim(track, trackRoot),
+    limiterRpm: MCLAREN_MP4_13_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 18000,
+    tyreSetupRanges: MCLAREN_MP4_13_SIM_PROFILE,
+    simProfile: MCLAREN_MP4_13_SIM_PROFILE,
+    rigConfig: MCLAREN_MP4_13_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: true,
+  },
+  // Virtua Simulazioni's Formula Renault 3.5: its only body is its ported GLB, which brings its own cameras
+  "fr35-2014": {
+    id: "fr35-2014",
+    classId: "f1",
+    createSim: (track, trackRoot) => createFr35Sim(track, trackRoot),
+    limiterRpm: FR35_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 10000,
+    tyreSetupRanges: FR35_SIM_PROFILE,
+    simProfile: FR35_SIM_PROFILE,
+    rigConfig: FR35_CONFIG,
     gt3Cockpit: false,
     floorSparks: true,
   },

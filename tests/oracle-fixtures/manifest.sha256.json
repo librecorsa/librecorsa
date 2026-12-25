@@ -1,0 +1,349 @@
+{
+  "format": "lcv3",
+  "version": 1,
+  "fixedDtS": 0.002,
+  "substeps": 4,
+  "generator": "scripts/oracle/export-v3-traces.ts",
+  "scenarios": [
+    {
+      "file": "gt3_valencia_motec.lcv3",
+      "sha256": "7114ba7295420c2d1798753e7c43a5a2c1bcbee050760abd9005464e168eafa0",
+      "bytes": 1580240,
+      "frames": 2350,
+      "cars": 1,
+      "channels": 84,
+      "fingerprints": {
+        "peakLatG": 1.913434,
+        "peakBrakeG": 2.087614,
+        "peakSpeedKmh": 188.990388,
+        "segments": {
+          "steerRamp117": [
+            0,
+            750
+          ],
+          "brake189": [
+            750,
+            1550
+          ],
+          "pull63": [
+            1550,
+            2350
+          ]
+        },
+        "segPeakLatG": 1.913434,
+        "segPeakBrakeG": 2.087614,
+        "segPeakThrottleG": 0.861241,
+        "pullEndKmh": 105.51728,
+        "initial": {
+          "car": "AMG_GT3_CONFIG",
+          "ground": "flat y=0",
+          "airDensity": 1.2,
+          "tyreTempC": 77,
+          "fuelKg": 25,
+          "tyres": "every band, carcass, core and sector at 77 °C",
+          "segments": [
+            {
+              "seg": 0,
+              "frames": [
+                0,
+                750
+              ],
+              "v0Kmh": 117,
+              "driver": "steer ramp to -0.690178 over the segment, speed held by a ±0.02/120 Hz pedal"
+            },
+            {
+              "seg": 1,
+              "frames": [
+                750,
+                1550
+              ],
+              "v0Kmh": 189,
+              "driver": "threshold brake to slip 0.077 (8-step lead)"
+            },
+            {
+              "seg": 2,
+              "frames": [
+                1550,
+                2350
+              ],
+              "v0Kmh": 63,
+              "driver": "pedal trimmed to rear slip 0.091"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "file": "lc26_standing_aero.lcv3",
+      "sha256": "d901db5a61050269171ea4e65382dc8ea861f0e82c8f4a54cc4c3857f9f31298",
+      "bytes": 1345040,
+      "frames": 2000,
+      "cars": 1,
+      "channels": 84,
+      "fingerprints": {
+        "peakLatG": 2.533854,
+        "peakBrakeG": 0.758224,
+        "peakSpeedKmh": 270.34842,
+        "initial": {
+          "car": "LC26_TUNED_CONFIG",
+          "ground": "flat y=0",
+          "airDensity": 1.2,
+          "fuelKg": 50,
+          "tyres": "reset state (compound default, as off the blankets)",
+          "segments": [
+            {
+              "seg": 0,
+              "frames": [
+                0,
+                1000
+              ],
+              "v0Kmh": 0,
+              "driver": "pedal trimmed to rear slip 0.11"
+            },
+            {
+              "seg": 1,
+              "frames": [
+                1000,
+                2000
+              ],
+              "v0Kmh": 250,
+              "driver": "full pedal, flap button at 150 and 450; from 550 steer ramp to -0.08 with a proportional speed hold"
+            }
+          ]
+        },
+        "startEndKmh": 65.898889,
+        "xModeSteps": 300,
+        "aeroFlipFrames": [
+          1150,
+          1450
+        ],
+        "dragZModeN": 4489.906449,
+        "dragXModeN": 3553.162047,
+        "cornerKmh": 270.161106,
+        "cornerPeakLatG": 2.533854,
+        "drsPressFrames": [
+          1150,
+          1450
+        ]
+      }
+    },
+    {
+      "file": "wet_aquaplaning.lcv3",
+      "sha256": "bf11b491b2d2ab5e108f4943792dfae5b8d60b23496943c4d1f0b95f3c4c0a95",
+      "bytes": 1009040,
+      "frames": 1500,
+      "cars": 1,
+      "channels": 84,
+      "fingerprints": {
+        "peakLatG": 0.883127,
+        "peakBrakeG": 0.964933,
+        "peakSpeedKmh": 319.93247,
+        "initial": {
+          "car": "LC26_TUNED_CONFIG",
+          "ground": "flat y=0",
+          "airDensity": 1.2,
+          "fuelKg": 50,
+          "tyres": "reset state (compound default, as off the blankets)",
+          "v0Kmh": 320,
+          "driver": "fixed pedal 0.85, fixed steer 0",
+          "waterMm": "linear 0.08 -> 1.6 over the run (car-wide waterMm)"
+        },
+        "speedRangeKmh": [
+          262.775971,
+          319.93247
+        ],
+        "maxSlipAngleRad": 0.443797,
+        "waterDragMeanFirst0_5sN": 0,
+        "waterDragMeanLast0_5sN": 440.574701,
+        "waterDragPeakN": 457.11349,
+        "at0_5s": {
+          "i": 249,
+          "grip": 0.474027,
+          "latG": 0.003259,
+          "waterDragN": 0,
+          "aeroDragN": 6822.800529,
+          "lonG": -0.212791,
+          "speedKmh": 313.352321,
+          "slipAngleMaxRad": 0.001719
+        },
+        "atEnd": {
+          "i": 1499,
+          "grip": 0.071358,
+          "latG": 0.866673,
+          "waterDragN": 457.11349,
+          "aeroDragN": 4817.176097,
+          "lonG": -0.497018,
+          "speedKmh": 262.775971,
+          "slipAngleMaxRad": 0.443744
+        }
+      }
+    },
+    {
+      "file": "ai_race_contact.lcv3",
+      "sha256": "716f0f88ad94b56366dd2e47ed4996849de617193d12db8b472406daaa17f103",
+      "bytes": 4033040,
+      "frames": 750,
+      "cars": 8,
+      "channels": 84,
+      "fingerprints": {
+        "peakLatG": 2.967921,
+        "peakBrakeG": 3.811671,
+        "peakSpeedKmh": 225.693295,
+        "carOrder": [
+          "YOU",
+          "AIC",
+          "AI2",
+          "AI3",
+          "AI4",
+          "AI5",
+          "AI6",
+          "AI7"
+        ],
+        "initial": {
+          "circuit": "istanbul_park (track_data samples ro = 1.15, getActiveTrackData(1200), GLB collider)",
+          "field": {
+            "seed": 7,
+            "learning": false,
+            "damage": "full",
+            "startRace": "rolling (standing = false)",
+            "playerAssistPreset": "pro"
+          },
+          "playerInputs": {
+            "throttle": 0.6
+          },
+          "placements": [
+            {
+              "car": "YOU",
+              "s": 4466,
+              "lateralM": 0,
+              "speedMs": 62
+            },
+            {
+              "car": "AIC",
+              "s": 4484,
+              "lateralM": 0,
+              "speedMs": 40,
+              "pace": 0.96
+            },
+            {
+              "car": "AI2",
+              "s": 4416,
+              "lateralM": -3.5,
+              "speedMs": 58,
+              "pace": 0.955
+            },
+            {
+              "car": "AI3",
+              "s": 4436,
+              "lateralM": 3.5,
+              "speedMs": 57,
+              "pace": 0.95
+            },
+            {
+              "car": "AI4",
+              "s": 4511,
+              "lateralM": -3.5,
+              "speedMs": 50,
+              "pace": 0.945
+            },
+            {
+              "car": "AI5",
+              "s": 4531,
+              "lateralM": 3.5,
+              "speedMs": 49,
+              "pace": 0.94
+            },
+            {
+              "car": "AI6",
+              "s": 4561,
+              "lateralM": -3.5,
+              "speedMs": 47,
+              "pace": 0.9349999999999999
+            },
+            {
+              "car": "AI7",
+              "s": 4586,
+              "lateralM": 3.5,
+              "speedMs": 46,
+              "pace": 0.9299999999999999
+            }
+          ],
+          "mathRandom": "mulberry32(0x4c435633) for anything unseeded"
+        },
+        "substepsByCar": [
+          [
+            4
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ]
+        ],
+        "lodTiersByCar": [
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ]
+        ],
+        "seed": 7,
+        "learning": false,
+        "contactFrame": 299,
+        "contactCars": [
+          "YOU",
+          "AIC"
+        ],
+        "contactClosingSpeedMs": 19.777446,
+        "contactDeltaVMs": {
+          "YOU": 9.135866,
+          "AIC": 9.116626
+        },
+        "contactDeltaVWindowFrames": [
+          289,
+          319
+        ],
+        "contactIncidents": 15
+      },
+      "inputs": {
+        "istanbul_park/track_data.json": "03750839058935c35ffb224ff44b43322f6e04a245e2cc335c50c93ecf9d540a",
+        "tracks/istanbul_park/istanbul_park.glb": "12282e5b1fb75fff285432042c37f50b534ae9eeada750d018daeacbe4c18d4b"
+      }
+    }
+  ]
+}

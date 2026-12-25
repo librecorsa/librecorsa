@@ -2,23 +2,18 @@
   "screen": {
     "title": "Impostazioni",
     "dialogLabel": "Impostazioni",
-    "detailLabel": "Quante impostazioni mostrare",
-    "simple": "Semplice",
-    "advanced": "Avanzate",
     "close": "Chiudi",
     "categoriesLabel": "Categorie delle impostazioni",
     "sectionsLabel": "Sezioni di {category}",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Nessuna impostazione avanzata in questa pagina",
-    "moreInAdvanced": "Altre impostazioni in Avanzate",
-    "steeringInAdvanced": "L’assistenza allo sterzo è in Avanzate",
     "categories": {
       "driving": "Guida",
       "controls": "Comandi",
       "ffb": "Force feedback",
       "display": "Schermo",
       "audio": "Audio",
-      "profile": "Profilo e dati"
+      "profile": "Profilo e dati",
+      "wheel": "Volante e FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Cambia",
       "tabs": "Schede",
       "resetRow": "Reimposta riga",
-      "showAdvanced": "Mostra avanzate",
-      "showSimple": "Mostra semplici",
       "back": "Indietro"
-    }
+    },
+    "search": "Cerca impostazioni",
+    "instruments": "Strumenti",
+    "timing": "Tempi e dati",
+    "presentation": "Presentazione gara",
+    "performance": "Prestazioni",
+    "imageQuality": "Qualità immagine",
+    "steeringPedals": "Sterzo e pedali",
+    "desktopLayouts": "Layout desktop",
+    "touchHud": "HUD touch"
   },
   "field": {
     "resetRow": "Ripristina {setting} al valore predefinito",
@@ -67,8 +69,7 @@
     "resetTitle": "Reimpostare {card}?",
     "resetConfirm": "Reimposta",
     "resetBody": "Riporta {what} ai valori predefiniti.",
-    "resetBodyDefault": "Riporta queste impostazioni ai valori predefiniti.",
-    "showAdvanced": "Mostra avanzate"
+    "resetBodyDefault": "Riporta queste impostazioni ai valori predefiniti."
   },
   "values": {
     "off": "Off",
@@ -82,7 +83,16 @@
     "triggerPedals": "Richiede pedali a trigger",
     "touchScreen": "Richiede un touchscreen",
     "mouseSteer": "Richiede lo sterzo con il mouse",
-    "mousePedals": "Richiede i pedali con il mouse"
+    "mousePedals": "Richiede i pedali con il mouse",
+    "keysAndTouchButtons": "Solo tasti e pulsanti touch",
+    "carsOwnAids": "Non con TC e ABS «{preset}»",
+    "tcOff": "Funziona con il TC spento",
+    "absOff": "Funziona con l’ABS spento",
+    "tcOrAbsOff": "Funziona con TC o ABS spento",
+    "needsPedalHelp": "Richiede {throttle} o {brake}",
+    "padStickOnly": "Solo per la levetta del controller",
+    "phoneTiltSteers": "Sterza l’inclinazione del telefono",
+    "needsPadAssist": "Richiede {assist}"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Gestisce la frizione per te, così il motore non si spegne mai · Off: frizione manuale. Le auto da corsa più vecchie con il pedale della frizione si spengono ogni volta che ti fermi con la marcia inserita senza premerla",
       "off": {
         "gearbox": "Richiede il cambio manuale",
-        "wheel": "Assegna la frizione in Comandi > Volante",
+        "wheel": "Assegna la frizione in Volante e FFB > Volante",
         "controller": "Assegna la frizione in Comandi > Controller",
         "touch": "Non disponibile con i comandi touch",
         "keyboard": "Assegna la frizione in Comandi > Tastiera"
       },
       "overridden": {
         "gearbox": "Temporaneamente forzata (richiede il cambio manuale); attivala per ripristinare il predefinito",
-        "wheel": "Temporaneamente forzata (assegna la frizione in comandi > volante); attivala per ripristinare il predefinito",
+        "wheel": "Temporaneamente forzata (assegna la frizione in Volante e FFB > Volante); attivala per ripristinare il predefinito",
         "controller": "Temporaneamente forzata (assegna la frizione in comandi > controller); attivala per ripristinare il predefinito",
         "touch": "Temporaneamente forzata (non disponibile con i comandi touch); attivala per ripristinare il predefinito",
         "keyboard": "Temporaneamente forzata (assegna la frizione in comandi > tastiera); attivala per ripristinare il predefinito"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Assistenza sterzo del controller",
-      "hint": "Limita lo sterzo all’aderenza delle gomme anteriori e recupera le sbandate"
+      "hint": "Limita lo sterzo all’aderenza delle gomme anteriori e recupera le sbandate. Spenta: solo meno sterzo all’aumentare della velocità"
     },
     "exitAssist": {
       "label": "Aiuto acceleratore",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Aiuto freno",
       "hint": "Modula il freno al bloccaggio (tastiera, ABS off)"
-    },
-    "realism": {
-      "label": "Realismo della simulazione"
     },
     "launch": {
       "label": "Avvio"
@@ -313,8 +320,17 @@
       "label": "Curva acceleratore",
       "hint": "Sopra 1 ammorbidisce gli input bassi"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Curva freno",
+      "hintCar": "Adattata ai freni di quest’auto",
+      "hintStandard": "La curva standard per tutte le auto",
+      "options": {
+        "car": "Dell’auto",
+        "custom": "Personalizzata"
+      }
+    },
+    "brakeGamma": {
+      "label": "Curva freno personalizzata",
       "hint": "Sopra 1 ammorbidisce le frenate leggere"
     },
     "stickPedalDeadzone": {
@@ -577,8 +593,8 @@
       "off": "Richiede la Qualità automatica attiva"
     },
     "driverBody": {
-      "label": "Corpo del pilota",
-      "hint": "Nelle visuali dall’interno dell’auto. Dall’esterno, nei replay e sulla TV a bordo pista il pilota si vede sempre."
+      "label": "Mani del pilota",
+      "hint": "Mostra le mani e le braccia del pilota sul volante nelle visuali dall’interno dell’auto. Dall’esterno, nei replay e sulla TV a bordo pista il pilota si vede sempre."
     },
     "carMirrors": {
       "label": "Specchietti",
@@ -924,9 +940,15 @@
       "label": "Eventi di input del controller",
       "hint": "Legge i controller dagli eventi di input di Chrome dove li offre (dietro un flag o una prova). Stessi valori, a volte più recenti."
     },
-    "showFps": {
-      "label": "Contatore frame rate",
-      "hint": "Frame al secondo nell’angolo in alto a destra mentre guidi"
+    "perfOverlay": {
+      "label": "Indicatore delle prestazioni",
+      "hint": "Frame al secondo e tempo per frame mentre guidi; Medio aggiunge un grafico, Avanzato mostra dove va il tempo",
+      "options": {
+        "off": "No",
+        "basic": "Base",
+        "medium": "Medio",
+        "advanced": "Avanzato"
+      }
     },
     "gtLike": {
       "order": {
@@ -1484,7 +1506,8 @@
       "createHint": "Non serve nessun altro accesso",
       "create": "Crea",
       "needsBrowserCode": "L’accesso con {providers} richiede un browser. Accedi su librecorsa.org/account, scegli Mostra un codice e digitalo qui.",
-      "needsBrowser": "L’accesso con {providers} richiede un browser."
+      "needsBrowser": "L’accesso con {providers} richiede un browser.",
+      "ageNote": "Gli account sono riservati ai giocatori di almeno 13 anni (o all’età minima per il consenso digitale nel tuo Paese)."
     },
     "signedIn": {
       "yourAccount": "Il tuo account",

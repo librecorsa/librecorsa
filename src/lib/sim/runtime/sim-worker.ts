@@ -68,16 +68,19 @@ let lastInputsMs = 0;
 
 /** `?perf=1` (the page's `perf` command): the work timed since the last report, sent about once a second */
 const PERF_REPORT_MS = 1000;
-let perf: { sinceMs: number; ticks: number; busyMs: number; maxWakeMs: number } | null = null;
+let perf: { sinceMs: number; ticks: number; frameTicks: number; busyMs: number; maxWakeMs: number } | null = null;
 
-function recordPerf(now: number, ticks: number, busy: number): void {
+/** `ticks` the worker's own clock ran, `frameTicks` the page's frames stepped in lockstep (their time in ticks) */
+function recordPerf(now: number, ticks: number, busy: number, frameTicks = 0): void {
   if (!perf) return;
   perf.ticks += ticks;
+  perf.frameTicks += frameTicks;
   perf.busyMs += busy;
   perf.maxWakeMs = Math.max(perf.maxWakeMs, busy);
   if (now - perf.sinceMs >= PERF_REPORT_MS) {
-    scope.postMessage({ type: "perf", spanMs: now - perf.sinceMs, ticks: perf.ticks, busyMs: perf.busyMs, maxWakeMs: perf.maxWakeMs });
-    perf = { sinceMs: now, ticks: 0, busyMs: 0, maxWakeMs: 0 };
+    const { ticks, frameTicks, busyMs, maxWakeMs } = perf;
+    scope.postMessage({ type: "perf", spanMs: now - perf.sinceMs, ticks, frameTicks, busyMs, maxWakeMs });
+    perf = { sinceMs: now, ticks: 0, frameTicks: 0, busyMs: 0, maxWakeMs: 0 };
   }
 }
 
@@ -122,7 +125,7 @@ scope.onmessage = (event) => {
   // Every message after the shared memory's own, as the page counts them (worker-pacer.ts)
   sharedPacer?.received();
   if (command.type === "perf") {
-    perf = command.on ? { sinceMs: performance.now(), ticks: 0, busyMs: 0, maxWakeMs: 0 } : null;
+    perf = command.on ? { sinceMs: performance.now(), ticks: 0, frameTicks: 0, busyMs: 0, maxWakeMs: 0 } : null;
     return;
   }
   // The memory the page shares (its first message, if any): the wakes through a stalled frame wait on it from here on
@@ -141,6 +144,7 @@ scope.onmessage = (event) => {
   // A lockstep frame steps the simulation here: timed with the clock's own steps for `?perf=1`
   const framed = perf !== null && command.type === "inputs" && command.frame !== undefined;
   const startMs = framed ? performance.now() : 0;
+  const wasLockstep = runtime.inLockstep;
   try {
     runtime.handle(command);
   } catch (error) {
@@ -149,6 +153,9 @@ scope.onmessage = (event) => {
   }
   if (command.type === "inputs") {
     lastInputsMs = performance.now();
+    // Leaving lockstep for the worker's own clock: reset `lastWakeMs` so the first wake doesn't catch up across
+    // lockstep driving time where steady frames never ran `wake()`.
+    if (wasLockstep && !runtime.inLockstep) lastWakeMs = lastInputsMs;
     const lockstepIdleDelay =
       runtime.inLockstep && !runtime.coastingNow ? Math.min(QUIET_PAGE_MS, runtime.nextCoastMs(performance.timeOrigin + lastInputsMs)) : SIM_TICK_S * 1000;
     // The clock starts with the first controls after a stop
@@ -168,7 +175,7 @@ scope.onmessage = (event) => {
     }
     // Flush lockstep perf after excluding any preceding stop time from `perf.sinceMs`
     if (framed && perf) {
-      recordPerf(lastInputsMs, 0, lastInputsMs - startMs);
+      recordPerf(lastInputsMs, 0, lastInputsMs - startMs, (command.frame?.dtS ?? 0) / SIM_TICK_S);
     }
   }
 };

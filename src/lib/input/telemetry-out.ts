@@ -15,9 +15,15 @@ export interface TelemetryOutPacket {
   speedKmh: number;
   /** Engine speed (rpm) */
   rpm: number;
-  /** Rev limit (rpm) */
+  /** Top of the rev dial (rpm): a dashboard's full rpm scale, above the rev limiter on most cars (that is `limiterRpm`) */
   maxRpm: number;
-  /** Gear: -1 = R, 0 = N, 1..8 */
+  /** Rev limiter (rpm): a mod car's physics file's, else its model's; the in-game shift beep sounds 150 rpm short of it */
+  limiterRpm: number;
+  /** Shift point (rpm): where the car's rev lights are all lit and the wheel's shift cue fires, never above `limiterRpm` */
+  shiftRpm: number;
+  /** Forward gears: `gear` runs 1..gearCount */
+  gearCount: number;
+  /** Gear: -1 = R, 0 = N, 1..gearCount */
   gear: number;
   /** Throttle, 0..1 */
   throttle: number;
@@ -39,9 +45,9 @@ export interface TelemetryOutPacket {
   gVert: number;
   /** Yaw rate (rad/s, + = turning right) */
   yawRate: number;
-  /** Pitch (rad) */
+  /** Pitch from level (rad, + = nose up): the road's slope and the car's on its springs */
   pitch: number;
-  /** Roll (rad) */
+  /** Roll from level (rad, + = right side down): the road's bank and the car's on its springs */
   roll: number;
   /** ERS battery charge (%, 0..100) */
   ersPct: number;
@@ -101,13 +107,16 @@ export interface TelemetryOutExtra {
   car: string;
   /** Track id */
   track: string;
-  /** Rev limit (rpm) */
+  /** Top of the rev dial (rpm) */
   maxRpm: number;
+  /** The car's rev limiter, shift point (rpm) and forward gears (`telemetryCarFigures`); 0 in the packet when absent */
+  limiterRpm?: number;
+  shiftRpm?: number;
+  gearCount?: number;
   /** Yaw rate (rad/s) */
   yawRateRadS: number;
-  /** Pitch (rad) */
+  /** Pitch and roll from level (rad, `chassisAngles`) */
   pitchRad: number;
-  /** Roll (rad) */
   rollRad: number;
   /** Milliseconds since page load */
   nowMs: number;
@@ -135,6 +144,20 @@ const surfaces = (a: readonly unknown[] | undefined): [string, string, string, s
   return [s(a?.[0]), s(a?.[1]), s(a?.[2]), s(a?.[3])];
 };
 
+/**
+ * A car's pitch (+ nose up) and roll (+ right side down) from level (rad), from its orientation: forward is its +Z, up
+ * its +Y, right its -X
+ */
+export function chassisAngles<T extends { pitchRad: number; rollRad: number }>(q: { x: number; y: number; z: number; w: number }, out: T): T {
+  // The world heights of the car's forward and right axes and of its up axis, each a unit long
+  const forwardY = 2 * (q.y * q.z - q.w * q.x);
+  const rightY = -2 * (q.x * q.y + q.w * q.z);
+  const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+  out.pitchRad = Math.asin(Math.max(-1, Math.min(1, forwardY)));
+  out.rollRad = Math.atan2(-rightY, upY);
+  return out;
+}
+
 const _cues = { understeer: 0, oversteer: 0 };
 
 /** Maps the sim's per-frame telemetry to the compact dashboard packet (wheel arrays are FL, FR, RL, RR) */
@@ -149,6 +172,9 @@ export function buildTelemetryPacket(t: CarTelemetry, extra: TelemetryOutExtra):
     speedKmh: round(t.speedKmh, 1),
     rpm: round(t.rpm, 0),
     maxRpm: round(extra.maxRpm, 0),
+    limiterRpm: round(extra.limiterRpm, 0),
+    shiftRpm: round(extra.shiftRpm, 0),
+    gearCount: round(extra.gearCount, 0),
     gear: round(t.gear, 0),
     throttle: round(t.throttle, 3, 0, 1),
     brake: round(t.brake, 3, 0, 1),
@@ -196,7 +222,8 @@ export function buildTelemetryPacket(t: CarTelemetry, extra: TelemetryOutExtra):
  * - At rest: speed, rpm (bass shakers play it as engine vibration), g-forces (gVert 1 g, level ground), yaw rate,
  *   pitch, roll, wheel slip, steering torque (ffb), the kerb / ABS / TC effect flags and the over/understeer cues
  * - As last sent: everything else (gear, fuel, lap, lap times, position, track position, tyre and brake temperatures,
- *   pressures, wear, suspension travel, surfaces, off-track, ERS, DRS, aero mode, pedal and steering inputs)
+ *   pressures, wear, suspension travel, surfaces, off-track, ERS, DRS, aero mode, pedal and steering inputs, the car's
+ *   rev dial, limiter, shift point and gear count)
  */
 export function buildNeutralTelemetryPacket(last: TelemetryOutPacket, nowMs: number): TelemetryOutPacket {
   return {

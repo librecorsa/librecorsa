@@ -43,15 +43,19 @@ export const FLAG_OFF_AFTER_S = 1.9;
 /** Closing speed from which a hit is a ram: for the car being hit, and (higher) for the car hitting (m/s) */
 export const RAM_VICTIM_MS = 11;
 export const RAM_STRIKER_MS = 14;
-/** The same for a car driving into the back of another with its brake off (m/s) */
-export const PUNT_VICTIM_MS = 5;
-export const PUNT_STRIKER_MS = 7;
-/** Off the brake: the pedal under this (0..1) */
+/** The same for a car driving straight into the back of a braking car with its brake off (m/s) */
+export const PUNT_VICTIM_MS = 8;
+export const PUNT_STRIKER_MS = 10.5;
+/** Off the brake: the striker's pedal under this (0..1) */
 const OFF_BRAKE = 0.1;
+/** Car ahead actively braking: the victim's pedal at or above this (0..1); unknown brake falls back to RAM_* */
+export const VICTIM_BRAKING = 0.25;
 /** Into the back of the other: the other car's centre within this of the striker's line of travel (m) */
-const IN_LINE_M = 1.2;
+const IN_LINE_M = 0.9;
 /** A ram is called this long before the cars would touch, and never from further away than this (s, m) */
 export const RAM_HORIZON_S = 0.4;
+/** Shorter horizon for braking-zone punt detection so pulling out to overtake never false-ghosts (s) */
+export const PUNT_HORIZON_S = 0.25;
 export const RAM_MAX_RANGE_M = 30;
 /** Centres further apart than this can't be touching: a pair kept apart is solid again from here (m) */
 export const CLEAR_DIST_M = 6;
@@ -81,11 +85,14 @@ export interface GuardBody {
 }
 
 /**
- * The striker drives straight into the back of the other car with its brake off: the other car's centre on its line of
- * travel (a car pulling out to pass is not), `toX`/`toZ` the unit direction to it, `dist` the distance
+ * The striker drives straight into the back of a braking car with its brake off: the victim must be actively braking
+ * (unknown brake falls back to the higher RAM_* thresholds), and the victim's centre must sit tightly on the striker's
+ * line of travel (a car pulling out even half a car width to pass is not). `toX`/`toZ` is the unit direction from the
+ * striker to the victim, `dist` their centre distance.
  */
-function puntFrom(striker: GuardBody, toX: number, toZ: number, dist: number): boolean {
+function puntFrom(striker: GuardBody, victim: GuardBody, toX: number, toZ: number, dist: number): boolean {
   if (striker.brake === undefined || striker.brake >= OFF_BRAKE) return false;
+  if (victim.brake === undefined || victim.brake < VICTIM_BRAKING) return false;
   const v = Math.hypot(striker.vx, striker.vz);
   if (v < 1e-3) return false;
   const cos = (striker.vx * toX + striker.vz * toZ) / v;
@@ -144,22 +151,24 @@ export class PairGuard {
     const dz = other.z - self.z;
     const dist = Math.hypot(dx, dz);
     let ram = false;
+    let closing = 0;
     if (dist > 0.01 && dist < RAM_MAX_RANGE_M) {
       const nx = dx / dist;
       const nz = dz / dist;
       // Each car's speed toward the other; the one driving in harder is the striker
       const mine = self.vx * nx + self.vz * nz;
       const theirs = -(other.vx * nx + other.vz * nz);
-      const closing = mine + theirs;
+      closing = mine + theirs;
       const striking = mine > theirs;
-      const punt = striking ? puntFrom(self, nx, nz, dist) : puntFrom(other, -nx, -nz, dist);
+      const punt = striking ? puntFrom(self, other, nx, nz, dist) : puntFrom(other, self, -nx, -nz, dist);
       const limit = striking ? (punt ? PUNT_STRIKER_MS : RAM_STRIKER_MS) : punt ? PUNT_VICTIM_MS : RAM_VICTIM_MS;
+      const horizon = punt ? PUNT_HORIZON_S : RAM_HORIZON_S;
       // Called before the cars touch: once contact is resolved the closing speed is gone
-      ram = closing > limit && dist - TOUCH_DIST_M < closing * RAM_HORIZON_S;
+      ram = closing > limit && dist - TOUCH_DIST_M < closing * horizon;
     }
     if (ram) this.ram = true;
     if (ram || selfGhost || otherHazard) this.blocked = true;
-    else if (dist > CLEAR_DIST_M) {
+    else if (dist > CLEAR_DIST_M || (this.ram && dist > TOUCH_DIST_M && closing <= 0)) {
       this.blocked = false;
       this.ram = false;
     }

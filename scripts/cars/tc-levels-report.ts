@@ -49,16 +49,22 @@ import { createBmwM1ProcarSim } from "../../src/lib/sim/classic/BmwM1ProcarSim";
 import { createChaparral2d67Sim, createChaparral2dSim } from "../../src/lib/sim/classic/Chaparral2dSim";
 import { createPorsche934RsrSim } from "../../src/lib/sim/classic/Porsche934RsrSim";
 import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
+import { createEuroNascarSim } from "../../src/lib/sim/stock/EuroNascarSim";
+import { createLegendsCarSim } from "../../src/lib/sim/stock/LegendsCarSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
+import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { createMx5CupSim } from "../../src/lib/sim/gt3/Mx5CupSim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
 import { createPorsche911RsrSim } from "../../src/lib/sim/gt3/Porsche911RsrSim";
 import { createFerrari488GteSim } from "../../src/lib/sim/gt3/Ferrari488GteSim";
 import { createNissanGtrGt1Sim } from "../../src/lib/sim/gt3/NissanGtrGt1Sim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
+import { createDiabloSe30JotaSim } from "../../src/lib/sim/road/DiabloSe30JotaSim";
 
 const DT = 1 / 120;
 const flat = createFlatTestTrack(30_000, 3000);
@@ -69,6 +75,7 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "lc-gt3": (t, r) => createLcGt3Sim(t, r),
   "bmw-m6-gt3": (t, r) => createBmwM6Gt3Sim(t, r),
   "mx5-gt4": (t, r) => createMx5Gt4Sim(t, r),
+  "mx5-cup": (t, r) => createMx5CupSim(t, r),
   "aston-vantage-gte": (t, r) => createAstonVantageGteSim(t, r),
   "porsche-911-rsr": (t, r) => createPorsche911RsrSim(t, r),
   "ferrari-488-gte": (t, r) => createFerrari488GteSim(t, r),
@@ -81,6 +88,8 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "oreca-07": (t, r) => createOreca07Sim(t, r),
   "vanwall-680": (t, r) => createVanwall680Sim(t, r),
   "f1-2007": (t, r) => createF12007Sim(t, r),
+  "mclaren-mp4-13": (t, r) => createMcLarenMp413Sim(t, r),
+  "fr35-2014": (t, r) => createFr35Sim(t, r),
   cat04: (t, r) => createCat04Sim(t, r),
   "bmw-m1-procar": (t, r) => createBmwM1ProcarSim(t, r),
   "chaparral-2d": (t, r) => createChaparral2dSim(t, r),
@@ -89,8 +98,11 @@ export const TC_CARS: Record<VehicleModelId, (t: BuiltTrackData, root?: THREE.Ob
   "nissan-r33-jgtc": (t, r) => createNissanR33Sim(t, r),
   "porsche-934-rsr": (t, r) => createPorsche934RsrSim(t, r),
   "copa-montana": (t, r) => createCopaMontanaSim(t, r),
+  euronascar: (t, r) => createEuroNascarSim(t, r),
+  "legends-car": (t, r) => createLegendsCarSim(t, r),
   liana: (t, r) => createSuzukiLianaSim(t, r),
   "vw-scirocco-gtx": (t, r) => createVwSciroccoSim(t, r),
+  "lamborghini-diablo-se30-jota": (t, r) => createDiabloSe30JotaSim(t, r),
   ka100: (t, r) => createKa100KartSim(t, r),
   lc26: (t, r) => createLc26Sim(t, r),
   lc25: (t, r) => createLc25Sim(t, r),

@@ -6,6 +6,7 @@ import type { TireCompound } from "@/types/f1";
 import type { ErsState } from "./game-style-parts";
 import { formatOnce } from "./hud-style-parts";
 import { onUiViewportChange, uiViewportWidth } from "@/lib/display/ui-frame";
+import { untimedLapWord } from "@/lib/free-roam";
 
 /**
  * What the Racing line layout's files share (RacingLineHud.tsx, racing-line-pages.tsx): its one shape, its label, its
@@ -79,7 +80,7 @@ export function useRacingLineWords() {
       lapOf: formatOnce((lap: number, total: number) => tx.rich("lapOf", { lap, total, n: strong })),
       lap: formatOnce((lap: number) => tx.rich("lap", { lap, n: strong })),
       run: formatOnce((lap: number) => tx.rich("run", { lap, n: strong })),
-      outLap: tx("outLap"),
+      outLap: untimedLapWord(tx("outLap")),
       flag: {
         grid: tx("flag.grid"),
         green: tx("flag.green"),
