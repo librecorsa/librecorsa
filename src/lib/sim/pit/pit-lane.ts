@@ -181,12 +181,14 @@ const PIT_BOX_STRIP_OVERRIDES: Readonly<Record<string, PitBoxStripOverride>> = {
  *   between its mod's, 64 m before the first of its 44 stalls and 6 m after the last (the same gates on the oval,
  *   whose lane runs on along the apron to Turn 2). Chang's and Okayama's entry lines lie 280-350 m down their entry
  *   roads, each with the circuit's round limit board beside it (Okayama's 2 m before its line) and an end-of-limit
- *   board at the exit line: the limit starts at the board, not where the lane leaves the road.
+ *   board at the exit line: the limit starts at the board, not where the lane leaves the road. Lusail's and
+ *   Hokkaido's run from the 80 board at their entry to the PIT OUT sign at their exit, and Korea's between the light
+ *   gantries at its pit entry and exit (the National circuit's at its own pit lane).
  * - `kmh`: the number on the circuit's own pit signs or road markings (Barbagallo, Chang, Grobnik, Okayama, Qiddiya,
- *   Sachsenring, the Red Bull Ring), else the mod's own pit limit (Valencia, Daytona), else the limit its main series
- *   races to there today (F1 80 at Istanbul, Las Vegas and Jeddah, 60 at Monaco; DTM 40 at the Norisring and 50 at
- *   Oschersleben; IMSA 60 at VIR, Watkins Glen, Road America and Sebring; WEC 60 at Le Mans; the clubs' 40 at Willow
- *   Springs), and 60 where there is none (a closed or private venue).
+ *   Sachsenring, the Red Bull Ring, Lusail, Hokkaido), else the mod's own pit limit (Valencia, Daytona), else the limit
+ *   its main series races to there today (F1 80 at Istanbul, Las Vegas and Jeddah, 60 at Monaco; DTM 40 at the Norisring
+ *   and 50 at Oschersleben; IMSA 60 at VIR, Watkins Glen, Road America and Sebring; WEC 60 at Le Mans; Superrace 60 at
+ *   Korea; the clubs' 40 at Willow Springs), and 60 where there is none (a closed or private venue).
  */
 export interface PitLimitLines {
   readonly kmh: number;
@@ -201,10 +203,17 @@ export const PIT_LIMIT_LINES: Readonly<Record<string, PitLimitLines>> = {
   daytona: { kmh: 80, start: [-203.8, -422], end: [-474.2, -47.8] },
   daytona_oval: { kmh: 80, start: [-203.8, -422], end: [-474.2, -47.8] },
   grobnik: { kmh: 80, start: [201.7, -22.6], end: [-134.2, 15.5] },
+  hokkaido: { kmh: 80, start: [527.9, -244.7], end: [201.8, -216.8] },
+  hokkaido_east: { kmh: 80, start: [329, -330.7], end: [2.9, -302.7] },
+  hokkaido_west: { kmh: 80, start: [-87.2, 196.5], end: [5.3, -59.6] },
   istanbul_park: { kmh: 80, start: [-437.4, 598.5], end: [-40.9, 507] },
   jeddah: { kmh: 80, start: [160.7, 833.6], end: [21.1, 423.2] },
+  korea: { kmh: 60, start: [120.3, 389.2], end: [503.3, 527] },
+  korea_national: { kmh: 60, start: [4.1, -34.2], end: [353.7, -53.3] },
+  korea_short: { kmh: 60, start: [61.2, 212.2], end: [444.4, 349.7] },
   las_vegas: { kmh: 80, start: [300, 924.6], end: [541.3, 682.5] },
   le_mans_82: { kmh: 60, start: [-1364.2, -1299.6], end: [-1356.3, -1722.5] },
+  lusail: { kmh: 80, start: [363.7, 444.2], end: [-141.9, 441.8] },
   monaco: { kmh: 60, start: [-204.9, 470.5], end: [-332.9, 201.4] },
   norisring: { kmh: 40, start: [-334.4, 64.8], end: [82, 72.4] },
   okayama: { kmh: 80, start: [441.8, 206.5], end: [136.7, 230.8] },

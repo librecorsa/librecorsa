@@ -40,7 +40,7 @@ const STOPPED_OFFER_S = 0.5;
 
 /** The window event the HUD's prompt asks the session with (its buttons, for the pointer and the touch screen) */
 export const RECOVERY_EVENT = "lc:recovery";
-export type RecoveryAction = "tow" | "retire";
+export type RecoveryAction = "tow" | "retire" | "road";
 
 export type ImmobileCause = "damage" | "fuel" | "stalled" | "stuck" | "off_road";
 

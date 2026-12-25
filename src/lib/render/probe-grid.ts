@@ -18,7 +18,8 @@ import { patchShader, type ShaderPatch } from "./shader-patch";
  *
  * What is baked is geometry only (lighting changes live: time of day, weather, night), so the grid stores per cell:
  *   A = sky visibility as cosine-convolved L1 SH: vis(n) = A.x + dot(A.yzw, n), 1 everywhere out in the open;
- *   B = (sunlit bounce share, the roof's height, the lamps' share, 0).
+ *   B = (sunlit bounce share, the roof's height, the lamps' share, 0), or in a city (`canyon`) the height of the roofs
+ *       round it, no lamps, and how far those roofs are above the ground: the street opens to the sky evenly up to them.
  * A cell is "covered" by how many of its zenith-cone rays meet something (PROBES.coverage): a street canyon or trees
  * at the roadside keep the sky overhead and read 1 (screen-space AO and the baked AO already darken those creases), a
  * tunnel's or a canopy's roof doesn't. Each probe is a ray test against the model (segment-occluder.ts), spread over
@@ -45,6 +46,8 @@ export interface ProbeGridLayout {
   inCorridor: Uint8Array;
   /** The corridor line's height nearest each cell (the probe's ground when the colliders say nothing) */
   baseY: Float32Array;
+  /** A city's streets: buildings beside a probe hide the sky too, not only a roof over it (PROBES.canyonRayM) */
+  canyon?: boolean;
 }
 
 /** A covered cell's data, 4 floats each in `a` and `b` (see the header) */
@@ -239,7 +242,8 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
   const acrossTotal = dirs.filter((d) => Math.abs(d.y) < ACROSS_Y).length;
   const inside = new Uint8Array(nx * nz);
   const stats: ProbeBakeStats = { probed: 0, covered: 0, inside: 0, rays: 0 };
-  const far = PROBES.rayM;
+  const canyon = layout.canyon === true;
+  const far = canyon ? PROBES.canyonRayM : PROBES.rayM;
   // The bounce record (keep): this probe's hits, committed once it proves covered and not inside a solid
   const recProbes: number[] = [];
   const recCovered: number[] = [];
@@ -265,7 +269,7 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
           roof = Math.min(roof, origin.y + t * d.y);
         }
       }
-      if (coneHits === 0) {
+      if (coneHits === 0 && !canyon) {
         yield;
         continue;
       }
@@ -275,6 +279,7 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
       let acrossBack = 0;
       let skyUp = 0;
       let bounce = 0;
+      let topY = origin.y;
       probeHits.length = 0;
       for (let i = 0; i < dirs.length; i++) {
         const d = dirs[i];
@@ -292,6 +297,7 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
           continue;
         }
         values[i] = 0;
+        if (isUpper) topY = Math.max(topY, origin.y + t * d.y);
         if (Math.abs(d.y) < ACROSS_Y && hit.back) acrossBack++;
         if (isUpper && d.y >= cone) {
           coneN++;
@@ -321,7 +327,7 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
       // The lower hemisphere: the ground round the probe, lit about as much as the sky it sees
       for (let i = upper.length; i < dirs.length; i++) values[i] = skyShare;
       projectL1(dirs, values, weights, sh);
-      const covered = smooth(PROBES.coverage[0], PROBES.coverage[1], coneHits / coneN);
+      const covered = canyon ? 1 : smooth(PROBES.coverage[0], PROBES.coverage[1], coneHits / coneN);
       if (covered > 0) stats.covered++;
       const o = k * 4;
       data.a[o] = 1 + (sh[0] - 1) * covered;
@@ -331,6 +337,12 @@ export function* bakeProbeGrid(input: ProbeBakeInput, data: ProbeGridData, keep?
       data.b[o] = bounce * covered;
       data.b[o + 1] = covered > 0.01 && roof < Infinity ? roof : OPEN_ROOF_Y;
       data.b[o + 2] = covered * (1 - smooth(PROBES.lampSky[1], PROBES.lampSky[0], skyShare));
+      if (canyon) {
+        const h = Math.min(PROBES.canyonHeightM[1], Math.max(PROBES.canyonHeightM[0], topY - origin.y));
+        data.b[o + 1] = origin.y + h;
+        data.b[o + 2] = 0;
+        data.b[o + 3] = h;
+      }
       if (keep) {
         recProbes.push(k);
         recCovered.push(covered);
@@ -411,7 +423,7 @@ export function rebakeBounce(record: BounceRecord, occluder: SegmentOccluder, su
 function* rebakeBounceSteps(record: BounceRecord, occluder: SegmentOccluder, sunDir: THREE.Vector3, layout: ProbeGridLayout, data: ProbeGridData): Generator<void, void, void> {
   const { probes, covered, start, hits } = record;
   const sunUp = sunDir.y > 0.02;
-  const far = PROBES.rayM;
+  const far = layout.canyon ? PROBES.canyonRayM : PROBES.rayM;
   const p = new THREE.Vector3();
   let rays = 0;
   for (let r = 0; r < probes.length; r++) {
@@ -458,7 +470,7 @@ export function sampleProbeGrid(layout: ProbeGridLayout, data: ProbeGridData, po
       b[c] += data.b[k * 4 + c] * w;
     }
   }
-  const gate = 1 - smooth(b[1] + PROBES.roofGateM[0], b[1] + PROBES.roofGateM[1], pos.y);
+  const gate = b[3] > 0.5 ? Math.min(1, Math.max(0, (b[1] - pos.y) / b[3])) : 1 - smooth(b[1] + PROBES.roofGateM[0], b[1] + PROBES.roofGateM[1], pos.y);
   const vis = 1 + (evalL1(a, n) - 1) * gate;
   return { vis, lamp: b[2] * gate, bounce: b[0] * gate, roofY: b[1] };
 }
@@ -496,7 +508,7 @@ const fragmentPatches = (car: boolean): readonly ShaderPatch[] => [
 		vec4 lcPa = texture2D( uLcProbeA, lcPuv );
 		vec4 lcPb = texture2D( uLcProbeB, lcPuv );
 		float lcPin = step( 0.0, lcPuv.x ) * step( lcPuv.x, 1.0 ) * step( 0.0, lcPuv.y ) * step( lcPuv.y, 1.0 );
-		float lcPg = uLcProbeStrength * lcPin * ( 1.0 - smoothstep( lcPb.y + ${PROBES.roofGateM[0].toFixed(2)}, lcPb.y + ${PROBES.roofGateM[1].toFixed(2)}, lcPw.y ) );
+		float lcPg = uLcProbeStrength * lcPin * ( lcPb.w > 0.5 ? clamp( ( lcPb.y - lcPw.y ) / lcPb.w, 0.0, 1.0 ) : 1.0 - smoothstep( lcPb.y + ${PROBES.roofGateM[0].toFixed(2)}, lcPb.y + ${PROBES.roofGateM[1].toFixed(2)}, lcPw.y ) );
 		float lcPvis = mix( 1.0, clamp( lcPa.x + dot( lcPa.yzw, lcPn ), 0.0, 1.0 ), lcPg );
 		irradiance *= lcPvis;
 		${
@@ -518,10 +530,56 @@ const fragmentPatches = (car: boolean): readonly ShaderPatch[] => [
   ],
 ];
 
+/** The grid of the session that draws (setProbeGrid) */
+let live: ProbeGridUniforms | null = null;
+let none: ProbeGridUniforms | null = null;
+/** No grid: a strength of 0, over a texture of one open texel */
+function noGrid(): ProbeGridUniforms {
+  if (none) return none;
+  const texel = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+  texel.magFilter = texel.minFilter = THREE.LinearFilter;
+  texel.needsUpdate = true;
+  none = {
+    uLcProbeA: { value: texel },
+    uLcProbeB: { value: texel },
+    uLcProbeBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+    uLcProbeCell: { value: 1 },
+    uLcProbeStrength: { value: 0 },
+    uLcProbeLamp: { value: new THREE.Color(0, 0, 0) },
+    uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
+  };
+  return none;
+}
+
+/**
+ * What the patched materials read: the grid in use, whichever it is. A material can outlive the session that patched it
+ * (a car model's are shared by every car made from it, in every session of the page): bound to that session's grid, the
+ * car would be dimmed by the tunnels of the circuit before, for good.
+ */
+const gridInUse: ProbeGridUniforms = {
+  uLcProbeA: { get value() { return (live ?? noGrid()).uLcProbeA.value; } },
+  uLcProbeB: { get value() { return (live ?? noGrid()).uLcProbeB.value; } },
+  uLcProbeBox: { get value() { return (live ?? noGrid()).uLcProbeBox.value; } },
+  uLcProbeCell: { get value() { return (live ?? noGrid()).uLcProbeCell.value; } },
+  uLcProbeStrength: { get value() { return (live ?? noGrid()).uLcProbeStrength.value; } },
+  uLcProbeLamp: { get value() { return (live ?? noGrid()).uLcProbeLamp.value; } },
+  uLcProbeSun: { get value() { return (live ?? noGrid()).uLcProbeSun.value; } },
+};
+
+/** The session's grid from now on, for every material that has the patch */
+export function setProbeGrid(uniforms: ProbeGridUniforms): void {
+  live = uniforms;
+}
+
+/** The end of a grid: no material reads it any more (a session made after it may have put its own in use already) */
+export function dropProbeGrid(uniforms: ProbeGridUniforms): void {
+  if (live === uniforms) live = null;
+}
+
 const patched = new WeakSet<THREE.Material>();
 
-/** Puts the grid on a lit material (MeshStandardMaterial and up); `car`: its reflections are the live probe's */
-export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUniforms, car = false): boolean {
+/** Makes a lit material (MeshStandardMaterial and up) read the grid in use; `car`: its reflections are the live probe's */
+export function installProbeGrid(material: THREE.Material, car = false): boolean {
   const std = material as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || patched.has(material)) return false;
   patched.add(material);
@@ -533,7 +591,7 @@ export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUn
   const patches = fragmentPatches(car);
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, gridInUse);
     // A clone of a patched material (a car's rim per car) carries the patch in `prev` already: twice would declare the
     // grid's uniforms twice and the program would not compile
     if (shader.fragmentShader.includes("uniform sampler2D uLcProbeA;")) return;
@@ -541,7 +599,7 @@ export function installProbeGrid(material: THREE.Material, uniforms: ProbeGridUn
   };
   material.customProgramCacheKey = () => `${prevKey()}|probe-grid${car ? "-car" : ""}`;
   material.needsUpdate = true;
-  applyNodePatch("probe-grid", material, uniforms, car);
+  applyNodePatch("probe-grid", material, gridInUse, car);
   return true;
 }
 

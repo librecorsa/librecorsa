@@ -3,7 +3,7 @@
  * game loop reads it every frame, so nothing here goes through React.
  */
 
-import { averageTiltDeg, screenTiltDeg, sensorFrameAngle } from "./tilt-steer";
+import { averageTiltDeg, quarterTurn, screenTiltDeg, sensorFrameAngle, type WheelHold } from "./tilt-steer";
 
 export interface TouchInputState {
   /** True while the TouchControls overlay is mounted */
@@ -16,6 +16,8 @@ export interface TouchInputState {
   steer: number;
   /** True while an analogue steering control (slider or ready device tilt) is driving `steer` */
   analogSteerActive: boolean;
+  /** True while the overlay's tilt is being read and steers: a tap then must not stop the sensor (tilt-touch.ts) */
+  tiltSteers: boolean;
   /** Digital touch buttons (Buttons layout; routed through the same smooth ramps / steering assist as keys) */
   steerLeft: boolean;
   steerRight: boolean;
@@ -48,6 +50,7 @@ export const touchInput: TouchInputState = {
   brake: 0,
   steer: 0,
   analogSteerActive: false,
+  tiltSteers: false,
   steerLeft: false,
   steerRight: false,
   throttleBtn: false,
@@ -98,6 +101,7 @@ export function clearTouchInputs(): void {
 export function resetTouchInput(): void {
   touchInput.active = false;
   touchInput.analogSteerActive = false;
+  touchInput.tiltSteers = false;
   clearTouchInputs();
 }
 
@@ -147,6 +151,17 @@ export function currentSensorFrameAngle(): number {
     typeof window.matchMedia === "function" &&
     window.matchMedia("(orientation: landscape)").matches;
   return sensorFrameAngle(screenAngle, legacy, landscape);
+}
+
+/**
+ * The wheel hold now (tilt-steer.ts screenTiltDeg): a landscape screen on a device whose natural way up is landscape,
+ * so the turn is 0 or 180 while the picture is wide. Asked of the screen and the window both: a keyboard can widen a
+ * portrait window, and a browser can name the screen wrongly, but not both at once. Undefined otherwise
+ */
+export function currentWheelHold(frameAngleDeg: number, savedZeroDeg: number | null): WheelHold | undefined {
+  if (typeof window === "undefined" || quarterTurn(frameAngleDeg) % 180 !== 0) return undefined;
+  if (!window.screen?.orientation?.type?.startsWith("landscape")) return undefined;
+  return window.innerWidth > window.innerHeight ? { savedZeroDeg } : undefined;
 }
 
 /** How long Recentre averages the tilt for, from its first reading (ms): the tap's own jolt settles in it */

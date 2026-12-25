@@ -44,14 +44,6 @@
     "assistedHint": "라이트 아웃까지 그리드에 고정됩니다",
     "manualHint": "클러치와 RPM을 유지하다 라이트 아웃 시 해제합니다(부정 출발 +5초 / +10초 페널티)"
   },
-  "realism": {
-    "casual": "캐주얼",
-    "casualDetail": "타이어 마모 없음, 타이어 온도 영향 적음, 약한 우천 효과",
-    "standard": "스탠다드",
-    "standardDetail": "타이어 마모 켜짐, 완화된 타이어 온도, 대부분의 우천 효과 적용",
-    "full": "풀",
-    "fullDetail": "타이어 및 우천 모델 전체 적용, 차고에서 나올 때 차가운 타이어와 브레이크"
-  },
   "raceRules": {
     "auto": "자동",
     "openWheel": "오픈 휠",
@@ -181,6 +173,7 @@
       "trialLimits": "이 랩은 트랙 리밋을 위반했습니다",
       "trialWall": "이 랩은 방호벽에 닿아 삭제되었습니다",
       "wallHit": "이 랩은 벽에 강하게 충돌하여 온라인 보드에 등록되지 않습니다",
+      "slowSim": "이 기기에서 이번 랩은 실제 시간보다 느리게 진행되어 온라인 기록판에 올라가지 않습니다",
       "trialAutopilot": "이 랩의 일부를 오토파일럿이 주행했습니다"
     }
   },
@@ -285,7 +278,7 @@
     "proto": "프로토타입",
     "protoDetail": "클로즈드 휠 · 고다운포스 · TC",
     "stock": "스톡카",
-    "stockDetail": "튜브 프레임 · V8 · 슬릭",
+    "stockDetail": "튜브 프레임 · 후륜구동",
     "classic": "클래식 GT 및 투어링",
     "classicDetail": "스포츠 프로토타입, Group 4, Group A 및 JGTC · 1966–1998",
     "road": "로드 카",
@@ -311,7 +304,8 @@
     "permanent": "상설",
     "street": "시가지",
     "oval": "오벌",
-    "hillclimb": "힐 클라임"
+    "hillclimb": "힐 클라임",
+    "freeroam": "자유 주행"
   },
   "livery": {
     "grid2026": "2026 그리드",
@@ -369,6 +363,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "towToPit": "피트로 견인(누르고 있기)",
+    "backOnRoad": "도로로 돌아가기 (자유 주행)",
+    "quickMenu": "빠른 메뉴 (자유 주행)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -406,6 +402,8 @@
     "headlightFlash": "상향등 점멸(누르고 있기)",
     "pitLimiter": "피트 리미터",
     "towToPit": "피트로 견인(누르고 있기)",
+    "backOnRoad": "도로로 돌아가기 (자유 주행)",
+    "quickMenu": "빠른 메뉴 (자유 주행)",
     "tearOff": "바이저 티어오프",
     "extraA": "추가 스위치 A",
     "extraB": "추가 스위치 B",
@@ -472,6 +470,8 @@
     "formulaDetail": "레이스 순위표, 타이밍 필, 에너지 다이얼, 차량 상태",
     "gtSim": "ACC 스타일",
     "gtSimDetail": "타이밍 패널, 상대 거리, 레이더, 계기판, 타이어",
+    "simTelemetry": "텔레메트리",
+    "simTelemetryDetail": "가장자리에 물리 데이터: 타이어, 차량, 하이브리드, 보조, 랩",
     "tinypedalDetail": "텔레메트리 바, 입력 추적, 상대 순위 및 연료",
     "irdashiesDetail": "순위표, 랩 타이머, 입력 및 시프트 라이트",
     "racevisionDetail": "순위표, 상대 거리, 입력 바 및 그래프",
@@ -551,6 +551,8 @@
     "gearSet": "기어 세트",
     "frontThirdPacker": "프런트 서드 패커",
     "rearThirdPacker": "리어 서드 패커",
+    "frontThirdInerter": "프런트 서드 이너터",
+    "rearThirdInerter": "리어 서드 이너터",
     "frontBrakeDucts": "프런트 브레이크 덕트",
     "rearBrakeDucts": "리어 브레이크 덕트",
     "radiatorOpening": "라디에이터 개방도",
@@ -562,6 +564,8 @@
     "rearRebound": "리어 리바운드",
     "frontFastRebound": "프런트 고속 리바운드",
     "rearFastRebound": "리어 고속 리바운드",
+    "frontDamperKnee": "프런트 댐퍼 니",
+    "rearDamperKnee": "리어 댐퍼 니",
     "frontThirdSpring": "프런트 서드 스프링",
     "rearThirdSpring": "리어 서드 스프링",
     "frontThirdBump": "프런트 서드 범프",
@@ -601,6 +605,8 @@
     "diffMidCorner": "코너 중간 디프",
     "diffPower": "가속 디프",
     "diffCoast": "감속 디프",
+    "diffPowerRamp": "가속 디프 램프",
+    "diffCoastRamp": "감속 디프 램프",
     "finalDrive": "최종 감속비",
     "rearSprocket": "리어 스프로킷",
     "turboBoost": "터보 부스트",
@@ -778,6 +784,10 @@
       "more": "연석 후 바퀴 복귀 느림",
       "less": "바퀴가 빠르게 복귀"
     },
+    "damperKnee": {
+      "more": "요철과 연석에서 단단해지고 차체 지지 증가",
+      "less": "연석에서 더 일찍 부드러워지고 차체 지지 감소"
+    },
     "ductFront": {
       "more": "프런트 브레이크 냉각 증가, 항력 증가",
       "less": "프런트 브레이크 온도 상승, 항력 감소"
@@ -801,6 +811,10 @@
     "heavePacker": {
       "more": "패커 도달 전 스트로크 증가",
       "less": "패커가 플로어를 더 빨리 지지"
+    },
+    "heaveInerter": {
+      "more": "요철과 연석에서 플랫폼 안정, 반응은 느려짐",
+      "less": "플랫폼 반응이 빨라지고 플로어 움직임 증가"
     },
     "cornerPacker": {
       "more": "스톱 조기 도달, 코너에서 평탄함",
@@ -837,6 +851,14 @@
     "diffCoast": {
       "more": "제동·코스팅 안정성 증가, 진입 둔화",
       "less": "날카로운 코너 진입, 후미가 가벼워짐"
+    },
+    "diffRampPower": {
+      "more": "가속 시 잠금 약화, 탈출이 자유롭지만 안쪽 바퀴가 헛돌 수 있음",
+      "less": "가속 시 잠금 강화, 구동력 증가, 언더스티어 가능"
+    },
+    "diffRampCoast": {
+      "more": "감속 시 잠금 약화, 날카로운 턴인, 후미가 가벼워짐",
+      "less": "감속 시 잠금 강화, 진입 안정, 턴인 저항"
     },
     "finalDrive": {
       "more": "짧은 기어: 빠른 가속, 낮은 최고속",
@@ -906,6 +928,8 @@
     "lapDeleted": "랩 무효",
     "wallDeleted": "벽면 접촉 · 랩 무효",
     "touchedBarrierBeforeLine": "결승선 직전 방호벽 접촉",
+    "startBackedUp": "후진함 · 이 런은 기록되지 않음",
+    "startFromSpot": "출발 지점에 다시 멈추거나 재시작하세요",
     "limitsDeleted": "트랙 리밋 · 랩 무효",
     "offBeforeLine": "결승선 직전 트랙 이탈",
     "nextLapToo": "다음 랩도 무효",
@@ -1142,6 +1166,7 @@
     "launchTouch": "스로틀을 길게 눌러 출발",
     "launchKey": "{key} 길게 눌러 출발 · Esc 메뉴",
     "noRacesOnHillClimb": "힐 클라임에서는 레이스를 진행할 수 없습니다",
+    "noRacesInFreeRoam": "자유 주행에서는 레이스를 진행할 수 없습니다",
     "backToRaces": "레이스 목록으로 돌아가기",
     "backToCareer": "커리어로 돌아가기",
     "restartMulligan": "{count, plural, other {멀리건 1회 사용: #회 남음}}",
@@ -1151,6 +1176,8 @@
     "racingLineHeld": "방 호스트가 이 방의 레이싱 라인을 설정했습니다",
     "webgpuFallback": "여기서는 울트라가 WebGPU를 시작하지 못해 당분간 높음으로 실행됩니다",
     "webgpuFirefox": "울트라의 WebGPU는 아직 Firefox에서 동작하지 않아 높음으로 실행됩니다",
+    "slowDevice": "이 기기는 이렇게 많은 차량을 따라가지 못합니다. 그래픽을 낮추면 도움이 될 수 있습니다.",
+    "slowDeviceCustom": "이 기기는 이렇게 많은 차량을 따라가지 못합니다. 차량 수를 줄여 레이스하세요.",
     "preparingLights": "새 조건에 맞게 조명을 준비하는 중…",
     "preparingCar": "차량을 준비하는 중…",
     "preparingGraphics": "새 그래픽을 준비하는 중…",
@@ -1187,6 +1214,7 @@
     "weakGpu": "이 그래픽 카드에 맞춰 그래픽 품질을 낮음으로, 자동 품질을 켜짐으로 설정했습니다. 설정에서 바꿀 수 있습니다.",
     "loadFailedStaying": "서킷을 불러오지 못했습니다. 현재 서킷({circuit})을 유지합니다.",
     "loadFailedDefault": "서킷을 불러오지 못했습니다. 대신 {circuit}을 불러왔습니다.",
+    "freeRoamDevice": "자유 주행에는 컴퓨터가 필요합니다. 이 도시는 휴대폰, 태블릿, 헤드셋에서 쓸 수 있는 것보다 많은 메모리를 사용합니다.",
     "loadCrashedDefault": "{failed} 불러오기를 마치지 못했습니다. 대신 {circuit}을(를) 열었습니다.",
     "loadCrashedLow": "이전 불러오기가 예기치 않게 중단되어 그래픽 품질이 낮음으로 설정되었습니다.",
     "noCircuitsTitle": "이 사본에는 서킷이 없습니다",

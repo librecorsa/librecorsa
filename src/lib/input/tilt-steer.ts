@@ -28,6 +28,13 @@ export const TILT_ZERO_MAX_DEG = 90;
 const RAD = Math.PI / 180;
 const isFiniteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+/** A landscape screen on a natural-landscape device, for {@link screenTiltDeg}: the player's saved straight ahead */
+export interface WheelHold {
+  savedZeroDeg: number | null;
+}
+
+const asinDeg = (side: number) => Math.asin(Math.max(-1, Math.min(1, side))) / RAD;
+
 /** The quarter turn nearest to `deg`, as 0, 90, 180 or 270 (window.orientation's −90 is 270) */
 export function quarterTurn(deg: number): 0 | 90 | 180 | 270 {
   if (!Number.isFinite(deg)) return 0;
@@ -70,8 +77,18 @@ export function sensorFrameAngle(
  * - Portrait: the screen's tilt about its own upright axis. Exactly gamma while the screen faces up; raw gamma swapped
  *   left and right once the screen tipped past upright.
  * Signs follow which way the screen is turned.
+ *
+ * `wheel` is for a screen held landscape on a device whose natural way up is landscape (most large tablets), where the
+ * turn is 0 or 180: the angle alone would read it as portrait, and the more upright the screen the further a small turn
+ * steered. It is read as a phone in landscape is. Its saved straight ahead stays in the terms it was saved in (Recentre
+ * reads without `wheel`): straight is where it was, and the turn away from it is the phone's.
  */
-export function screenTiltDeg(beta: number | null, gamma: number | null, frameAngleDeg: number): number | null {
+export function screenTiltDeg(
+  beta: number | null,
+  gamma: number | null,
+  frameAngleDeg: number,
+  wheel?: WheelHold | null,
+): number | null {
   if (!isFiniteNum(beta) || !isFiniteNum(gamma)) return null;
   const b = beta * RAD;
   const g = gamma * RAD;
@@ -83,8 +100,12 @@ export function screenTiltDeg(beta: number | null, gamma: number | null, frameAn
   // Up's share along the screen's left-to-right axis, negated: the screen's right side down is positive. The screen's
   // right in the device's axes is (1, 0) upright, (0, −1) at 90, (−1, 0) at 180 and (0, 1) at 270
   const side = turn === 0 ? -upX : turn === 90 ? upY : turn === 180 ? upX : -upY;
-  if (turn === 90 || turn === 270) return Math.asin(Math.max(-1, Math.min(1, side))) / RAD;
-  return Math.atan2(side, Math.abs(upZ)) / RAD;
+  if (turn === 90 || turn === 270) return asinDeg(side);
+  if (!wheel) return Math.atan2(side, Math.abs(upZ)) / RAD;
+  const zero = isFiniteNum(wheel.savedZeroDeg) ? Math.max(-89, Math.min(89, wheel.savedZeroDeg)) : 0;
+  // The side the screen had to drop, held as it is now, to read as the saved straight ahead
+  const zeroSide = Math.abs(upZ) * Math.tan(zero * RAD);
+  return zero + asinDeg(side) - asinDeg(zeroSide);
 }
 
 export interface TiltSteerOptions {
@@ -214,9 +235,12 @@ export class TiltTracker {
     this.lastPortrait = null;
   }
 
-  /** One sensor reading (the event's beta and gamma) at `nowMs`, with the screen turned `frameAngleDeg` (sensorFrameAngle) */
-  reading(beta: number | null, gamma: number | null, frameAngleDeg: number, nowMs: number): void {
-    const deg = screenTiltDeg(beta, gamma, frameAngleDeg);
+  /**
+   * One sensor reading (the event's beta and gamma) at `nowMs`, with the screen turned `frameAngleDeg`
+   * (sensorFrameAngle) and, on a natural-landscape device held landscape, `wheel` ({@link screenTiltDeg})
+   */
+  reading(beta: number | null, gamma: number | null, frameAngleDeg: number, nowMs: number, wheel?: WheelHold | null): void {
+    const deg = screenTiltDeg(beta, gamma, frameAngleDeg, wheel);
     if (deg === null) return;
     // Portrait reads its tilt on another axis than landscape: the smoothing and straight ahead start over on a switch
     const portrait = ((Math.round(frameAngleDeg / 90) % 2) + 2) % 2 === 0;

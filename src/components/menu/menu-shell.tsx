@@ -26,7 +26,8 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { t } from "@/i18n/runtime";
 import type { UiSoundEvent } from "@/lib/audio/ui-sound-control";
 import { useInputMode } from "./input-mode";
-import { focusables, focusOnHover, useMoveHandler, type Dir } from "./useFocusNav";
+import { inLine } from "./nav-geometry";
+import { nextAmong, focusables, focusOnHover, useMoveHandler, type Dir } from "./useFocusNav";
 
 /**
  * The parts the two menu shells share (the title menu and the pause menu): the rail's rows, the one main action at
@@ -277,7 +278,7 @@ export const RailRow: React.FC<RailRowProps> = ({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         {/* A badge that leaves the label no room goes under it ("Multiplayer" beside "Entered" in a long language) */}
         <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span ref={labelRef} className={cx("min-w-0 truncate", s.label)}>
+          <span ref={labelRef} data-rail-label="" className={cx("min-w-0 truncate", s.label)}>
             {label}
           </span>
           {badge ? <span className="inline-flex shrink-0 not-italic">{badge}</span> : null}
@@ -286,6 +287,7 @@ export const RailRow: React.FC<RailRowProps> = ({
           // Up to two lines, never cut mid-number ("5.8…") or, right to left, from its start
           <span
             ref={detailRef}
+            data-rail-detail=""
             className="line-clamp-2 text-lc-caption leading-snug break-words text-lc-slate group-focus:text-lc-void/75 group-data-cursor:text-lc-void/75 phone:text-lc-micro"
           >
             {detail}
@@ -335,18 +337,16 @@ export const RailRow: React.FC<RailRowProps> = ({
 /** The main action's three sizes: the title screen's hero, the pause rail, and the slim rail beside an open panel */
 export type HeroSize = "hero" | "rail" | "slim";
 
-const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"; label: string; prompt: boolean; detail: boolean }> = {
+const HERO_SIZE: Record<HeroSize, { box: string; icon: "sm" | "md" | "lg"; label: string; prompt: boolean; detail: boolean }> = {
   hero: {
-    box: "min-h-22 gap-4.5 rounded-lc-card bg-lc-volt/6 py-3 pe-5 ps-3.5 inset-ring-2 inset-ring-lc-volt/40 hover:bg-lc-volt/10 compact:min-h-18 short:min-h-15 phone:min-h-13 phone:gap-3 phone:rounded-lc-tile phone:py-1.5 phone:ps-2.5",
-    disc: "size-14 compact:size-12 short:size-10 phone:size-9",
-    icon: "md",
+    box: "min-h-22 gap-4 rounded-lc-tile bg-lc-titanium px-5 py-3 hover:bg-lc-line compact:min-h-18 short:min-h-15 phone:min-h-13 phone:gap-3 phone:px-4 phone:py-1.5",
+    icon: "lg",
     label: "text-[44px] compact:text-[36px] short:text-[28px] phone:text-[24px]",
     prompt: true,
     detail: true,
   },
   rail: {
-    box: "mb-1 min-h-17 gap-3.5 rounded-lc-card bg-lc-volt/6 py-2 pe-4 ps-3 inset-ring-2 inset-ring-lc-volt/40 hover:bg-lc-volt/10 short:min-h-14 phone:min-h-13 phone:rounded-lc-tile",
-    disc: "size-11 short:size-9 phone:size-8",
+    box: "mb-1 min-h-17 gap-3.5 rounded-lc-tile bg-lc-titanium px-4 py-2 hover:bg-lc-line short:min-h-14 phone:min-h-13",
     icon: "md",
     label: "text-[30px] short:text-[24px] phone:text-[20px]",
     prompt: false,
@@ -354,7 +354,6 @@ const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"
   },
   slim: {
     box: "min-h-13 gap-3 rounded-lc-row bg-transparent px-3 hover:bg-white/4",
-    disc: "size-8",
     icon: "sm",
     label: "text-[24px]",
     prompt: false,
@@ -362,11 +361,7 @@ const HERO_SIZE: Record<HeroSize, { box: string; disc: string; icon: "sm" | "md"
   },
 };
 
-/**
- * The rail's main action (Drive on the title screen, Resume in pause): the one volt thing at rest, a play disc and a
- * display label, where the focus starts. Under the pointer the play mark nudges forward; a press sinks the whole
- * action a touch (the disc a little more) and the spring lets it go.
- */
+/** Drive or Resume starts with the cursor. When it moves away the play mark still identifies the main action. */
 export const HeroAction: React.FC<{
   id: string;
   label: string;
@@ -399,24 +394,11 @@ export const HeroAction: React.FC<{
         s.box,
       )}
     >
-      <span
-        aria-hidden
-        className={cx(
-          "inline-flex shrink-0 items-center justify-center rounded-lc-knob bg-lc-volt text-lc-void inset-shadow-lc-volt-edge",
-          MOTION,
-          "group-active:scale-[calc(1-0.06*var(--lc-motion-travel))] motion-reduce:group-active:scale-100",
-          "group-focus:bg-lc-void group-focus:text-lc-volt group-focus:inset-shadow-none",
-          "group-data-cursor:bg-lc-void group-data-cursor:text-lc-volt group-data-cursor:inset-shadow-none",
-          "in-data-[input=keyboard]:group-focus:transition-none in-data-[input=pad]:group-focus:transition-none",
-          s.disc,
-        )}
-      >
-        <Icon
-          name="play"
-          size={s.icon}
-          className="translate-x-px transition-[translate] duration-lc-base ease-lc-spring group-hover:translate-x-[calc(1px+2px*var(--lc-motion-travel))] in-data-[input=keyboard]:transition-none in-data-[input=pad]:transition-none"
-        />
-      </span>
+      <Icon
+        name="play"
+        size={s.icon}
+        className="shrink-0 text-lc-volt transition-transform duration-lc-base group-focus:text-lc-void group-data-cursor:text-lc-void motion-safe:group-hover:translate-x-0.5"
+      />
       <span className="flex min-w-0 flex-1 flex-col gap-1 phone:gap-0.5">
         <span className={cx("lc-disp leading-none", s.label)}>{label}</span>
         {detail && s.detail ? (
@@ -489,28 +471,6 @@ function boxOf(el: HTMLElement): DOMRect {
   return (row ?? el).getBoundingClientRect();
 }
 
-/** The nearest control in `items` straight up or down from `from` */
-function nearestVertical(from: HTMLElement, items: HTMLElement[], dir: "up" | "down"): HTMLElement | null {
-  const a = boxOf(from);
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
-  for (const el of items) {
-    if (el === from) continue;
-    const b = boxOf(el);
-    const ahead = dir === "down" ? b.top + b.height / 2 - (a.top + a.height / 2) : a.top + a.height / 2 - (b.top + b.height / 2);
-    if (ahead <= 2) continue;
-    const gap = Math.max(0, dir === "down" ? b.top - a.bottom : a.top - b.bottom);
-    let side = Math.max(0, b.left - a.right, a.left - b.right);
-    if (side === 0) side = Math.abs(b.left + b.width / 2 - (a.left + a.width / 2)) * 0.05;
-    const score = gap + side * 2.5;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
-    }
-  }
-  return best;
-}
-
 function land(target: HTMLElement) {
   // A row of options is entered on the one it is set to (moving inside the group goes where it points)
   const group = target.closest('[role="radiogroup"]');
@@ -521,12 +481,11 @@ function land(target: HTMLElement) {
 }
 
 /**
- * Up and down inside a shell's open panel follow reading order and stay in the panel:
- * - In a block of side-by-side columns (`data-nav-columns` on their container), down runs to the end of a column,
- *   then on to the top of the next one; up runs back the same way. Without this, down from the end of a short left
- *   column jumps sideways into the middle of the right one.
- * - Down from the panel's last control stays in the panel (the rail sits lower on the left and used to take it); the
- *   screen scrolls on instead, to any text below.
+ * Up and down inside a shell's open panel stay in the panel:
+ * - In a block of side-by-side columns (`data-nav-columns` on their container) they keep to their column, then go on to
+ *   what lies past the whole block. Never across into the next column: left / right do that.
+ * - A bar pinned over the panel's foot is the end of the reading order, never a stop on the way down to the rows.
+ * - Down from the panel's last control stays in the panel; the screen scrolls on instead, to any text below.
  */
 export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null>, zone = "panel"): void {
   const scrollingRef = useRef(false);
@@ -539,50 +498,27 @@ export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null
     // A control that takes up / down itself (a slider) is the navigation's to handle
     if (active instanceof HTMLSelectElement) return false;
 
-    const grid = active.closest<HTMLElement>("[data-nav-columns]");
-    if (grid && panel.contains(grid)) {
-      const cols = Array.from(grid.children).filter((c): c is HTMLElement => c instanceof HTMLElement && focusables(c).length > 0);
-      const col = cols.find((c) => c.contains(active));
-      if (col) {
-        const inCol = nearestVertical(active, focusables(col), dir);
-        if (inCol) {
-          land(inCol);
-          return true;
-        }
-        const i = cols.indexOf(col);
-        const next = cols[dir === "down" ? i + 1 : i - 1];
-        if (next) {
-          const items = focusables(next);
-          const target = dir === "down" ? items[0] : items[items.length - 1];
-          if (target) {
-            land(target);
-            return true;
-          }
-        }
-      }
-    }
-
-    // A bar pinned over the bottom of the panel (the race's start bar, `data-nav-pinned`) sits on top of the rows that
-    // scroll under it: it is the end of the reading order, never a stop on the way down to them
+    const pick = (items: HTMLElement[]) => nextAmong(active, items, dir, root);
+    const all = focusables(panel);
     const pinned = (el: Element) => el.closest("[data-nav-pinned]") !== null;
-    if (pinned(active)) {
-      if (dir === "down") return true;
-    } else {
-      const next = nearestVertical(active, focusables(panel), dir);
-      if (next && pinned(next)) {
-        const unpinned = nearestVertical(
-          active,
-          focusables(panel).filter((el) => !pinned(el)),
-          dir,
-        );
-        if (unpinned) {
-          land(unpinned);
-          return true;
-        }
-      }
+    const grid = active.closest<HTMLElement>("[data-nav-columns]");
+    const column = grid && panel.contains(grid) ? Array.from(grid.children).find((c) => c.contains(active)) : undefined;
+    let next: HTMLElement | null = null;
+    if (pinned(active) && dir === "down") return true;
+    if (column) {
+      // A block narrower than the columns stacks them: one lying below this one is next, one beside it is not
+      const under = all.filter((el) => grid!.contains(el) && !pinned(el) && inLine(boxOf(active), boxOf(el), dir));
+      next = pick(focusables(column)) ?? pick(under) ?? pick(all.filter((el) => !grid!.contains(el)));
     }
-
-    if (dir === "down" && !nearestVertical(active, focusables(panel), "down")) {
+    else {
+      next = pick(all);
+      if (next && pinned(next) && !pinned(active)) next = pick(all.filter((el) => !pinned(el))) ?? next;
+    }
+    if (next) {
+      land(next);
+      return true;
+    }
+    if (dir === "down") {
       // Nothing further down in the panel: hold the cursor and show the rest of the page
       if (!scrollingRef.current) {
         scrollingRef.current = true;
@@ -591,6 +527,7 @@ export function usePanelReadingOrder(rootRef: React.RefObject<HTMLElement | null
       }
       return true;
     }
-    return false;
+    // Up past the top of a column: what is above the panel, or nothing; never the column beside
+    return Boolean(column) && !focusables(root).some((el) => !panel.contains(el) && el.getBoundingClientRect().bottom <= active.getBoundingClientRect().top);
   });
 }

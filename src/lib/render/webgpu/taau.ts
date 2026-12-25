@@ -48,6 +48,9 @@ import { clipAABB, flickerReduction, sampleCurrentDepth, samplePreviousDepth } f
  *      averages neighbouring texels every frame, so the history blurred a little more each frame it was carried (the
  *      soft boards and fences of a still frame, at Native too). Catmull-Rom keeps the detail; its small overshoot is
  *      clipped to the neighbourhood like the rest of the history.
+ *   5. The 3x3 taps stay inside the image. Above the top row and left of the first column WebGPU gave the last row's and
+ *      column's pixels (a negative coordinate comes out as the largest one), so the road's colour bled into a thin line
+ *      along the top of the sky.
  * Everything else (jitter, the 9-tap Blackman-Harris reconstruction, variance clipping, the thin-feature lock, the
  * flicker reduction, the seed after a resize) is three's, from its setup().
  */
@@ -107,7 +110,7 @@ class RacingTAAUNode extends (TAAUNode as unknown as new (...args: Loose[]) => L
       const closestTapF = pIn.sub(vec2(0.5).add(self._jitterOffset)).round();
       const closestTap = ivec2(closestTapF);
 
-      const currentDepth = sampleCurrentDepth(self.depthNode, closestTapF, self._cameraNearFar);
+      const currentDepth = sampleCurrentDepth(self.depthNode, closestTapF.clamp(vec2(1), inputSizeF.sub(2)), self._cameraNearFar); // (5)
       const closestDepth = currentDepth.get("closestDepth");
       const closestPositionTexel = currentDepth.get("closestPositionTexel");
       const farthestDepth = currentDepth.get("farthestDepth");
@@ -153,7 +156,7 @@ class RacingTAAUNode extends (TAAUNode as unknown as new (...args: Loose[]) => L
         const delta = pIn.sub(tapCenter);
         const d2 = delta.dot(delta);
         const w = exp(d2.mul(-2.29).div(stretch2));
-        const raw = self.beautyNode.load(tap);
+        const raw = self.beautyNode.load(ivec2(vec2(tap).clamp(vec2(0), inputSizeF.sub(1)))); // (5)
         const c = vec4(min(finiteRgb(raw.rgb).max(0), MAX_HDR), raw.a.max(0)); // (3)
         sumColor.addAssign(c.mul(w));
         sumWeight.addAssign(w);

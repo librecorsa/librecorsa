@@ -13,6 +13,10 @@ export interface DualSenseDriveOptions {
   rumbleOn: boolean;
   settings: DualSenseSettings;
   triggerSlipAlwaysOn: boolean;
+  /** The tyres' own braking peaks on a car V4 drives (`TriggerCueOptions.brakePeaks`) */
+  brakePeaks?: readonly [number, number];
+  /** The warning's strength where it starts, on such a car (`TriggerCueOptions.brakeWarnFrom`) */
+  brakeWarnFrom?: number;
   /** False with stick pedals: the triggers shift gears and stay free */
   triggerPedals?: boolean;
   driverColor: string;

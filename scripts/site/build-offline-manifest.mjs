@@ -3,7 +3,9 @@
 // first circuit has loaded) and serves a page from there only when the server doesn't answer.
 //
 // Runs after `next build` (npm's postbuild) and writes out/offline-manifest.json. The build id is a hash of the files'
-// names and the pages' contents, so a deploy that changes nothing keeps the shell the players have.
+// names and the pages' contents, so a deploy that changes nothing keeps the shell the players have. A salt
+// (SHELL_SALT) is mixed in when the shell's rules change: the next deploy then fills a new shell, and a player's shell
+// kept before every page was cross-origin isolated goes once the new one is whole.
 //
 // Usage: node scripts/site/build-offline-manifest.mjs [outDir]
 import { createHash } from "node:crypto";
@@ -24,6 +26,9 @@ const PAGES = ["index.html", "play.html", "download.html", "privacy.html"];
  */
 const NOT_SHELL = /\.map$|\.ts$|\/(opengraph|twitter)-image[^/]*$|\/\.[^/]*$/;
 
+/** Bumped when the shell must be refilled whatever the files: `coi-v4`, every page cross-origin isolated */
+const SHELL_SALT = "coi-v4";
+
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 
@@ -35,14 +40,24 @@ const pageUrl = (name) => (name === "index.html" ? "/" : `/${name.replace(/\.htm
 const staticFiles = walk(join(outDir, "_next", "static"))
   .filter((f) => !NOT_SHELL.test(toUrl(f)))
   .sort((a, b) => (toUrl(a) < toUrl(b) ? -1 : toUrl(a) > toUrl(b) ? 1 : 0));
+// The sim's WASM builds and their glue (public/wasm/, src/lib/sim/transport/wasm-loader.ts), when the build has them
+const wasmFiles = existsSync(join(outDir, "wasm"))
+  ? walk(join(outDir, "wasm"))
+      .filter((f) => !NOT_SHELL.test(toUrl(f)))
+      .sort((a, b) => (toUrl(a) < toUrl(b) ? -1 : toUrl(a) > toUrl(b) ? 1 : 0))
+  : [];
 const pages = PAGES.filter((p) => existsSync(join(outDir, p)));
 
 const hash = createHash("sha256");
+hash.update(`${SHELL_SALT}\n`);
 for (const f of staticFiles) hash.update(`${toUrl(f)}\n`);
+// Unhashed names: their contents go into the build id, so a rebuilt WASM refills the shell
+for (const f of wasmFiles) hash.update(`${toUrl(f)}\n`).update(readFileSync(f));
 for (const p of pages) hash.update(readFileSync(join(outDir, p)));
 
-const files = [...pages.map(pageUrl), ...staticFiles.map(toUrl)];
-const bytes = pages.reduce((n, p) => n + statSync(join(outDir, p)).size, 0) + staticFiles.reduce((n, f) => n + statSync(f).size, 0);
+const code = [...staticFiles, ...wasmFiles];
+const files = [...pages.map(pageUrl), ...code.map(toUrl)];
+const bytes = pages.reduce((n, p) => n + statSync(join(outDir, p)).size, 0) + code.reduce((n, f) => n + statSync(f).size, 0);
 const manifest = { build: hash.digest("hex").slice(0, 12), bytes, files };
 writeFileSync(join(outDir, "offline-manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
 console.log(`offline-manifest.json: ${files.length} files, ${(bytes / 1024 / 1024).toFixed(1)} MB, build ${manifest.build}`);

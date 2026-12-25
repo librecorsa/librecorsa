@@ -2,23 +2,18 @@
   "screen": {
     "title": "Ayarlar",
     "dialogLabel": "Ayarlar",
-    "detailLabel": "Kaç ayar gösterileceği",
-    "simple": "Basit",
-    "advanced": "Gelişmiş",
     "close": "Kapat",
     "categoriesLabel": "Ayar kategorileri",
     "sectionsLabel": "{category} bölümleri",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "Bu sayfada gelişmiş ayar yok",
-    "moreInAdvanced": "Daha fazla ayar Gelişmiş görünümde",
-    "steeringInAdvanced": "Direksiyon yardımı Gelişmiş görünümde",
     "categories": {
       "driving": "Sürüş",
       "controls": "Kontroller",
       "ffb": "Force feedback",
       "display": "Görüntü",
       "audio": "Ses",
-      "profile": "Profil ve veriler"
+      "profile": "Profil ve veriler",
+      "wheel": "Direksiyon ve FFB"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "Değiştir",
       "tabs": "Sekmeler",
       "resetRow": "Satırı sıfırla",
-      "showAdvanced": "Gelişmişi göster",
-      "showSimple": "Basiti göster",
       "back": "Geri"
-    }
+    },
+    "search": "Ayarlarda ara",
+    "instruments": "Göstergeler",
+    "timing": "Süreler ve veriler",
+    "presentation": "Yarış sunumu",
+    "performance": "Performans",
+    "imageQuality": "Görüntü kalitesi",
+    "steeringPedals": "Direksiyon ve pedallar",
+    "desktopLayouts": "Masaüstü düzenleri",
+    "touchHud": "Dokunmatik HUD"
   },
   "field": {
     "resetRow": "{setting} ayarını varsayılana sıfırla",
@@ -67,8 +69,7 @@
     "resetTitle": "Sıfırlansın mı: {card}?",
     "resetConfirm": "Sıfırla",
     "resetBody": "Varsayılana sıfırlanacak: {what}.",
-    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar.",
-    "showAdvanced": "Gelişmişi göster"
+    "resetBodyDefault": "Bu ayarları varsayılana sıfırlar."
   },
   "values": {
     "off": "Kapalı",
@@ -82,7 +83,16 @@
     "triggerPedals": "Tetik pedalları gerekir",
     "touchScreen": "Dokunmatik ekran gerekir",
     "mouseSteer": "Fare ile direksiyon gerekir",
-    "mousePedals": "Fare ile pedal gerekir"
+    "mousePedals": "Fare ile pedal gerekir",
+    "keysAndTouchButtons": "Yalnızca tuşlar ve dokunmatik düğmeler",
+    "carsOwnAids": "“{preset}” TC ve ABS ile çalışmaz",
+    "tcOff": "TC kapalıyken çalışır",
+    "absOff": "ABS kapalıyken çalışır",
+    "tcOrAbsOff": "TC veya ABS kapalıyken çalışır",
+    "needsPedalHelp": "{throttle} veya {brake} gerekir",
+    "padStickOnly": "Yalnızca kontrolcü çubuğu için",
+    "phoneTiltSteers": "Telefon eğimiyle yönlendiriliyor",
+    "needsPadAssist": "{assist} gerekir"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "Debriyajı senin yerine kullanır, böylece motor asla stop etmez · Kapalı: manuel debriyaj. Debriyaj pedallı eski yarış araçları, viteste debriyaja basmadan durduğunda stop eder",
       "off": {
         "gearbox": "Manuel vites gerekir",
-        "wheel": "Kontroller > Direksiyon altından debriyaj ata",
+        "wheel": "Direksiyon ve FFB > Direksiyon altından debriyaj ata",
         "controller": "Kontroller > Kontrolcü altından debriyaj ata",
         "touch": "Dokunmatik kontrollerle kullanılamaz",
         "keyboard": "Kontroller > Klavye altından Debriyaj ata"
       },
       "overridden": {
         "gearbox": "Geçici olarak devre dışı (manuel vites gerekir); varsayılana dönmek için aç",
-        "wheel": "Geçici olarak devre dışı (kontroller > direksiyon altından debriyaj ata); varsayılana dönmek için aç",
+        "wheel": "Geçici olarak devre dışı (Direksiyon ve FFB > Direksiyon altından debriyaj ata); varsayılana dönmek için aç",
         "controller": "Geçici olarak devre dışı (kontroller > kontrolcü altından debriyaj ata); varsayılana dönmek için aç",
         "touch": "Geçici olarak devre dışı (dokunmatik kontrollerle kullanılamaz); varsayılana dönmek için aç",
         "keyboard": "Geçici olarak devre dışı (kontroller > klavye altından debriyaj ata); varsayılana dönmek için aç"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "Kontrolcü direksiyon desteği",
-      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar"
+      "hint": "Direksiyon açısını ön lastik tutuşuna göre sınırlar, kaymaları yakalar. Kapalıyken yalnızca hız arttıkça direksiyon açısı azalır"
     },
     "exitAssist": {
       "label": "Gaz yardımı",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "Fren yardımı",
       "hint": "Kilitlenmede freni otomatik ayarlar (klavye, ABS kapalı)"
-    },
-    "realism": {
-      "label": "Simülasyon gerçekçiliği"
     },
     "launch": {
       "label": "Kalkış yöntemi"
@@ -313,8 +320,17 @@
       "label": "Gaz eğrisi",
       "hint": "1’in üstü düşük gazı yumuşatır"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "Fren eğrisi",
+      "hintCar": "Bu aracın frenlerine göre ayarlı",
+      "hintStandard": "Tüm araçlar için standart eğri",
+      "options": {
+        "car": "Araç",
+        "custom": "Özel"
+      }
+    },
+    "brakeGamma": {
+      "label": "Özel fren eğrisi",
       "hint": "1’in üstü hafif freni yumuşatır"
     },
     "stickPedalDeadzone": {
@@ -577,8 +593,8 @@
       "off": "Otomatik kalite açık olmalı"
     },
     "driverBody": {
-      "label": "Pilot gövdesi",
-      "hint": "Araç içi görünümlerde. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
+      "label": "Pilot elleri",
+      "hint": "Araç içi görünümlerde pilotun direksiyondaki ellerini ve kollarını gösterir. Dışarıdan, tekrarlarda ve Pist Kenarı TV’de pilot her zaman görünür."
     },
     "carMirrors": {
       "label": "Aynalar",
@@ -924,9 +940,15 @@
       "label": "Kumanda giriş olayları",
       "hint": "Kumandaları, varsa Chrome'un giriş olaylarından okur (bir bayrak veya deneme arkasında). Aynı değerler, bazen daha güncel."
     },
-    "showFps": {
-      "label": "Kare hızı sayacı",
-      "hint": "Sürerken sağ üst köşede saniyedeki kare sayısı"
+    "perfOverlay": {
+      "label": "Performans göstergesi",
+      "hint": "Sürerken kare hızı ve kare süresi; Orta bir grafik ekler, Gelişmiş zamanın nereye gittiğini gösterir",
+      "options": {
+        "off": "Kapalı",
+        "basic": "Basit",
+        "medium": "Orta",
+        "advanced": "Gelişmiş"
+      }
     },
     "gtLike": {
       "order": {
@@ -1484,7 +1506,8 @@
       "createHint": "Başka bir giriş yöntemi gerekmez",
       "create": "Oluştur",
       "needsBrowserCode": "{providers} girişi için tarayıcı gerekir. librecorsa.org/account adresinde giriş yap, Kod göster’i seç ve kodu buraya yaz.",
-      "needsBrowser": "{providers} girişi için tarayıcı gerekir."
+      "needsBrowser": "{providers} girişi için tarayıcı gerekir.",
+      "ageNote": "Hesaplar 13 yaş ve üzeri (veya ülkendeki asgari dijital rıza yaşındaki) oyuncular içindir."
     },
     "signedIn": {
       "yourAccount": "Hesabın",

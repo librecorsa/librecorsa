@@ -71,6 +71,7 @@ async function main() {
   const { encodeState, stateInfoJson, PROTOCOL_VERSION, RACE_SERVER_STATE_SEND_HZ } = await import('../../src/lib/net/wire');
   const { RACE_SCHEDULE_VERSION } = await import('../../src/lib/net/race-schedule');
   const { parseRaceWaiting } = await import('../../src/lib/net/race-results');
+  const { roomSimRevision } = await import('../../src/lib/sim/v4-realism');
   const binary = (p: Record<string, unknown>) => encodeState(p as never, stateInfoJson(p as never));
   type Internals = {
     peers: Map<string, { mapMs: number | null; snapshots: unknown[]; adaptiveDelayMs: number; jitterMs: number }>;
@@ -98,9 +99,9 @@ async function main() {
   await tick();
   const ws = FakeWebSocket.last!;
   check(
-    'the socket goes to the next race, as this car, with a secret, its version, the schedule it follows and that it knows timed races, with its pit crew',
-    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+&timed=1&pits=1$/.test(ws.url) &&
-      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`) &&
+    'the socket goes to the next race, as this car, with a secret, its version, the schedule it follows, that it knows timed races with their pit crew, and its physics',
+    /\/api\/races\/next\?peer=peer_\w+&token=[a-f0-9]{36}&v=\d+&sched=\d+&timed=1&pits=1&sim=\d+$/.test(ws.url) &&
+      ws.url.endsWith(`&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${roomSimRevision(0, true)}`) &&
       ws.binaryType === 'arraybuffer',
     ws.url.replace(/token=[a-f0-9]*/, 'token=…')
   );

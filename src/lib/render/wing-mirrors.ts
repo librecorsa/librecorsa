@@ -4,9 +4,19 @@ import { isWebGPURenderer } from "./webgpu-renderer";
 import { ShadowHold } from "./shadow-hold";
 import { precompile } from "./compile-queue";
 import { applyNodePatch } from "./node-patches";
-import { aimMirrorCamera, fitMirrorView, reflectingGeometry, reflectingMirrorMaterial, type MirrorIsland } from "./mirror-reflection";
+import {
+  aimMirrorCamera,
+  fitMirrorView,
+  MIRROR_PIXEL_BUDGET,
+  REAR_CAMERA_PIXEL_BUDGET,
+  rearCameraDegOf,
+  reflectingGeometry,
+  reflectingMirrorMaterial,
+  type MirrorIsland,
+} from "./mirror-reflection";
 import { darkenForOffscreen } from "./offscreen-lights";
 import { hasParallelCompile } from "./compile-slices";
+import { CITY_AROUND_LAYER } from "./layers";
 import type { ExtMirrorConfigEntry } from "./car-ext-fx-types";
 import { resolveMirrorOverride } from "./car-ext-displays";
 
@@ -77,6 +87,12 @@ export interface WingMirrorOptions {
    * pipelines are compiled for it: WebGPU's formats and sample count, WebGL's linear output with no tone mapping
    */
   screenTarget?: () => THREE.RenderTarget | null;
+  /**
+   * WebGL: the session's own compile of the whole scene is still to come (a loading), after its material patches: the
+   * rear view's programs are its, and are not compiled here first. They were nearly all made again after the patches
+   * (46 programs at a RISE start, 39 of them never drawn with)
+   */
+  sceneCompileToCome?: boolean;
   /**
    * WebGPU: the reflection probe's cull of the circuit's merged meshes (probe-reach.ts): the rear view leaves out those
    * with nothing inside its 35 degree, 250 m view (each merged mesh spans the lap, so the frustum test passed nearly
@@ -263,6 +279,7 @@ export class WingMirrors {
   private readonly carModelRoot: THREE.Object3D;
   private readonly rt: THREE.RenderTarget | null = null;
   private readonly screenTarget: (() => THREE.RenderTarget | null) | null;
+  private readonly sceneCompileToCome: boolean;
   private readonly cam: THREE.PerspectiveCamera;
   private readonly slots: MirrorSlot[] = [];
   /** Live glass laid over mirror patches of bigger meshes; shown only while the mirrors are live */
@@ -305,21 +322,26 @@ export class WingMirrors {
     this.hideRoot = options.hide ?? carModelRoot;
     this.outside = options.outside ?? false;
     this.screenTarget = options.screenTarget ?? null;
+    this.sceneCompileToCome = options.sceneCompileToCome === true;
     this.reach = options.reach ?? null;
     this.coversSides = options.coversSides ?? true;
     const materials = options.materials ?? MIRROR_MATERIALS;
     this.cam = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, RT_ASPECT, CAMERA_NEAR, CAMERA_FAR);
+    this.cam.layers.enable(CITY_AROUND_LAYER);
 
     // Reflecting glass: its surfaces and the rear view fitted to them
     const reflecting: { mesh: THREE.Mesh; geometry: THREE.BufferGeometry; model: Float32Array; islands: MirrorIsland[] }[] = [];
     carModelRoot.updateWorldMatrix(true, true);
     const toModel = carModelRoot.matrixWorld.clone().invert();
+    let budget = MIRROR_PIXEL_BUDGET;
     for (const mesh of options.reflecting ?? []) {
       if (Array.isArray(mesh.material)) continue;
-      const built = reflectingGeometry(mesh, toModel.clone().multiply(mesh.matrixWorld), this.eyeInModel);
+      const cameraDeg = rearCameraDegOf(mesh);
+      if (cameraDeg) budget = REAR_CAMERA_PIXEL_BUDGET;
+      const built = reflectingGeometry(mesh, toModel.clone().multiply(mesh.matrixWorld), this.eyeInModel, cameraDeg);
       if (built) reflecting.push({ mesh, ...built });
     }
-    const view = reflecting.length ? fitMirrorView(reflecting, this.eyeInModel) : null;
+    const view = reflecting.length ? fitMirrorView(reflecting, this.eyeInModel, budget) : null;
     if (!view) for (const r of reflecting) r.geometry.dispose();
     if (view) {
       this.camInModel = view.camera.clone();
@@ -592,7 +614,8 @@ export class WingMirrors {
       // Without parallel compile (Firefox) the scene's programs are linked here one after another in one task (45 at
       // a night start: a 13 s freeze on Windows), before the session's material patches, so most were never drawn. The
       // session's sliced compile and warm-up build the rear view's: it draws with the main view's lights and programs
-      if (hasParallelCompile(r as THREE.WebGLRenderer)) {
+      // (with parallel compile too while its loading is still to do that: `sceneCompileToCome`)
+      if (hasParallelCompile(r as THREE.WebGLRenderer) && !this.sceneCompileToCome) {
         this.hideRoot.visible = false;
         r.setRenderTarget(rt as THREE.WebGLRenderTarget);
         r.compile(this.scene, this.cam);

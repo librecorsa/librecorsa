@@ -2,23 +2,18 @@
   "screen": {
     "title": "設定",
     "dialogLabel": "設定",
-    "detailLabel": "顯示設定的詳細程度",
-    "simple": "精簡",
-    "advanced": "進階",
     "close": "關閉",
     "categoriesLabel": "設定分類",
     "sectionsLabel": "{category}分區",
     "paneLabel": "{category}：{tab}",
-    "noAdvancedHere": "此頁面沒有進階設定",
-    "moreInAdvanced": "「進階」模式提供更多設定",
-    "steeringInAdvanced": "轉向輔助位於「進階」模式中",
     "categories": {
       "driving": "駕駛",
       "controls": "控制",
       "ffb": "力回饋",
       "display": "顯示",
       "audio": "音訊",
-      "profile": "檔案與資料"
+      "profile": "檔案與資料",
+      "wheel": "方向盤與力回饋"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "調整",
       "tabs": "切換分頁",
       "resetRow": "重設此項",
-      "showAdvanced": "顯示進階",
-      "showSimple": "顯示精簡",
       "back": "返回"
-    }
+    },
+    "search": "搜尋設定",
+    "instruments": "儀表",
+    "timing": "計時與資料",
+    "presentation": "賽事演出",
+    "performance": "效能",
+    "imageQuality": "畫質",
+    "steeringPedals": "轉向與踏板",
+    "desktopLayouts": "桌面配置",
+    "touchHud": "觸控 HUD"
   },
   "field": {
     "resetRow": "將「{setting}」重設為預設值",
@@ -67,8 +69,7 @@
     "resetTitle": "要重設「{card}」嗎？",
     "resetConfirm": "重設",
     "resetBody": "這會將「{what}」恢復為預設值。",
-    "resetBodyDefault": "這會將這些設定恢復為預設值。",
-    "showAdvanced": "顯示進階"
+    "resetBodyDefault": "這會將這些設定恢復為預設值。"
   },
   "values": {
     "off": "關閉",
@@ -82,7 +83,16 @@
     "triggerPedals": "需要將踏板設於扳機鍵",
     "touchScreen": "需要觸控螢幕",
     "mouseSteer": "需要啟用滑鼠轉向",
-    "mousePedals": "需要啟用滑鼠踏板"
+    "mousePedals": "需要啟用滑鼠踏板",
+    "keysAndTouchButtons": "僅適用於按鍵與觸控按鈕",
+    "carsOwnAids": "TC 與 ABS 為「{preset}」時無效",
+    "tcOff": "關閉 TC 時生效",
+    "absOff": "關閉 ABS 時生效",
+    "tcOrAbsOff": "關閉 TC 或 ABS 時生效",
+    "needsPedalHelp": "需要啟用「{throttle}」或「{brake}」",
+    "padStickOnly": "僅適用於控制器搖桿",
+    "phoneTiltSteers": "正在以手機傾斜轉向",
+    "needsPadAssist": "需要啟用「{assist}」"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "替你操作離合器，引擎永不熄火 · 關閉：手動離合器。配備離合器踏板的老式賽車，掛著檔停車而不踩離合器就會熄火",
       "off": {
         "gearbox": "需要手動變速箱",
-        "wheel": "請至「控制 > 方向盤」綁定離合器",
+        "wheel": "請至「方向盤與力回饋 > 方向盤」綁定離合器",
         "controller": "請至「控制 > 控制器」綁定離合器",
         "touch": "觸控操作不支援此項",
         "keyboard": "請至「控制 > 鍵盤」綁定離合器"
       },
       "overridden": {
         "gearbox": "暫時被覆寫（需要手動變速箱）；開啟即可恢復預設",
-        "wheel": "暫時被覆寫（請至「控制 > 方向盤」綁定離合器）；開啟即可恢復預設",
+        "wheel": "暫時被覆寫（請至「方向盤與力回饋 > 方向盤」綁定離合器）；開啟即可恢復預設",
         "controller": "暫時被覆寫（請至「控制 > 控制器」綁定離合器）；開啟即可恢復預設",
         "touch": "暫時被覆寫（觸控操作不支援此項）；開啟即可恢復預設",
         "keyboard": "暫時被覆寫（請至「控制 > 鍵盤」綁定離合器）；開啟即可恢復預設"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "控制器轉向輔助",
-      "hint": "將轉向角限制於前輪抓地力極限內，並協助救回打滑"
+      "hint": "將轉向角限制於前輪抓地力極限內，並協助救回打滑。關閉後僅保留：車速越高，轉向角越小"
     },
     "exitAssist": {
       "label": "油門輔助",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "煞車輔助",
       "hint": "車輪鎖死時自動調節煞車（鍵盤、關閉 ABS 時生效）"
-    },
-    "realism": {
-      "label": "模擬擬真度"
     },
     "launch": {
       "label": "起步控制"
@@ -313,8 +320,17 @@
       "label": "油門曲線",
       "hint": "大於 1 會使輕踩區段更柔和"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "煞車曲線",
+      "hintCar": "依此車款的煞車調校",
+      "hintStandard": "所有車款通用的標準曲線",
+      "options": {
+        "car": "車款",
+        "custom": "自訂"
+      }
+    },
+    "brakeGamma": {
+      "label": "自訂煞車曲線",
       "hint": "大於 1 會使輕煞區段更柔和"
     },
     "stickPedalDeadzone": {
@@ -577,8 +593,8 @@
       "off": "需要開啟「自動畫質」"
     },
     "driverBody": {
-      "label": "車手身體模型",
-      "hint": "適用於車內視角。從車外、重播與場邊轉播視角中，一律會顯示車手。"
+      "label": "車手雙手",
+      "hint": "在車內視角下顯示方向盤上的車手雙手和手臂。從車外、重播與場邊轉播視角中，一律會顯示車手。"
     },
     "carMirrors": {
       "label": "後視鏡",
@@ -924,9 +940,15 @@
       "label": "控制器輸入事件",
       "hint": "在 Chrome 提供時（需旗標或試用），從其輸入事件讀取控制器。數值相同，有時更新。"
     },
-    "showFps": {
-      "label": "幀率計數器",
-      "hint": "駕駛時在右上角顯示每秒幀數"
+    "perfOverlay": {
+      "label": "效能監視",
+      "hint": "駕駛時顯示幀率和幀時間；「中等」增加曲線圖，「進階」顯示時間花在哪裡",
+      "options": {
+        "off": "關",
+        "basic": "簡潔",
+        "medium": "中等",
+        "advanced": "進階"
+      }
     },
     "gtLike": {
       "order": {
@@ -1484,7 +1506,8 @@
       "createHint": "不需要其他登入方式",
       "create": "建立",
       "needsBrowserCode": "{providers} 登入需要使用瀏覽器。請前往 librecorsa.org/account 登入，選擇「顯示代碼」，再於此輸入。",
-      "needsBrowser": "{providers} 登入需要使用瀏覽器。"
+      "needsBrowser": "{providers} 登入需要使用瀏覽器。",
+      "ageNote": "帳號僅供年滿 13 歲（或達到所在國家／地區最低數位同意年齡）的玩家使用。"
     },
     "signedIn": {
       "yourAccount": "你的帳號",

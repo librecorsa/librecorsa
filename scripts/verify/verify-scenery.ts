@@ -249,7 +249,7 @@ void (async () => {
     check('leaf coverage scales alpha by the mip level, before the alpha test', frag.includes('leafMip') && frag.indexOf('leafMip') < frag.indexOf('#include <alphatest_fragment>'));
     check('a card seen from behind keeps its crown normal', !frag.includes('#include <normal_fragment_begin>') && !frag.includes('normal *= faceDirection;') && frag.includes('faceDirection'));
     check('leaf specular is damped after the lighting setup', frag.indexOf('material.specularColorBlended *= 0.2;') > frag.indexOf('#include <lights_physical_fragment>'));
-    check('the leaf program has its own cache key', leaves.customProgramCacheKey() === 'scenery-leaf-v3');
+    check('the leaf program has its own cache key', leaves.customProgramCacheKey() === 'scenery-leaf-v4');
 
     // A tile with levels of detail: grouped under a LOD at the tile's centre, nothing moved
     const lodTrack = new THREE.Group();

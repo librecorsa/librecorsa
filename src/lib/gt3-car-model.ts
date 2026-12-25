@@ -23,6 +23,14 @@ import {
   type WheelSeating,
 } from "@/lib/render/corner-rig";
 import { singlePassTransparency } from "@/lib/render/static-scene";
+import { createDriverFigure, type DriverFigure } from "@/lib/render/driver-figure";
+import {
+  captureWheelPoseInFrame,
+  createSharedDriverHands,
+  loadSharedDriverTemplate,
+  type SharedDriverHands,
+} from "@/lib/render/shared-driver-hands";
+import { measureSteerRim } from "@/lib/render/steer-rim-measure";
 
 /** Body paint material of the GT3 GLB and its factory colours (orange body, black graphics) */
 const GT3_PAINT_MATERIAL = "amgMercedesAMG_GT3_2020Paint_Material1";
@@ -322,6 +330,10 @@ export function createGt3CarRig(): SimCarRig {
   let steerPivot: THREE.Object3D | null = null;
   const steerRest = new THREE.Quaternion();
   let steerLockRad = 0;
+  let driverFigure: DriverFigure | null = null;
+  let sharedHands: SharedDriverHands | null = null;
+  let lastRimRad = 0;
+  let lastTelemetry: CarTelemetry | null = null;
   interface Led {
     material: THREE.MeshStandardMaterial;
     rpm: number;
@@ -406,7 +418,33 @@ export function createGt3CarRig(): SimCarRig {
       });
       bodyGroup.add(cockpit);
       steerPivot = cockpit.getObjectByName("STEER") ?? null;
-      if (steerPivot) steerRest.copy(steerPivot.quaternion);
+      if (steerPivot) {
+        steerRest.copy(steerPivot.quaternion);
+        const steerNode = steerPivot;
+        const eye = CAMERAS.cockpit.pos;
+        const helmetPos = new THREE.Vector3(eye.x, eye.y + 0.005, eye.z - 0.055);
+        const rim = measureSteerRim(steerNode);
+        const wheelPose = captureWheelPoseInFrame(steerNode, bodyGroup);
+        driverFigure = createDriverFigure({ helmet: helmetPos, wheel: steerNode, frame: bodyGroup });
+        bodyGroup.add(driverFigure.group);
+        void loadSharedDriverTemplate().then((sharedTemplate) => {
+          if (!sharedTemplate || disposed) return;
+          const hands = createSharedDriverHands(sharedTemplate, {
+            helmet: helmetPos,
+            wheel: steerNode,
+            frame: bodyGroup,
+            rim,
+            wheelPose,
+            opponent: false,
+            openCockpit: false,
+          });
+          bodyGroup.add(hands.group);
+          driverFigure?.dispose();
+          driverFigure = null;
+          sharedHands = hands;
+          hands.update(lastRimRad, lastTelemetry, 0);
+        });
+      }
       steerLockRad = (cx.steerLockDeg ?? 320) * THREE.MathUtils.DEG2RAD;
       // Shift lights: a material per LED so each lights on its own, at the mod's rpm switch and colour
       for (const led of cx.leds ?? []) {
@@ -463,12 +501,18 @@ export function createGt3CarRig(): SimCarRig {
   ) => {
     // telemetry.steering = road-wheel angle / max angle, + = right; rotation.y + = left
     const roadWheel = -t.steering * maxRoadWheelRad;
+    const rimRad = t.steering * steerLockRad;
+    lastRimRad = rimRad;
+    lastTelemetry = t;
     if (steerPivot) {
       // The wheel turns about its column (the pivot's local Z, pointing forward up the column): a positive angle
       // takes the top of the rim to -X, i.e. right
       steerPivot.quaternion.copy(steerRest);
-      steerPivot.rotateZ(t.steering * steerLockRad);
+      steerPivot.rotateZ(rimRad);
     }
+    const dt = _dtSeconds ?? 1 / 60;
+    if (sharedHands) sharedHands.update(rimRad, t, dt);
+    else driverFigure?.update(rimRad, dt);
     if (leds.length) {
       const blinkOff = t.rpm >= ledBlinkRpm && Math.floor(performance.now() / 90) % 2 === 1;
       for (const led of leds) led.material.emissiveIntensity = t.rpm >= led.rpm && !blinkOff ? 4 : 0;
@@ -500,6 +544,10 @@ export function createGt3CarRig(): SimCarRig {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      sharedHands?.dispose();
+      sharedHands = null;
+      driverFigure?.dispose();
+      driverFigure = null;
       for (const led of leds) led.material.dispose();
       leds.length = 0;
       tcLedMat?.dispose();

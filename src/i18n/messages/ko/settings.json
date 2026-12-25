@@ -2,23 +2,18 @@
   "screen": {
     "title": "설정",
     "dialogLabel": "설정",
-    "detailLabel": "표시할 설정 범위",
-    "simple": "간단",
-    "advanced": "고급",
     "close": "닫기",
     "categoriesLabel": "설정 카테고리",
     "sectionsLabel": "{category} 섹션",
     "paneLabel": "{category}: {tab}",
-    "noAdvancedHere": "이 페이지에는 고급 설정이 없습니다",
-    "moreInAdvanced": "고급 모드에 더 많은 설정이 있습니다",
-    "steeringInAdvanced": "조향 보조는 고급 모드에 있습니다",
     "categories": {
       "driving": "주행",
       "controls": "조작",
       "ffb": "포스 피드백",
       "display": "디스플레이",
       "audio": "오디오",
-      "profile": "프로필 및 데이터"
+      "profile": "프로필 및 데이터",
+      "wheel": "휠 및 포스 피드백"
     },
     "tabs": {
       "driving": {
@@ -56,10 +51,17 @@
       "change": "변경",
       "tabs": "탭",
       "resetRow": "항목 초기화",
-      "showAdvanced": "고급 표시",
-      "showSimple": "간단 표시",
       "back": "뒤로"
-    }
+    },
+    "search": "설정 검색",
+    "instruments": "계기판",
+    "timing": "기록 및 데이터",
+    "presentation": "레이스 연출",
+    "performance": "성능",
+    "imageQuality": "화질",
+    "steeringPedals": "조향 및 페달",
+    "desktopLayouts": "데스크톱 레이아웃",
+    "touchHud": "터치 HUD"
   },
   "field": {
     "resetRow": "{setting} 기본값으로 초기화",
@@ -67,8 +69,7 @@
     "resetTitle": "{card}을(를) 초기화하시겠습니까?",
     "resetConfirm": "초기화",
     "resetBody": "{what}을(를) 기본값으로 초기화합니다.",
-    "resetBodyDefault": "이 설정들을 기본값으로 초기화합니다.",
-    "showAdvanced": "고급 표시"
+    "resetBodyDefault": "이 설정들을 기본값으로 초기화합니다."
   },
   "values": {
     "off": "꺼짐",
@@ -82,7 +83,16 @@
     "triggerPedals": "트리거 페달 필요",
     "touchScreen": "터치스크린 필요",
     "mouseSteer": "마우스 조향 필요",
-    "mousePedals": "마우스 페달 필요"
+    "mousePedals": "마우스 페달 필요",
+    "keysAndTouchButtons": "키와 터치 버튼 전용",
+    "carsOwnAids": "TC·ABS ‘{preset}’에서는 작동 안 함",
+    "tcOff": "TC를 끄면 작동",
+    "absOff": "ABS를 끄면 작동",
+    "tcOrAbsOff": "TC 또는 ABS를 끄면 작동",
+    "needsPedalHelp": "{throttle} 또는 {brake} 필요",
+    "padStickOnly": "컨트롤러 스틱 전용",
+    "phoneTiltSteers": "휴대폰 기울기로 조향 중",
+    "needsPadAssist": "{assist} 필요"
   },
   "rows": {
     "assistLevel": {
@@ -192,14 +202,14 @@
       "hint": "클러치를 대신 조작해 엔진이 꺼지지 않습니다 · 끔: 수동 클러치. 클러치 페달이 있는 구형 레이스카는 기어를 넣은 채 클러치 없이 멈추면 시동이 꺼집니다",
       "off": {
         "gearbox": "수동 변속기 필요",
-        "wheel": "조작 > 휠에서 클러치를 할당하십시오",
+        "wheel": "휠 및 포스 피드백 > 휠에서 클러치를 할당하십시오",
         "controller": "조작 > 컨트롤러에서 클러치를 할당하십시오",
         "touch": "터치 조작에서는 사용할 수 없습니다",
         "keyboard": "조작 > 키보드에서 클러치를 할당하십시오"
       },
       "overridden": {
         "gearbox": "일시적으로 꺼져 있습니다(수동 변속기 필요). 기본값을 복원하려면 켜십시오",
-        "wheel": "일시적으로 꺼져 있습니다(조작 > 휠에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
+        "wheel": "일시적으로 꺼져 있습니다(휠 및 포스 피드백 > 휠에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
         "controller": "일시적으로 꺼져 있습니다(조작 > 컨트롤러에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오",
         "touch": "일시적으로 꺼져 있습니다(터치 조작에서는 사용 불가). 기본값을 복원하려면 켜십시오",
         "keyboard": "일시적으로 꺼져 있습니다(조작 > 키보드에서 클러치 할당 필요). 기본값을 복원하려면 켜십시오"
@@ -207,7 +217,7 @@
     },
     "gamepadAssist": {
       "label": "컨트롤러 조향 보조",
-      "hint": "조향각을 프런트 타이어 그립 한계 내로 제한하고 슬라이드를 제어합니다"
+      "hint": "조향각을 프런트 타이어 그립 한계 내로 제한하고 슬라이드를 제어합니다. 끄면 속도가 빠를수록 조향각만 줄어듭니다"
     },
     "exitAssist": {
       "label": "스로틀 보조",
@@ -216,9 +226,6 @@
     "brakeAssist": {
       "label": "브레이크 보조",
       "hint": "록업 시 브레이크를 조절합니다(키보드, ABS 꺼짐)"
-    },
-    "realism": {
-      "label": "시뮬레이션 리얼리즘"
     },
     "launch": {
       "label": "출발 방식"
@@ -313,8 +320,17 @@
       "label": "스로틀 곡선",
       "hint": "1보다 높으면 약한 입력이 부드러워집니다"
     },
-    "brakeGamma": {
+    "brakeCurve": {
       "label": "브레이크 곡선",
+      "hintCar": "이 차량의 브레이크에 맞춤",
+      "hintStandard": "모든 차량에 적용되는 표준 곡선",
+      "options": {
+        "car": "차량",
+        "custom": "사용자 지정"
+      }
+    },
+    "brakeGamma": {
+      "label": "사용자 지정 브레이크 곡선",
       "hint": "1보다 높으면 약한 제동이 부드러워집니다"
     },
     "stickPedalDeadzone": {
@@ -577,8 +593,8 @@
       "off": "자동 품질을 켜야 합니다"
     },
     "driverBody": {
-      "label": "드라이버 신체 표시",
-      "hint": "차량 안에서 보는 시점에 적용됩니다. 외부 시점, 리플레이, 트랙사이드 TV에서는 드라이버가 항상 표시됩니다."
+      "label": "드라이버 손",
+      "hint": "차량 안에서 보는 시점에서 스티어링 휠을 잡은 드라이버의 손과 팔을 표시합니다. 외부 시점, 리플레이, 트랙사이드 TV에서는 드라이버가 항상 표시됩니다."
     },
     "carMirrors": {
       "label": "미러",
@@ -924,9 +940,15 @@
       "label": "컨트롤러 입력 이벤트",
       "hint": "Chrome에 입력 이벤트가 있으면(플래그나 체험판) 그것으로 컨트롤러를 읽습니다. 값은 같고 때로 더 최신입니다."
     },
-    "showFps": {
-      "label": "프레임 레이트 표시",
-      "hint": "주행 중 오른쪽 위에 초당 프레임 수를 표시합니다"
+    "perfOverlay": {
+      "label": "성능 표시",
+      "hint": "주행 중 프레임 레이트와 프레임 시간을 표시합니다. ‘중간’은 그래프를 더하고 ‘고급’은 시간이 어디에 쓰이는지 보여 줍니다",
+      "options": {
+        "off": "끔",
+        "basic": "기본",
+        "medium": "중간",
+        "advanced": "고급"
+      }
     },
     "gtLike": {
       "order": {
@@ -1484,7 +1506,8 @@
       "createHint": "다른 로그인 방법이 필요 없습니다",
       "create": "만들기",
       "needsBrowserCode": "{providers} 로그인에는 브라우저가 필요합니다. librecorsa.org/account에서 로그인하고 코드 표시를 선택한 뒤 여기에 코드를 입력하십시오.",
-      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다."
+      "needsBrowser": "{providers} 로그인에는 브라우저가 필요합니다.",
+      "ageNote": "계정은 만 13세 이상(또는 거주 국가의 최소 디지털 동의 연령 이상) 플레이어를 위한 것입니다."
     },
     "signedIn": {
       "yourAccount": "내 계정",

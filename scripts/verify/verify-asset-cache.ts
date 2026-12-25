@@ -53,6 +53,8 @@ class Site {
   log: Served[] = [];
   hung: Request[] = [];
   mode: "up" | "offline" | "hang" | "error" | "ignore-conditions" = "up";
+  /** The browser's own cache, by path: what a page downloaded before the worker controlled it (`only-if-cached`) */
+  browser = new Map<string, HostedFile>();
   /** Called as each request is answered (a deploy landing mid-download) */
   onServe?: (path: string) => void;
 
@@ -63,6 +65,14 @@ class Site {
 
   fetch = async (input: Request | string, init?: RequestInit): Promise<Response> => {
     const req = input instanceof Request ? input : new Request(input, init);
+    // Answered from the browser's own cache or refused, never asked of the server
+    if (req.cache === "only-if-cached") {
+      const had = this.browser.get(new URL(req.url).pathname);
+      if (!had) throw new TypeError("Failed to fetch");
+      const headers = new Headers({ "Cache-Control": "public, max-age=0, must-revalidate", ...had.headers });
+      if (had.etag) headers.set("ETag", had.etag);
+      return withUrl(basic(new Response(had.body.slice(), { status: 200, headers })), req.url);
+    }
     const res = await this.answer(req);
     this.onServe?.(new URL(req.url).pathname);
     return withUrl(res, req.url);
@@ -432,6 +442,7 @@ async function main() {
   await sw.get("/tracks/h/h.glb", { client: "q3" });
   check("A kept file without a record gets one, sized from its headers", tight.record("/tracks/g/g.glb")?.size === 300 * KB, JSON.stringify(tight.record("/tracks/g/g.glb")));
 
+  await earlyVisitChecks();
   await immutableChecks();
   await modChecks();
   await shellChecks();
@@ -446,6 +457,39 @@ async function main() {
 const enc = (text: string) => new TextEncoder().encode(text);
 const host = (site: Site, p: string, text: string, etag: string) => site.files.set(p, { body: enc(text), etag, headers: { "Content-Type": "text/html" } });
 const textOf = (r: { body?: Uint8Array }) => (r.body ? new TextDecoder().decode(r.body) : "");
+
+/** A first visit's files, downloaded before the worker controlled the page: the next visit doesn't download them again */
+async function earlyVisitChecks(): Promise<void> {
+  const site = new Site();
+  const box = new FakeStorage();
+  const CAR = "/cars/x/model/x.glb";
+  const HASHED = "/tracks/spa/spa.ktx2.0a1b2c3d.glb";
+  const SOUND = "/gt3/audio/idle.ogg";
+  site.put(CAR, 200 * KB, 90);
+  site.put(HASHED, 220 * KB, 91);
+  site.put(SOUND, 20 * KB, 92);
+  for (const p of [CAR, HASHED, SOUND]) site.browser.set(p, site.files.get(p)!);
+  // The sound was replaced on the server since
+  site.put(SOUND, 24 * KB, 93);
+  const sw = startWorker(site, box);
+  let mark = site.log.length;
+  let r = await sw.get(CAR, { client: "v2" });
+  let s = site.since(mark);
+  check("A file the last visit downloaded past the worker: a 304, no body", s.statuses.join() === "304" && s.bytes === 0 && same(r.body, site.files.get(CAR)!.body), JSON.stringify(s));
+  check("It is kept from then on, with its size", box.kept().includes(CAR) && box.record(CAR)?.size === 200 * KB);
+  mark = site.log.length;
+  r = await sw.get(HASHED, { client: "v2" });
+  check("A content-hashed one: nothing asked at all", site.since(mark).requests === 0 && box.kept().includes(HASHED) && same(r.body, site.files.get(HASHED)!.body));
+  mark = site.log.length;
+  r = await sw.get(SOUND, { client: "v2" });
+  s = site.since(mark);
+  check("One replaced since: the server's file, asked for once", s.requests === 1 && same(r.body, site.files.get(SOUND)!.body) && box.record(SOUND)?.size === 24 * KB, JSON.stringify(s));
+  site.browser.set("/cars/x/b.glb", { body: new Uint8Array(4 * KB), etag: '"old"', headers: { "Content-Encoding": "br" } });
+  site.put("/cars/x/b.glb", 4 * KB, 94, { etag: '"old"' });
+  mark = site.log.length;
+  await sw.get("/cars/x/b.glb", { client: "v2" });
+  check("A copy that doesn't say its size is downloaded again", site.since(mark).statuses.join() === "200" && box.kept().includes("/cars/x/b.glb"));
+}
 
 /** Content-hashed circuit GLBs: served cache-first across pages and worker restarts with zero network round-trips */
 async function immutableChecks(): Promise<void> {

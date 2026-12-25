@@ -27,6 +27,9 @@ export interface GpuParticleSpawn {
   vz: number;
   /** The road's height under the spawn (m): soft puffs thin out towards it, bouncing ones bounce off it */
   ground: number;
+  /** The road's slope there (m a metre along X and along Z): what bounces, bounces off a road that goes on so. Soft puffs take none */
+  groundSlopeX: number;
+  groundSlopeZ: number;
   /** Seconds */
   life: number;
   /** Size (m) at birth and at the end of its life */
@@ -129,7 +132,7 @@ export interface GpuParticleSink {
 /** A blank spawn to fill and reuse */
 export function newSpawn(): GpuParticleSpawn {
   return {
-    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 0, life: 1, size0: 0.3, size1: 1, alpha: 0.5, spin: 0, spinRate: 0,
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 0, groundSlopeX: 0, groundSlopeZ: 0, life: 1, size0: 0.3, size1: 1, alpha: 0.5, spin: 0, spinRate: 0,
     glow: 0, glowFade: 1, r: 1, g: 1, b: 1, solidLight: 1, drag: 2, gravity: 0, rise: 0, bounce: 0, trail: 0, count: 1, posJitter: 0,
     velJitter: 0, sizeJitter: 0,
   };

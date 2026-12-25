@@ -74,10 +74,10 @@ export class KeyboardPedalAssist {
   /**
    * Scale for the brake key's pedal (`pedal`, 0..1, the key `held`) from the four tyres' load-weighted normalised slip:
    * backs off conservatively ahead of peak slip (`keyboardBrakeSlipMargin`), down to 0.5 at `strength` 0 … 0.1 at 1
-   * (default 0.5). 1 when `active` is false (the car's ABS is on, or the help is switched off).
+   * (default 0.5). 1 when `active` is false (the car's ABS is on, or the help is switched off) and at `strength` 0.
    */
   brakeScale(held: boolean, pedal: number, totalNdSlip: number, dt: number, active: boolean, strength = 0.5): number {
-    if (!active) {
+    if (!active || strength <= 0) {
       this.brake.reset();
       return 1;
     }
@@ -88,8 +88,8 @@ export class KeyboardPedalAssist {
   /**
    * Scale for the throttle key's pedal (`pedal`, 0..1, the key `held`) from the driven tyres' normalised slip: backs
    * off conservatively (`keyboardThrottleSlipAllowance`), down to 0.48 slow … 0.72 past 160 km/h at the default
-   * `strength` 0.5 (±0.125 for 0 / 1, at most 0.85). 1 when `active` is false (the car's traction control is on, or
-   * the help is switched off).
+   * `strength` 0.5 (±0.125 towards 0 / 1, at most 0.85). 1 when `active` is false (the car's traction control is on,
+   * or the help is switched off) and at `strength` 0.
    */
   throttleScale(
     held: boolean,
@@ -100,7 +100,7 @@ export class KeyboardPedalAssist {
     active: boolean,
     strength = 0.5
   ): number {
-    if (!active) {
+    if (!active || strength <= 0) {
       this.throttle.reset();
       return 1;
     }

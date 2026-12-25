@@ -110,9 +110,15 @@ export function resolveGtTyreBrand(value: string | null | undefined): GtTyreBran
   return key in GT_TYRE_PACKS ? key : null;
 }
 
+/**
+ * Cars on tyres of their own that no sidewall pack stands for: the Legends coupe's treaded Nankangs, the LC-GT3's
+ * invented make (every name on that car is made up)
+ */
+const OWN_TYRE_CARS: ReadonlySet<string> = new Set(["legends-car", "lc-gt3"]);
+
 /** Picks the default GT tyre sidewall brand for a car (null for the single-seaters and street/road cars) */
 export function defaultGtTyreBrand(carId: CarId | string, classId?: CarClassId): GtTyreBrand | null {
-  if (classId === "f1" || classId === "fs" || classId === "road") return null;
+  if (classId === "f1" || classId === "fs" || classId === "road" || OWN_TYRE_CARS.has(carId)) return null;
   const mapped = DEFAULT_CAR_GT_TYRE_BRAND[carId as CarId];
   if (mapped) return mapped;
   if (classId === "gt3") return "pirelli";

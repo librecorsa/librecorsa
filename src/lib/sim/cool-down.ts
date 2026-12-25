@@ -8,6 +8,8 @@ import type { SimulatorCar } from './simulator-car';
 
 /** The cool-down's pace, as a fraction of the autopilot's own (racing) pace */
 export const COOL_DOWN_PACE = 0.6;
+/** Its top speed where V4's driver has the car (m/s), whose own slowest pace is still a brisk lap */
+export const COOL_DOWN_CAP_MS = 45;
 /** Slower than this (m/s) for `STALL_S` on the autopilot: it is not getting the car round */
 const STALL_MS = 3;
 const STALL_S = 6;

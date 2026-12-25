@@ -74,6 +74,7 @@
     "leftStick": "Sol analog",
     "pressFor": "{action} için bir tuşa bas",
     "boundAria": "{action}: {button}. Değiştir",
+    "automatic": "{button} (otomatik)",
     "unboundAria": "{action}: atanmamış. Değiştir",
     "unbind": "{button} tuşunun {action} atamasını kaldır",
     "pressButton": "Bir tuşa bas",

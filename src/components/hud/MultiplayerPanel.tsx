@@ -41,7 +41,9 @@ import { RULE_PRESET_HINTS, RULE_PRESET_LABELS, TRACK_LIMITS_CHOICE_LABELS, type
 import { safetyGrade } from "@/lib/net/safety-rating";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
 import { carClass, carClassesInUse } from "@/lib/cars/car-registry";
-import { getTrackInfo, TRACKS } from "@/lib/track-registry";
+import { getTrackInfo, isFreeRoamMap, TRACKS } from "@/lib/track-registry";
+import { saveTrafficLevel, subscribeTrafficLevel, trafficLevel } from "@/lib/settings/traffic-level";
+import { DEFAULT_TRAFFIC_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from "@/lib/traffic/level";
 import { roomTrackStatus } from "@/lib/mods/room-content";
 import { Button, Card, ConfirmDialog, Disclosure, Modal, Segmented, Select, SettingRow, Slider, Stepper, TextField, Toggle, Tooltip, Well } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
@@ -60,7 +62,7 @@ import { RaceControlConsole } from "./RaceControlConsole";
 import { EntryDialog, type EntryResult } from "./EntryDialog";
 import type { Entry } from "@/lib/net/entry-list";
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, ROOM_PASSWORD_MAX } from "@/lib/net/room-key";
-import { MAX_ROOM_AI, roomAiCapFor } from "@/lib/net/wire";
+import { MAX_ROOM_AI, ROOM_AI_ENABLED, roomAiCapFor } from "@/lib/net/wire";
 import { RACE_MINUTE_OPTIONS } from "@/lib/sim/race-length";
 import { aiSkillLabel } from "@/lib/sim/ai-tuning";
 import type { KeptReplayInfo } from "@/lib/drive-session";
@@ -111,6 +113,8 @@ export interface MultiplayerPanelProps {
   onSetReady?: (ready: boolean) => void;
   onStartRace?: () => void;
   onAbortRace?: () => void;
+  /** Out on the room's map now, from the title menu: a free-roam room starts nothing, so each driver goes when they like */
+  onDrive?: () => void;
   /** A private room's host takes a player out of the room (kept out while it lasts) */
   onKickPlayer?: (peerId: string) => void;
   onSwitchTrack?: (trackId: string) => void;
@@ -372,7 +376,8 @@ interface LobbySettingsCardsProps {
 
 /**
  * The room's race in the order the AI race sets one up: the event (circuit, cars, conditions), the race (laps,
- * qualifying, grid, start) and its rules. The host sets it while the room is open; everyone else reads it.
+ * qualifying, grid, start) and its rules. The host sets it while the room is open; everyone else reads it. A room on a
+ * free-roam map has no race: its map, cars, conditions and whether the cars touch are all there is to set.
  */
 function LobbySettingsCards({
   state,
@@ -387,6 +392,9 @@ function LobbySettingsCards({
   vehicleLabel,
 }: LobbySettingsCardsProps) {
   const tx = useTranslations("hud.multiplayerPanel.settings");
+  const traffic = useTranslations("hud.pauseMenu.quick.traffic");
+  // (the host's own choice is what its game runs; a guest reads what the host's room says)
+  const ownTraffic = useSyncExternalStore(subscribeTrafficLevel, trafficLevel, () => DEFAULT_TRAFFIC_LEVEL);
   const set = (patch: Partial<LobbySettings>) => onSetLobbySettings?.(patch);
   const rules = settings.rules;
   const updateRules = (patch: Partial<MpRaceRules>) => set({ rules: { ...rules, ...patch } });
@@ -480,6 +488,39 @@ function LobbySettingsCards({
     },
   ];
 
+  const freeRoam = isFreeRoamMap(settings.trackId);
+  /** `offHint`: what the cars do with it off */
+  const ghostMode = (offHint: string): LobbyRow => ({
+    id: "ghostMode",
+    label: tx("ghostMode"),
+    read: settings.collisions === "off" ? tx("ghostModeOn") : tx("ghostModeOff"),
+    edit: (
+      <Toggle
+        checked={settings.collisions === "off"}
+        onChange={(ghost) => set({ collisions: ghost ? "off" : "ghost_lap1" })}
+      />
+    ),
+    hint: settings.collisions === "off" ? tx("ghostModeOnHint") : offHint,
+  });
+
+  const trafficRow: LobbyRow | null = isPrivate
+    ? {
+        id: "traffic",
+        label: traffic("label"),
+        read: traffic(isHost ? ownTraffic : (settings.traffic ?? "off")),
+        edit: (
+          <Select<TrafficLevel>
+            value={ownTraffic}
+            options={TRAFFIC_LEVELS.map((id) => ({ id, label: traffic(id), detail: id === "time" ? traffic("timeDetail") : undefined }))}
+            onChange={(level) => {
+              saveTrafficLevel(level);
+              set({ traffic: level });
+            }}
+          />
+        ),
+      }
+    : null;
+
   // A private room's race runs laps or a time (race-length.ts); an open race's length is its server's
   const raceMinutes = isPrivate ? settings.raceMinutes : undefined;
   const race: (LobbyRow | null)[] = [
@@ -552,7 +593,24 @@ function LobbySettingsCards({
           hint: gridOrderHint(settings.gridOrder),
         },
     // AI drivers: a private room's, run on the host's device (fewer on a phone or tablet)
-    isPrivate
+    // (a private room without them says why, to the host who had them and to the guests)
+    isPrivate && !ROOM_AI_ENABLED
+      ? {
+          id: "aiDrivers",
+          label: tx("aiDrivers"),
+          // The read-out shows no hints (`SettingsCard`): the reason goes with the value there
+          read: (
+            <>
+              {tx("aiDriversOff")}
+              <span className="w-full text-lc-ui-sm font-normal text-lc-slate">{tx("aiDriversOffHint")}</span>
+            </>
+          ),
+          // The host's row keeps the reason as its hint
+          edit: <ReadValue>{tx("aiDriversOff")}</ReadValue>,
+          hint: tx("aiDriversOffHint"),
+        }
+      : null,
+    isPrivate && ROOM_AI_ENABLED
       ? {
           id: "aiDrivers",
           label: tx("aiDrivers"),
@@ -571,7 +629,7 @@ function LobbySettingsCards({
           hint: aiCap < MAX_ROOM_AI ? tx("aiDriversHintPhoneMax", { max: aiCap }) : tx("aiDriversHintMax", { max: aiCap }),
         }
       : null,
-    isPrivate && aiDrivers > 0
+    isPrivate && ROOM_AI_ENABLED && aiDrivers > 0
       ? {
           id: "aiSkill",
           label: tr("menu.raceRules.aiLevel"),
@@ -664,26 +722,8 @@ function LobbySettingsCards({
         />
       ),
     },
-    isPrivate
-      ? {
-          id: "ghostMode",
-          label: tx("ghostMode"),
-          read: settings.collisions === "off" ? tx("ghostModeOn") : tx("ghostModeOff"),
-          edit: (
-            <Toggle
-              checked={settings.collisions === "off"}
-              onChange={(ghost) => set({ collisions: ghost ? "off" : "ghost_lap1" })}
-            />
-          ),
-          // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
-          hint:
-            settings.collisions === "off"
-              ? tx("ghostModeOnHint")
-              : settings.collisions === "on"
-                ? collisionHint("on")
-                : tx("ghostModeOffHint"),
-        }
-      : null,
+    // (switched off, the room goes back to the default, a ghosted lap 1; one set to full contact says so)
+    isPrivate ? ghostMode(settings.collisions === "on" ? collisionHint("on") : tx("ghostModeOffHint")) : null,
     isPrivate
       ? {
           id: "stewards",
@@ -758,6 +798,14 @@ function LobbySettingsCards({
       : null,
   ];
 
+  if (freeRoam) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <SettingsCard title={tr("game.circuitType.freeroam")} rows={[...event, trafficRow, ghostMode(collisionHint("on"))]} editable={editable} />
+      </div>
+    );
+  }
+
   const lockedNote = isHost && locked ? (qualifyingActive ? tx("lockedQualifying") : tx("lockedRace")) : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -797,9 +845,9 @@ function LeftDialog({ left, onClose }: { left: LeftNotice | undefined; onClose: 
           }
         : l.why === "version"
           ? { title: tx("versionTitle"), body: tx("versionBody"), todo: tx("versionDo") }
-          : l.why === "graphics"
-            ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
-            : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
+            : l.why === "graphics"
+              ? { title: tx("graphicsTitle"), body: tx("graphicsBody"), todo: tx("graphicsDo") }
+              : { title: tx("lostHostTitle"), body: tx("lostHostBody"), todo: tx("lostHostDo") };
   return (
     <Modal
       open={left !== undefined}
@@ -848,6 +896,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   onSetReady,
   onStartRace,
   onAbortRace,
+  onDrive,
   onKickPlayer,
   onSwitchTrack,
   onSwitchCar,
@@ -1200,6 +1249,9 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
     const trackMismatch = currentTrackId !== undefined && currentTrackId !== settings.trackId;
     // A mod circuit this copy hasn't got, or has in another version: no switching to it
     const roomTrack = roomTrackStatus(settings.trackId, settings.trackMod);
+    // A free-roam map: nothing to line up for, so no Ready, no Start and no race director. (A race still under way when
+    // the host moved the room there keeps its own buttons until it ends)
+    const freeRoam = isFreeRoamMap(settings.trackId) && !raceRunning && !qualifyingActive && startingInS === null;
     const vehicleBlocked = outOfClass(currentVehicle);
     const switchCars = roomCarChoices(settings, carsForClass);
     // "Change car" beside the player's own car: the cars the room allows, switched to as the wrong-class warning does
@@ -1234,7 +1286,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         action={
           <>
             {qualifyingActive ? <Badge tone="info">{tx("drivers.qualifying")}</Badge> : null}
-            <Badge variant="outline">{state.players.length + (state.ai?.length ?? 0)}</Badge>
+            <Badge variant="outline">{state.players.length + (freeRoam ? 0 : (state.ai?.length ?? 0))}</Badge>
           </>
         }
         bodyClassName="gap-3"
@@ -1316,14 +1368,14 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                       </Button>
                     </Tooltip>
                   ) : null}
-                  {isHost && isPrivate && !isMe && !isHostPlayer(p) && onSetDirector ? (
+                  {isHost && isPrivate && !freeRoam && !isMe && !isHostPlayer(p) && onSetDirector ? (
                     <Tooltip content={p.director ? tx("drivers.unmakeDirectorTitle", { name: p.name }) : tx("drivers.makeDirectorTitle", { name: p.name })}>
                       <Button size="sm" variant="ghost" onClick={() => onSetDirector(p.peerId, !p.director)}>
                         {p.director ? tx("drivers.unmakeDirector") : tx("drivers.makeDirector")}
                       </Button>
                     </Tooltip>
                   ) : null}
-                  {isHost && isPrivate && !raceRunning && onSetEntry ? (
+                  {isHost && isPrivate && !freeRoam && !raceRunning && onSetEntry ? (
                     <Tooltip content={tx("drivers.entryTitle", { name: p.name })}>
                       <Button size="sm" variant="ghost" onClick={() => setEntryTarget({ peerId: p.peerId, name: p.name, number: p.number, team: p.team })}>
                         {tx("drivers.entry")}
@@ -1337,7 +1389,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
                       </Button>
                     </Tooltip>
                   ) : null}
-                  {!qualifyingActive && !p.spectator ? (
+                  {!qualifyingActive && !freeRoam && !p.spectator ? (
                     p.ready ? (
                       <Badge size="sm" tone="good" icon="success">
                         {tx("drivers.ready")}
@@ -1368,7 +1420,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
             );
           })}
           {/* The room's AI drivers, after the players: run on the host's device, so no ready state and no kick */}
-          {(state.ai ?? []).map((a) => {
+          {(freeRoam ? [] : (state.ai ?? [])).map((a) => {
             const carName = a.vehicle ? (vehicleLabel?.(a.vehicle) ?? a.vehicle) : tx("drivers.noCar");
             const qLapMs = qualifyingActive ? (qualifyingTimes.get(a.id) ?? null) : null;
             return (
@@ -1411,6 +1463,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
               <Icon name="warning" className="mt-px" />
               {roomTrack === "ok"
                 ? tx("drivers.hostOn", { circuit: trackName(settings.trackId) })
+                : roomTrack === "device"
+                ? tr("game.trackGate.freeRoamDevice")
                 : tx(roomTrack === "missing" ? "drivers.modMissing" : "drivers.modDifferent", {
                     // The package and its version, as far as the host said
                     mod: settings.trackMod ? [settings.trackMod.name, settings.trackMod.version].filter(Boolean).join(" ") : settings.trackId,
@@ -1441,7 +1495,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           </Well>
         ) : null}
 
-        {isPrivate && onSetWatching ? (
+        {isPrivate && !freeRoam && onSetWatching ? (
           <SettingRow label={isHost ? tx("drivers.hostWatch") : tx("drivers.watch")} hint={isHost ? tx("drivers.hostWatchHint") : tx("drivers.watchHint")}>
             <Toggle checked={watching} onChange={onSetWatching} />
           </SettingRow>
@@ -1467,7 +1521,29 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
             ) : null}
           </Well>
         ) : null}
-        {isHost ? (
+        {freeRoam ? (
+          <div className="flex flex-col gap-2 pt-1">
+            {/* (from the pause menu there is no button: Resume is the way back to the car) */}
+            {onDrive ? (
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={<Icon name="drive" />}
+                disabled={trackMismatch || roomTrack !== "ok" || vehicleBlocked}
+                disabledReason={vehicleBlocked ? tx("drivers.wrongCarStartBlocked", { class: requiredLabel }) : undefined}
+                onClick={() => {
+                  // Watching was for the room's races: here it would only leave the driver without a car
+                  if (watching) onSetWatching?.(false);
+                  onDrive();
+                }}
+              >
+                {tr("menu.title.drive")}
+              </Button>
+            ) : null}
+            <p className="lc-hint m-0 text-center">{tx("drivers.freeRoamHint")}</p>
+          </div>
+        ) : isHost ? (
           <div className="flex flex-col gap-2 pt-1">
             <Button
               variant="primary"

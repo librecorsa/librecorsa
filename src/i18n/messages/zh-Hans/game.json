@@ -44,14 +44,6 @@
     "assistedHint": "系统会在发车位锁定车辆，直到灯灭起跑",
     "manualHint": "踩住离合器并控制转速，灯灭时放开（抢跑加罚 +5 s／+10 s）"
   },
-  "realism": {
-    "casual": "休闲",
-    "casualDetail": "无轮胎磨损、宽松胎温、较温和雨势",
-    "standard": "标准",
-    "standardDetail": "开启轮胎磨损、缓和胎温、多数雨天效果",
-    "full": "完全",
-    "fullDetail": "完整轮胎与雨天模型，出车库时为冷胎与冷刹车"
-  },
   "raceRules": {
     "auto": "自动",
     "openWheel": "方程式规则",
@@ -181,6 +173,7 @@
       "trialLimits": "这一圈超出了赛道边界",
       "trialWall": "这一圈因碰触护栏而被删除",
       "wallHit": "这一圈猛烈撞墙，因此不会计入在线圈速榜",
+      "slowSim": "这一圈在本设备上运行得比真实时间慢，因此不计入在线排行榜",
       "trialAutopilot": "这一圈有一部分由自动驾驶完成"
     }
   },
@@ -285,7 +278,7 @@
     "proto": "原型赛车",
     "protoDetail": "封闭轮赛车 · 高下压力 · TC",
     "stock": "Stock Car 赛车",
-    "stockDetail": "管架车身 · V8 · 光头胎",
+    "stockDetail": "管架车身 · 后轮驱动",
     "classic": "经典 GT 与房车",
     "classicDetail": "运动原型车、Group 4、Group A 与 JGTC · 1966–1998",
     "road": "市售车",
@@ -311,7 +304,8 @@
     "permanent": "常设赛道",
     "street": "街道赛道",
     "oval": "椭圆赛道",
-    "hillclimb": "爬山赛"
+    "hillclimb": "爬山赛",
+    "freeroam": "自由漫游"
   },
   "livery": {
     "grid2026": "2026 赛季涂装",
@@ -369,6 +363,8 @@
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
     "towToPit": "拖回维修区（按住）",
+    "backOnRoad": "返回道路（自由漫游）",
+    "quickMenu": "快捷菜单（自由漫游）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -406,6 +402,8 @@
     "headlightFlash": "闪烁头灯（按住）",
     "pitLimiter": "维修区限速器",
     "towToPit": "拖回维修区（按住）",
+    "backOnRoad": "返回道路（自由漫游）",
+    "quickMenu": "快捷菜单（自由漫游）",
     "tearOff": "撕下护目镜保护膜",
     "extraA": "附加开关 A",
     "extraB": "附加开关 B",
@@ -472,6 +470,8 @@
     "formulaDetail": "赛事名次栏、计时标签、能量表盘、车况",
     "gtSim": "ACC-Like",
     "gtSimDetail": "计时面板、前后车距、雷达、仪表、轮胎",
+    "simTelemetry": "遥测",
+    "simTelemetryDetail": "两侧显示物理数据：轮胎、赛车、混动、辅助、圈速",
     "tinypedalDetail": "遥测条、踏板曲线、相对间距与燃油网格",
     "irdashiesDetail": "排名、单圈计时、操作输入与换档指示灯",
     "racevisionDetail": "排名、前后车距、操作输入条与曲线图",
@@ -551,6 +551,8 @@
     "gearSet": "齿比组合",
     "frontThirdPacker": "前第三弹簧垫片",
     "rearThirdPacker": "后第三弹簧垫片",
+    "frontThirdInerter": "前第三惯容器",
+    "rearThirdInerter": "后第三惯容器",
     "frontBrakeDucts": "前刹车导风口",
     "rearBrakeDucts": "后刹车导风口",
     "radiatorOpening": "散热器开度",
@@ -562,6 +564,8 @@
     "rearRebound": "后回弹阻尼",
     "frontFastRebound": "前高速回弹",
     "rearFastRebound": "后高速回弹",
+    "frontDamperKnee": "前减震器拐点",
+    "rearDamperKnee": "后减震器拐点",
     "frontThirdSpring": "前第三弹簧",
     "rearThirdSpring": "后第三弹簧",
     "frontThirdBump": "前第三压缩",
@@ -601,6 +605,8 @@
     "diffMidCorner": "弯中差速器",
     "diffPower": "加速差速锁止",
     "diffCoast": "减速差速锁止",
+    "diffPowerRamp": "加速差速坡道角",
+    "diffCoastRamp": "减速差速坡道角",
     "finalDrive": "主减速比",
     "rearSprocket": "后链轮齿数",
     "turboBoost": "涡轮增压值",
@@ -778,6 +784,10 @@
       "more": "过路肩后车轮回落较慢",
       "less": "车轮迅速回落贴地"
     },
+    "damperKnee": {
+      "more": "过颠簸与路肩时更硬，车身支撑更强",
+      "less": "过路肩时较早变软，车身支撑较弱"
+    },
     "ductFront": {
       "more": "前刹车温度较低，风阻增加",
       "less": "前刹车温度较高，风阻减少"
@@ -801,6 +811,10 @@
     "heavePacker": {
       "more": "触及垫片前的悬吊行程较长",
       "less": "垫片更早撑住底板高度"
+    },
+    "heaveInerter": {
+      "more": "过颠簸与路肩时平台更稳，反应较慢",
+      "less": "平台反应更快，底板起伏较大"
     },
     "cornerPacker": {
       "more": "较快触及限位，过弯更平稳",
@@ -837,6 +851,14 @@
     "diffCoast": {
       "more": "制动与收油更稳，入弯阻力增大",
       "less": "入弯更犀利，车尾更活跃"
+    },
+    "diffRampPower": {
+      "more": "加速锁止减弱，出弯更自由，内侧轮可能空转",
+      "less": "加速锁止增强，驱动力更强，可能推头"
+    },
+    "diffRampCoast": {
+      "more": "收油锁止减弱，入弯更灵敏，车尾更松",
+      "less": "收油锁止增强，入弯稳定，不易转向"
     },
     "finalDrive": {
       "more": "齿比更密：加速更快，极速更低",
@@ -906,6 +928,8 @@
     "lapDeleted": "单圈已取消",
     "wallDeleted": "擦墙 · 单圈已取消",
     "touchedBarrierBeforeLine": "冲线前碰触护栏",
+    "startBackedUp": "已倒车 · 本趟不计成绩",
+    "startFromSpot": "请重新停在起点，或重新开始",
     "limitsDeleted": "超出赛道边界 · 单圈已取消",
     "offBeforeLine": "冲线前驶离赛道",
     "nextLapToo": "下一圈亦无效",
@@ -1142,6 +1166,7 @@
     "launchTouch": "按住油门起跑",
     "launchKey": "按住 {key} 起跑 · Esc 菜单",
     "noRacesOnHillClimb": "爬山赛不开放竞速赛事",
+    "noRacesInFreeRoam": "自由漫游不开放竞速赛事",
     "backToRaces": "返回赛事列表",
     "backToCareer": "返回生涯模式",
     "restartMulligan": "{count, plural, other {将使用一次重赛机会：剩 # 次}}",
@@ -1151,6 +1176,8 @@
     "racingLineHeld": "房主已为本房间设定赛车线",
     "webgpuFallback": "极致无法在此启动 WebGPU，暂时改用高画质",
     "webgpuFirefox": "极致的 WebGPU 暂不支持 Firefox，因此改用高画质",
+    "slowDevice": "此设备无法应付这么多车辆。降低画质可能有帮助。",
+    "slowDeviceCustom": "此设备无法应付这么多车辆。请减少参赛车辆。",
     "preparingLights": "正在为新的天气条件准备灯光…",
     "preparingCar": "正在准备赛车…",
     "preparingGraphics": "正在准备新的画面设置…",
@@ -1187,6 +1214,7 @@
     "weakGpu": "已根据这张显卡将画质设为「低」并开启自动画质，可在设置中更改。",
     "loadFailedStaying": "赛道加载失败，维持在 {circuit}。",
     "loadFailedDefault": "赛道加载失败，已加载默认赛道 {circuit}。",
+    "freeRoamDevice": "自由漫游需要电脑。这座城市占用的内存超出了手机、平板和头显所能提供的范围。",
     "loadCrashedDefault": "{failed} 未能完成加载，已改用 {circuit}。",
     "loadCrashedLow": "上次加载意外中断，画质已设为「低」。",
     "noCircuitsTitle": "此副本中没有赛道",

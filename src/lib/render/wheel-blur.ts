@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { whenNodePatchesStart } from "./node-patches";
 
 /*
  * Wheels at speed. A wheel turns about 200° per frame at 250 km/h, so its spokes strobe: they stand still, crawl or
@@ -63,6 +64,8 @@ function discGeometry(radiusM: number, isLeft: boolean): THREE.BufferGeometry {
 
 /** Shared fallback disc materials for cars that share their materials, by colour */
 const sharedDiscs = new Map<number, THREE.MeshStandardMaterial>();
+// Those made before a WebGPU session carry none of its patches: made again for it
+whenNodePatchesStart(() => sharedDiscs.clear());
 
 function discMaterial(colour: THREE.Color, own: boolean): THREE.MeshStandardMaterial {
   const key = colour.getHex();
@@ -85,12 +88,13 @@ function discMaterial(colour: THREE.Color, own: boolean): THREE.MeshStandardMate
 /**
  * Sets up a corner's blur: the solid rim's parts are gathered into a group of their own inside `spin`, and the blurred
  * rim is the model's `<wheelName>_RIMBLUR` or a disc made over the rim's outer face. `ownMaterials`: the car's
- * materials are its own (not shared with the AI field's pool), so the blur can fade. Null: nothing to blur.
+ * materials are its own (not shared with the AI field's pool), so the blur can fade. `colour`: the disc's colour where
+ * the car's file gives it (a rim whose colours lie on one picture has none to take a mean of). Null: nothing to blur.
  */
 export function attachWheelBlur(
   spin: THREE.Object3D,
   wheelName: string,
-  opts: { isLeft: boolean; tyreRadiusM: number; ownMaterials: boolean }
+  opts: { isLeft: boolean; tyreRadiusM: number; ownMaterials: boolean; colour?: readonly [number, number, number] }
 ): WheelBlur | null {
   const blurNode = spin.getObjectByName(`${wheelName}_RIMBLUR`) ?? null;
   // The model's blurred rim never draws at rest, nor at all with the blur off
@@ -175,6 +179,7 @@ export function attachWheelBlur(
     }
     r = Math.min(r, 0.85 * opts.tyreRadiusM);
     if (weight > 0) colour.multiplyScalar(1 / weight);
+    if (opts.colour) colour.setRGB(...opts.colour);
     const geometry = discGeometry(r * 0.97, opts.isLeft);
     const material = discMaterial(colour, opts.ownMaterials);
     const disc = new THREE.Mesh(geometry, material);

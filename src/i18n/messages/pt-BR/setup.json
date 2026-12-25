@@ -74,6 +74,7 @@
     "leftStick": "Analógico esquerdo",
     "pressFor": "Pressione um botão para {action}",
     "boundAria": "{action}: {button}. Alterar",
+    "automatic": "{button} (automático)",
     "unboundAria": "{action}: não definido. Alterar",
     "unbind": "Remover {button} de {action}",
     "pressButton": "Pressione um botão",

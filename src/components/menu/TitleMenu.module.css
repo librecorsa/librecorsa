@@ -1,0 +1,583 @@
+/* The car and the session controls occupy separate parts of the same live garage. */
+.scrim {
+  background:
+    linear-gradient(to top, var(--color-lc-void) 0, transparent 36%),
+    linear-gradient(to right, var(--color-lc-void) 0, var(--color-lc-void) 12%, transparent 58%);
+}
+
+.screen {
+  --side: clamp(22px, 3vw, 60px);
+  --stack: clamp(12px, 2.35vh, 32px);
+  padding: max(var(--stack), env(safe-area-inset-top)) max(var(--side), env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(var(--side), env(safe-area-inset-left));
+  scrollbar-gutter: stable both-edges;
+  scroll-padding-block: 12px;
+}
+
+.frame {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--stack);
+}
+
+.header, .identity, .driver, .footer {
+  display: flex;
+  align-items: center;
+  gap: 10px 20px;
+  min-width: 0;
+}
+
+.header, .footer {
+  justify-content: space-between;
+}
+
+.identity, .footer, .driver {
+  flex-wrap: wrap;
+}
+
+.driver {
+  justify-content: flex-end;
+}
+
+.driver > p {
+  color: var(--color-lc-chalk);
+  text-shadow: 0 1px 4px var(--color-lc-void);
+}
+
+.board {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(320px, min(33%, 440px)) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  grid-template-areas: "rail space" "rail summary";
+  align-items: end;
+  column-gap: clamp(28px, 4vw, 100px);
+}
+
+.rail {
+  grid-area: rail;
+  display: grid;
+  align-self: center;
+  gap: clamp(12px, 2vh, 28px);
+}
+
+.modes {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.modes > button:not(:first-child) {
+  align-items: center;
+  padding-block: 6px;
+  min-height: clamp(52px, 7.8vh, 76px);
+}
+
+.tools {
+  display: contents;
+}
+
+.shortcuts [data-rail-id="more"] {
+  display: none;
+}
+
+.shortcuts > [data-rail-id="showroom"] {
+  grid-column: 1 / -1;
+}
+
+.extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  border-top: 1px solid var(--color-lc-line);
+  padding-top: 10px;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  border-top: 1px solid var(--color-lc-keyline);
+  padding-top: 12px;
+}
+
+.shortcuts button:not(:focus) {
+  background: color-mix(in srgb, var(--color-lc-titanium) 68%, transparent);
+}
+
+.shortcuts button:hover:not(:focus) {
+  background: var(--color-lc-line);
+}
+
+.shortcuts button {
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+}
+
+.notices {
+  grid-area: space;
+  align-self: end;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 440px);
+  margin-bottom: 12px;
+}
+
+.notices:empty {
+  display: none;
+}
+
+.summary {
+  grid-area: summary;
+  display: grid;
+  justify-self: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 800px);
+  padding: 6px;
+  gap: 4px;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.pick > :last-child {
+  margin-inline-start: auto;
+}
+
+.outline {
+  width: 27%;
+  height: 68px;
+  flex: none;
+}
+
+.pickCopy {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pickCopy > span {
+  max-width: 100%;
+}
+
+.pickName {
+  font-size: clamp(18px, 1.45vw, 24px);
+  line-height: 1.08;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.pickDetail, .livery, .classLine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--color-lc-fog);
+  font-size: var(--text-lc-ui-sm);
+}
+
+.setup {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-lc-line);
+}
+
+.setup > * {
+  display: inline-flex;
+  gap: 8px;
+  padding-inline: 12px;
+  min-height: 36px;
+  align-items: center;
+  font-size: var(--text-lc-ui-sm);
+  font-weight: 600;
+}
+
+.setup > :last-child {
+  margin-inline-start: auto;
+}
+
+.setup > * > :first-child {
+  color: var(--color-lc-slate);
+  font-weight: 400;
+}
+
+.footer {
+  border-top: 1px solid var(--color-lc-line);
+  padding-top: 10px;
+  gap: 6px 14px;
+}
+
+.footerLinks, .otherLinks {
+  display: flex;
+  gap: 4px 18px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: var(--text-lc-ui-sm);
+  font-weight: 500;
+}
+
+.otherLinks {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-lc-line);
+}
+
+.driverCode, .panelBar, .smallLogo, .mobileMusic {
+  display: none;
+}
+
+.screen[data-panel="race"] {
+  scroll-padding-bottom: 96px;
+}
+
+@media (pointer: coarse) {
+  .setup > * {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 46rem) {
+  .screen {
+    --stack: 12px;
+  }
+  .rail {
+    gap: 8px;
+  }
+  .modes > button:not(:first-child), .shortcuts button {
+    min-height: 44px;
+  }
+  .shortcuts {
+    padding-top: 8px;
+  }
+  .extras {
+    padding-top: 6px;
+  }
+  .pick {
+    padding-block: 8px;
+  }
+  .classLine {
+    display: none;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 46rem) and (pointer: fine) {
+  .extras :is(a, button) {
+    min-height: 36px;
+  }
+}
+
+/* Portrait. Reserve an actual camera window above the two picks. The modes and toolbar sit in thumb reach. */
+@media (width < 64rem) {
+  .screen {
+    --side: clamp(12px, 3.5vw, 24px);
+    --stack: 10px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    scrollbar-gutter: auto;
+  }
+  .scrim {
+    background: linear-gradient(to bottom, var(--color-lc-void), transparent 18%, transparent 30%, var(--color-lc-void) 54%);
+  }
+  .identity, .driver, .header {
+    gap: 8px;
+  }
+  .driver {
+    max-width: 43%;
+    flex-wrap: nowrap;
+  }
+  .driver > p, .driverName, .bigLogo, .live, .setup, .classLine, .extras, .footerLinks, .footer,
+  .screen[data-panel] .header {
+    display: none;
+  }
+  .smallLogo, .driverCode, .mobileMusic {
+    display: contents;
+  }
+  .board {
+    grid-template-areas: "space" "summary" "modes" "tools" "notices";
+    grid-template-rows: minmax(clamp(138px, 26dvh, 370px), 1fr) auto auto auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .rail, .shortcuts {
+    display: contents;
+  }
+  .modes {
+    grid-area: modes;
+    margin-top: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .modes > :first-child, .modes > :last-child:nth-child(even) {
+    grid-column: 1 / -1;
+  }
+  .modes > button:not(:first-child) {
+    background-color: var(--color-lc-titanium);
+    min-height: 54px;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .modes > button:not(:first-child):is(:focus, :active) {
+    background-color: var(--color-lc-volt);
+    color: var(--color-lc-void);
+  }
+  .modes [data-rail-detail], .tools [data-rail-detail] {
+    display: none;
+  }
+  .modes [data-rail-label], .tools [data-rail-label] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.1;
+  }
+  .modes [data-rail-label] {
+    font-size: clamp(15px, 4.3vw, 20px);
+  }
+  .modes button:not(:first-child) > span:first-child > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .shortcuts > [data-rail-id="showroom"] {
+    grid-area: space;
+    align-self: end;
+    justify-self: end;
+    width: auto;
+    min-height: 44px;
+    padding: 8px 12px;
+    margin-block-end: 8px;
+    border: 1px solid var(--color-lc-line);
+  }
+  .shortcuts > [data-rail-id="showroom"] [data-rail-label] {
+    font-size: var(--text-lc-ui);
+  }
+  .tools {
+    grid-area: tools;
+    display: flex;
+    margin-top: 8px;
+    padding-top: 6px;
+    gap: 2px;
+    border-top-color: var(--color-lc-line);
+  }
+  .tools button {
+    flex: 1 1 max-content;
+    min-width: 44px;
+    width: auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: start;
+    gap: 6px;
+    padding: 7px 1px;
+    min-height: 58px;
+    text-align: center;
+  }
+  .tools button:not(:focus) {
+    background: transparent;
+  }
+  .tools [data-rail-label] {
+    hyphens: auto;
+    font-family: var(--font-geist), system-ui, sans-serif;
+    font-weight: 600;
+    font-size: var(--text-lc-micro);
+    font-style: normal;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .tools button > span:nth-child(2) {
+    align-items: center;
+    flex: none;
+    width: 100%;
+  }
+  .tools [data-rail-id="more"] {
+    display: flex;
+    order: 1;
+  }
+  .tools button > span:nth-child(2) > span {
+    justify-content: center;
+    gap: 4px;
+  }
+  .summary {
+    justify-self: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-lc-card);
+  }
+  .pick {
+    padding: 10px;
+    min-height: 84px;
+    gap: 4px;
+  }
+  .pickCopy {
+    gap: 4px;
+  }
+  .pickName {
+    font-size: clamp(15px, 4.4vw, 20px);
+  }
+  .pickDetail, .livery {
+    font-size: var(--text-lc-caption);
+  }
+  .outline {
+    display: none;
+  }
+  .notices {
+    grid-area: notices;
+    margin: 10px auto;
+  }
+  .screen[data-panel] {
+    --side: 8px;
+    --stack: 6px;
+    scroll-padding-top: calc(58px + env(safe-area-inset-top));
+  }
+  .panel {
+    scroll-margin-top: 0;
+  }
+  .panel :global(.lc-title-frame) {
+    padding: 10px;
+    gap: 12px;
+    border-radius: var(--radius-lc-card);
+  }
+  .panelBar {
+    position: sticky;
+    z-index: 8;
+    top: calc(-1 * max(var(--stack), env(safe-area-inset-top)));
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: calc(-1 * max(var(--stack), env(safe-area-inset-top)));
+    padding-block: max(var(--stack), env(safe-area-inset-top)) 6px;
+    background: var(--color-lc-void);
+  }
+  .panelBar h2 {
+    flex: 1;
+  }
+}
+
+/* Sideways phones use a left-hand list of race modes and a clear view of the car to its right. */
+@media (36rem <= width < 64rem) and (orientation: landscape) {
+  .screen {
+    --side: 14px;
+    --stack: 6px;
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .scrim {
+    background: linear-gradient(to right, var(--color-lc-void) 0, var(--color-lc-void) 18%, transparent 62%),
+      linear-gradient(to top, var(--color-lc-void) 5%, transparent 47%);
+  }
+  .board {
+    grid-template-columns: minmax(200px, 32%) minmax(0, 1fr);
+    grid-template-rows: 1fr auto auto auto;
+    grid-template-areas: "modes space" "modes summary" "tools tools" "notices notices";
+    column-gap: 18px;
+  }
+  .shortcuts > [data-rail-id="showroom"] {
+    align-self: start;
+    margin-top: 4px;
+    padding: 8px;
+    gap: 6px;
+  }
+  .modes {
+    margin-top: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    align-self: center;
+  }
+  .modes > button:not(:first-child) {
+    min-height: 44px;
+  }
+  .modes [data-rail-label] {
+    font-size: var(--text-lc-tile);
+  }
+  .tools {
+    grid-area: tools;
+    margin-top: 6px;
+    padding-top: 2px;
+  }
+  .tools button {
+    flex-direction: row;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .tools button > span:nth-child(2) {
+    width: auto;
+    flex: 0 1 auto;
+  }
+  .tools [data-rail-label] {
+    font-size: var(--text-lc-caption);
+  }
+  .pick {
+    min-height: 68px;
+    padding: 6px;
+  }
+  .pickName {
+    font-size: var(--text-lc-tile);
+  }
+  .notices {
+    width: 100%;
+  }
+}
+
+@media (min-width: 48rem) and (width < 64rem) {
+  .outline {
+    display: block;
+    height: 48px;
+  }
+}
+
+
+@media (width < 23rem) {
+  .screen {
+    --side: 8px;
+    --stack: 4px;
+  }
+  .driver > button {
+    padding-inline: 10px;
+  }
+  .pick {
+    padding: 6px;
+    min-height: 76px;
+  }
+  .pickName {
+    font-size: var(--text-lc-ui);
+  }
+  .pickDetail, .livery {
+    font-size: var(--text-lc-micro);
+  }
+  .pick > svg {
+    width: 14px;
+  }
+  .modes > button:not(:first-child) {
+    padding-inline: 8px;
+    min-height: 46px;
+  }
+}
+
+@media (width < 64rem) and (pointer: coarse) {
+  :global(html[data-input="pointer"]) .panelBar > button:focus {
+    background: var(--color-lc-titanium);
+    color: var(--color-lc-chalk);
+    box-shadow: none;
+  }
+}
+
+/* Pairing and one-time prompts stay above the safe inset. Leave the footer and touch shortcuts reachable. */
+:global(body:has([data-n-edge="bottom"])) .screen:not([data-panel]) {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+  scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
+}
+
+@media (width < 40rem) {
+  :global(body:has([data-n-edge="bottom"])) .screen:not([data-panel]) {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 124px);
+    scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 124px);
+  }
+}

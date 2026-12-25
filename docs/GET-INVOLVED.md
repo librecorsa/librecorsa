@@ -41,7 +41,7 @@ All documentation lives as Markdown in `docs/`. Open a pull request against any 
 
 ## Spread the word
 
-Clips, streams, and posts bring in most new players. Share yours on [r/librecorsa](https://www.reddit.com/r/librecorsa/). If you make a video, include `librecorsa.org` in the caption or description so viewers find the official site, and send the link to [press@librecorsa.org](mailto:press@librecorsa.org) to appear on the [press page](https://librecorsa.org/press#creators) (which also hosts screenshots, logos, and the trailer). I am [@alpyalay](https://x.com/alpyalay) on X. For financial support, see [How can I support LibreCorsa?](FAQ.md#how-can-i-support-librecorsa).
+Clips, streams, and posts bring in most new players. Share yours on the official [Discord](https://discord.gg/hCZCvsksgH) or [r/librecorsa](https://www.reddit.com/r/librecorsa/). If you make a video, include `librecorsa.org` in the caption or description so viewers find the official site, and send the link to [press@librecorsa.org](mailto:press@librecorsa.org) to appear on the [press page](https://librecorsa.org/press#creators) (which also hosts screenshots, logos, and the trailer). I am [@alpyalay](https://x.com/alpyalay) on X. For financial support, see [How can I support LibreCorsa?](FAQ.md#how-can-i-support-librecorsa).
 
 ## Report a security problem
 

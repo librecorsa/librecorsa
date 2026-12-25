@@ -876,6 +876,13 @@ export const NISSAN_R32_CONFIG = {
       [1100, 0.992],
       [1200, 0.989],
     ],
+    // Vented 355.6 × 35.6 mm discs at the front, 304.8 × 25.4 mm at the rear, the Group A car's first homologated
+    // option, front and rear type A, both ducted [FIA homologation 5405, extension 02/01 VO, art. 803 g4, g5, g9;
+    // photos Z9-Z11]
+    discGeometry: {
+      front: { diameterMm: 355.6, thicknessMm: 35.6, vented: true },
+      rear: { diameterMm: 304.8, thicknessMm: 25.4, vented: true },
+    },
     migration: { amount: 0, rampStart: 0 },
   },
   suspensions: SUSPENSIONS,

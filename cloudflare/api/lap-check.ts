@@ -3,12 +3,15 @@
  * uploads: anyone can fabricate a lap that passes them, so the boards are friendly, not a referee.
  */
 import { lapPlausibilityProblem } from "../../src/lib/sim/lap-plausibility";
-import { isPointToPointTrack } from "../../src/lib/track-kinds";
-import { LAP_SAMPLE_STRIDE, OFF_BOARD_VEHICLES, parseLapConditions, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
+import { isFreeRoamTrack, isPointToPointTrack } from "../../src/lib/track-kinds";
+import { LAP_SAMPLE_STRIDE, lapOffPhysics, OFF_BOARD_VEHICLES, parseLapConditions, type LapConditions, type LapRecording } from "../../src/lib/sim/lap-types";
 import { parseSharedSetup, type SharedCarSetup } from "../../src/lib/sim/setup-share";
-import { WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
+import { SLOW_SIM_OFF_BOARDS, WALL_HIT_OFF_BOARDS } from "../../src/lib/sim/wall-hit";
 import { isVehicleModelId } from "../../src/types/f1";
 import trackIndex from "../../public/tracks/index.json";
+
+/** The words for a lap of other physics than the board's (the game translates this sentence, leaderboard.ts) */
+export const OLDER_PHYSICS = "This lap is from an older version of the physics or the circuit. Reload the game to drive on the new one";
 
 export type CheckedLap = LapRecording & { conditions: LapConditions };
 export type LapCheck = { ok: true; rec: CheckedLap } | { ok: false; error: string };
@@ -48,18 +51,23 @@ export function checkLap(raw: unknown): LapCheck {
   // Assists, realism, tyre, surface and physics revision are shown with the lap; laps without them come from an outdated game
   const conditions = parseLapConditions(raw.conditions);
   if (!conditions) return bad("Missing lap conditions. Update the game and try again");
-
   const trackId = raw.trackId;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId)) return bad("Invalid trackId");
   if (!SHIPPED_CIRCUITS.has(trackId)) return bad("Unknown circuit: laps on circuits the game doesn't ship stay off the boards");
+  if (isFreeRoamTrack(trackId)) return bad("A free-roam map has no lap board");
   if (raw.mod === true) return bad("Laps with mod cars or mod circuits stay off the online boards");
   // A hard barrier hit (wall-hit.ts): the game keeps the lap as the player's own and never sends it; one that says so
   // anyway (an older queue, a changed client) is refused the same way. The samples carry no contact to judge it from
   if (raw.wallHit === true) return bad(WALL_HIT_OFF_BOARDS);
+  // A lap driven in slow motion, the same way (`LapRecording.slowSim`)
+  if (raw.slowSim === true) return bad(SLOW_SIM_OFF_BOARDS);
   const vehicle = raw.vehicle;
   if (!isVehicleModelId(vehicle)) return bad("Invalid vehicle");
   // A preview car, driven by its link while it is being built: no board yet
   if (OFF_BOARD_VEHICLES.has(vehicle)) return bad("This car has no online board yet");
+  // From Physics V4 on a board takes only laps V4 drove: one under today's revision that doesn't say so is from the old
+  // physics (an old tab, a cached app, a changed client). An older revision gets the same words from board.ts
+  if (lapOffPhysics({ trackId, vehicle, conditions })) return bad(OLDER_PHYSICS);
 
   const driverName = typeof raw.driverName === "string" ? raw.driverName.trim() : "";
   if (driverName.length === 0 || driverName.length > 64) return bad("Invalid driverName");

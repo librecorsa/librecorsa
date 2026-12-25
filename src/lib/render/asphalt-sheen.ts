@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { evaluateSampleLateralHeightM, type BuiltTrackData } from "@/lib/track-data";
 import type { TrackSamplePoint } from "@/types/f1";
+import { onFreeRoamMap } from "@/lib/free-roam";
 import { aiLineOffsetM } from "@/lib/sim/speed-profile";
 import { topographicalPuddleFactor } from "@/lib/sim/weather";
 import { applyNodePatch } from "./node-patches";
@@ -471,12 +472,15 @@ export function createRacingLineMask(
       };
 
       // Outer faint band, mid band, bright core: stacked strokes give a soft falloff without ctx.filter
-      // (not supported on every browser). Values accumulate towards the core. Red only: green holds the water
-      const bands: Array<[widthM: number, alpha: number]> = [
-        [coreWidthM * 2.05, 0.28],
-        [coreWidthM * 1.4, 0.5],
-        [coreWidthM, 0.9],
-      ];
+      // (not supported on every browser). Values accumulate towards the core. Red only: green holds the water.
+      // City streets have no line laid down by race cars: none on a free-roam map
+      const bands: Array<[widthM: number, alpha: number]> = onFreeRoamMap()
+        ? []
+        : [
+            [coreWidthM * 2.05, 0.28],
+            [coreWidthM * 1.4, 0.5],
+            [coreWidthM, 0.9],
+          ];
       for (const [widthM, alpha] of bands) {
         ctx.strokeStyle = `rgba(255,0,0,${alpha})`;
         ctx.lineWidth = widthM * scale;
@@ -525,7 +529,7 @@ export function applyAsphaltSheen(material: THREE.MeshStandardMaterial, mask: Ra
     shader.vertexShader = patchShader(shader.vertexShader, VERTEX_PATCHES, "asphalt");
     shader.fragmentShader = patchShader(shader.fragmentShader, FRAGMENT_PATCHES, "asphalt");
   };
-  material.customProgramCacheKey = () => "asphalt-sheen-v9";
+  material.customProgramCacheKey = () => "asphalt-sheen-v10";
   material.needsUpdate = true;
   applyNodePatch("asphalt-sheen", material, {
     mask,
@@ -556,6 +560,7 @@ export function applyAsphaltSheen(material: THREE.MeshStandardMaterial, mask: Ra
         rainRoughness: BEAM_SHEEN_RAIN_ROUGHNESS,
         stretch: BEAM_SHEEN_STRETCH,
         share: BEAM_SHEEN_SHARE,
+        max: BEAM_SHEEN_MAX,
         coneCos: Math.cos(CONE_OUTER_RAD),
         coneInnerCos: Math.cos(CONE_OUTER_RAD * BEAM_SHEEN_CONE_SOFT),
         cover: BEAM_SHEEN_COVER,
@@ -756,6 +761,11 @@ const BEAM_SHEEN_COLOR: readonly [number, number, number] = [0.92, 0.95, 1.0];
 const BEAM_SHEEN_COVER: readonly [number, number, number, number, number] = [0.85, 0.25, 2.4, 0.15, 0.55];
 /** The sheen fades in this far ahead of the lamp (m): under the bumper the view is too steep for it */
 const BEAM_SHEEN_NEAR_M: readonly [number, number] = [3, 12];
+/**
+ * The most the sheen adds (radiance): toward grazing its Fresnel and 1 / (4 N.V) climb together, and from the cockpit's
+ * low eye the pool ahead filled with flat white, brighter than the lamps' own streaks. It eases towards this instead
+ */
+const BEAM_SHEEN_MAX = 0.32;
 /** The cone's soft edge: from the cone's outer angle in to this share of it */
 const BEAM_SHEEN_CONE_SOFT = 0.7;
 /**
@@ -1022,7 +1032,8 @@ ${wetSlots(WET_LAMP_BODY, WET_LAMP_SLOTS, "uWetLampCount")}
 		float lc26BCover = clamp( ${BEAM_SHEEN_COVER[0].toFixed(2)} + ${BEAM_SHEEN_COVER[1].toFixed(2)} * lc26ValueNoise( vLc26WorldPos.xz / ${BEAM_SHEEN_COVER[2].toFixed(2)} ) + ${BEAM_SHEEN_COVER[3].toFixed(2)} * lc26ValueNoise( vLc26WorldPos.xz / ${BEAM_SHEEN_COVER[4].toFixed(2)} + 7.3 ), 0.1, 1.4 );
 		float lc26Sheen = 0.0;
 ${wetSlots(WET_BEAM_BODY, WET_BEAM_SLOTS, "uWetBeamCount")}
-		reflectedLight.directSpecular += vec3( ${BEAM_SHEEN_COLOR.map((c) => c.toFixed(2)).join(", ")} ) * ( lc26Sheen * lc26BCover * lc26Mirror * ${BEAM_SHEEN_SHARE.toFixed(2)} );
+		lc26Sheen *= lc26BCover * lc26Mirror * ${BEAM_SHEEN_SHARE.toFixed(2)};
+		reflectedLight.directSpecular += vec3( ${BEAM_SHEEN_COLOR.map((c) => c.toFixed(2)).join(", ")} ) * ( lc26Sheen / ( 1.0 + lc26Sheen * ${(1 / BEAM_SHEEN_MAX).toFixed(3)} ) );
 	}
 #endif
 #include <lights_fragment_end>

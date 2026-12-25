@@ -10,15 +10,19 @@
  * asks, and while it is wanted with no reading yet the next tap anywhere asks, as the touch overlay's first tap does.
  */
 import { TiltTracker, type TiltTrackerTuning } from "./tilt-steer";
-import { currentSensorFrameAngle, requestTiltPermission, tiltNeedsPermission } from "./touch-input";
+import { currentSensorFrameAngle, currentWheelHold, requestTiltPermission, tiltNeedsPermission } from "./touch-input";
 
 const tracker = new TiltTracker();
 let listening = false;
 /** iOS: a tap is waited for to ask for motion access (once per page) */
 let permissionArmed = false;
 
+/** The player's saved straight ahead, which a natural-landscape tablet's reading needs (currentWheelHold) */
+let savedZero: number | null = null;
+
 function onReading(ev: DeviceOrientationEvent): void {
-  tracker.reading(ev.beta, ev.gamma, currentSensorFrameAngle(), performance.now());
+  const frameAngle = currentSensorFrameAngle();
+  tracker.reading(ev.beta, ev.gamma, frameAngle, performance.now(), currentWheelHold(frameAngle, savedZero));
 }
 
 /** A tap is a gesture iOS shows its prompt to (the lift, not the press): asked then, unless tilt already arrives */
@@ -31,7 +35,8 @@ function onTap(): void {
 
 export const phoneTilt = {
   /** On or off, from the setting (the frame loop sets it every frame): listens for the motion sensor while on */
-  setWanted(on: boolean): void {
+  setWanted(on: boolean, savedZeroDeg: number | null = null): void {
+    savedZero = savedZeroDeg;
     if (typeof window === "undefined" || !("DeviceOrientationEvent" in window)) return;
     if (on === listening) return;
     listening = on;

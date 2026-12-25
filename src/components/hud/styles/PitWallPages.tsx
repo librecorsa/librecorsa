@@ -384,7 +384,7 @@ const CarPage: React.FC<{ t: CarTelemetry; w: PitWallWords }> = ({ t, w }) => {
       <Unit>{w.car.kgf}</Unit>
     </Row>,
   );
-  if (t.aeroCopFrontPct !== undefined)
+  if (t.aeroCopFrontPct !== undefined && Number.isFinite(t.aeroCopFrontPct))
     right.push(
       <Row key="bal" label={w.car.aeroBalance}>
         {t.aeroCopFrontPct.toFixed(1)}

@@ -36,8 +36,8 @@ export interface SlicedCompileOptions {
   stop?: () => boolean;
   /** After each piece: materials done and the total */
   progress?: (done: number, total: number) => void;
-  /** A subtree this view never draws (the probe hides the player's car): its materials and lights are left out */
-  leaveOut?: THREE.Object3D | null;
+  /** Subtrees this view never draws (the probe hides the player's car): their materials and lights are left out */
+  leaveOut?: THREE.Object3D | readonly THREE.Object3D[] | null;
   /** Only this subtree's materials (a car come in), lit by the whole scene */
   only?: THREE.Object3D | null;
   /**
@@ -50,6 +50,12 @@ export interface SlicedCompileOptions {
    * rendering the showroom), so compiling hundreds of materials never causes a frame hitch.
    */
   sliced?: boolean;
+  /**
+   * With `sliced` and parallel compile: the links under way at once. The browser compiles a few programs at a time, in
+   * the order they came (on Windows each is an HLSL compile of up to a second), so what a frame needs next would wait
+   * behind every link a background compile has started. Read before each material: no limit once nothing else waits
+   */
+  inFlight?: () => number;
 }
 
 type Drawable = THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
@@ -110,6 +116,83 @@ export function compileDrawn(renderer: THREE.WebGLRenderer, draw: () => void): v
     if (own) renderer.render = render;
     else delete (renderer as { render?: unknown }).render;
   }
+}
+
+/** What `compileShown` found: each program the draw will use, those just made and those already there alike */
+export interface ShownPrograms {
+  programs: Set<LinkingProgram>;
+  /** The materials those are of */
+  materials: Set<THREE.Material>;
+  /** Draws looked at (each material once per kind of object wearing it) */
+  units: number;
+}
+
+/**
+ * As compileDrawn, for exactly what `draw` would draw: what is shown on the camera's layers and nothing else, each
+ * material compiled whether or not it looks changed (its program also follows the lights, the environment and the
+ * target, which no material's version tells). three's own compile takes hidden objects as well, and the showroom's
+ * draw hides the whole circuit: compiled with it, every circuit material got a program for the garage's lights that
+ * nothing ever draws. Returns the programs the draw will use, so they can be waited for (`isReady`). Shadow maps are
+ * drawn by none of this (compileShadowCasters).
+ */
+export function compileShown(renderer: THREE.WebGLRenderer, draw: () => void): ShownPrograms {
+  const found: ShownPrograms = { programs: new Set(), materials: new Set(), units: 0 };
+  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
+  const render = renderer.render;
+  const props = renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: LinkingProgram } };
+  renderer.render = (scene: THREE.Object3D, camera: THREE.Camera) => {
+    const sceneArg = scene as THREE.Scene;
+    // three's compile notes a material's latest program only: the kinds of object one material is worn by (instanced
+    // or not, with vertex colours or not) go in rounds, a kind each
+    const rounds: Drawable[][] = [];
+    const kinds = new Map<THREE.Material, Set<string>>();
+    scene.traverseVisible((o) => {
+      const obj = o as Drawable;
+      if (!((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite)) return;
+      if (!obj.layers.test(camera.layers)) return;
+      // The hooks a draw runs first: some set what picks the program there (compileDrawn)
+      obj.onBeforeRender(renderer, sceneArg, camera, obj.geometry, obj.material as THREE.Material, null as unknown as THREE.Group);
+      let round = -1;
+      for (const m of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (!m || !m.visible) continue;
+        m.onBeforeRender(renderer, sceneArg, camera, obj.geometry, obj, null as unknown as THREE.Group);
+        let seen = kinds.get(m);
+        if (!seen) kinds.set(m, (seen = new Set()));
+        const kind = `${objectKey(obj)}|${obj.receiveShadow}`;
+        if (seen.has(kind)) continue;
+        seen.add(kind);
+        round = Math.max(round, seen.size - 1);
+      }
+      if (round >= 0) (rounds[round] ??= []).push(obj);
+    });
+    for (const objs of rounds) {
+      if (!objs) continue;
+      const some = {
+        traverse: (fn: (o: THREE.Object3D) => void) => {
+          for (const o of objs) fn(o);
+        },
+        // (it holds no lights of its own: `scene` hands them over)
+        traverseVisible: () => {},
+      } as unknown as THREE.Object3D;
+      renderer.compile(some, camera, sceneArg);
+      for (const o of objs) {
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (!m) continue;
+          found.materials.add(m);
+          const p = props.get(m).currentProgram;
+          if (p) found.programs.add(p);
+        }
+      }
+      found.units += objs.length;
+    }
+  };
+  try {
+    draw();
+  } finally {
+    if (own) renderer.render = render;
+    else delete (renderer as { render?: unknown }).render;
+  }
+  return found;
 }
 
 /**
@@ -443,18 +526,18 @@ async function compileUnits(
   sceneless = false
 ): Promise<void> {
   const budgetMs = opts.budgetMs ?? 12;
-  const leaveOut = opts.leaveOut ?? null;
+  const leaveOut: readonly THREE.Object3D[] = opts.leaveOut ? (Array.isArray(opts.leaveOut) ? opts.leaveOut : [opts.leaveOut as THREE.Object3D]) : [];
   const units: Unit[] = [];
   const seen = new Set<string>();
   const left = (o: THREE.Object3D) => {
-    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === leaveOut) return true;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (leaveOut.includes(p)) return true;
     return false;
   };
   // three's compile takes every object, shown or not (a pool's hidden meshes draw later)
   (opts.only ?? scene).traverse((o) => {
     const obj = o as Drawable;
     if (!((obj as THREE.Mesh).isMesh || (obj as THREE.Points).isPoints || (obj as THREE.Line).isLine || (obj as THREE.Sprite).isSprite)) return;
-    if (leaveOut && left(obj)) return;
+    if (leaveOut.length > 0 && left(obj)) return;
     const mat = obj.material as THREE.Material | THREE.Material[] | undefined;
     for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
       const p = pick(obj, m);
@@ -471,7 +554,7 @@ async function compileUnits(
   // the scene hands them over and inherits the rest (fog, environment) from the real one
   const lights: THREE.Light[] = [];
   scene.traverseVisible((o) => {
-    if ((o as THREE.Light).isLight && o.layers.test(camera.layers) && !(leaveOut && left(o))) lights.push(o as THREE.Light);
+    if ((o as THREE.Light).isLight && o.layers.test(camera.layers) && !(leaveOut.length > 0 && left(o))) lights.push(o as THREE.Light);
   });
   const lightsScene = Object.create(scene) as THREE.Scene;
   lightsScene.traverseVisible = (fn: (o: THREE.Object3D) => void) => {
@@ -520,18 +603,26 @@ async function compileUnits(
       while (i < units.length) {
         if (opts.stop?.()) return;
         const t0 = performance.now();
-        do {
+        // The links under way at once (`inFlight`): a material goes only while there is room for another
+        const room = () => {
+          if (!opts.inFlight) return true;
+          for (const p of programs) if (p.isReady()) programs.delete(p);
+          return programs.size < opts.inFlight();
+        };
+        while (i < units.length && room()) {
           const u = units[i++];
-          if (!current(u)) continue;
-          objs = [u.obj];
-          try {
-            compileNow();
-            const p = props.get(u.material).currentProgram;
-            if (p) programs.add(p);
-          } catch (err) {
-            console.warn("[gpu] a material failed to compile ahead (its first draw will)", err);
+          if (current(u)) {
+            objs = [u.obj];
+            try {
+              compileNow();
+              const p = props.get(u.material).currentProgram;
+              if (p) programs.add(p);
+            } catch (err) {
+              console.warn("[gpu] a material failed to compile ahead (its first draw will)", err);
+            }
           }
-        } while (i < units.length && performance.now() - t0 < budgetMs);
+          if (performance.now() - t0 >= budgetMs) break;
+        }
         opts.progress?.(i, units.length);
         if (i < units.length) await afterPaint();
       }

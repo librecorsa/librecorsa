@@ -65,6 +65,8 @@ export const BOARD_SENTENCES: Readonly<Record<string, MessageKey>> = {
   // A lap with a hard barrier hit (wall-hit.ts): the lap card, the time trial panel and Your best laps say why it stays
   // off the boards, and the Worker refuses one that says so
   "This lap hit a wall hard, so it stays off the online boards": "game.board.errors.wallHit",
+  // A lap the sim drove in slow motion (wall-hit.ts SLOW_SIM_OFF_BOARDS), said and refused the same way
+  "This lap ran slower than real time on this device, so it stays off the online boards": "game.board.errors.slowSim",
   // Any other refusal of a lap (a check the game's own should have caught): leaderboard.ts LAP_REFUSED
   "The online board refused this lap": "game.board.errors.refused",
 };

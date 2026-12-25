@@ -16,6 +16,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'lc-gt3',
   'bmw-m6-gt3',
   'mx5-gt4',
+  'mx5-cup',
   'aston-vantage-gte',
   'porsche-911-rsr',
   'ferrari-488-gte',
@@ -32,10 +33,13 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'nissan-r32-jtcc',
   'bmw-m1-procar',
   'vw-scirocco-gtx',
+  'lamborghini-diablo-se30-jota',
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',
   'copa-montana',
+  'euronascar',
+  'legends-car',
 ]);
 
 /** Squeal pitch factor per wheel (FL, FR, RL, RR): the larger front discs ring a little lower */

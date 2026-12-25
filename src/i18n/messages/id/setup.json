@@ -74,6 +74,7 @@
     "leftStick": "Stik kiri",
     "pressFor": "Tekan tombol untuk {action}",
     "boundAria": "{action}: {button}. Ubah",
+    "automatic": "{button} (otomatis)",
     "unboundAria": "{action}: belum diatur. Ubah",
     "unbind": "Lepas penetapan {button} dari {action}",
     "pressButton": "Tekan tombol",
