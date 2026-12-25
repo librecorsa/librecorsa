@@ -75,6 +75,8 @@ interface XYZW extends XYZ {
 
 /** The TS car the bridge takes the corners' mounting points, tyre radii and the rest of the telemetry from */
 export interface V4VisualBase {
+  /** The page times the laps with its own clock (v4-lap-clock.ts): the sim's sector times are not the lap's */
+  pageLapClock?: boolean;
   telemetry: CarTelemetry;
   tyreVisuals?: readonly TyreVisualState[];
   /** Road-wheel angle at full lock (rad) */
@@ -585,7 +587,8 @@ export class V4VisualBridge {
     this.surfaces(t, pose, raw ?? null);
     this.hudFields(t, base, hud ?? null, raw ?? null);
     this.fxWheels(pose, quat, hud ?? null);
-    if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
+    // (the sim's own sector times only where the page has no lap clock: beside the page's lap time they do not add up)
+    if (hud) this.hudLapAndTyres(t, hud, base.pageLapClock ? null : raw ?? null);
     this.wallTime(t, raw ?? null);
     this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
