@@ -177,5 +177,11 @@
   "hold": {
     "again": "Zum Bestätigen noch einmal drücken",
     "spoken": "Zum Bestätigen gedrückt halten oder zweimal drücken."
+  },
+  "holiday": {
+    "holidays": "Frohe Festtage",
+    "christmas": "Frohe Weihnachten",
+    "newYear": "Frohes neues Jahr",
+    "turnOff": "Festtagsdeko ausschalten"
   }
 }

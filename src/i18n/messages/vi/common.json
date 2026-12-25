@@ -177,5 +177,11 @@
   "hold": {
     "again": "Nhấn lần nữa để xác nhận",
     "spoken": "Nhấn giữ để xác nhận, hoặc nhấn hai lần."
+  },
+  "holiday": {
+    "holidays": "Chúc mừng mùa lễ hội",
+    "christmas": "Giáng sinh vui vẻ",
+    "newYear": "Chúc mừng năm mới",
+    "turnOff": "Tắt trang trí mùa lễ hội"
   }
 }

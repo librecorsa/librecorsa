@@ -133,6 +133,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   // The music's shuffle (audio/bgm-controller.ts): each pool's run carries on across visits on this device
   "librecorsa.musicShuffle": "device",
   "librecorsa.boardFilters": "device",
+  // The season the holiday decorations were turned off in (lib/holiday.ts)
+  "librecorsa.holidayOff": "device",
   // URL flags
   "librecorsa.simMode": "device",
   "librecorsa.lc26Engine": "device",
