@@ -37,6 +37,8 @@ npm run verify
 
 `npm run verify` runs every `scripts/verify/verify-*.ts` suite (physics, car models, input, lap tools, race sessions, realism, telemetry output, and WebHID force feedback) except the slow full-pace lap check. Suites run in parallel, longest first (`scripts/verify/verify-timings.json`; run `npm run verify -- --record` to update timings, or set `VERIFY_JOBS=1` to run sequentially) and take a few minutes. A failure does not stop the rest: the summary lists every failed suite with its rerun command, such as `node scripts/verify/run-verify.mjs tyre-thermal`. Physics changes must keep verification passing; if a change intentionally moves a number, update the check and explain why in the pull request.
 
+While you work, `npm run verify:changed` runs only the suites whose inputs changed since they last passed: the source they import, the files they read and the folders they list, the environment variables they name, `package-lock.json` and Node's version. Passes are shared by every git worktree of the clone and count for a day. A suite that starts a process or a worker, loads a native addon or uses the network runs every time. The first run is a full one; `-- --list` shows what would run and why, `-- --all` runs and records everything. CI still runs every suite.
+
 Run `npm run verify:laps` (the slow full-pace lap check) whenever you touch tyres, aero, the drivetrain, or the racing-line optimiser.
 
 ## Pull requests
