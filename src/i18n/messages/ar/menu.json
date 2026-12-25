@@ -596,6 +596,7 @@
     "contentLocked": "لا تستطيع هذه النسخة من LibreCorsa فتح السيارات والحلبات المستضافة على librecorsa.org، لذا تُعرض نماذج بديلة. العب بها على librecorsa.org أو في تطبيق سطح المكتب.",
     "drawing": "يُرسَم مخطط {circuit} أثناء التحميل",
     "trackLine": "{place} · {length} · {turns, plural, zero {0 منعطفات} one {منعطف واحد} two {منعطفان} few {# منعطفات} many {# منعطفًا} other {# منعطف}}",
+    "trackHeight": "فارق ارتفاع {height}",
     "slowShaders": "يجهّز هذا المتصفح الرسوميات واحدة تلو الأخرى. تُحمَّل اللعبة أسرع في Chrome أو Edge."
   },
   "raceRules": {

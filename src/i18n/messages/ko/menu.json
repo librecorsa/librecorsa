@@ -596,6 +596,7 @@
     "contentLocked": "이 LibreCorsa 사본은 librecorsa.org에 호스팅된 차량과 서킷을 열 수 없어 대체 모델을 표시합니다. librecorsa.org 또는 데스크톱 앱에서 플레이하세요.",
     "drawing": "불러오는 동안 {circuit} 지도를 그리는 중",
     "trackLine": "{place} · {length} · {turns, plural, other {코너 #개}}",
+    "trackHeight": "고저 차 {height}",
     "slowShaders": "이 브라우저는 그래픽을 하나씩 준비합니다. Chrome이나 Edge에서는 더 빨리 로드됩니다."
   },
   "raceRules": {
