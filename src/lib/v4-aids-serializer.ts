@@ -27,7 +27,7 @@ import { v4PhysicsRevision } from "./sim/v4-realism";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
-import { padSteerController, type V4PadSteerVariant, V4_PAD_FREE_WHEEL_FIELD } from "./input/v4-pad-steer";
+import { padSteerController, type V4PadSteerVariant, V4_PAD_FREE_WHEEL_FIELD, V4_PAD_REAR_LIMIT_CARS, V4_PAD_REAR_LIMIT_FIELD } from "./input/v4-pad-steer";
 import type { PlayerSettings } from "./settings/player-settings";
 import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
@@ -69,7 +69,8 @@ export type DriverAidSettings = Pick<PlayerSettings, "keyboardTuning" | "padTuni
  *   `maxRoadWheelDeg` × `steer_ratio`), and the assist's resolved settings per device (steering-assist.ts
  *   `SteeringAssistSettings`), with the car's own keyboard curve (`keyboard_steer`, null for the default ramp).
  * - `car`: the electronics (`CarElectronicsProfile`, F12026CarSim.ts), the assist presets' dials, whether the class
- *   allows ABS, has the endurance ABS maps or the slip-angle dial, and whether the real car has TC of its own.
+ *   allows ABS, has the endurance ABS maps or the slip-angle dial, whether the real car has TC of its own, and whether
+ *   its rear tyres limit a pad's stick held into a turn (`V4_PAD_REAR_LIMIT_CARS`; a mod car as the model it drives on).
  */
 export interface DriverAidsJson {
   version: number;
@@ -91,6 +92,7 @@ export interface DriverAidsJson {
     endurance_abs_maps: boolean;
     tc_slip_angle_dial: boolean;
     factory_tc: boolean;
+    pad_rear_limit: boolean;
     assist_dials: Record<string, unknown>;
     electronics: Record<string, unknown>;
   };
@@ -221,6 +223,7 @@ export function driverAids(
       endurance_abs_maps: profile.enduranceAbsMaps === true,
       tc_slip_angle_dial: profile.tcSlipAngleDial === true,
       factory_tc: profile.assistDials.pro.tcLevel > 0,
+      [V4_PAD_REAR_LIMIT_FIELD]: V4_PAD_REAR_LIMIT_CARS.has(vehicle),
       assist_dials: snake(profile.assistDials) as Record<string, unknown>,
       electronics: snake(profile.electronics ?? F12026_ELECTRONICS) as Record<string, unknown>,
     },
