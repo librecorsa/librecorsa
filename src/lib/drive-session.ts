@@ -288,7 +288,7 @@ import { opponentPoolsUnder } from "@/lib/render/opponent-instanced-pool";
 import { resolveMaxVisibleCars } from "@/lib/render/visible-cars";
 import { perCarCopiesMade } from "@/lib/render/car-pool-source";
 import { carFxPoolsUnder } from "@/lib/render/car-fx-pool";
-import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
+import { afterPaint, compileDrawn, compileShadowCasters, compileShown, compileView, compilingDrawn, firstUsesAhead, hasParallelCompile, keepSceneLights, pipelinesBesideLinks, standInTarget, type LinkingProgram } from "@/lib/render/compile-slices";
 import { LinkGate, linkedAndUsed, shownMaterialsKey, stillLinking, texturesNotUp, untilOver, uploadAhead, type GateCompile } from "@/lib/render/link-gate";
 import { createBarePostFx } from "@/lib/render/bare-post";
 import { createStraightPostFx } from "@/lib/render/straight-post";
@@ -3643,6 +3643,9 @@ export class DriveSession {
     scene.add(builtCircuit.sceneGroup);
     // The showroom's garage, built the first time it is shown; the circuit is hidden for each draw while it is up
     const showroomGarage = new ShowroomGarage(scene, renderer, webgpuKit?.nodeSky.createPmrem);
+    // WebGL: the garage's lights and the circuit's, each its own count for the shadow maps' programs (compile-slices.ts)
+    const sceneLights = prepared ? null : keepSceneLights(renderer);
+    let lightsCountedFor: "garage" | "circuit" | null = null;
 
     staticShadowRoots.add(builtCircuit.sceneGroup);
     /**
@@ -4461,9 +4464,10 @@ export class DriveSession {
     });
     /**
      * The car that was on screen when another was picked on the title screen: kept in the scene as it stood, the new
-     * one hidden, until the new model is in (car-swap-hold.ts). Never more than this one beside the session's own
+     * one hidden, until the new model is in (car-swap-hold.ts). Never more than this one beside the session's own.
+     * `extras`: its screens and mirrors, which go when it does
      */
-    let outgoingRig: { rig: SimCarRig; untilMs: number } | null = null;
+    let outgoingRig: { rig: SimCarRig; untilMs: number; extras: { dispose(): void }[] } | null = null;
     /**
      * The page's "Preparing car" cover over the showroom, where the old car could not be kept (light car memory,
      * WebGPU): wanted from the switch, `shown` once it has taken long enough to be worth a cover
@@ -4481,6 +4485,7 @@ export class DriveSession {
       // Its model is in: its programs and textures too, with the car on screen still drawn meanwhile (carArrived)
       if (!force && inGarage() && !gpuLost && nowMs < out.untilMs && !carArrived()) return;
       outgoingRig = null;
+      for (const x of out.extras) x.dispose();
       out.rig.dispose();
       disposeTree(out.rig.root);
       out.rig.root.removeFromParent();
@@ -4584,7 +4589,9 @@ export class DriveSession {
     /**
      * WebGL: what a car picked in the garage needs out on the circuit (its own programs under the circuit's lights, the
      * opponents' model of it), once the garage shows it and the circuit's own background warm-up is done, a few links
-     * at a time. `pending` until then: Drive pressed first does it behind its cover (precompileCarModel)
+     * at a time. `pending` until then: Drive pressed first does it behind its cover (precompileCarModel). Without
+     * parallel compile (Firefox) always left to Drive: the page stands in each link, and these are two thirds of a
+     * pick's, for a car the player may only be looking at
      */
     let looksTurn = 0;
     let circuitLooksPending = false;
@@ -4592,31 +4599,30 @@ export class DriveSession {
       const turn = ++looksTurn;
       const mine = () => turn === looksTurn && !disposed && !gpuLost;
       circuitLooksPending = true;
+      if (!hasParallelCompile(renderer)) return;
       const fromMs = performance.now();
       while (mine() && inGarage() && (carArrival?.rig !== carRig || !carArrival.done || bgWarmupRunning || performance.now() - fromMs < CIRCUIT_LOOKS_AFTER_MS)) {
         await new Promise((r) => setTimeout(r, 200));
       }
       // (left for the track: Drive's loading compiles them, or its cover does)
       if (!mine() || !inGarage()) return;
-      await compileForComposer(visualFx.group, parallelLinks ? () => !mine() || !inGarage() : undefined);
+      await compileForComposer(visualFx.group, { beside: () => !mine() || !inGarage() });
       if (mine() && inGarage()) circuitLooksPending = false;
     };
     const swapCarRig = (car: CarId, rebuild = false) => {
       if (car === carRigCar && !rebuild) return;
       const switchT0 = performance.now();
       const fromCar = carRigCar;
-      // The cockpit extras belong to the old body
-      wheelDisplay?.dispose();
+      // The cockpit extras belong to the old body, and stay on it for as long as it is up: taken off, they put the
+      // model's own screens and glass back, whose programs and textures (a 2048 px one on the GT3) the garage's next
+      // frame then had to bring up, all for a car on its way out
+      const extras = [wheelDisplay, wingMirrors, plainMirrors, gt3Dash, portedDash].filter((x) => x !== null);
       wheelDisplay = null;
-      wingMirrors?.dispose();
       wingMirrors = null;
-      plainMirrors?.dispose();
       plainMirrors = null;
       lc26ExtrasFor = null;
       portedMirrorsFor = null;
-      gt3Dash?.dispose();
       gt3Dash = null;
-      portedDash?.dispose();
       portedDash = null;
       dropHeadlights(carHeadlights);
       reflectionProbe.untrack(carRig.root);
@@ -4624,11 +4630,12 @@ export class DriveSession {
       // picked while another is still loading replaces that one, which was never shown
       const keepNow = keepsOutgoingCar({ phase: appPhaseNow, lightMemory: lightCarMemory(), webgpu: prepared !== null, modelShown: carRig.getCameraAnchors() !== null });
       if (switchDisposes(outgoingRig !== null, keepNow) === "current") {
+        for (const x of extras) x.dispose();
         carRig.dispose();
         // Free the old car's GPU memory: switching cars otherwise stacks every model's textures on the GPU
         disposeTree(carRig.root);
       } else {
-        outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS };
+        outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS, extras };
       }
       livery = resolveLivery(settings.liveryId, settings.customLivery, car);
       carRig = createCarRig(car);
@@ -4649,7 +4656,7 @@ export class DriveSession {
           visualFx.hidePrewarmed();
           endPoolWarmUp();
           console.info(
-            `[gpu] car switch ${fromCar} -> ${car}: rig built ${builtMs.toFixed(0)} ms, opponents' model in after ${prewarmedMs.toFixed(0)} ms, its compile done after ${(performance.now() - switchT0).toFixed(0)} ms`
+            `[gpu] car switch ${fromCar} -> ${car}: rig built ${builtMs.toFixed(0)} ms, opponents' model in after ${prewarmedMs.toFixed(0)} ms, its compile ${circuitLooksPending ? "left to Drive" : "done"} after ${(performance.now() - switchT0).toFixed(0)} ms`
           );
         });
       });
@@ -4719,6 +4726,8 @@ export class DriveSession {
         covered = { pausedHere };
       };
       let lastProgressMs = t0;
+      // Done or given up on: the cover is gone
+      let over = false;
       const target = postFx.composer.inputBuffer;
       const stop = () => disposed || gpuLost || carRig.root !== root;
       const all = (camera as THREE.Object3D).clone(false) as typeof camera;
@@ -4762,18 +4771,18 @@ export class DriveSession {
           // (put away since the pick, and the opponents' pools and lamps take only shown rigs into a compile)
           visualFx.showPrewarmed(carPhysics(carRigCar));
           try {
-            await compileForComposer(visualFx.group);
+            await compileForComposer(visualFx.group, { covered: { stop: () => stop() || over, progress: () => void (lastProgressMs = performance.now()) } });
           } finally {
             visualFx.hidePrewarmed();
             endPoolWarmUp();
           }
-          lastProgressMs = performance.now();
         });
       glCarCompile = Promise.race([work, watchdog.promise])
         .catch((err) => {
           if (!disposed) console.warn("[gpu] the car's precompile failed (its first frames compile it)", err);
         })
         .finally(() => {
+          over = true;
           watchdog.stop();
           if (stopGlCarCompileWatchdog === watchdog.stop) stopGlCarCompileWatchdog = null;
           glCarCompile = null;
@@ -4883,6 +4892,11 @@ export class DriveSession {
     // frame's poses; frames where none draws leave it to the main render
     let offscreenPosesFresh = false;
     scene.onBeforeRender = (renderer, _scene, cam, target) => {
+      const lightsNow = showroomGarage.up ? "garage" : "circuit";
+      if (sceneLights && lightsCountedFor !== lightsNow) {
+        lightsCountedFor = lightsNow;
+        sceneLights.count(scene, cam);
+      }
       if (!prepared && !scene.matrixWorldAutoUpdate && !offscreenPosesFresh) {
         offscreenPosesFresh = true;
         visualFx.group.updateMatrixWorld();
@@ -8062,6 +8076,8 @@ export class DriveSession {
               if (disposed) return;
               visualFx.hidePrewarmed();
               endPoolWarmUp();
+              // (a picked car's looks out here were compiled with it: circuitLooks)
+              circuitLooksPending = false;
               assetProgress.done("shaders");
             },
             (err) => {
@@ -8273,9 +8289,13 @@ export class DriveSession {
     /** `scope`: a car switch compiles the opponents' new rigs and pools only (the circuit's are built already) */
     /**
      * `beside`: WebGL with parallel compile, in the garage: in the background, a few materials a frame and a few links
-     * at a time, until it says stop
+     * at a time, until it says stop. `covered`: behind Drive's cover, so without parallel compile it goes on while
+     * driving (an online race is not paused under it), until it says stop, and tells of its progress
      */
-    function compileForComposer(scope?: THREE.Object3D, beside?: () => boolean): Promise<unknown> {
+    function compileForComposer(
+      scope?: THREE.Object3D,
+      { beside, covered }: { beside?: () => boolean; covered?: { stop: () => boolean; progress: () => void } } = {}
+    ): Promise<unknown> {
       // WebGPU: three r187's compileAsync keeps one precompile state per renderer and breaks when the frame loop draws
       // while it yields, so it goes through the one queue, which holds the frame loop's drawing meanwhile. The scene's
       // pipelines for the post chain's scene pass, then for the off-screen views' half-float targets (the mirrors', the
@@ -8335,11 +8355,18 @@ export class DriveSession {
         // (a car switch's compile comes after the loading: it goes on to its end)
         // (a car switch's compile comes after the loading: it goes on in the menus, and stops once the drive is under
         // way: linked there, each piece is a hitch; what is left is linked where it first draws)
-        const stop = scope ? () => disposed || gpuLost || drivingNow() : () => disposed || gpuLost || warmupSettled;
+        const stop = covered?.stop ?? (scope ? () => disposed || gpuLost || drivingNow() : () => disposed || gpuLost || warmupSettled);
+        const share = (from: number, to: number) => {
+          const bar = shaderSpan(from, to);
+          return (done: number, total: number) => {
+            covered?.progress();
+            bar(done, total);
+          };
+        };
         // Each material is a step of the shaders' row (the loading screen moves with the compile, a program at a time)
-        return compileView(renderer, scene, camera, { target: postFx.composer.inputBuffer, stop, progress: shaderSpan(0, SHADER_LINK_SHARE * 0.65) })
-          .then(() => compileProbeView(stop, shaderSpan(SHADER_LINK_SHARE * 0.65, SHADER_LINK_SHARE * 0.82)))
-          .then(() => compileShadowViews(camera, stop, shaderSpan(SHADER_LINK_SHARE * 0.82, SHADER_LINK_SHARE)))
+        return compileView(renderer, scene, camera, { target: postFx.composer.inputBuffer, stop, progress: share(0, SHADER_LINK_SHARE * 0.65) })
+          .then(() => compileProbeView(stop, share(SHADER_LINK_SHARE * 0.65, SHADER_LINK_SHARE * 0.82)))
+          .then(() => compileShadowViews(camera, stop, share(SHADER_LINK_SHARE * 0.82, SHADER_LINK_SHARE)))
           .then(() => compileTrackMaps());
       }
       if (beside) {

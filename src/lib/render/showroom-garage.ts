@@ -100,6 +100,11 @@ export class ShowroomGarage {
     this.group.quaternion.copy(quaternion);
   }
 
+  /** Between `begin` and `end`: a draw now is the garage's */
+  get up(): boolean {
+    return this.saved !== null;
+  }
+
   /**
    * Hides all of the scene but the hall and `keep` (the car), lights the hall; `end` puts everything back. `outgoing`:
    * the car that stays on screen while the one picked loads (car-swap-hold.ts), shown as it stands
