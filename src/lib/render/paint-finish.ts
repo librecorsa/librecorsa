@@ -16,6 +16,11 @@ export interface PaintFinish {
   peel?: number;
 }
 
+/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone (both renderers) */
+export const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
+/** One flake's glint against the light that strikes it (both renderers) */
+export const FLAKE_GLINT = 2.2;
+
 export const SATIN_PAINT: PaintFinish = { metalness: 0, roughness: 0.55, clearcoat: 0.15, clearcoatRoughness: 0.3, flake: 0.8, peel: 0.6 };
 
 /** Satin carbon: the weave reads through a light coat */

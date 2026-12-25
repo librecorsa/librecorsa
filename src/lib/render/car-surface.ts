@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { markDraw, newDrawMark, sameMaterialBound } from "./draw-mark";
 import { applyNodePatch, nodeSessionActive } from "./node-patches";
+import { FLAKE_FOOT_M, FLAKE_GLINT } from "./paint-finish";
 import { leverOn, leverOptIn } from "./shader-levers";
 import type { ShaderPatch } from "./shader-patch";
 import { looseSurfaceCode } from "@/lib/sim/tyre-slide-fx";
@@ -363,11 +364,6 @@ vec3 lcSurfPerturb( vec3 eyePos, vec3 surfNorm, vec2 dHdxy, float faceDir ) {
 	return dot( bumped, bumped ) > 1e-30 ? normalize( bumped ) : surfNorm;
 }
 `;
-
-/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone */
-const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
-/** One flake's glint against the light that strikes it */
-const FLAKE_GLINT = 2.2;
 
 /** Orange peel (~3.5 mm cells, ~12 um relief) on the coat's normal, and the flake under it */
 const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
