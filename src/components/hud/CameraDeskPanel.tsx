@@ -150,7 +150,7 @@ export const CameraDeskPanel: React.FC<{ host: DeskHost; trackName: string; onCl
   };
   const save = () => {
     const text = desk.file();
-    if (text) downloadText(text, "application/json", `${trackName.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}-cameras.json`);
+    if (text) downloadText("replays", text, "application/json", `${trackName.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}-cameras.json`);
   };
 
   const percent = (v: number) => `${Math.round(v * 100)}%`;

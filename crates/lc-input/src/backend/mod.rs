@@ -65,12 +65,23 @@ pub struct OpenOptions {
     pub disable_autocenter: bool,
     /// Device gain, 0..=10000 (DirectInput `FFGAIN`, evdev `FF_GAIN` scaled)
     pub gain: u32,
+    /// A rotation to set while the device is open, where its protocol has a documented command for it
+    pub range: Option<RangeRequest>,
 }
 
 impl Default for OpenOptions {
     fn default() -> Self {
-        Self { direction: 1, disable_autocenter: true, gain: 10_000 }
+        Self { direction: 1, disable_autocenter: true, gain: 10_000, range: None }
     }
+}
+
+/// The wheel's rotation, lock to lock, while it is open: set at open, and put back on every exit (after the zero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeRequest {
+    /// The rotation to set (deg): the car's steering lock
+    pub deg: u16,
+    /// The rotation to put back (deg): the player's own, unless the wheel says what it was
+    pub restore_deg: u16,
 }
 
 /// Why a backend could not open or keep driving a device.
@@ -132,6 +143,11 @@ pub trait FfbDevice: Send {
     fn stop_and_zero(&mut self) -> Result<(), BackendError>;
     /// What it is.
     fn info(&self) -> &DeviceInfo;
+    /// The rotation (lock to lock, deg) it set at open from [`OpenOptions::range`], as the wheel took it (clamped to
+    /// its range); `None` when it set none: none asked for, or no documented command for this wheel.
+    fn range_deg(&self) -> Option<u16> {
+        None
+    }
     /// Log lines since the last call: how it was opened, a refused optional property, a failed packet (the force loop
     /// forwards them as [`crate::engine::EngineEvent::Note`]).
     fn take_notes(&mut self) -> Vec<String> {
@@ -151,6 +167,9 @@ impl<D: FfbDevice + ?Sized> FfbDevice for Box<D> {
     }
     fn info(&self) -> &DeviceInfo {
         (**self).info()
+    }
+    fn range_deg(&self) -> Option<u16> {
+        (**self).range_deg()
     }
     fn take_notes(&mut self) -> Vec<String> {
         (**self).take_notes()

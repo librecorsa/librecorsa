@@ -39,7 +39,7 @@ use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
 use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, hold_slips, smooth_sign, stored_slip};
 use crate::v4::suspension_v4::{
     AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
-    heave_inertance_kg, step_hub_axle,
+    heave_inertance_kg, join_solid_axle, solid_axle_at, step_hub_axle,
 };
 use crate::kernels::inerter::{Damper4Way, Packer};
 use crate::v4::thermal_v4::tread_condition_grip;
@@ -396,6 +396,9 @@ impl VehiclePhysics {
             if !cached {
                 if let Some([_, ax]) = v4_axles {
                     ax.solve_axle([z_l, z_r], 0.0, self.config.chassis.track_width_rear, [l2, l3], &mut self.rear_kin);
+                    if self.v4_solid_rear_axle.is_some() {
+                        join_solid_axle([z_l, z_r], self.config.chassis.track_width_rear, &mut self.rear_kin);
+                    }
                 } else {
                     solve_axle_kinematics_3d(
                         &self.rear_susp_hardpoints,
@@ -427,35 +430,47 @@ impl VehiclePhysics {
             let free_travel = js::max(0.002, bs.range - bs.packer_gap.unwrap_or(0.0));
             // The bump rubber's damping is held to what the hub's explicit step follows (1 − c·h / m ≥ 0.65)
             let rubber_damp_max = (0.35 * axle.unsprung_mass) / h;
+            // V4: where a solid axle's springs stand, it moves less than its wheels do as it tilts
+            let solid = if ai == 1 && v4_hubs { self.v4_solid_rear_axle } else { None };
+            let at_springs = solid.map(|s| {
+                let (l, r) = (&self.wheels[2], &self.wheels[3]);
+                [solid_axle_at(s, [l.compression, r.compression]), solid_axle_at(s, [l.compression_vel, r.compression_vel])]
+            });
             for side in 0..2 {
                 let w = &mut self.wheels[ai * 2 + side];
+                let (z, zv) = at_springs.map_or((w.compression, w.compression_vel), |[z, v]| (z[side], v[side]));
                 // The rocker's leverage: the wheel rate × leverage², the damper's force × leverage at the shaft speed ×
                 // leverage, so its knee is the shaft's own. 1 at static ride height
                 let mr = if side == 0 { kin_axle.left.motion_ratio_norm } else { kin_axle.right.motion_ratio_norm };
-                let mut f = mr * mr * spring_force(w.spring_preload + w.compression, &s.springs);
-                let into_rubber = w.compression - free_travel;
+                let mut f = mr * mr * spring_force(w.spring_preload + z, &s.springs);
+                let into_rubber = z - free_travel;
                 if into_rubber > 0.0 {
                     f += if v4_hubs {
                         // V4: the rubber's elastic force here, its damping implicit in the hub solve
                         bs.rate * into_rubber + bs.progression * into_rubber * into_rubber
                     } else {
-                        bump_rubber_force(bs, into_rubber, w.compression_vel, rubber_damp_max)
+                        bump_rubber_force(bs, into_rubber, zv, rubber_damp_max)
                     };
                 }
                 if let Some(hard) = bs.hard_stop.as_ref()
-                    && w.compression > hard.range
+                    && z > hard.range
                 {
-                    f += hard.rate * (w.compression - hard.range);
+                    f += hard.rate * (z - hard.range);
                 }
-                let past_droop = -s.droop_travel - w.compression;
+                let past_droop = -s.droop_travel - z;
                 if past_droop > 0.0 {
-                    f -= DROOP_STOP_RATE * past_droop + DROOP_STOP_DAMP * js::max(0.0, -w.compression_vel);
+                    f -= DROOP_STOP_RATE * past_droop + DROOP_STOP_DAMP * js::max(0.0, -zv);
                 }
                 if !v4_hubs {
-                    f += mr * damper_force(&d.base, mr * w.compression_vel, knee, rebound_knee);
+                    f += mr * damper_force(&d.base, mr * zv, knee, rebound_knee);
                 }
                 w.suspension_force = f;
-                w.bump_stop_travel = free_travel - w.compression;
+                w.bump_stop_travel = free_travel - z;
+            }
+            if let Some(s) = solid {
+                let at_wheels = solid_axle_at(s, [self.wheels[2].suspension_force, self.wheels[3].suspension_force]);
+                self.wheels[2].suspension_force = at_wheels[0];
+                self.wheels[3].suspension_force = at_wheels[1];
             }
             let (lc, rc) = (self.wheels[ai * 2].compression, self.wheels[ai * 2 + 1].compression);
             let (lv, rv) = (self.wheels[ai * 2].compression_vel, self.wheels[ai * 2 + 1].compression_vel);
@@ -497,6 +512,7 @@ impl VehiclePhysics {
         let mut rim_damping = [0.0f64; 4];
         // V4: each hub's road load, explicit link force and mass, for the axle solve
         let mut v4_hub_loads = [[0.0f64; 3]; 4];
+        let mut across_jack = [0.0f64; 4];
         let mut ffb_mz = 0.0;
         let road_texture = ground.micro_texture() && !(self.ai_lite_physics && AI_LITE_LEVERS.skip_road_texture);
         let (ex, ey, ez) = (self.ex, self.ey, self.ez);
@@ -1201,6 +1217,9 @@ impl VehiclePhysics {
             }
             if v4_hubs {
                 v4_hub_loads[i] = [fz_hub, link, hub_mass];
+                if self.v4_solid_rear_axle.is_some() && !w.is_front {
+                    across_jack[i] = f_in * kin.contact_inboard_per_bump - unsprung_mass * sf_in * kin.hub_inboard_per_bump;
+                }
             } else {
                 let hub_acc = (fz_hub * g.ny - link * ey.y) / hub_mass - G;
                 if v4 {
@@ -1223,6 +1242,13 @@ impl VehiclePhysics {
             self.wheels[i] = w;
         }
         if v4_hubs {
+            if self.v4_solid_rear_axle.is_some() {
+                // A solid axle takes its lateral force to the body in one place, on the centreline: it tilts the axle, and
+                // doesn't lift the body as a loaded wheel's own arm does
+                let lift = 0.5 * (across_jack[2] + across_jack[3]);
+                v4_hub_loads[2][1] += lift;
+                v4_hub_loads[3][1] += lift;
+            }
             self.v4_step_hubs(h, twisting, &v4_hub_loads, &strut_scales);
         }
         if v4_hubs {
@@ -1421,11 +1447,13 @@ impl VehiclePhysics {
                 inertance_kg: b,
             };
             let a_axle = a_hp[2 * ai] + a_hp[2 * ai + 1];
+            let solid = if ai == 1 { self.v4_solid_rear_axle } else { None };
+            let z_springs = solid.map(|s| solid_axle_at(s, [self.wheels[2].compression, self.wheels[3].compression]));
             for side in 0..2 {
                 let w = &self.wheels[2 * ai + side];
                 let [fz_hub, link, m] = loads[2 * ai + side];
                 let mr = if side == 0 { kin.left.motion_ratio_norm } else { kin.right.motion_ratio_norm };
-                let into = w.compression - free_travel;
+                let into = z_springs.map_or(w.compression, |z| z[side]) - free_travel;
                 step.hub_kg[side] = m;
                 step.compression[side] = w.compression;
                 step.compression_vel[side] = w.compression_vel;
@@ -1443,6 +1471,16 @@ impl VehiclePhysics {
                         0.0
                     },
                 };
+            }
+            if let Some(s) = solid {
+                // The kernel damps each hub at its own speed; a solid axle's dampers move by their spread as it tilts, and
+                // the difference, always the smaller part of the kernel's, goes in here
+                let v = step.compression_vel;
+                let vs = solid_axle_at(s, v);
+                let own = solid_axle_at(s, [step.damper[0].force(vs[0]), step.damper[1].force(vs[1])]);
+                for side in 0..2 {
+                    step.force_n[side] += step.damper[side].force(v[side]) - own[side];
+                }
             }
             let v1 = step_hub_axle(&step, h);
             let mut rel_acc = 0.0;

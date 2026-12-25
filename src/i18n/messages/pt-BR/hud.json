@@ -79,7 +79,10 @@
       "tiltMore": "Inclinar para cima",
       "fov": "FOV",
       "fovLess": "Mais estreito",
-      "fovMore": "Mais aberto"
+      "fovMore": "Mais aberto",
+      "halo": "Pilar do halo",
+      "haloShown": "Visível",
+      "haloHidden": "Oculto"
     },
     "viewGroup": "Vista",
     "resetView": "Redefinir vista",
@@ -549,6 +552,7 @@
       "mainMenu": "Menu principal",
       "switchToUltra": "Trocar para Ultra agora",
       "leaveUltra": "Sair do Ultra agora",
+      "switchGraphics": "Aplicar os novos gráficos agora",
       "switchRestarts": "A sessão reinicia",
       "raceTheAi": "Correr contra a IA",
       "raceSettings": "Configurações de corrida"
@@ -1299,6 +1303,12 @@
       "offTrack": "Fora da pista",
       "underReview": "Em análise"
     }
+  },
+  "leadIn": {
+    "go": "Vai",
+    "hint": "Prepare-se: o carro é seu no “Vai”",
+    "countLabel": "A volta lançada começa em {count}",
+    "goLabel": "Vai: o carro é seu"
   },
   "startLights": {
     "startsIn": "Largada em <n>{seconds}</n>",

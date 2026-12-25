@@ -35,8 +35,13 @@
 //! with `autoStep: false` turns auto-step off, and only `step` requests move the world (replays, headless checks).
 //! After each advance or `step` (before the `step`'s ack): POSES (the grid up to its last car), FIELD (the
 //! [`FieldFrame`]), HUD (`backend_mode` NATIVE_SIDECAR), FLUX and FFB (the steps' samples, oldest first). The player's
-//! newest FFB sample of each advance also goes to the wheel ([`crate::wheel`]); a session that ends or sends
-//! `stop {zeroForce:true}` leaves it at zero.
+//! FFB samples of each advance also go to the wheel ([`crate::wheel`], [`Wheel::push_steps`]): the newest, or with the
+//! 500 Hz playout on every one with its simulation step; a session that ends or sends `stop {zeroForce:true}` leaves
+//! it at zero.
+//!
+//! With the telemetry export ([`crate::telemetry`]), each advance's HUD, the player car's pose and status and its force
+//! samples also go to the session's [`Tap`]; a session that ends, sends `stop`, spawns the player's car again or loads
+//! another track ends its stint.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,7 +53,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use lc_ai::SimWorld;
 use lc_ai::world::SnapshotRing;
-use lc_input::ring::FfbSample;
 use lc_sim::abi::{
     self, ABI_VERSION, CarPoseFrame, FieldCommand, FieldFrame, HudFrame, InputCommand, MAX_GRID_CARS, SAB_FFB_RING_OFFSET, SAB_TOTAL_BYTES,
     TrackSectorFluxBuffer, WS_FRAME_HEADER_BYTES, WS_FRAME_VERSION, WsFrameKind, backend_mode, pose_flag,
@@ -56,6 +60,7 @@ use lc_sim::abi::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+use crate::telemetry::{Tap, TelemetryLog};
 use crate::wheel::{Feeder, Wheel};
 
 /// Close code for a page built against another ABI (the page does not reconnect).
@@ -85,6 +90,8 @@ pub struct SidecarConfig {
     pub pool: Arc<rayon::ThreadPool>,
     /// The wheel the player's force goes to
     pub wheel: Arc<Wheel>,
+    /// The telemetry export, when it runs
+    pub telemetry: Option<Arc<TelemetryLog>>,
 }
 
 /// A Rayon pool of its own for the simulation (threads `lc-sim-<n>`).
@@ -185,12 +192,17 @@ struct Session {
     /// Sim time asked for and not yet stepped (s)
     carry_s: f64,
     frame: Vec<u8>,
+    /// The player's force samples of the last advance
+    ffb: Vec<f32>,
+    /// What the telemetry export is handed after each advance
+    telemetry: Option<Tap>,
 }
 
 impl Session {
     fn new(config: SidecarConfig, out: UnboundedSender<FromSim>, greeted: Arc<AtomicBool>) -> Self {
         let mut world = SimWorld::on_flat_ground();
         world.all_full_2khz = config.full_2khz;
+        let telemetry = config.telemetry.as_ref().map(TelemetryLog::tap);
         Self {
             config,
             world,
@@ -202,6 +214,8 @@ impl Session {
             auto_step: true,
             carry_s: 0.0,
             frame: vec![0; WS_FRAME_HEADER_BYTES + size_of::<CarPoseFrame>() * MAX_GRID_CARS],
+            ffb: Vec::with_capacity(abi::FFB_RING_LEN),
+            telemetry,
         }
     }
 
@@ -218,6 +232,9 @@ impl Session {
             }
         }
         self.let_go_of_wheel();
+        if let Some(t) = &mut self.telemetry {
+            t.end();
+        }
     }
 
     fn send_text(&self, v: &Value) {
@@ -237,6 +254,13 @@ impl Session {
         if !self.greeted.load(Ordering::SeqCst) {
             self.reply(id.as_ref(), Err("send hello first".to_owned()));
             return true;
+        }
+        // The player's car spawned again, another track, or the page going: the stint being logged ends
+        let player = msg.get("carIdx").and_then(Value::as_u64) == Some(0);
+        if matches!(kind.as_str(), "loadTrack" | "stop") || (player && matches!(kind.as_str(), "spawnCar" | "loadCar")) {
+            if let Some(t) = &mut self.telemetry {
+                t.end();
+            }
         }
         let result = self.control(&kind, &msg);
         self.reply(id.as_ref(), result);
@@ -527,13 +551,19 @@ impl Session {
         let samples = abi::read_header_ffb_write_idx(&self.image) as usize;
         if samples > 0 {
             self.send_frame(WsFrameKind::Ffb, tick, SAB_FFB_RING_OFFSET, samples * 4, None);
-            let at = SAB_FFB_RING_OFFSET + (samples - 1) * 4;
-            let newest = f32::from_le_bytes([self.image[at], self.image[at + 1], self.image[at + 2], self.image[at + 3]]);
+            let ring = &self.image[SAB_FFB_RING_OFFSET..SAB_FFB_RING_OFFSET + samples * 4];
+            self.ffb.clear();
+            self.ffb.extend(ring.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
             if !self.holds_wheel {
                 self.config.wheel.hold();
                 self.holds_wheel = true;
             }
-            self.config.wheel.push(Feeder::Sidecar, FfbSample::force(newest, 0.0, 0.0));
+            // The samples are the advance's last steps: the newest is step `tick`
+            self.config.wheel.push_steps(Feeder::Sidecar, &self.ffb, tick);
+        }
+        if let Some(t) = &mut self.telemetry {
+            let world = &self.world;
+            t.frame(&self.image, tick, if samples > 0 { &self.ffb } else { &[] }, || world.tyre_radii_m(0));
         }
         Ok(tick)
     }
@@ -609,6 +639,11 @@ impl Session {
                 self.world.retire_car(arg_usize(args, 0, name)?).map_err(|e| e.to_string())?;
                 Value::Null
             }
+            "withdraw_car" => {
+                self.world.withdraw_car(arg_usize(args, 0, name)?).map_err(|e| e.to_string())?;
+                Value::Null
+            }
+            "settle_ahead" => json!(self.world.settle_ahead(&lc_ai::world::SpawnPlace::list(&arg_f64_vec(args, 0, name)?)?)),
             "set_car_hold" => {
                 self.world.set_car_hold(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, arg_u32(args, 2, name)?)?;
                 Value::Null

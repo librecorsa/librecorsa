@@ -133,6 +133,12 @@ export function isWindowStickerMaterial(mat: THREE.Material): boolean {
   return kn5.length > 0 && kn5.every((n) => STICKER_NAME.test(n));
 }
 
+/** A car's see-through tinted glass, inside or out: drawn straight to the screen it needs less opacity (straight-post.ts) */
+export function isTintedGlass(mat: THREE.Material): boolean {
+  if (!mat.transparent || !(mat.opacity > 0 && mat.opacity < 1) || isWindowStickerMaterial(mat)) return false;
+  return isInteriorGlassMaterial(mat) || GLASS_NAME.test(mat.name ?? "");
+}
+
 /** Finish values `applyPaintFinish` tags on a paint (userData survives `clone()`) */
 export interface PaintDetail {
   peel: number;

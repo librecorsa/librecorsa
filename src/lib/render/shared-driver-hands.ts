@@ -119,6 +119,11 @@ export interface SharedDriverHandsOptions {
   opponent?: boolean;
   /** Narrow open-cockpit tub (formula / prototype): tighter lateral elbow clamp */
   openCockpit?: boolean;
+  /**
+   * How high and how far forward the heels rest in `frame`, and how steeply the feet stand on the pedals: a
+   * single-seater's feet are up in its raised nose. Without it the heels go down to a floor pan
+   */
+  footwell?: { heel: readonly [y: number, z: number]; footPitchDeg: number };
 }
 
 export interface SharedDriverHands {
@@ -704,8 +709,9 @@ export function createSharedDriverHands(
     // Heel sits down on the floor pan ahead of the seat; knees stay well beneath the steering wheel rim and column.
     const heelDrop = THREE.MathUtils.lerp(0.24, 0.34, uprightFrac);
     const heelFwd = THREE.MathUtils.lerp(0.7, 0.62, uprightFrac);
-    const targetHeelY = Math.min(hipW.y - heelDrop, steerBottomY - 0.34);
-    const targetHeelZ = hipW.z + heelFwd;
+    const footwell = options.footwell;
+    const targetHeelY = footwell ? footwell.heel[0] : Math.min(hipW.y - heelDrop, steerBottomY - 0.34);
+    const targetHeelZ = footwell ? footwell.heel[1] : hipW.z + heelFwd;
 
     const dy = targetHeelY - hipW.y;
     const dz = targetHeelZ - hipW.z;
@@ -716,14 +722,14 @@ export function createSharedDriverHands(
     // Enforce generous knee joint clearance below the steering wheel bottom (accounts for ~65 mm thigh/knee suit radius)
     const maxKneeJointY = Math.min(hipW.y - 0.03, steerBottomY - 0.16);
     const maxThighElev = Math.asin(THREE.MathUtils.clamp((maxKneeJointY - hipW.y) / aLen, -0.85, 0.45));
-    if (thighElev > maxThighElev) thighElev = maxThighElev;
+    if (!footwell && thighElev > maxThighElev) thighElev = maxThighElev;
 
     const kneeNewY = hipW.y + aLen * Math.sin(thighElev);
     const kneeNewZ = hipW.z + aLen * Math.cos(thighElev);
     let shinElev = Math.atan2(targetHeelY - kneeNewY, targetHeelZ - kneeNewZ);
     // Keep shins angling downward toward the floor pan
     const maxShinElev = -20 * DEG;
-    if (shinElev > maxShinElev) shinElev = maxShinElev;
+    if (!footwell && shinElev > maxShinElev) shinElev = maxShinElev;
 
     const curThighElev = Math.atan2(kneeW.y - hipW.y, kneeW.z - hipW.z);
     const curShinElev = Math.atan2(heelW.y - kneeW.y, heelW.z - kneeW.z);
@@ -737,7 +743,7 @@ export function createSharedDriverHands(
     const heelAfter = new THREE.Vector3().setFromMatrixPosition(heel.matrixWorld);
     const footAfter = new THREE.Vector3().setFromMatrixPosition(foot.matrixWorld);
     const curFootElev = Math.atan2(footAfter.y - heelAfter.y, footAfter.z - heelAfter.z);
-    const targetFootElev = THREE.MathUtils.lerp(22 * DEG, 14 * DEG, uprightFrac);
+    const targetFootElev = footwell ? footwell.footPitchDeg * DEG : THREE.MathUtils.lerp(22 * DEG, 14 * DEG, uprightFrac);
     turnBoneWorldX(heel, wrapAngleRad(curFootElev - targetFootElev));
   };
   poseSeatedLeg(legL, shinL, heelL, footL);

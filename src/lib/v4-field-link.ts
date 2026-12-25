@@ -96,6 +96,12 @@ interface PendingPlace {
   speedMs: number;
 }
 
+/** A place this near the one first sent for its spot (m, rad, m/s) is that one again ({@link V4FieldLink.asBefore}) */
+const SAME_SPOT = 1e-3;
+const SAME_SPOT_KEYS = ["x", "z", "yawRad", "speedMs"] as const;
+/** Spots remembered: a grid's, standing and rolling, and the race's recoveries */
+const KEPT_SPOTS = 64;
+
 /** `CarStatusEntry.tyre_compound`'s slots, in its order (255: none told, the car's own start) */
 const COMPOUND_SLOTS: readonly TireCompound[] = ["supersoft", "soft", "medium", "hard", "intermediate", "wet"];
 const NO_COMPOUND = 255;
@@ -148,6 +154,10 @@ export class V4FieldLink implements V4FieldPort {
 
   /** Each grid place's next place for V4 (the newest wins; null: none waiting) */
   private readonly pending: (PendingPlace | null)[] = new Array(MAX_GRID_CARS).fill(null);
+  /** The place first sent for each spot a car was put on ({@link asBefore}) */
+  private readonly firstAt = new Map<string, PendingPlace>();
+  /** The places `settle_ahead` was asked for ({@link settleWaiting}) */
+  private readonly settledAhead = new WeakSet<PendingPlace>();
   /** The pose sequence after which a grid place's pose is the spawned car's (-1: not followed) */
   private readonly followFrom = new Float64Array(MAX_GRID_CARS).fill(-1);
   /** Grid places that have a car in V4 (spawned by this link) */
@@ -304,13 +314,29 @@ export class V4FieldLink implements V4FieldPort {
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
     this.refused[slot] = 0;
-    this.pending[slot] = { car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) };
+    this.pending[slot] = this.asBefore({ car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) });
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
     this.carFlags[slot] = 0;
     this.flagsFrom[slot] = Infinity;
     this.pump();
+  }
+
+  /**
+   * `p` as it was sent the first time a car of its kind was put on that spot. The TS car comes to rest some 10 µm off it, a
+   * little differently after each drive; sent alike, a race started again starts as it did, and V4 takes the cars it
+   * settled there before instead of settling the grid again
+   */
+  private asBefore(p: PendingPlace): PendingPlace {
+    const on = p.car.placedOn;
+    if (!on) return p;
+    const spot = `${p.vehicle} ${on.x} ${on.z} ${on.yawRad} ${on.speedMs}`;
+    const first = this.firstAt.get(spot);
+    if (first && SAME_SPOT_KEYS.every((k) => Math.abs(first[k] - p[k]) < SAME_SPOT)) return { ...first, car: p.car };
+    if (this.firstAt.size >= KEPT_SPOTS) this.firstAt.clear();
+    this.firstAt.set(spot, p);
+    return p;
   }
 
   /** Cars are still on their way into V4: a place waiting, or one V4 has not finished with */
@@ -700,13 +726,23 @@ export class V4FieldLink implements V4FieldPort {
     if (!play) return;
     for (let slot = 1; slot < MAX_GRID_CARS; slot++) {
       if (!this.spawned[slot] || this.retiredSent[slot]) continue;
-      void this.call(play.controller, "retire_car", [slot]).then(
+      void this.takeOut(play.controller, slot).then(
         (applied) => {
           if (!applied) this.log.warn(`[sim] V4 field: this sim cannot take car ${slot} out; it stays where it was`);
         },
         (err: unknown) => this.log.warn(`[sim] V4 field: car ${slot} could not be taken out:`, err)
       );
     }
+  }
+
+  /**
+   * Grid place `slot`'s car out of a race that is over. `withdraw_car` does it without seating a car nobody sees again;
+   * `retire_car`, for a sim without that one, does nothing after it. Both go now, in this order: the next race may put
+   * its own car there before either has answered
+   */
+  private async takeOut(drive: V4DriveController, slot: number): Promise<boolean> {
+    const [withdrawn, retired] = await Promise.all([this.call(drive, "withdraw_car", [slot]), this.call(drive, "retire_car", [slot])]);
+    return withdrawn || retired;
   }
 
   private pump(): void {
@@ -734,7 +770,39 @@ export class V4FieldLink implements V4FieldPort {
       });
   }
 
-  private async spawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
+  /**
+   * The cars waiting to go in, `p` first, let down onto their springs all at once on the sim's threads (`settle_ahead`):
+   * nearly all of a spawn is that, and one after another a full grid's took over a second. Each is first told what its
+   * own spawn tells it, as the car at rest comes from that. Nothing rests on it: a spawn that finds no such car settles
+   * its own, so a car left out here, or placed again meanwhile, only takes as long as it did
+   */
+  private async settleWaiting(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
+    const backend = drive.transport?.backend;
+    if ((backend !== "wasm-mt" && backend !== "native-sidecar") || this.settledAhead.has(p)) return;
+    const waiting: [number, PendingPlace][] = [[slot, p]];
+    this.pending.forEach((q, k) => q && waiting.push([k, q]));
+    if (waiting.length < 2) return;
+    const places: number[] = [];
+    for (const [k, q] of waiting) {
+      this.settledAhead.add(q);
+      try {
+        if (k !== slot) await this.tellBeforeSpawn(drive, k, q);
+      } catch {
+        // (its own spawn says why)
+        continue;
+      }
+      places.push(k, vehicleCodeOf(q.vehicle), q.x, q.z, q.yawRad, q.speedMs);
+    }
+    // One car a thread at a time, so V4 is never away much longer than for one car's own spawn
+    const at = new Float64Array(places);
+    for (let i = 0; i < waiting.length && !this.disposed; i++) {
+      const left = await this.callFor(drive, "settle_ahead", [at]).catch(() => 0);
+      if (typeof left !== "number" || left <= 0) return;
+    }
+  }
+
+  /** What V4 has to know of grid place `slot`'s car before it is put there */
+  private async tellBeforeSpawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
     const code = vehicleCodeOf(p.vehicle);
     if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
       await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(p.vehicle)).catch((err: unknown) => {
@@ -747,6 +815,12 @@ export class V4FieldLink implements V4FieldPort {
     // (V4 starts it on its own slicks unless told: rain tyres, and the field's own where the place was told others)
     const tyres = p.car.tireCompound;
     if (tyres && (this.compoundTold[slot] || isRainCompound(tyres))) await this.tellCompound(drive, slot, tyres);
+  }
+
+  private async spawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
+    const code = vehicleCodeOf(p.vehicle);
+    await this.tellBeforeSpawn(drive, slot, p);
+    await this.settleWaiting(drive, slot, p);
     // The race is over since: no car of it goes in
     if (this.disposed) return;
     const view = drive.transport?.view;
@@ -768,7 +842,7 @@ export class V4FieldLink implements V4FieldPort {
     }
     // (over while it went in: `dispose` has taken out the cars there before it, not this one)
     if (this.disposed) {
-      await this.call(drive, "retire_car", [slot]);
+      await this.takeOut(drive, slot);
       return;
     }
     // (a new car: its driver's limits are read again once it has one)

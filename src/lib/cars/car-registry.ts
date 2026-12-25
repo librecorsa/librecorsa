@@ -264,7 +264,7 @@ const QVIST_F1_2026: CarCredit = {
   ...CC_BY,
 };
 
-/** The LC25 Prototype's body (`public/cars/lc25/model/lc25.glb`), with the AM26's steering wheel */
+/** The LC25 Prototype's body (`public/cars/lc25-r2/model/lc25.glb`), with the AM26's steering wheel */
 const SHUNQI_F1_2025: CarCredit = {
   title: "F1 2025 McLaren MCL39",
   author: "shunqi",
@@ -613,27 +613,27 @@ const NISSAN_GTR_GT1_SKINS: readonly CarSkin[] = [
     id: "22_sumo_power_gt",
     name: "#22 Sumo Power GT",
     swatch: ["#888888", "#383838"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
   {
     id: "23_sumo_power_gt",
     name: "#23 Sumo Power GT",
     swatch: ["#888888", "#383838"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
-  { id: "3_swiss_racing_team", name: "#3 Swiss Racing Team", swatch: ["#181818", "#e8d8d8"], files: ["nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"] },
+  { id: "3_swiss_racing_team", name: "#3 Swiss Racing Team", swatch: ["#181818", "#e8d8d8"], files: ["nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"] },
   {
     id: "4_swiss_racing_team",
     name: "#4 Swiss Racing Team",
     swatch: ["#181818", "#484848"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
   { id: "test_car", name: "Test Car", swatch: ["#f8f8f8", "#686868"], files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg"] },
   {
     id: "white_base",
     name: "White Base",
     swatch: ["#f8f8f8", "#686868"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
 ];
 
@@ -1137,7 +1137,7 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     },
     // The mod's year [spec ui_car.json]
     year: 2010,
-    modelUrl: "/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb",
+    modelUrl: "/cars/nissan-gtr-gt1/model/nissan-gtr-gt1-r2.glb",
     skins: NISSAN_GTR_GT1_SKINS,
     sound: NISSAN_GTR_GT1_SOUND,
   },
@@ -1669,6 +1669,8 @@ export const carTakesLivery = (id: CarId): boolean => !carById(id).modelUrl;
 
 const carThumbDir = (id: CarId): string => {
   if (id === "lc26") return "/lc26";
+  // The LC25 has no `modelUrl`: its pictures sit beside its body (LC25_MODEL_URL)
+  if (id === "lc25") return "/cars/lc25-r2";
   // A mod car's pictures sit beside its model in its package
   const car = carById(id);
   if (car.mod && car.modelUrl) return car.modelUrl.slice(0, car.modelUrl.lastIndexOf("/"));

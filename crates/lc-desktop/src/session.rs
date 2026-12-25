@@ -15,12 +15,15 @@ use std::sync::Mutex;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
+use crate::presence::valid_room_code;
 use crate::server::IDENTITY_PATH;
 
 /// Where a code is spent for the cookie.
 pub const OPEN_PATH: &str = "/__launcher/open";
 /// The start of the session cookie's name, which never goes on to the site ([`crate::apiproxy`]).
 pub const SESSION_COOKIE_PREFIX: &str = "librecorsa_launcher_";
+/// What a window opened again after a crash (`crash`) or a hang (`hang`) tells the game, as `?recovered=`.
+pub const RECOVERED_FLAGS: [&str; 2] = ["crash", "hang"];
 /// How long the browser keeps the cookie (with the profile: opening the game again while this launcher runs keeps it;
 /// the next run mints another).
 pub const COOKIE_MAX_AGE_S: u64 = 30 * 24 * 60 * 60;
@@ -78,9 +81,34 @@ impl Session {
     /// An address that opens the game with this run's session, good once.
     #[must_use]
     pub fn open_url(&self, origin: &str) -> String {
+        self.open_url_after(origin, None)
+    }
+
+    /// [`Session::open_url`] for a window opened again after a crash or a hang: `recovered` ([`RECOVERED_FLAGS`])
+    /// goes on to the game as `/play?recovered=<it>`, so the page says what happened and starts on the safer path.
+    #[must_use]
+    pub fn open_url_after(&self, origin: &str, recovered: Option<&str>) -> String {
+        self.open_url_for(origin, recovered, None)
+    }
+
+    /// [`Session::open_url`] for an app opened with a `librecorsa://join/<code>` link ([`crate::links`]): the room's
+    /// code goes on to the game as `/play?room=<code>`, which joins it as an invite does. Only a room's code is taken.
+    #[must_use]
+    pub fn open_url_with_room(&self, origin: &str, room: Option<&str>) -> String {
+        self.open_url_for(origin, None, room)
+    }
+
+    fn open_url_for(&self, origin: &str, recovered: Option<&str>, room: Option<&str>) -> String {
         let code = crate::random_hex(32);
         self.lock().codes.insert(code.clone());
-        format!("{origin}{OPEN_PATH}?code={code}")
+        let mut url = format!("{origin}{OPEN_PATH}?code={code}");
+        if let Some(r) = recovered.filter(|r| RECOVERED_FLAGS.contains(r)) {
+            url.push_str(&format!("&recovered={r}"));
+        }
+        if let Some(room) = room.filter(|r| valid_room_code(r)) {
+            url.push_str(&format!("&room={room}"));
+        }
+        url
     }
 
     /// Whether a request carries this run's session cookie.
@@ -96,6 +124,15 @@ impl Session {
     #[must_use]
     pub fn serve_open(&self, query: Option<&str>) -> Response {
         let code = query_value(query.unwrap_or_default(), "code").unwrap_or_default();
+        // Only a word of the list, and a room's code, go on to the game: the address is on the browser's command line
+        let mut on: Vec<String> = Vec::new();
+        if let Some(r) = query_value(query.unwrap_or_default(), "recovered").filter(|r| RECOVERED_FLAGS.contains(&r.as_str())) {
+            on.push(format!("recovered={r}"));
+        }
+        if let Some(room) = query_value(query.unwrap_or_default(), "room").filter(|r| valid_room_code(r)) {
+            on.push(format!("room={room}"));
+        }
+        let to = if on.is_empty() { "/play".to_owned() } else { format!("/play?{}", on.join("&")) };
         let mut set_cookie = None;
         {
             let mut inner = self.lock();
@@ -112,8 +149,11 @@ impl Session {
                 eprintln!("The address that opens the game was used twice, so converting is switched off until LibreCorsa starts again.");
             }
         }
-        let mut res = (StatusCode::SEE_OTHER, [(header::LOCATION, "/play")], "<a href=\"/play\">See Other</a>.\n\n").into_response();
+        let mut res = (StatusCode::SEE_OTHER, format!("<a href=\"{to}\">See Other</a>.\n\n")).into_response();
         let h = res.headers_mut();
+        if let Ok(v) = HeaderValue::from_str(&to) {
+            h.insert(header::LOCATION, v);
+        }
         h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -202,6 +242,45 @@ mod tests {
         assert!(set_cookie(&again).is_none());
         assert_ne!(s.current(), before);
         assert!(!s.valid(&with_cookie(&format!("librecorsa_launcher_1={before}"))));
+    }
+
+    #[test]
+    fn a_reopened_window_takes_only_a_known_flag_to_the_game() {
+        let s = Session::new(1);
+        let url = s.open_url_after("http://127.0.0.1:1", Some("crash"));
+        let (code, flag) = url.split_once("code=").unwrap().1.split_once('&').unwrap();
+        assert_eq!(flag, "recovered=crash");
+        let res = s.serve_open(Some(&format!("code={code}&recovered=crash")));
+        assert_eq!(res.headers()[header::LOCATION], "/play?recovered=crash");
+        assert!(set_cookie(&res).is_some());
+        assert!(!s.open_url_after("http://127.0.0.1:1", Some("https://example.com")).contains("recovered"));
+        for q in ["recovered=hang", "code=x&recovered=hang"] {
+            assert_eq!(s.serve_open(Some(q)).headers()[header::LOCATION], "/play?recovered=hang");
+        }
+        for q in ["recovered=//evil.example", "recovered=crash%0d%0aSet-Cookie:x=1", "recovered=", "recovered=Crash"] {
+            assert_eq!(s.serve_open(Some(q)).headers()[header::LOCATION], "/play", "{q}");
+        }
+    }
+
+    #[test]
+    fn a_link_takes_only_a_rooms_code_to_the_game() {
+        let s = Session::new(1);
+        let url = s.open_url_with_room("http://127.0.0.1:1", Some("K7Q2XD"));
+        let (code, room) = url.split_once("code=").unwrap().1.split_once('&').unwrap();
+        assert_eq!(room, "room=K7Q2XD");
+        let res = s.serve_open(Some(&format!("code={code}&room=K7Q2XD")));
+        assert_eq!(res.headers()[header::LOCATION], "/play?room=K7Q2XD");
+        assert!(set_cookie(&res).is_some());
+        // Nothing that isn't a room's code reaches the URL, nor the game
+        for bad in ["k7q2xd", "LC-K7Q2XD", "K7Q2XD&x=1", "//evil.example", "AB", "ABCDEFG", ""] {
+            assert!(!s.open_url_with_room("http://127.0.0.1:1", Some(bad)).contains("room="), "{bad}");
+        }
+        for q in ["room=k7q2xd", "room=K7Q%26x%3D1", "room=K7Q2XD%0d%0aSet-Cookie:x=1", "room=%2F%2Fevil", "room=", "room=ABCDEFGH"] {
+            assert_eq!(s.serve_open(Some(q)).headers()[header::LOCATION], "/play", "{q}");
+        }
+        // With a recovery flag too
+        assert_eq!(s.serve_open(Some("recovered=crash&room=ABC")).headers()[header::LOCATION], "/play?recovered=crash&room=ABC");
+        assert!(!s.open_url("http://127.0.0.1:1").contains("room="));
     }
 
     #[test]

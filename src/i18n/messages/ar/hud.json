@@ -79,7 +79,10 @@
       "tiltMore": "إمالة للأعلى",
       "fov": "FOV",
       "fovLess": "أضيق",
-      "fovMore": "أوسع"
+      "fovMore": "أوسع",
+      "halo": "عمود الهالة",
+      "haloShown": "ظاهر",
+      "haloHidden": "مخفي"
     },
     "viewGroup": "المنظور",
     "resetView": "إعادة تعيين المنظور",
@@ -549,6 +552,7 @@
       "mainMenu": "القائمة الرئيسية",
       "switchToUltra": "التبديل إلى الفائقة الآن",
       "leaveUltra": "مغادرة الفائقة الآن",
+      "switchGraphics": "تطبيق الرسوميات الجديدة الآن",
       "switchRestarts": "تبدأ القيادة من جديد",
       "raceTheAi": "سابق ضد AI",
       "raceSettings": "إعدادات السباق"
@@ -1299,6 +1303,12 @@
       "offTrack": "خارج الحلبة",
       "underReview": "قيد المراجعة"
     }
+  },
+  "leadIn": {
+    "go": "انطلق",
+    "hint": "استعد: تصبح السيارة لك عند «انطلق»",
+    "countLabel": "تبدأ اللفة الطائرة خلال {count}",
+    "goLabel": "انطلق: السيارة لك"
   },
   "startLights": {
     "startsIn": "يبدأ السباق خلال <n>{seconds}</n>",

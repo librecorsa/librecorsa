@@ -49,7 +49,16 @@
     "career": "Trayectoria",
     "careerDetail": "Asciende de las carreras de club al Grand Prix",
     "careerDetailRound": "{series} · ronda {round} de {rounds}",
-    "careerDetailPreseason": "{series} · pretemporada"
+    "careerDetailPreseason": "{series} · pretemporada",
+    "desktopApp": "Aplicación de escritorio",
+    "desktopVersion": "Aplicación de escritorio {version}",
+    "desktopPhysics": {
+      "native2k": "Física V4, nativa, 2 kHz para todos los autos",
+      "native": "Física V4, nativa",
+      "wasm": "Física V4 en el navegador",
+      "page": "Física en el navegador"
+    },
+    "desktopWheel": "{device}: force feedback nativo"
   },
   "prompts": {
     "move": "Mover",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "Tu driver gráfico dejó de responder",
     "lostBodyLower": "El juego está en pausa. Cambiar a gráficos en Baja suele solucionarlo.",
+    "lostBodyVeryLow": "El juego está en pausa. Cambiar a gráficos en Muy baja suele solucionarlo.",
     "lostBody": "El juego está en pausa. Si vuelve a pasar, comprueba que la aceleración por hardware esté activada en los ajustes de tu navegador.",
     "backgroundTitle": "Los gráficos se restablecieron",
     "backgroundBody": "Esto puede pasar cuando el juego está en segundo plano. El juego está en pausa.",
@@ -498,7 +508,8 @@
     "unavailableBody": "Activa la aceleración por hardware en los ajustes de tu navegador y recarga la página.",
     "reloadPage": "Recargar página",
     "retry": "Reintentar",
-    "lower": "Cambiar a Baja y recargar"
+    "lower": "Cambiar a Baja y recargar",
+    "lowerVeryLow": "Cambiar a Muy baja y recargar"
   },
   "physicsLost": {
     "failedTitle": "La física dejó de funcionar",
@@ -556,6 +567,16 @@
     "confirmRestart": "Reiniciar",
     "notNow": "Ahora no"
   },
+  "quitDesktop": {
+    "label": "Salir al escritorio",
+    "title": "¿Salir de LibreCorsa?",
+    "stay": "Quedarse",
+    "leavesRoom": "Salir abandona la sala actual.",
+    "leavesRace": "Salir abandona la carrera a la que te uniste.",
+    "closing": "Cerrando LibreCorsa…",
+    "busy": "LibreCorsa está convirtiendo, descargando o instalando una actualización. Sal cuando termine.",
+    "failed": "No se pudo salir: {error}"
+  },
   "retiredApp": {
     "title": "Esta aplicación de escritorio está descontinuada",
     "body": "Ya no la corrijo y el force feedback no funciona en ella. Consigue la nueva aplicación de LibreCorsa o juega en Chrome o Edge.",
@@ -596,6 +617,7 @@
     "contentLocked": "Esta copia de LibreCorsa no puede abrir los coches y circuitos alojados en librecorsa.org, así que se muestran sustitutos. Juega con ellos en librecorsa.org o en la aplicación de escritorio.",
     "drawing": "{circuit} dibujándose mientras carga",
     "trackLine": "{place} · {length} · {turns, plural, one {# curva} other {# curvas}}",
+    "trackHeight": "{height} de desnivel",
     "slowShaders": "Este navegador prepara los gráficos uno a uno. El juego carga más rápido en Chrome o Edge."
   },
   "raceRules": {

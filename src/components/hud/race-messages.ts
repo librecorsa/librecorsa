@@ -55,6 +55,36 @@ export function trackLimitsCallShown(kind: TrackLimitsCall, mode: RaceMessagesMo
   return mode === "all" || (kind !== "cleared" && kind !== "no_advantage");
 }
 
+/**
+ * How long the plain off-track note stays up once the car is back on the track (ms): the car's off-track reading follows
+ * every frame, so a wheel over the line and back (a kerb, the limit line ridden) flashed the note for a frame or two,
+ * too short to read
+ */
+export const OFF_TRACK_NOTE_HOLD_MS = 600;
+
+/**
+ * The off-track note's state, held: on while the car is off the track, and `OFF_TRACK_NOTE_HOLD_MS` after it last was.
+ * Ask it again with the same reading and time and it answers the same (the HUD's keys and its render both ask)
+ */
+export class OffTrackNoteHold {
+  private lastOffMs = -Infinity;
+  private runId: number | undefined;
+
+  at(offTrack: boolean, nowMs: number, runId?: number): boolean {
+    // A restart ends the run before's note at once. It has to: a flying lap's countdown holds V4's car, so no later
+    // reading would come to end it, and the note stayed up until GO
+    if (runId !== this.runId) {
+      this.runId = runId;
+      this.lastOffMs = -Infinity;
+    }
+    if (offTrack) {
+      this.lastOffMs = nowMs;
+      return true;
+    }
+    return nowMs - this.lastOffMs < OFF_TRACK_NOTE_HOLD_MS;
+  }
+}
+
 /** Whether the plain "Track limits · off track / under review" state shows (a place or time owed back always does) */
 export function offTrackNoteShown(mode: RaceMessagesMode): boolean {
   return mode === "all";

@@ -79,7 +79,10 @@
       "tiltMore": "向上仰视",
       "fov": "FOV",
       "fovLess": "缩小视野",
-      "fovMore": "扩大视野"
+      "fovMore": "扩大视野",
+      "halo": "Halo 立柱",
+      "haloShown": "显示",
+      "haloHidden": "隐藏"
     },
     "viewGroup": "视角",
     "resetView": "重设视角",
@@ -549,6 +552,7 @@
       "mainMenu": "主菜单",
       "switchToUltra": "立即切换至极致",
       "leaveUltra": "立即退出极致",
+      "switchGraphics": "立即应用新画质",
       "switchRestarts": "本次驾驶将重新开始",
       "raceTheAi": "与 AI 比赛",
       "raceSettings": "赛事设置"
@@ -1299,6 +1303,12 @@
       "offTrack": "驶离赛道",
       "underReview": "审查中"
     }
+  },
+  "leadIn": {
+    "go": "出发",
+    "hint": "做好准备：“出发”时由你接手赛车",
+    "countLabel": "飞行单圈将在 {count} 后开始",
+    "goLabel": "出发：赛车交给你了"
   },
   "startLights": {
     "startsIn": "距离起跑 <n>{seconds}</n> 秒",

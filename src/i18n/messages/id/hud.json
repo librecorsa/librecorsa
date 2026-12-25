@@ -79,7 +79,10 @@
       "tiltMore": "Miring ke atas",
       "fov": "FOV",
       "fovLess": "Lebih sempit",
-      "fovMore": "Lebih lebar"
+      "fovMore": "Lebih lebar",
+      "halo": "Tiang halo",
+      "haloShown": "Tampil",
+      "haloHidden": "Sembunyi"
     },
     "viewGroup": "Tampilan",
     "resetView": "Reset tampilan",
@@ -549,6 +552,7 @@
       "mainMenu": "Menu utama",
       "switchToUltra": "Ganti ke Ultra sekarang",
       "leaveUltra": "Keluar dari Ultra sekarang",
+      "switchGraphics": "Terapkan grafis baru sekarang",
       "switchRestarts": "Sesi dimulai ulang",
       "raceTheAi": "Balapan melawan AI",
       "raceSettings": "Pengaturan balapan"
@@ -1299,6 +1303,12 @@
       "offTrack": "Di luar trek",
       "underReview": "Sedang ditinjau"
     }
+  },
+  "leadIn": {
+    "go": "Jalan",
+    "hint": "Bersiaplah: mobil jadi milikmu saat “Jalan”",
+    "countLabel": "Flying lap dimulai dalam {count}",
+    "goLabel": "Jalan: mobil milikmu"
   },
   "startLights": {
     "startsIn": "Balapan dimulai dalam <n>{seconds}</n>",

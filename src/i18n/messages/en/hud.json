@@ -79,7 +79,10 @@
       "tiltMore": "Tilt up",
       "fov": "FOV",
       "fovLess": "Narrower",
-      "fovMore": "Wider"
+      "fovMore": "Wider",
+      "halo": "Halo pillar",
+      "haloShown": "Shown",
+      "haloHidden": "Hidden"
     },
     "viewGroup": "View",
     "resetView": "Reset view",
@@ -549,6 +552,7 @@
       "mainMenu": "Main menu",
       "switchToUltra": "Switch to Ultra now",
       "leaveUltra": "Leave Ultra now",
+      "switchGraphics": "Apply new graphics now",
       "switchRestarts": "Restarts the session",
       "raceTheAi": "Race the AI",
       "raceSettings": "Race settings"
@@ -1299,6 +1303,12 @@
       "offTrack": "Off track",
       "underReview": "Under review"
     }
+  },
+  "leadIn": {
+    "go": "Go",
+    "hint": "Get ready: the car is yours at GO",
+    "countLabel": "Flying lap starts in {count}",
+    "goLabel": "Go: the car is yours"
   },
   "startLights": {
     "startsIn": "Race starts in <n>{seconds}</n>",

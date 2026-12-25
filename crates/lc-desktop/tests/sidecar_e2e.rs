@@ -254,8 +254,8 @@ impl Page {
     }
 }
 
-/// The scenario over the socket: the images the frames rebuilt (one per call), and the state digest.
-async fn replay(page: &mut Page, f: &Value, drive: Drive) -> (Vec<Vec<u8>>, String) {
+/// The scenario's setup over the socket: its setups, cars, water and track evolution.
+async fn setup(page: &mut Page, f: &Value) {
     for op in f["ops"].as_array().unwrap() {
         match op["op"].as_str().unwrap() {
             "setup" => {
@@ -275,6 +275,11 @@ async fn replay(page: &mut Page, f: &Value, drive: Drive) -> (Vec<Vec<u8>>, Stri
             other => panic!("unknown op {other}"),
         }
     }
+}
+
+/// The scenario over the socket: the images the frames rebuilt (one per call), and the state digest.
+async fn replay(page: &mut Page, f: &Value, drive: Drive) -> (Vec<Vec<u8>>, String) {
+    setup(page, f).await;
     let mut images = Vec::new();
     for (k, c) in f["commands"].as_array().unwrap().iter().enumerate() {
         let before = page.frames;
@@ -447,6 +452,53 @@ async fn a_page_that_goes_leaves_the_wheel_at_zero() {
     }
     let log = s.backend.log().unwrap();
     drop(page);
+    let until = Instant::now() + Duration::from_secs(5);
+    while log.events().last() != Some(&DryEvent::StopAndZero) {
+        assert!(Instant::now() < until, "the wheel was not zeroed when the page went");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// With the 500 Hz playout on, a live page at 60 fps (each INPUT advancing 1/60 s, 8 or 9 steps) hands the wheel every
+/// step it simulates, in order, and the force loop plays them one a tick.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_playout_gets_every_step_at_60_fps() {
+    let f = fixture();
+    let g = common::game();
+    let s = common::start(&g, true).await;
+    s.wheel.set_playout(true);
+    let mut page = Page::open(s.port, Drive::Live).await;
+    setup(&mut page, &f).await;
+    let frame = Duration::from_secs_f64(1.0 / 60.0);
+    let started = Instant::now();
+    let mut frames = 0u32;
+    for k in 0..120 {
+        let mut cmd = command(&f["commands"][k % 4], k);
+        cmd.frame_dt_s = 1.0 / 60.0;
+        let before = page.frames;
+        page.input(&cmd).await;
+        page.wait_frames(before + 5).await;
+        frames += 1;
+        tokio::time::sleep_until((started + frame * frames).into()).await;
+    }
+    let took = started.elapsed();
+    let steps = u64::from(HudFrame::read_le(&page.image[abi::sab_hud_offset(0)..]).tick_seq);
+    assert!((990..=1010).contains(&steps), "2 s at 500 Hz: {steps}");
+    // The queue plays out (under the 50 ms idle zero), then nothing moves
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let st = s.wheel.playout_stats();
+    assert!(st.on, "{st:?}");
+    assert_eq!(st.pushed, steps, "every step reached the wheel: {st:?}");
+    assert_eq!(st.flushed, 0, "the steps followed on: {st:?}");
+    assert_eq!(st.played + st.dropped + st.depth, st.pushed, "{st:?}");
+    // A loaded test machine sends some frames late; the playout catches up by cutting, never by reordering
+    assert!(st.played * 4 >= st.pushed * 3, "most steps played: {st:?}");
+    assert!(st.in_order * 10 >= st.played * 9, "in order: {st:?}");
+    // Every tick of the loop either played a step or held one: a page slower than real time (a debug build) holds more
+    assert!(st.played + st.held <= u64::try_from(took.as_millis()).unwrap() / 2 + 60, "{took:?} {st:?}");
+    eprintln!("playout at 60 fps over the socket, {took:?} for 120 frames: {st:?}");
+    drop(page);
+    let log = s.backend.log().unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while log.events().last() != Some(&DryEvent::StopAndZero) {
         assert!(Instant::now() < until, "the wheel was not zeroed when the page went");

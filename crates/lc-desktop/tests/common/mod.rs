@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use lc_desktop::server::{self, ServerConfig};
 use lc_desktop::sidecar::{self, SidecarConfig};
+use lc_desktop::telemetry::TelemetryLog;
 use lc_desktop::wheel::{Wheel, WheelSource};
 use lc_input::backend::dry_run::DryRunBackend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -90,6 +91,16 @@ pub async fn start_with_site(game: &Game, full_2khz: bool, site: Option<Arc<serv
 
 /// Starts the server with the launcher's services, made once the port is known.
 pub async fn start_with_services(game: &Game, full_2khz: bool, services: impl FnOnce(u16) -> server::Services) -> Running {
+    start_with_telemetry(game, full_2khz, None, services).await
+}
+
+/// As [`start_with_services`], the sidecar's sessions handing their drives to `telemetry`.
+pub async fn start_with_telemetry(
+    game: &Game,
+    full_2khz: bool,
+    telemetry: Option<Arc<TelemetryLog>>,
+    services: impl FnOnce(u16) -> server::Services,
+) -> Running {
     let listener = server::bind(0).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let backend = Arc::new(DryRunBackend::default());
@@ -99,7 +110,7 @@ pub async fn start_with_services(game: &Game, full_2khz: bool, services: impl Fn
         port,
         game_dir: game.game.clone(),
         mods_dir: Some(game.mods.clone()),
-        sidecar: SidecarConfig { full_2khz, game_dir: Some(game.game.clone()), pool: sidecar::sim_pool().unwrap(), wheel: Arc::clone(&wheel) },
+        sidecar: SidecarConfig { full_2khz, game_dir: Some(game.game.clone()), pool: sidecar::sim_pool().unwrap(), wheel: Arc::clone(&wheel), telemetry },
         ffb_relay: Arc::new(AtomicBool::new(false)),
     });
     let (tx, rx) = oneshot::channel::<()>();

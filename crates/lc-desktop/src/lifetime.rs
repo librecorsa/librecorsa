@@ -11,8 +11,17 @@
 //! It never quits while a conversion, a download or an update's install runs (the `busy` check): it waits for it to
 //! end. With `--no-browser` it serves until stopped.
 //!
+//! With recovery on ([`Lifetime::set_recovery`], while the launcher has a Chromium window of its own), two things don't
+//! end it but are handed to [`crate::window`] to open the window again:
+//!
+//! - the browser ended abnormally ([`Exit::Abnormal`]) while a page was open: a page that said it closed, a browser
+//!   the launcher asked to end, or one that ended cleanly is always a close;
+//! - a page that says whether it is hidden (a page of a build with the window feature) stopped calling for
+//!   [`HANG_TIMEOUT`] while visible and the browser still runs: a hung or crashed page (a GPU hang, a sad tab).
+//!
 //! [`Lifetime::step`] decides from where things are, on an injectable clock; [`Lifetime::run`] calls it once a tick
-//! and returns why to quit, so `main` waits on it beside Ctrl+C and the server.
+//! and returns why to quit, so `main` waits on it beside Ctrl+C and the server; [`Lifetime::next_event`] returns the
+//! recoveries too.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -36,6 +45,12 @@ pub const MAX_PAGES: usize = 64;
 pub const TICK: Duration = Duration::from_secs(1);
 /// How often a browser this process didn't start is asked after ([`watch_pid`]).
 pub const WATCH_PID_EVERY: Duration = Duration::from_secs(2);
+/// How long a visible page that says whether it is hidden may go without calling before it counts as hung. Such a page
+/// calls every 5 s; a circuit's load can hold its thread for some seconds, so this leaves room.
+pub const HANG_TIMEOUT: Duration = Duration::from_secs(45);
+/// A tick this much later than the one before means the computer slept (or the process was held): the pages' calls
+/// are taken as just heard, so a page isn't counted hung for the sleep.
+const SLEPT_TICKS: u32 = 5;
 
 /// Why the launcher quits when the watched browser ended (and no page called after).
 pub const QUIT_WINDOW_CLOSED: &str = "the game's window was closed";
@@ -54,6 +69,10 @@ pub struct AliveBody {
     /// Whether the page is going.
     #[serde(default)]
     pub closing: bool,
+    /// Whether the page is hidden (minimised, another tab): sent only by a page that knows the launcher has the window
+    /// feature, and only such a page is watched for a hang.
+    #[serde(default)]
+    pub hidden: Option<bool>,
 }
 
 /// Whether `id` may be a page's id: 8 to 64 of `A-Z a-z 0-9 _ -`, nothing else (Go's `^[A-Za-z0-9_-]{8,64}$`, whose
@@ -95,11 +114,38 @@ pub fn quit_no_page(timeout: Duration) -> String {
     format!("no page of the game has called for {}", go_duration(timeout))
 }
 
+/// How a watched browser ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Exit {
+    /// It ended cleanly (its last window closed, or it was asked to end), or how it ended isn't known
+    Clean,
+    /// It crashed or was killed: how, in the system's words
+    Abnormal(String),
+}
+
+/// What [`Lifetime::next_event`] hands to the window's supervisor instead of quitting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recover {
+    /// The browser ended abnormally while a page of the game was open
+    Crashed(String),
+    /// A visible page stopped calling while its browser still runs
+    Hung,
+}
+
+/// What the launcher's lifetime says next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LifeEvent {
+    /// Quit, for this reason
+    Quit(String),
+    /// Open the game's window again
+    Recover(Recover),
+}
+
 /// The browser the launcher lives with: the one it started, or the one a launcher before an update did.
 #[derive(Clone)]
 pub struct Browser {
     pid: u32,
-    exited: Arc<dyn Fn() -> bool + Send + Sync>,
+    exited: Arc<dyn Fn() -> Option<Exit> + Send + Sync>,
 }
 
 impl std::fmt::Debug for Browser {
@@ -109,9 +155,15 @@ impl std::fmt::Debug for Browser {
 }
 
 impl Browser {
-    /// A browser with that process number, which has ended once `exited` says so (and stays ended).
+    /// A browser with that process number, which has ended once `exited` says so (and stays ended); how it ended
+    /// isn't known, so it counts as clean.
     pub fn new(pid: u32, exited: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-        Self { pid, exited: Arc::new(exited) }
+        Self::with_exit(pid, move || exited().then_some(Exit::Clean))
+    }
+
+    /// A browser whose end `exit` says, and how (`None` while it runs).
+    pub fn with_exit(pid: u32, exit: impl Fn() -> Option<Exit> + Send + Sync + 'static) -> Self {
+        Self { pid, exited: Arc::new(exit) }
     }
 
     /// A browser whose end a flag says: set it once it has ended.
@@ -129,6 +181,12 @@ impl Browser {
     /// Whether it has ended.
     #[must_use]
     pub fn has_exited(&self) -> bool {
+        (self.exited)().is_some()
+    }
+
+    /// How it ended (`None` while it runs).
+    #[must_use]
+    pub fn exit(&self) -> Option<Exit> {
         (self.exited)()
     }
 }
@@ -183,11 +241,13 @@ pub struct Timings {
     pub end_grace: Duration,
     /// How often [`Lifetime::run`] looks.
     pub tick: Duration,
+    /// How long a watched visible page may go without calling before it counts as hung.
+    pub hang_timeout: Duration,
 }
 
 impl Default for Timings {
     fn default() -> Self {
-        Self { beat_timeout: BEAT_TIMEOUT, close_grace: CLOSE_GRACE, end_grace: END_GRACE, tick: TICK }
+        Self { beat_timeout: BEAT_TIMEOUT, close_grace: CLOSE_GRACE, end_grace: END_GRACE, tick: TICK, hang_timeout: HANG_TIMEOUT }
     }
 }
 
@@ -205,6 +265,19 @@ pub struct Step {
     pub end_pid: Option<u32>,
     /// Why to quit (`None`: not yet).
     pub quit: Option<String>,
+    /// Open the window again rather than quit (recovery on only).
+    pub recover: Option<Recover>,
+}
+
+/// A page of the game that called.
+#[derive(Debug, Clone, Copy)]
+struct Page {
+    /// When it last called
+    last: Instant,
+    /// It said it is hidden
+    hidden: bool,
+    /// It says whether it is hidden, so it is watched for a hang
+    watched: bool,
 }
 
 #[derive(Debug, Default)]
@@ -213,11 +286,17 @@ struct State {
     /// When the watched browser ended: a page calling after that is a window opened again.
     browser_gone: Option<Instant>,
     /// The game's pages that called, and when they last did.
-    pages: BTreeMap<String, Instant>,
+    pages: BTreeMap<String, Page>,
     /// The latest call of any page.
     last_beat: Option<Instant>,
     /// When the last page left said it closed (`None` while a page is there).
     closed_at: Option<Instant>,
+    /// The last page left said so itself (its window closed), rather than going quiet.
+    said_closing: bool,
+    /// A hang was handed on: not again until the window is opened again.
+    hang_told: bool,
+    /// When [`Lifetime::step`] last looked.
+    last_step: Option<Instant>,
     /// When the browser was asked to end.
     asked_end: Option<Instant>,
     /// Whether "quitting once … ends" was said.
@@ -235,6 +314,8 @@ pub struct Lifetime {
     ends_browser: Option<EndsBrowser>,
     /// `--no-browser`: nothing to watch, it serves until stopped.
     serve_only: bool,
+    /// A crash or a hang opens the window again ([`Lifetime::set_recovery`]).
+    recovery: AtomicBool,
     state: Mutex<State>,
 }
 
@@ -249,7 +330,16 @@ impl Lifetime {
     /// `ends_browser` asks the browser to end where it stays open without a window (pass [`system_ends_browser`]).
     #[must_use]
     pub fn new(serve_only: bool, busy: Option<Busy>, ends_browser: Option<EndsBrowser>) -> Self {
-        Self { clock: Arc::new(Instant::now), started: Instant::now(), timings: Timings::default(), busy, ends_browser, serve_only, state: Mutex::default() }
+        Self {
+            clock: Arc::new(Instant::now),
+            started: Instant::now(),
+            timings: Timings::default(),
+            busy,
+            ends_browser,
+            serve_only,
+            recovery: AtomicBool::new(false),
+            state: Mutex::default(),
+        }
     }
 
     /// The same on another clock; it starts at the clock's present.
@@ -275,6 +365,37 @@ impl Lifetime {
     /// Makes `browser` the one the launcher lives with (`None`: none, so the pages' calls decide).
     pub fn watch(&self, browser: Option<Browser>) {
         self.lock().browser = browser;
+    }
+
+    /// Turns opening the window again after a crash or a hang on or off: on while the launcher has a Chromium window it
+    /// can close and open again.
+    pub fn set_recovery(&self, on: bool) {
+        self.recovery.store(on, Ordering::SeqCst);
+    }
+
+    /// Whether a crash or a hang opens the window again.
+    #[must_use]
+    pub fn recovery(&self) -> bool {
+        self.recovery.load(Ordering::SeqCst)
+    }
+
+    /// Starts again with `browser` (`None`: none for now) and nothing remembered of the window before: its pages, a
+    /// close, a browser asked to end. The window's supervisor calls it with `None` before it closes a window itself, so
+    /// that close isn't the player quitting, and with the new browser once it has opened one. The pages' timeout
+    /// counts from now.
+    pub fn replace_browser(&self, browser: Option<Browser>) {
+        let now = (self.clock)();
+        let mut st = self.lock();
+        st.browser = browser;
+        st.browser_gone = None;
+        st.pages.clear();
+        st.last_beat = Some(now);
+        st.closed_at = None;
+        st.said_closing = false;
+        st.asked_end = None;
+        st.hang_told = false;
+        st.waiting = false;
+        st.reason = None;
     }
 
     /// The browser the launcher lives with (`None`: none), for `main` to close before the data folder moves.
@@ -310,6 +431,12 @@ impl Lifetime {
     /// Records a page's call; `closing` says the page is going (it closed or reloads). A page id that isn't one
     /// ([`valid_page_id`]) is refused and changes nothing: `false`.
     pub fn beat(&self, page: &str, closing: bool) -> bool {
+        self.beat_seen(page, closing, None)
+    }
+
+    /// [`Lifetime::beat`] from a page that says whether it is hidden (`Some`), which is then watched for a hang while
+    /// visible.
+    pub fn beat_seen(&self, page: &str, closing: bool, hidden: Option<bool>) -> bool {
         if !valid_page_id(page) {
             return false;
         }
@@ -318,6 +445,7 @@ impl Lifetime {
         if closing {
             if st.pages.remove(page).is_some() && st.pages.is_empty() {
                 st.closed_at = Some(now);
+                st.said_closing = true;
                 println!("The game's last page closed");
             }
             return true;
@@ -327,14 +455,15 @@ impl Lifetime {
         }
         if !st.pages.contains_key(page) && st.pages.len() >= MAX_PAGES {
             // The one not heard from for longest makes room (the first such id, so the choice is always the same)
-            let oldest = st.pages.iter().min_by(|a, b| a.1.cmp(b.1).then_with(|| a.0.cmp(b.0))).map(|(id, _)| id.clone());
+            let oldest = st.pages.iter().min_by(|a, b| a.1.last.cmp(&b.1.last).then_with(|| a.0.cmp(b.0))).map(|(id, _)| id.clone());
             if let Some(id) = oldest {
                 st.pages.remove(&id);
             }
         }
-        st.pages.insert(page.to_owned(), now);
+        st.pages.insert(page.to_owned(), Page { last: now, hidden: hidden == Some(true), watched: hidden.is_some() });
         st.last_beat = Some(now);
         st.closed_at = None;
+        st.said_closing = false;
         true
     }
 
@@ -346,50 +475,80 @@ impl Lifetime {
         }
         let now = (self.clock)();
         let t = self.timings;
+        let recovery = self.recovery();
         let mut st = self.lock();
+        // Back from a sleep: what the pages last said counts as just heard
+        if st.last_step.is_some_and(|prev| now.saturating_duration_since(prev) > t.tick * SLEPT_TICKS) {
+            for p in st.pages.values_mut() {
+                p.last = now;
+            }
+        }
+        st.last_step = Some(now);
         let had_pages = !st.pages.is_empty();
-        st.pages.retain(|_, last| now.saturating_duration_since(*last) < t.beat_timeout);
+        st.pages.retain(|_, p| now.saturating_duration_since(p.last) < t.beat_timeout);
         if had_pages && st.pages.is_empty() && st.closed_at.is_none() {
             st.closed_at = Some(now);
         }
         if let Some(b) = st.browser.clone() {
-            if b.has_exited() {
+            if let Some(exit) = b.exit() {
                 st.browser = None;
                 st.browser_gone = Some(now);
-                return Step { end_pid: None, quit: Some(QUIT_WINDOW_CLOSED.to_owned()) };
+                if let Exit::Abnormal(how) = exit {
+                    // A page that said it closed, or a browser asked to end, was a close however the browser ended
+                    if recovery && !st.said_closing && st.asked_end.is_none() {
+                        return Step { recover: Some(Recover::Crashed(how)), ..Step::default() };
+                    }
+                }
+                return Step { quit: Some(QUIT_WINDOW_CLOSED.to_owned()), ..Step::default() };
             }
             if let Some(asked) = st.asked_end {
                 if now.saturating_duration_since(asked) >= t.end_grace {
-                    return Step { end_pid: None, quit: Some(QUIT_BROWSER_WONT_END.to_owned()) };
+                    return Step { quit: Some(QUIT_BROWSER_WONT_END.to_owned()), ..Step::default() };
                 }
                 return Step::default();
+            }
+            if recovery && !st.hang_told {
+                let heard = st.pages.values().filter(|p| p.watched && !p.hidden).map(|p| p.last).max();
+                if heard.is_some_and(|last| now.saturating_duration_since(last) >= t.hang_timeout) {
+                    st.hang_told = true;
+                    return Step { recover: Some(Recover::Hung), ..Step::default() };
+                }
             }
             if self.ends_browser.is_some()
                 && st.pages.is_empty()
                 && st.closed_at.is_some_and(|c| now.saturating_duration_since(c) >= t.close_grace)
             {
                 st.asked_end = Some(now);
-                return Step { end_pid: Some(b.pid()), quit: None };
+                return Step { end_pid: Some(b.pid()), ..Step::default() };
             }
             return Step::default();
         }
         if let Some(gone) = st.browser_gone {
             // No page has called since the browser ended
             if st.last_beat.is_none_or(|last| last <= gone) {
-                return Step { end_pid: None, quit: Some(QUIT_WINDOW_CLOSED.to_owned()) };
+                return Step { quit: Some(QUIT_WINDOW_CLOSED.to_owned()), ..Step::default() };
             }
         }
         let last = st.last_beat.filter(|b| *b > self.started).unwrap_or(self.started);
         if now.saturating_duration_since(last) >= t.beat_timeout {
-            return Step { end_pid: None, quit: Some(quit_no_page(t.beat_timeout)) };
+            return Step { quit: Some(quit_no_page(t.beat_timeout)), ..Step::default() };
         }
         Step::default()
     }
 
     /// Looks every tick until it is time to quit, and returns why. It asks a browser left without its window to end
     /// (macOS), and while a job or an update's install runs it waits for it to end. Dropping the future stops it, as
-    /// Go's context does.
+    /// Go's context does. A recovery ([`Lifetime::next_event`]) is passed over: the next look quits.
     pub async fn run(&self) -> String {
+        loop {
+            if let LifeEvent::Quit(why) = self.next_event().await {
+                return why;
+            }
+        }
+    }
+
+    /// As [`Lifetime::run`], but also returns when the window should be opened again ([`LifeEvent::Recover`]).
+    pub async fn next_event(&self) -> LifeEvent {
         loop {
             tokio::time::sleep(self.timings.tick).await;
             let step = self.step();
@@ -398,6 +557,9 @@ impl Lifetime {
                 if let Err(e) = ends(pid) {
                     println!("Couldn't ask the browser to end ({e})");
                 }
+            }
+            if let Some(r) = step.recover {
+                return LifeEvent::Recover(r);
             }
             let Some(quit) = step.quit else { continue };
             if self.busy.as_ref().is_some_and(|busy| busy()) {
@@ -408,7 +570,7 @@ impl Lifetime {
                 continue;
             }
             self.lock().reason = Some(quit.clone());
-            return quit;
+            return LifeEvent::Quit(quit);
         }
     }
 }
@@ -469,7 +631,9 @@ mod tests {
     #[test]
     fn alive_body() {
         let b: AliveBody = serde_json::from_str(r#"{"page":"page-abc-123"}"#).unwrap();
-        assert_eq!(b, AliveBody { page: "page-abc-123".into(), closing: false });
+        assert_eq!(b, AliveBody { page: "page-abc-123".into(), closing: false, hidden: None });
+        let b: AliveBody = serde_json::from_str(r#"{"page":"page-abc-123","hidden":true}"#).unwrap();
+        assert_eq!(b.hidden, Some(true));
         let b: AliveBody = serde_json::from_str(r#"{"page":"page-abc-123","closing":true}"#).unwrap();
         assert!(b.closing);
         assert!(serde_json::from_str::<AliveBody>(r#"{"page":"page-xyz-789","pid":1}"#).is_err());

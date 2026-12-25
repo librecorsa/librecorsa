@@ -1,6 +1,7 @@
 "use client";
 import { seriesById } from "@/lib/career/ladder";
 import { useBackGesture } from "@/lib/back-gesture";
+import { setTitlePanel } from "@/lib/desktop/presence";
 import { seriesName } from "@/components/career/career-ui";
 import { useLocale, useTranslations } from "use-intl/react";
 
@@ -38,7 +39,7 @@ import { usePlayerPad } from "./usePlayerPad";
 import { focusOnHover, focusInZone, focusZone, useFocusNav } from "./useFocusNav";
 import { useInputMode } from "./input-mode";
 import { t as tr } from "@/i18n/runtime";
-import { Button, IconButton, Modal, notify, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
+import { Button, ConfirmDialog, IconButton, Modal, notify, ScreenTransition, Sheet, type TransitionDirection } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
@@ -80,12 +81,14 @@ import { fetchSupporterCredits } from "@/lib/support-goal";
 import { SupportButton } from "@/components/SupportButton";
 import { SupportCard, type SupportCardOffer } from "@/components/support/SupportCard";
 import { CURSOR_ROW, CURSOR_TILE, cx, MOTION } from "@/components/ui/styles";
+import { HolidayGreeting, HolidayLights } from "@/components/holiday/Holiday";
 import styles from "./TitleMenu.module.css";
 import { withBasePath } from "@/lib/base-path";
 import { InstallAppButton } from "./InstallAppButton";
 import { LiveLine } from "./LiveLine";
 import { UpdateReady } from "./UpdateReady";
 import { LauncherUpdate } from "@/components/launcher/LauncherUpdate";
+import { DesktopStatusLine, useQuitToDesktop } from "@/components/launcher/QuitToDesktop";
 import { RetiredAppNotice } from "./RetiredAppNotice";
 import { TitleMusic } from "./TitleMusic";
 import { Showroom } from "./showroom/Showroom";
@@ -164,9 +167,10 @@ export interface TitleMenuProps extends PauseMenuProps {
   initialPanel?: TitlePanel | null;
   /**
    * A panel asked for while the menu is up (the career's keep racing links): the race setup, or the lap board on a
-   * circuit and car. A new `seq` opens it again
+   * circuit and car; or Mods with an archive dropped on the desktop app's window (`file`); or Multiplayer on a room a
+   * desktop app's `librecorsa://join/` link asked for (its code comes as `initialRoomCode`). A new `seq` opens it again
    */
-  openRequest?: { panel: "race" | "leaderboard"; board?: { trackId: string; vehicle: VehicleModelId }; seq: number } | null;
+  openRequest?: { panel: "race" | "leaderboard" | "mods" | "multiplayer"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */
@@ -1047,6 +1051,15 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const tcommon = useTranslations("common");
   const tstate = useTranslations("common.state");
   const storeBuild = useStoreBuild();
+  // Quit to desktop, in the desktop app only; in a room or a race joined it asks first, as leaving one does
+  const tq = useTranslations("menu.quitDesktop");
+  const desktopQuit = useQuitToDesktop();
+  const [askingQuit, setAskingQuit] = useState(false);
+  const quitEnds = props.lobby
+    ? tq("leavesRoom")
+    : props.races?.entry.state === "joined" || props.races?.entry.state === "joining"
+      ? tq("leavesRace")
+      : undefined;
   // The home page's patch notes, loaded once the menu is up; a chip on the entry while they hold something unread
   const whatsNew = useWhatsNewNotes();
   // The panel the circuit, car or conditions panel was opened from (the race setup's Event card, the room's Circuit
@@ -1092,6 +1105,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     seenRequest.current = openRequest.seq;
     const board = openRequest.board;
     if (board) setLeaderboardJump((prev) => ({ trackId: board.trackId, vehicle: board.vehicle, seq: (prev?.seq ?? 0) + 1 }));
+    const file = openRequest.file;
+    if (openRequest.panel === "mods" && (!file || !modsHere)) return;
+    if (file) setModsDrop({ file, seq: openRequest.seq });
     // Plain state updates (no flushSync inside an effect); the rail's entry takes the focus after the commit
     returnToRef.current = null;
     setShowroomOpen(false);
@@ -1215,6 +1231,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // Mods are for the offline launcher and a clone's dev server (mod-loader.ts modsAvailable); the page is built without
   // a window, so the entry comes in after the first render
   const modsHere = useSyncExternalStore(noSubscription, modsAvailable, () => false);
+  /** An archive dropped on the desktop app's window, for the Mods panel to take */
+  const [modsDrop, setModsDrop] = useState<{ file: File; seq: number } | null>(null);
   // A city is too much for a phone, a tablet or a headset (free-roam.ts freeRoamFits): the entry says so and starts nothing
   const phoneClass = useSyncExternalStore(noSubscription, mobileClassGpu, () => false);
   const roamMap = FREE_ROAM_VENUES[0]?.layouts[0];
@@ -1404,6 +1422,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     ...(storeBuild
       ? []
       : [{ id: "support", label: t("support"), icon: "support" as const, href: withBasePath("/support"), run: () => countSupportPress("title-menu", "page") }]),
+    ...(desktopQuit.available
+      ? [{ id: "quit-desktop", label: tq("label"), icon: "close" as const, run: () => (quitEnds ? setAskingQuit(true) : desktopQuit.quit()) } satisfies MenuItem]
+      : []),
     {
       id: "whatsNew",
       label: th("tabs.whatsNew"),
@@ -1427,6 +1448,11 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // <html data-title-panel> while a panel is open: its footer (Race AI's Start race) is where the title's bottom
   // prompts sit on a wide screen, so they wait until it closes
   const panelOpen = panel !== null;
+  // The garage is told apart for Discord presence (desktop/presence.ts)
+  useEffect(() => {
+    setTitlePanel(panel);
+    return () => setTitlePanel(null);
+  }, [panel]);
   useEffect(() => {
     if (!panelOpen) return;
     const root = document.documentElement;
@@ -1631,7 +1657,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
       <div
         data-state={showroomShown ? "exit" : "open"}
         className={cx("lc-motion-fade absolute inset-0", styles.scrim)}
-      />
+      >
+        <HolidayLights className="top-0" />
+      </div>
       <div
         data-state={panel && !showroomShown ? "open" : "exit"}
         className="lc-motion-fade absolute inset-0 bg-linear-to-r from-transparent via-lc-void/87 via-60% to-lc-void/40 max-lg:from-lc-void/85 max-lg:via-lc-void/50 max-lg:to-transparent"
@@ -1739,10 +1767,29 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             </span>
             {/* Beside the logo: who is driving now and how many have (gone with the online side) */}
             <LiveLine className={styles.live} />
+            {/* The desktop app: its version, where the physics runs, the wheel it drives */}
+            <DesktopStatusLine className={cx(styles.live, "short:hidden")} />
+            <HolidayGreeting className={cx(styles.holiday, "short:hidden")} />
             {/* A newer build is out: from the title screen a reload loses nothing, unless it leaves a room or a race */}
             <UpdateReady endsSession={updateEnds} />
             {/* The desktop app's own update (the offline launcher): installed with a restart that keeps this window */}
             <LauncherUpdate endsSession={updateEnds} />
+            {quitEnds ? (
+              <ConfirmDialog
+                open={askingQuit}
+                title={tq("title")}
+                confirmLabel={tq("label")}
+                cancelLabel={tq("stay")}
+                icon={<Icon name="close" size="lg" />}
+                onConfirm={() => {
+                  setAskingQuit(false);
+                  desktopQuit.quit();
+                }}
+                onCancel={() => setAskingQuit(false)}
+              >
+                {quitEnds}
+              </ConfirmDialog>
+            ) : null}
           </div>
           <div className={styles.driver}>
             <InputHint pad={pad} />
@@ -1936,7 +1983,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   ) : null}
                   {panel === "credits" ? <Credits /> : null}
                   {panel === "whatsNew" ? <WhatsNewPanel days={whatsNew.days} /> : null}
-                  {panel === "mods" && modsHere ? <ModsPanel /> : null}
+                  {panel === "mods" && modsHere ? <ModsPanel dropped={modsDrop} /> : null}
                   {panel === "request" ? (
                     // The frame above names it, with Close beside the name: the panel leaves out its own heading
                     <RequestPanel

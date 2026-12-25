@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { focusOnHover } from "@/components/menu/focus-hover";
+import { sliderStepSize } from "./held-step";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
 import { RollingText } from "./NumberMotion";
 import { cx } from "./styles";
@@ -29,9 +30,6 @@ export interface SliderProps extends ControlA11yProps {
   hideValue?: boolean;
   className?: string;
 }
-
-/** Key repeats before a held arrow switches to the big step */
-const ACCEL_AFTER = 6;
 
 /** A range of this many steps or fewer shows each step as a tick under the track */
 const MAX_TICKS = 10;
@@ -91,7 +89,7 @@ export function Slider({
     // Handled here (the menu navigation sees defaultPrevented and leaves it): a held key speeds up
     e.preventDefault();
     repeats.current = e.repeat ? repeats.current + 1 : 0;
-    const size = e.shiftKey || repeats.current >= ACCEL_AFTER ? big : step;
+    const size = sliderStepSize(repeats.current, e.shiftKey, step, big);
     commit(value + (e.key === "ArrowRight" ? size : -size));
   };
 
@@ -127,6 +125,8 @@ export function Slider({
           max={max}
           step={step}
           value={value}
+          // For a held pad direction, which the menu navigation steps (useFocusNav.ts)
+          data-big-step={big}
           {...a11y}
           aria-valuetext={text}
           data-row-quiet={row ? "" : undefined}

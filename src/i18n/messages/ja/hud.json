@@ -79,7 +79,10 @@
       "tiltMore": "上向き",
       "fov": "FOV",
       "fovLess": "狭く",
-      "fovMore": "広く"
+      "fovMore": "広く",
+      "halo": "ヘイローの支柱",
+      "haloShown": "表示",
+      "haloHidden": "非表示"
     },
     "viewGroup": "視点",
     "resetView": "視点リセット",
@@ -549,6 +552,7 @@
       "mainMenu": "メインメニュー",
       "switchToUltra": "今すぐウルトラへ切替",
       "leaveUltra": "今すぐウルトラを終了",
+      "switchGraphics": "新しいグラフィックを今すぐ適用",
       "switchRestarts": "セッションをリスタートします",
       "raceTheAi": "AIとレース",
       "raceSettings": "レース設定"
@@ -1018,7 +1022,7 @@
       "introDirector": "一時停止した位置までの動画を、TVディレクターの映像どおりに書き出します。",
       "length": "クリップの長さ",
       "sound": "音声",
-      "soundNote": "リプレイの走行音を含みます（BGMなし）。",
+      "soundNote": "リプレイの走行音を含みます。",
       "soundUnavailable": "このブラウザは音声録音に対応していません。",
       "music": "BGM",
       "musicNote": "リプレイのBGMを、聞こえているバランスのまま動画に入れます。",
@@ -1299,6 +1303,12 @@
       "offTrack": "コース外",
       "underReview": "確認中"
     }
+  },
+  "leadIn": {
+    "go": "Go",
+    "hint": "準備してください。「Go」で操作が始まります",
+    "countLabel": "フライングラップ開始まで {count}",
+    "goLabel": "Go：操作を開始してください"
   },
   "startLights": {
     "startsIn": "スタートまで <n>{seconds}</n>",

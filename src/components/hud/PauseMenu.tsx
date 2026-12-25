@@ -72,6 +72,7 @@ import { CareerPausePanel } from "./CareerPausePanel";
 import type { CareerLivePanel } from "@/lib/career/live-round";
 import { notePauseUse } from "@/lib/net/use-usage-counter";
 import type { PauseUse } from "@/lib/net/usage-modes";
+import { useQuitToDesktop } from "@/components/launcher/QuitToDesktop";
 
 import { raceClockText } from "@/components/hud/race-clock";
 /**
@@ -170,7 +171,7 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
    * The Graphics preset picked in the car asks for the other renderer (to or from Ultra): restarts this drive on it, as a
    * grid start does. Absent where the drive can't restart (online, a race under way, a career round)
    */
-  rendererSwitch?: { toUltra: boolean; run: () => void };
+  rendererSwitch?: { toUltra: boolean; graphicsOnly?: boolean; run: () => void };
   onOpenReplay?: () => void;
   /**
    * Qualifying for an AI race is under way: ends it now, as its clock running out would (the best lap so far stands,
@@ -457,7 +458,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   }, [onEndQualifying, endingQualifying, onTogglePause]);
   // Restarting a race and leaving for the title lose what is under way: each asks first, with the safe choice under the
   // cursor (ConfirmDialog). A practice grid start or flying lap loses no more than its key does while driving: at once
-  const [asking, setAsking] = useState<"restart" | "quit" | null>(null);
+  const [asking, setAsking] = useState<"restart" | "quit" | "desktop" | null>(null);
+  // Quit to desktop, in the desktop app only: asks first, as Main menu does
+  const desktopQuit = useQuitToDesktop();
+  const tq = useTranslations("menu.quitDesktop");
   const restartAsks = aiOpponents || mpRace || Boolean(career);
   const panelRef = useRef<HTMLElement | null>(null);
   const panelId = useId();
@@ -565,7 +569,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             {
               id: "renderer",
               use: "renderer" as const,
-              label: props.rendererSwitch.toUltra ? tx("actions.switchToUltra") : tx("actions.leaveUltra"),
+              label: props.rendererSwitch.graphicsOnly
+                ? tx("actions.switchGraphics")
+                : props.rendererSwitch.toUltra
+                  ? tx("actions.switchToUltra")
+                  : tx("actions.leaveUltra"),
               detail: tx("actions.switchRestarts"),
               icon: "restart" as const,
               run: props.rendererSwitch.run,
@@ -629,8 +637,12 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
         ? [{ id: "settings", use: "settings" as const, label: tx("actions.settings"), icon: "settings" as const, run: onOpenControls }]
         : []),
       ...(onExitToTitle ? [{ id: "title", use: "main_menu" as const, label: tx("actions.mainMenu"), icon: "leave" as const, run: () => setAsking("quit") }] : []),
+      // Counted as leaving by the menu: the usage report's pause names are a fixed list (usage-modes.ts)
+      ...(desktopQuit.available ? [{ id: "desktop", use: "main_menu" as const, label: tq("label"), icon: "close" as const, run: () => setAsking("desktop") }] : []),
     ],
     [
+      desktopQuit.available,
+      tq,
       aiOpponents,
       mpRace,
       props.rendererSwitch,
@@ -1028,6 +1040,22 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       >
         {mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
       </ConfirmDialog>
+      {desktopQuit.available ? (
+        <ConfirmDialog
+          open={asking === "desktop"}
+          title={tq("title")}
+          confirmLabel={tq("label")}
+          cancelLabel={tx("confirm.keepDriving")}
+          icon={<Icon name="close" size="lg" />}
+          onCancel={() => setAsking(null)}
+          onConfirm={() => {
+            setAsking(null);
+            desktopQuit.quit();
+          }}
+        >
+          {mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 };

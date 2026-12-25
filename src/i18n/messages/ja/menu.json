@@ -49,7 +49,16 @@
     "career": "キャリア",
     "careerDetail": "クラブレースからグランプリを目指しましょう",
     "careerDetailRound": "{series} · ラウンド {round}/{rounds}",
-    "careerDetailPreseason": "{series} · プレシーズン"
+    "careerDetailPreseason": "{series} · プレシーズン",
+    "desktopApp": "デスクトップアプリ",
+    "desktopVersion": "デスクトップアプリ {version}",
+    "desktopPhysics": {
+      "native2k": "V4 物理（ネイティブ）、全車 2 kHz",
+      "native": "V4 物理（ネイティブ）",
+      "wasm": "V4 物理（ブラウザ内）",
+      "page": "ブラウザ内の物理"
+    },
+    "desktopWheel": "{device}: ネイティブのフォースフィードバック"
   },
   "prompts": {
     "move": "移動",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "グラフィックドライバーが応答を停止しました",
     "lostBodyLower": "ゲームを一時停止しています。グラフィック品質を「低」にすると解消されることがあります。",
+    "lostBodyVeryLow": "ゲームを一時停止しています。グラフィック品質を「最低」にすると解消されることがあります。",
     "lostBody": "ゲームを一時停止しています。繰り返し発生する場合は、ブラウザ設定でハードウェアアクセラレーションが有効になっているか確認してください。",
     "backgroundTitle": "グラフィックがリセットされました",
     "backgroundBody": "ゲームがバックグラウンドにあるときに発生することがあります。セッションを一時停止しています。",
@@ -498,7 +508,8 @@
     "unavailableBody": "ブラウザ設定でハードウェアアクセラレーションを有効にしてから、ページを再読み込みしてください。",
     "reloadPage": "ページを再読み込み",
     "retry": "再試行",
-    "lower": "低品質にして再読み込み"
+    "lower": "低品質にして再読み込み",
+    "lowerVeryLow": "最低品質にして再読み込み"
   },
   "physicsLost": {
     "failedTitle": "物理演算が停止しました",
@@ -556,6 +567,16 @@
     "confirmRestart": "再起動",
     "notNow": "あとで"
   },
+  "quitDesktop": {
+    "label": "デスクトップに戻る",
+    "title": "LibreCorsa を終了しますか？",
+    "stay": "このまま続ける",
+    "leavesRoom": "終了すると、今のルームから退出します。",
+    "leavesRace": "終了すると、参加中のレースから離脱します。",
+    "closing": "LibreCorsa を終了しています…",
+    "busy": "LibreCorsa は変換、ダウンロード、または更新のインストール中です。完了してから終了してください。",
+    "failed": "終了できませんでした: {error}"
+  },
   "retiredApp": {
     "title": "このデスクトップアプリは終了しました",
     "body": "このアプリは現在メンテナンスを終了しており、フォースフィードバックも動作しません。新しいLibreCorsaアプリをダウンロードするか、ChromeまたはEdgeでプレイしてください。",
@@ -596,6 +617,7 @@
     "contentLocked": "このビルドではlibrecorsa.org上のマシンやサーキットを読み込めないため、代替モデルを表示しています。librecorsa.orgまたはデスクトップアプリでプレイしてください。",
     "drawing": "読込中の {circuit} コース図を描画中",
     "trackLine": "{place} · {length} · {turns, plural, other {#コーナー}}",
+    "trackHeight": "高低差 {height}",
     "slowShaders": "このブラウザはグラフィックを1つずつコンパイルします。ChromeまたはEdgeのほうが速く読み込めます。"
   },
   "raceRules": {

@@ -60,12 +60,12 @@ export function ResultsExportDialog({ open, onClose, exporter }: { open: boolean
   };
   const saveJson = () => {
     const f = fresh();
-    if (f && !downloadText(`${JSON.stringify(f, null, 2)}\n`, "application/json", resultsFileName(f, "json"))) setStatus({ kind: "failed", what: "download" });
+    if (f && !downloadText("results", `${JSON.stringify(f, null, 2)}\n`, "application/json", resultsFileName(f, "json"))) setStatus({ kind: "failed", what: "download" });
   };
   const saveCsv = () => {
     const f = fresh();
     // A byte-order mark so spreadsheet apps read names in any script as UTF-8
-    if (f && !downloadText(`\uFEFF${resultsCsv(f)}`, "text/csv;charset=utf-8", resultsFileName(f, "csv"))) setStatus({ kind: "failed", what: "download" });
+    if (f && !downloadText("results", `\uFEFF${resultsCsv(f)}`, "text/csv;charset=utf-8", resultsFileName(f, "csv"))) setStatus({ kind: "failed", what: "download" });
   };
   const copyDiscord = () => {
     const f = fresh();

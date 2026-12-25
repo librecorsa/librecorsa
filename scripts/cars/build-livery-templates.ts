@@ -80,7 +80,7 @@ const TARGETS: readonly CarTemplateTarget[] = [
     kind: "f1",
     id: "lc25",
     title: "LC25 Prototype",
-    glbRelPath: "lc25/model/lc25.glb",
+    glbRelPath: "lc25-r2/model/lc25.glb",
     allowMainBoundsClamping: true,
   },
   {

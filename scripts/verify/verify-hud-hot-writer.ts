@@ -680,6 +680,28 @@ check("a second of a timed race moves the layer once a second, not thirty times"
   assert.equal(rendered, 3, `${rendered} renders over three seconds of a timed race`);
 });
 
+/** A rolling start's formation lap, `tick` commits in: its reading built again each time, the line coming closer */
+const formation = (tick: number, stage: "formation" | "ready" | "countdown", countdown?: 3 | 2 | 1): CarTelemetry => {
+  const next = structuredClone(BASE) as unknown as Mut;
+  (next.race as Mut).rollingFormation = { paceMs: 22.2, stage, ...(countdown ? { countdown } : {}), limiterActive: tick % 2 === 0, distanceToLineM: 900 - tick * 0.7 };
+  return next as unknown as CarTelemetry;
+};
+
+check("a formation lap moves the layer for its stages and its countdown, not on every commit", () => {
+  const watch = new HudShellStructWatch();
+  watch.changed(BASE);
+  const rendered: string[] = [];
+  let tick = 0;
+  const stages: ["formation" | "ready" | "countdown", (3 | 2 | 1)?][] = [["formation"], ["ready"], ["countdown", 3], ["countdown", 2], ["countdown", 1]];
+  for (const [stage, count] of stages) {
+    let renders = 0;
+    for (let i = 0; i < 90; i++) if (watch.changed(formation(tick++, stage, count))) renders++;
+    rendered.push(`${stage}${count ?? ""}:${renders}`);
+  }
+  assert.equal(rendered.join(" "), "formation:1 ready:1 countdown3:1 countdown2:1 countdown1:1");
+  assert.equal(watch.changed(BASE), true, "the green");
+});
+
 check("only Blade and the Phone HUD are on the hot path", () => {
   assert.equal(hotHudLayout("blade", false), true);
   for (const preset of HUD_PRESETS) {
@@ -754,6 +776,19 @@ async function drawnLayouts(): Promise<void> {
         while (at < held.length && held[at] === full[at]) at++;
         assert.fail(`the two drawings part at ${at}:\n      held: …${held.slice(Math.max(0, at - 70), at + 70)}\n      full: …${full.slice(Math.max(0, at - 70), at + 70)}`);
       }
+      writer.dispose();
+    });
+
+    check(`${name}: on a formation lap too, held at its stage's first commit`, () => {
+      const first = formation(0, "formation");
+      const newest = { ...later(first, 40), race: formation(40, "formation").race } as CarTelemetry;
+      const feed = store(first);
+      const writer = new HotHudWriter(first);
+      writer.attach(feed.source);
+      feed.push(newest);
+      const live = { deltaS: writer.ctx.deltaS, lapInvalid: writer.ctx.lapInvalid };
+      const held = draw(Hud as never, { ...settled, ...live, t: first }, { writer, ctx: writer.ctx });
+      assert.equal(held, draw(Hud as never, { ...settled, ...live, t: newest }, null));
       writer.dispose();
     });
 

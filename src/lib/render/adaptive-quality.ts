@@ -110,18 +110,13 @@
  * 100 % builds the EASU pass and the terminal pass's off-screen variant (one frame of about 165 ms; later steps none).
  */
 
+import type { CustomGraphics } from "./custom-graphics";
 import type { CpuPressureState } from "./cpu-pressure";
+import { renderQuality, type GraphicsQuality, type RenderQuality } from "./graphics-preset";
 import { lightingOn } from "./lighting-look";
 
-export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
-
-/** The preset the render code draws: Ultra draws High's (its extras ride on the plan's own fields) */
-export type RenderQuality = Exclude<GraphicsQuality, "ultra">;
-
-/** The preset the render code draws for a player's choice: High for Ultra, the choice otherwise */
-export function renderQuality(quality: GraphicsQuality): RenderQuality {
-  return quality === "ultra" ? "high" : quality;
-}
+export { renderQuality };
+export type { GraphicsQuality, RenderQuality };
 
 /**
  * Ultra's upscaling (WebGPU): the share of the canvas the scene, its occlusion, reflections, clouds and air draw at
@@ -291,11 +286,23 @@ export interface RenderPlan {
   farCars?: boolean;
   /** Shorter trackside scenery draw distance: tighter foliage LOD switch distances and thinner instanced trees */
   shortScenery?: boolean;
+  /** Custom graphics: the sky and its clouds drawn as this preset's (else the plan's own `quality`) */
+  sky?: "low" | "medium" | "high";
+  /** Custom graphics: trackside detail (road texture, screens, tree density) as this preset's */
+  trackLevel?: "low" | "medium" | "high";
+  /** Custom graphics: the scene buffer's MSAA samples */
+  samples?: 2 | 4;
+  /** The lowest trackside detail: thinner trees, and the circuit with less to draw (lean-circuit.ts) */
+  leanTrackside?: boolean;
 }
 
 export interface PlanOptions {
   /** Touch device (phones / tablets): disables MSAA in presets and puts resolution rungs last */
   touch?: boolean;
+  /** Very Low's levers that leave less on screen (trees, circuit, mirrors), for a session whose copy of the settings says Low */
+  lowest?: boolean;
+  /** The player's own rows on top of the preset (custom-graphics.ts) */
+  custom?: CustomGraphics | null;
   /** Keep the 1.5x pixel-ratio cap on Low instead of dropping to 1x ("Sharp Low") */
   sharpLow?: boolean;
   /** Contrast-adaptive sharpening in the final post-processing pass */
@@ -348,7 +355,9 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     return plan;
   }
   const touch = opts?.touch ?? false;
-  return {
+  const lowest = quality === "verylow" || opts?.lowest;
+  quality = renderQuality(quality); // Very Low plans Low's, with less on screen
+  const plan: RenderPlan = {
     quality,
     renderScale,
     reflections: quality !== "low",
@@ -360,7 +369,37 @@ export function presetPlan(quality: GraphicsQuality, renderScale: number, opts?:
     sharpLow: opts?.sharpLow ?? false,
     sharpen: opts?.sharpen ?? false,
     ...(opts?.weakGpu ? { stretch: true } : {}),
+    // (the cars are Low's: drawn nearer by the instanced pool some liveries paint wrong, and on their far level show gaps)
+    ...(lowest ? { leanTrackside: true, halfMirrors: true, shortScenery: true } : {}),
   };
+  return opts?.custom ? withRows(plan, opts.custom, touch) : plan;
+}
+
+/** The plan with the player's rows in the preset's place. Without screen effects, the rows that need them are at their lowest */
+function withRows(plan: RenderPlan, custom: CustomGraphics, touch: boolean): RenderPlan {
+  const rows: CustomGraphics = custom.screenEffects === false ? { ...custom, smoothing: "basic", sky: "simple", glow: "off" } : custom;
+  const out = { ...plan };
+  if (rows.shadows !== undefined) {
+    out.shadows = rows.shadows === "off" ? "off" : "full";
+    out.softShadows = rows.shadows === "soft" && !touch && lightingOn("pcss");
+  }
+  if (rows.smoothing !== undefined) {
+    out.msaa = rows.smoothing !== "basic" && !touch;
+    if (out.msaa) out.samples = rows.smoothing === "2x" ? 2 : 4;
+  }
+  if (rows.sky !== undefined) out.sky = rows.sky === "simple" ? "low" : rows.sky === "real" ? "medium" : "high";
+  if (rows.reflections !== undefined) out.reflections = rows.reflections !== "off";
+  if (rows.glow !== undefined) {
+    out.bloom = rows.glow === "on";
+    out.ao = rows.glow !== "off" && !touch && lightingOn("ao");
+  }
+  if (rows.trackside !== undefined) {
+    const minimum = rows.trackside === "minimum";
+    out.leanTrackside = minimum;
+    out.shortScenery = minimum;
+    out.trackLevel = rows.trackside === "minimum" ? "low" : rows.trackside;
+  }
+  return out;
 }
 
 /** An Ultra extra is on unless the address says `?ultra-<name>=off` (for A/B measuring) */
@@ -974,6 +1013,7 @@ const samePlan = (a: RenderPlan, b: RenderPlan) =>
   Math.abs(a.renderScale - b.renderScale) < 1e-6 &&
   a.reflections === b.reflections &&
   a.msaa === b.msaa &&
+  a.samples === b.samples &&
   a.bloom === b.bloom &&
   a.shadows === b.shadows &&
   Boolean(a.ao) === Boolean(b.ao) &&
@@ -1026,7 +1066,7 @@ export function planAt(quality: GraphicsQuality, renderScale: number, level: num
  * weakGpuStartPreset); the resolution steps stay for the governor, if the frames ask for them after the start's grace.
  */
 export function weakGpuStartLevel(quality: GraphicsQuality, renderScale: number, opts?: PlanOptions): number {
-  if (!opts?.weakGpu || quality === "low") return 0;
+  if (!opts?.weakGpu || renderQuality(quality) === "low") return 0;
   const ladder = ladderFor(quality, renderScale, opts);
   const cpuFrom = ladder.findIndex((r) => (CPU_RUNGS as readonly RungId[]).includes(r.id));
   return cpuFrom < 0 ? ladder.length : cpuFrom;
@@ -1134,6 +1174,19 @@ export function slowWindowsFor(pressure: CpuPressureState | null): number {
 export function frameBudgetMs(capFps: number, displayIntervalMs: number): number {
   const capMs = capFps > 0 ? 1000 / capFps : 0;
   return Math.max(1000 / 60, capMs, displayIntervalMs);
+}
+
+/**
+ * The budget drawn frames are judged slow against under a frame-rate limit. A limit's frames land on the screen's
+ * refreshes, so one the screen's rate can't be divided by comes at two intervals (45 on 60 Hz: 16.7 and 33.3 ms), and
+ * the longer is the 90th percentile of a computer that keeps up. A tenth of the frames or less at the longer interval
+ * doesn't move that percentile.
+ */
+export function pacedBudgetMs(capFps: number, displayIntervalMs: number): number {
+  const budgetMs = frameBudgetMs(capFps, displayIntervalMs);
+  if (!(capFps > 0) || !(displayIntervalMs > 0)) return budgetMs;
+  const refreshes = Math.max(1, Math.ceil(1000 / capFps / displayIntervalMs - 0.1));
+  return Math.max(budgetMs, refreshes * displayIntervalMs);
 }
 
 /** The value at fraction `q` of the sorted samples (nearest rank) */
@@ -1412,7 +1465,7 @@ let lastSession: { key: string; level: number; atMs: number; order?: readonly Ru
 
 // The Lowest resolution is part of it: a level from another floor's ladder would name another rung
 const choiceKey = (quality: GraphicsQuality, renderScale: number, opts?: PlanOptions) =>
-  `${quality}@${renderScale.toFixed(2)}${opts?.touch ? ":t" : ""}${opts?.sharpLow ? ":s" : ""}${opts?.upscale ? `:u${opts.upscale}` : ""}${opts?.skip?.length ? `:k${opts.skip.join("+")}` : ""}>${minScaleOf(opts).toFixed(2)}`;
+  `${quality}@${renderScale.toFixed(2)}${opts?.touch ? ":t" : ""}${opts?.sharpLow ? ":s" : ""}${opts?.lowest ? ":l" : ""}${opts?.upscale ? `:u${opts.upscale}` : ""}${opts?.skip?.length ? `:k${opts.skip.join("+")}` : ""}>${minScaleOf(opts).toFixed(2)}`;
 
 /**
  * Where a new session starts: one rung better than the last ended, when that was recent and on the same graphics.

@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "GPU sıfırlaması sonrası güvenli başlangıç etkin.",
     "graphicsLow": "GPU sıfırlaması sonrası grafikler Düşük olarak ayarlandı.",
+    "recoveredCrash": "LibreCorsa çöktü, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
+    "recoveredHang": "LibreCorsa yanıt vermeyi bıraktı, bu yüzden masaüstü uygulaması onu yeniden açtı. Bu başlatma daha güvenli grafikler kullanıyor: WebGL ve Düşük kalite. Bunları Ayarlar’dan değiştirebilirsin.",
     "weakGpu": "Bu ekran kartı için grafikler Düşük olarak ayarlandı ve Otomatik kalite açıldı. Ayarlar'dan değiştirebilirsin.",
     "loadFailedStaying": "Pist yüklenemedi. {circuit} pistinde kalınıyor.",
     "loadFailedDefault": "Pist yüklenemedi. {circuit} yüklendi.",
@@ -1358,5 +1360,35 @@
     "leftForAi": "Çevrimiçi yarış sırasından çıktın: yapay zekaya karşı yarışıyorsun",
     "leftForCareer": "Kariyer sürüşün için çevrimiçi yarış sırasından çıktın",
     "gridSoon": "30 sn sonra grid: yarış seni grid yerine alır"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Menülerde",
+      "garage": "Garajda",
+      "practice": "{circuit} pistinde antrenman",
+      "qualifying": "{circuit} pistinde sıralama turları",
+      "race": "{circuit} pistinde yarış",
+      "onlineRace": "{circuit} pistinde çevrim içi yarış",
+      "replay": "{circuit} pistinde tekrar izliyor",
+      "lap": "Tur {lap}",
+      "lapOf": "Tur {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} kaydedildi",
+      "showInFolder": "Klasörde göster",
+      "failed": "Dosya LibreCorsa klasörüne kaydedilemedi, bu yüzden indirildi."
+    },
+    "wheel": {
+      "connected": "Direksiyon bağlandı: {name}. Yerel force feedback açık.",
+      "disconnected": "Direksiyonun bağlantısı kesildi.",
+      "busy": "Başka bir uygulama direksiyonun force feedback özelliğini kullanıyor."
+    },
+    "drop": {
+      "title": "Modlara eklemek için bırak",
+      "hint": "Bir pist, araç veya mod paketi içeren .zip, .7z ya da .rar arşivi",
+      "notAccepted": "Buraya yalnızca .zip, .7z ve .rar arşivleri bırakılabilir. Önce klasörü ZIP olarak sıkıştır.",
+      "oneAtATime": "Tek seferde bir arşiv bırak."
+    }
   }
 }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { disposeTree } from "@/lib/render/dispose-tree";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
 import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -49,6 +50,7 @@ import {
   type PaintMapController,
 } from "@/lib/render/paint-map-livery";
 import { installPortedDriver, type PortedDriver } from "@/lib/render/ported-driver";
+import { WornTextures, type TextureSource } from "@/lib/render/worn-textures";
 import { createDriverHelmet, type DriverHelmet } from "@/lib/render/driver-helmet";
 import { createDriverFigure, governDriverBody, governEmptySeat, type DriverFigure } from "@/lib/render/driver-figure";
 import {
@@ -166,13 +168,16 @@ interface PortedRotary {
 /** How fast a knob turns to its new position (rad/s): a step of the dial takes a few hundredths of a second */
 const ROTARY_RAD_PER_S = 10;
 
-/** Livery textures, loaded once each and shared by every car wearing them */
-const skinTextures = new Map<string, Promise<THREE.Texture | null>>();
+/**
+ * Livery textures: those on the cars, and the last ten taken off (a livery is up to ten files, 10 to 80 MB decoded and a
+ * third more on the GPU)
+ */
+const skinTextures = new WornTextures(10);
 
-function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE.Texture | null> {
-  let tex = skinTextures.get(url);
-  if (!tex) {
-    tex = new THREE.TextureLoader()
+const skinTexture = (url: string, like: THREE.Texture | null): TextureSource => ({
+  key: url,
+  load: () =>
+    new THREE.TextureLoader()
       .loadAsync(withBasePath(url))
       .then(async (t) => {
         const img = t.image as HTMLImageElement | undefined;
@@ -197,22 +202,14 @@ function loadSkinTexture(url: string, like: THREE.Texture | null): Promise<THREE
       .catch((err) => {
         console.warn(`Livery texture ${url} not loaded, keeping the model's paint`, err);
         return null;
-      });
-    skinTextures.set(url, tex);
-  }
-  return tex;
-}
+      }),
+});
 
 /** Disposes and clears cached skin textures (used by offline batch thumbnail rendering to cap VRAM across dozens of skins) */
 export async function clearSkinTextureCache(): Promise<void> {
   clearAllProceduralLiveryCaches();
   clearPaintMapPictures();
-  const entries = [...skinTextures.values()];
-  skinTextures.clear();
-  for (const p of entries) {
-    const tex = await p;
-    tex?.dispose();
-  }
+  await skinTextures.clear();
 }
 
 const WHEELS = WHEEL_NODES;
@@ -573,6 +570,46 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
   return template;
 }
 
+/** How many rigs wear each body a livery brought (`CarSkin.modelUrl`: a season's team cars under one entry), or load it */
+const liveryBodies = new Map<string, number>();
+/** Those no rig wears any more, the last one taken off last (phones only) */
+const takenOff = new Set<string>();
+
+/**
+ * A rig is done with a livery's own body. On a phone only the last one taken off is kept (going back to it is instant):
+ * F1 2007's eleven are about 80 MB each there, and an iPhone closes a tab somewhere past 1 GB (car-memory.ts)
+ */
+function takeOffLiveryBody(url: string): void {
+  const others = (liveryBodies.get(url) ?? 1) - 1;
+  if (others > 0) {
+    liveryBodies.set(url, others);
+    return;
+  }
+  liveryBodies.delete(url);
+  if (!lightCarMemory()) return;
+  takenOff.delete(url);
+  takenOff.add(url);
+  // (after the car that takes this one's place has asked for its body: that may be the one taken off before)
+  queueMicrotask(() => {
+    for (const body of takenOff) if (liveryBodies.has(body)) takenOff.delete(body);
+    for (const body of takenOff) {
+      if (takenOff.size === 1) break;
+      takenOff.delete(body);
+      dropTemplate(body);
+    }
+  });
+}
+
+/** Forgets a body's template, in every length, and frees what it holds: worn again, it loads again */
+function dropTemplate(url: string): void {
+  for (const [key, template] of templates) {
+    if (key !== url && !key.startsWith(`${url}|x`)) continue;
+    templates.delete(key);
+    settledTemplates.delete(key);
+    void template.then((scene) => scene && disposeTree(scene));
+  }
+}
+
 /**
  * A tyre's axle in the wheel's frame (`local`: the tyre mesh's transform there), or null for one with no faces. A tyre
  * is a body of revolution, so the faces round its tread face away from the axle: the axle is the direction their
@@ -800,6 +837,13 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   let compound: TireCompound = "medium";
   // The livery: this rig's copies of the materials it repaints (with their own textures), and the skin it wears
   const skinSlots: SkinSlot[] = [];
+  /** The livery texture on each slot now */
+  const wornSkins = new Map<SkinSlot, string>();
+  const takeOffSkin = (slot: SkinSlot) => {
+    const url = wornSkins.get(slot);
+    wornSkins.delete(slot);
+    if (url !== undefined) skinTextures.takeOff(url);
+  };
   let proceduralLivery: ProceduralLiveryController | null = null;
   let paintMap: PaintMapController | null = null;
   let brakeGlow: BrakeGlow | null = null;
@@ -825,13 +869,20 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
       if (!wearing || wearing.procedural || wearing.atlas || wearing.paint || (wearing.files && !wearing.files.includes(slot.file))) {
         slot.mat.map = slot.own;
         slot.mat.needsUpdate = true;
+        takeOffSkin(slot);
         continue;
       }
+      const url = `${wearing.baseUrl}/${slot.file}`;
       pending.push(
-        loadSkinTexture(`${wearing.baseUrl}/${slot.file}`, slot.own).then((tex) => {
-          if (disposed || skin !== wearing || !tex) return;
+        skinTextures.putOn(skinTexture(url, slot.own)).then((tex) => {
+          if (disposed || skin !== wearing || !tex || !skinSlots.includes(slot)) {
+            skinTextures.takeOff(url);
+            return;
+          }
           slot.mat.map = tex;
           slot.mat.needsUpdate = true;
+          takeOffSkin(slot);
+          wornSkins.set(slot, url);
         })
       );
     }
@@ -845,13 +896,22 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
   // car off again when another replaces it
   let bodyLoad = 0;
   let clearBody: (() => void) | null = null;
+  /** The body on the rig, when a livery brought it (`takeOffLiveryBody`) */
+  let liveryBody: string | null = null;
   // Settles once that body is on the car in its livery (or a later pick superseded it)
   const loadBody = (url: string): Promise<void> => {
     const load = ++bodyLoad;
+    const brought = url !== options.url;
+    if (brought) liveryBodies.set(url, (liveryBodies.get(url) ?? 0) + 1);
     return loadTemplate(url, bodyLength).then((template) => {
-      if (!template || disposed || load !== bodyLoad) return;
+      if (!template || disposed || load !== bodyLoad) {
+        if (brought) takeOffLiveryBody(url);
+        return;
+      }
       clearBody?.();
       clearBody = null;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = brought ? url : null;
       return buildBody(template, url);
     });
   };
@@ -1232,7 +1292,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         c.steer.removeFromParent();
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       parts.length = 0;
       steerPivot = null;
@@ -1416,6 +1479,8 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      if (liveryBody !== null) takeOffLiveryBody(liveryBody);
+      liveryBody = null;
       extFxCtrl?.dispose();
       extFxCtrl = null;
       opponentLod?.dispose();
@@ -1444,7 +1509,10 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         if (c.blur) disposeWheelBlur(c.blur);
       }
       corners.length = 0;
-      for (const slot of skinSlots) if (slot.ownedBySkin) slot.mat.dispose();
+      for (const slot of skinSlots) {
+        takeOffSkin(slot);
+        if (slot.ownedBySkin) slot.mat.dispose();
+      }
       skinSlots.length = 0;
       root.removeFromParent();
     },

@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "GPU 재설정 후 안전 시작 모드가 활성화되었습니다.",
     "graphicsLow": "GPU 재설정 후 그래픽 품질이 낮음으로 설정되었습니다.",
+    "recoveredCrash": "LibreCorsa가 비정상 종료되어 데스크톱 앱이 다시 열었습니다. 이번 실행은 더 안전한 그래픽(WebGL, 낮음 품질)을 사용합니다. 설정에서 바꿀 수 있습니다.",
+    "recoveredHang": "LibreCorsa가 응답하지 않아 데스크톱 앱이 다시 열었습니다. 이번 실행은 더 안전한 그래픽(WebGL, 낮음 품질)을 사용합니다. 설정에서 바꿀 수 있습니다.",
     "weakGpu": "이 그래픽 카드에 맞춰 그래픽 품질을 낮음으로, 자동 품질을 켜짐으로 설정했습니다. 설정에서 바꿀 수 있습니다.",
     "loadFailedStaying": "서킷을 불러오지 못했습니다. 현재 서킷({circuit})을 유지합니다.",
     "loadFailedDefault": "서킷을 불러오지 못했습니다. 대신 {circuit}을 불러왔습니다.",
@@ -1358,5 +1360,35 @@
     "leftForAi": "온라인 레이스 대기열에서 나왔습니다: AI와 레이스 중",
     "leftForCareer": "커리어 세션을 위해 온라인 레이스 대기열에서 나왔습니다",
     "gridSoon": "30초 후 그리드: 레이스가 차량을 그리드 자리로 옮깁니다"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "메뉴에 있음",
+      "garage": "차고에 있음",
+      "practice": "{circuit} 연습 주행",
+      "qualifying": "{circuit} 예선",
+      "race": "{circuit} 레이스",
+      "onlineRace": "{circuit} 온라인 레이스",
+      "replay": "{circuit} 리플레이 보는 중",
+      "lap": "{lap}랩",
+      "lapOf": "{lap}/{total}랩",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} 저장됨",
+      "showInFolder": "폴더에서 보기",
+      "failed": "LibreCorsa 폴더에 파일을 저장하지 못해 대신 다운로드했습니다."
+    },
+    "wheel": {
+      "connected": "휠 연결됨: {name}. 네이티브 포스 피드백이 켜져 있습니다.",
+      "disconnected": "휠 연결이 끊겼습니다.",
+      "busy": "다른 앱이 휠의 포스 피드백을 사용하고 있습니다."
+    },
+    "drop": {
+      "title": "놓으면 모드에 추가됩니다",
+      "hint": "서킷, 차량 또는 모드 패키지가 담긴 .zip, .7z, .rar 압축 파일",
+      "notAccepted": "여기에는 .zip, .7z, .rar 압축 파일만 놓을 수 있습니다. 폴더는 먼저 ZIP으로 압축하세요.",
+      "oneAtATime": "한 번에 압축 파일 하나만 놓으세요."
+    }
   }
 }

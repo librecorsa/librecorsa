@@ -35,6 +35,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Interfaccia",
+        "desktop": "App desktop",
         "screens": "Schermi"
       },
       "audio": {
@@ -532,18 +533,22 @@
     "quality": {
       "label": "Qualità",
       "options": {
+        "verylow": "Molto bassa",
         "low": "Bassa",
         "medium": "Media",
         "high": "Alta",
-        "ultra": "Ultra (beta)"
+        "ultra": "Ultra (beta)",
+        "custom": "Personalizzato"
       },
       "details": {
+        "verylow": "Meno cose a schermo, senza effetti schermo",
         "low": "Niente ombre né bloom, risoluzione inferiore",
         "medium": "Ombre, niente bloom",
         "mediumTouch": "Ombre, niente bloom né MSAA",
         "high": "Effetti completi",
         "highTouch": "Effetti completi tranne MSAA",
-        "ultra": "Gli effetti di Alta con WebGPU"
+        "ultra": "Gli effetti di Alta con WebGPU",
+        "custom": "Regola ogni funzione a mano"
       },
       "weakHigh": "Questo chip grafico fa girare Alta lentamente: Bassa è più adatta.",
       "weakUltra": "Questo chip grafico fa girare Ultra lentamente: Bassa è più adatta.",
@@ -570,15 +575,21 @@
     },
     "sharpen": {
       "label": "Nitidezza",
-      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento"
+      "hint": "Rende più netti bordi e asfalto dopo il ridimensionamento",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "fpsCap": {
       "label": "Frame rate",
       "hint": "Senza limite segue la frequenza del tuo schermo. 30 fps riduce il calore sui dispositivi mobili",
       "options": {
         "full": "Senza limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personalizzato"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personalizzato",
+      "hint": "Un limite che divide esattamente la frequenza del tuo schermo risulta il più regolare, come 72 o 48 su uno a 144 Hz."
     },
     "autoQuality": {
       "label": "Qualità automatica",
@@ -704,6 +715,11 @@
         "natural": "Naturale",
         "static": "Bloccato"
       }
+    },
+    "haloPillar": {
+      "label": "Pilone dell'halo",
+      "hint": "Il montante davanti a te nelle viste onboard della LC26 e della LC25",
+      "offCar": "Solo LC26 e LC25"
     },
     "wheelScreen": {
       "label": "Schermo del volante",
@@ -903,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Sfocatura radiale",
-      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità."
+      "hint": "Sfoca i bordi dell’immagine dal centro verso l’esterno ad alta velocità.",
+      "offVeryLow": "Non disponibile in Molto bassa"
     },
     "cameraShake": {
       "label": "Vibrazione della camera",
@@ -1220,6 +1237,69 @@
         "label": "Navigazione curve",
         "hint": "Settore attuale, numero e nome della curva e pendenza della pista."
       }
+    },
+    "screenEffects": {
+      "label": "Effetti schermo",
+      "hint": "Disattivati disegnano direttamente a schermo: niente antialias, cielo dettagliato o bagliore",
+      "ultra": "Sempre attivi con Ultra",
+      "views": "Sempre attivi con tre schermi e VR",
+      "needed": "Richiede gli effetti schermo"
+    },
+    "smoothing": {
+      "label": "Antialias",
+      "options": {
+        "basic": "Base",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Ombre",
+      "hint": "Le forme delle ombre delle auto cambiano dal prossimo circuito",
+      "options": {
+        "off": "No",
+        "hard": "Nette",
+        "soft": "Morbide"
+      }
+    },
+    "sky": {
+      "label": "Cielo e nuvole",
+      "options": {
+        "simple": "Semplice",
+        "real": "Cielo realistico",
+        "clouds": "Nuvole dettagliate"
+      }
+    },
+    "reflections": {
+      "label": "Riflessi delle auto",
+      "options": {
+        "off": "No",
+        "medium": "Medi",
+        "high": "Alti"
+      }
+    },
+    "glow": {
+      "label": "Bagliore e ombreggiatura",
+      "hint": "L'ombreggiatura scurisce gli angoli, il bagliore fa brillare le luci",
+      "options": {
+        "off": "No",
+        "shading": "Ombreggiatura",
+        "on": "Entrambi"
+      }
+    },
+    "crowds": {
+      "label": "Pubblico e commissari",
+      "hint": "Persone sulle tribune e alle postazioni dei commissari"
+    },
+    "trackside": {
+      "label": "Dettagli a bordo pista",
+      "hint": "Minimo sfoltisce subito gli alberi e ciò che circonda la pista. Rialzandolo, tutto torna dal prossimo circuito caricato.",
+      "options": {
+        "minimum": "Minimo",
+        "low": "Bassi",
+        "medium": "Medi",
+        "high": "Alti"
+      }
     }
   },
   "driving": {
@@ -1290,10 +1370,15 @@
       "ultraLeaving": "Ancora in Ultra",
       "ultraLeavingHint": "Cambia ora riavvia questa sessione con WebGL.",
       "ultraLeavingLater": "Il nuovo livello parte con WebGL quando lasci l'auto.",
+      "graphicsWaiting": "Grafica in attesa di cambiare",
+      "graphicsWaitingHint": "Cambia ora riavvia questa sessione con la nuova impostazione.",
+      "graphicsWaitingLater": "La nuova impostazione parte quando lasci l'auto.",
       "switchNow": "Cambia ora",
       "ultraOnWebGL": "Ultra funziona come Alta",
       "ultraOnWebGLHint": "WebGPU non ha funzionato di recente in questo browser, quindi il gioco disegna con WebGL.",
-      "tryAgain": "Riprova"
+      "tryAgain": "Riprova",
+      "customTitle": "Grafica personalizzata",
+      "customHint": "Parte da {preset}. La qualità automatica può comunque ridurla."
     },
     "hud": {
       "title": "Cosa mostra l’HUD",
@@ -1349,6 +1434,102 @@
       "extraTitle": "TinyPedal · Telemetria e telaio",
       "extraDescription": "Widget tecnici opzionali per forza G, pressioni gomme, carico ruote, sospensioni, potenza ibrida e soste ai box."
     }
+  },
+  "desktop": {
+    "window": "Finestra",
+    "windowNote": "Come l’app desktop apre la sua finestra. Le modifiche valgono alla prossima apertura.",
+    "mode": "Modalità finestra",
+    "modeHint": "Lo schermo intero è una finestra senza bordi su tutto lo schermo: Chromium non ha uno schermo intero esclusivo.",
+    "modes": {
+      "windowed": "In finestra",
+      "maximized": "Massimizzata",
+      "fullscreen": "Schermo intero"
+    },
+    "screen": "Schermo",
+    "screenHint": "Lo schermo su cui si apre la finestra.",
+    "screenAsk": "Per elencare i tuoi schermi, il browser chiede una volta se LibreCorsa può vederli.",
+    "screenDenied": "L’accesso ai tuoi schermi è stato negato, quindi qui non puoi scegliere uno schermo.",
+    "screenFind": "Trova schermi",
+    "screenAuto": "Automatico",
+    "screenMain": "principale",
+    "screenSaved": "Schermo salvato",
+    "screenNumber": "Schermo {number}",
+    "uncapped": "Frame rate illimitato",
+    "uncappedHint": "Disegna tutti i fotogrammi che la GPU riesce, senza VSync. Consuma più energia e l’immagine può strapparsi (tearing).",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Avvia Chrome con WebGPU, usato dalla qualità Ultra. Chrome su Linux lo tiene disattivato di default.",
+    "fixedByOption": "Impostato da un’opzione della riga di comando per questo avvio.",
+    "restartLabel": "Riavvia la finestra per applicare",
+    "restartHint": "Chiude la finestra e la riapre con queste impostazioni.",
+    "restartPending": "Salvato. Riavvia la finestra per applicare.",
+    "restartNoWindow": "Il gioco è aperto nel tuo browser predefinito, quindi l’app non può riaprirlo. Le modifiche valgono al prossimo avvio.",
+    "restart": "Riavvia finestra",
+    "restartTitle": "Riavviare la finestra?",
+    "restartBody": "La finestra si chiude e si riapre con queste impostazioni. Una sessione o una stanza in corso termina.",
+    "notNow": "Non ora",
+    "restartFailed": "Impossibile riavviare la finestra: {error}",
+    "saveFailed": "Impossibile salvare: {error}",
+    "ffb": "Force feedback",
+    "ffbNote": "Per un volante il cui force feedback è gestito direttamente dall’app desktop (lo Stato lo indica).",
+    "playout": "Force feedback a 500 Hz",
+    "playoutHint": "Invia al volante la forza di ogni passo della fisica, 500 volte al secondo, invece della più recente di ogni fotogramma: più dettaglio, circa un fotogramma dopo. Lo sto ancora provando, quindi parte disattivato.",
+    "matchRotation": "Adatta la rotazione dello sterzo dell’auto",
+    "matchRotationHint": "Quando lo sterzo dell’auto gira meno del tuo volante, il tuo volante si ferma dove si ferma quello dell’auto, e la tua rotazione torna dopo la guida. Lo sterzo resta altrettanto diretto. Volanti Logitech classici: G25, G27, G29, G923 per PlayStation, Driving Force GT.",
+    "matchRotationNow": "Il tuo volante è ora impostato sui {deg}° dell’auto.",
+    "telemetry": "Log di telemetria",
+    "telemetryNote": "Ogni stint che guidi viene salvato come log di MoTeC i2 (file .ld e .ldx) in Documenti/LibreCorsa/Telemetry.",
+    "telemetrySave": "Salva i log di telemetria",
+    "telemetrySaveHint": "Uno stint va dalla partenza fino alla pit lane, finché non lasci la sessione o chiudi l’app. Velocità, comandi, pneumatici e sospensioni 100 volte al secondo, forza sul volante 500 volte al secondo. Il tuo nome profilo viene incluso solo se l’hai scelto tu.",
+    "telemetryFolder": "Cartella della telemetria",
+    "telemetryFolderHint": "Apri un log in MoTeC i2 o in un altro strumento che legge i file .ld.",
+    "telemetryLast": "Ultimo salvataggio: {file}",
+    "telemetryOpen": "Apri cartella",
+    "telemetryOpenFailed": "Non è stato possibile aprire la cartella: {error}",
+    "offline": "Gioco offline",
+    "offlineNote": "Tiene tutte le auto, i circuiti e la musica su questo computer, così puoi giocare senza connessione. Quello che hai già caricato resta comunque salvato.",
+    "offlineAll": "Scarica tutto",
+    "offlineAllHint": "Tieni aperto LibreCorsa durante il download. Se lo chiudi, Scarica tutto riprende la volta successiva.",
+    "offlineListing": "Elenco dei file in preparazione…",
+    "offlineChecking": "Controllo di {done} file su {total}",
+    "offlineDownloading": "Scaricati {done} di {total}",
+    "offlineDone": "È tutto scaricato.",
+    "offlineSomeFailed": "{count, plural, one {Non è stato possibile scaricare # file.} other {Non è stato possibile scaricare # file.}}",
+    "offlineCancelled": "Annullato. Quello che è stato scaricato resta.",
+    "offlineUnreachable": "Interrotto: il sito non è raggiungibile. Riprova quando sei online.",
+    "offlineNoSpace": "Spazio insufficiente. Il download richiede {size} e lascia liberi almeno {keep}. Sul disco sono liberi {free}.",
+    "offlineDiskFailed": "Interrotto: non è stato possibile salvare i file sul disco.",
+    "offlineStartedOffline": "LibreCorsa è stato avviato offline, quindi non viene scaricato nulla.",
+    "offlineUnread": "Non è stato possibile leggere alcuni elenchi di file. Usa di nuovo Scarica tutto per avere il resto.",
+    "offlineCancel": "Annulla",
+    "offlineResume": "Riprendi",
+    "offlineKept": "Contenuti scaricati",
+    "offlineKeptSize": "{size} su questo computer",
+    "offlineKeptNone": "Ancora niente di scaricato",
+    "offlineRemove": "Rimuovi i contenuti scaricati",
+    "offlineBusy": "Aspetta la fine del download o annullalo.",
+    "offlineConfirmTitle": "Scaricare {size}?",
+    "offlineConfirmLabel": "Scarica",
+    "offlineConfirm": "{files, plural, one {# file} other {# file}}. Sul disco sono liberi {free} e ne restano liberi almeno {keep}.",
+    "offlineRemoveTitle": "Rimuovere i contenuti scaricati?",
+    "offlineRemoveBody": "Libera {size}. Salvataggi, impostazioni e mod restano. Auto e circuiti si scaricano di nuovo quando li usi.",
+    "offlineFailed": "Non ha funzionato: {error}",
+    "status": "Stato",
+    "physics": "Fisica",
+    "physicsState": {
+      "native2k": "V4, nativa, tutte le auto a 2 kHz",
+      "native": "V4, nativa",
+      "wasm": "V4 nel browser (WebAssembly)",
+      "page": "Quella del gioco, nel browser",
+      "notYet": "Mostrata dopo la prima guida"
+    },
+    "wheel": "Volante",
+    "wheelState": {
+      "none": "Nessun volante trovato",
+      "native": "{device}, force feedback nativo",
+      "notNative": "{device}, force feedback nativo disattivato",
+      "busy": "{device} è usato da un altro programma"
+    },
+    "version": "Versione"
   },
   "audio": {
     "sound": "Suono",
@@ -1469,7 +1650,20 @@
       "dataProblemNotWritable": "Non riesco a scrivere in quella cartella. Scegline un’altra o controlla i permessi.",
       "dataProblemHasData": "Quella cartella contiene già dati di LibreCorsa. Usala così com’è, oppure scegli una cartella vuota dove spostare i tuoi.",
       "dataProblemNotEmpty": "Quella cartella contiene dei file. I tuoi dati possono essere spostati solo in una cartella vuota o nuova, ma puoi ricominciare da zero lì.",
-      "dataProblemNoSpace": "Quell’unità ha {free} liberi e i tuoi dati occupano {need}."
+      "dataProblemNoSpace": "Quell’unità ha {free} liberi e i tuoi dati occupano {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Attività su Discord",
+        "discordHint": "Il tuo profilo Discord mostra il circuito, l’auto e la sessione mentre guidi. Il tuo nome e il tuo account non vengono mai inviati.",
+        "joinLabel": "Mostra un pulsante Unisciti sul mio profilo Discord",
+        "joinHint": "Chiunque veda il tuo profilo Discord può unirsi da lì alla tua stanza online. Solo per una stanza senza password, mai in modalità streamer o mentre sei spettatore.",
+        "joinNeedsPresence": "Attiva prima Attività su Discord.",
+        "files": "I tuoi file",
+        "filesLabel": "Cartella LibreCorsa",
+        "filesHint": "Screenshot, clip dei replay, giri ghost, setup e risultati delle gare vengono salvati in Documenti/LibreCorsa.",
+        "openFolder": "Apri cartella",
+        "openFailed": "Non è stato possibile aprire la cartella: {error}"
+      }
     }
   },
   "hudPicker": {

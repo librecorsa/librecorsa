@@ -49,7 +49,16 @@
     "career": "커리어",
     "careerDetail": "클럽 레이스에서 그랑프리까지",
     "careerDetailRound": "{series} · 라운드 {round}/{rounds}",
-    "careerDetailPreseason": "{series} · 프리시즌"
+    "careerDetailPreseason": "{series} · 프리시즌",
+    "desktopApp": "데스크톱 앱",
+    "desktopVersion": "데스크톱 앱 {version}",
+    "desktopPhysics": {
+      "native2k": "V4 물리, 네이티브, 모든 차량 2 kHz",
+      "native": "V4 물리, 네이티브",
+      "wasm": "브라우저의 V4 물리",
+      "page": "브라우저 물리"
+    },
+    "desktopWheel": "{device}: 네이티브 포스 피드백"
   },
   "prompts": {
     "move": "이동",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "그래픽 드라이버가 응답을 중지했습니다",
     "lostBodyLower": "게임이 일시 정지되었습니다. 그래픽 품질을 낮음으로 전환하면 보통 해결됩니다.",
+    "lostBodyVeryLow": "게임이 일시 정지되었습니다. 그래픽 품질을 매우 낮음으로 전환하면 보통 해결됩니다.",
     "lostBody": "게임이 일시 정지되었습니다. 문제가 계속되면 브라우저 설정에서 하드웨어 가속이 켜져 있는지 확인해 주십시오.",
     "backgroundTitle": "그래픽이 재설정되었습니다",
     "backgroundBody": "게임이 백그라운드에 있을 때 발생할 수 있습니다. 게임이 일시 정지되었습니다.",
@@ -498,7 +508,8 @@
     "unavailableBody": "브라우저 설정에서 하드웨어 가속을 켠 뒤 페이지를 새로고침해 주십시오.",
     "reloadPage": "페이지 새로고침",
     "retry": "다시 시도",
-    "lower": "낮음으로 전환 후 새로고침"
+    "lower": "낮음으로 전환 후 새로고침",
+    "lowerVeryLow": "매우 낮음으로 전환 후 새로고침"
   },
   "physicsLost": {
     "failedTitle": "물리 엔진이 멈췄습니다",
@@ -556,6 +567,16 @@
     "confirmRestart": "재시작",
     "notNow": "나중에"
   },
+  "quitDesktop": {
+    "label": "데스크톱으로 나가기",
+    "title": "LibreCorsa를 종료할까요?",
+    "stay": "머무르기",
+    "leavesRoom": "종료하면 현재 방에서 나가게 됩니다.",
+    "leavesRace": "종료하면 참가한 레이스에서 나가게 됩니다.",
+    "closing": "LibreCorsa를 닫는 중…",
+    "busy": "LibreCorsa가 변환, 다운로드 또는 업데이트 설치 중입니다. 끝난 뒤에 종료하세요.",
+    "failed": "종료할 수 없습니다: {error}"
+  },
   "retiredApp": {
     "title": "이 데스크톱 앱은 지원이 종료되었습니다",
     "body": "이 앱은 더 이상 수정하지 않으며, 포스 피드백도 작동하지 않습니다. 새 LibreCorsa 앱을 받거나 Chrome 또는 Edge에서 플레이하십시오.",
@@ -596,6 +617,7 @@
     "contentLocked": "이 LibreCorsa 사본은 librecorsa.org에 호스팅된 차량과 서킷을 열 수 없어 대체 모델을 표시합니다. librecorsa.org 또는 데스크톱 앱에서 플레이하세요.",
     "drawing": "불러오는 동안 {circuit} 지도를 그리는 중",
     "trackLine": "{place} · {length} · {turns, plural, other {코너 #개}}",
+    "trackHeight": "고저 차 {height}",
     "slowShaders": "이 브라우저는 그래픽을 하나씩 준비합니다. Chrome이나 Edge에서는 더 빨리 로드됩니다."
   },
   "raceRules": {

@@ -53,7 +53,7 @@ import { damageColor } from "../DamageWidget";
 import { worstPart } from "../damage-words";
 import { pedalLayers } from "../PedalBars";
 import { type WeatherHudState } from "../WeatherBadge";
-import { anchor, deltaColor, formatOnce, gearLabel, liveMessage, MiniMap, type HudDesignProps, type HudMap } from "./hud-style-parts";
+import { anchor, deltaColor, formatOnce, gearLabel, liveMessage, MiniMap, radarBlipsOrSample, type HudDesignProps, type HudMap } from "./hud-style-parts";
 import { StreetMap } from "./StreetMap";
 import { STREET_COLOURS, type StreetMapLook } from "./street-map-painter";
 import {
@@ -748,9 +748,9 @@ const WeatherPanel: React.FC<{ weather: WeatherHudState }> = ({ weather }) => {
   );
 };
 
-const RetroRadar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+const RetroRadar: React.FC<{ t: CarTelemetry; scale?: number }> = ({ t, scale }) => {
   const w = useRetroWords();
-  const { blips, leftCar, rightCar, opacity } = evaluateRadar(t.radar ?? []);
+  const { blips, leftCar, rightCar, opacity } = evaluateRadar(radarBlipsOrSample(t.radar));
   if (opacity <= 0.01) return null;
   const range = RADAR_VIEW_RANGE_M;
   const maxOverlap = Math.max(leftCar?.overlapLevel ?? 0, rightCar?.overlapLevel ?? 0);
@@ -758,7 +758,7 @@ const RetroRadar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
   return (
     <div
       className="pointer-events-none absolute top-[53%] left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150 ease-out"
-      style={{ width: 152, height: 152, opacity }}
+      style={{ width: 152, height: 152, opacity, ...anchor(scale, "center") }}
     >
       <Frame size="large" face="void" className="size-full" style={edgeStyle} faceClassName="size-full">
         <svg viewBox={`${-range} ${-range} ${range * 2} ${range * 2}`} className="block size-full" role="img" aria-label={w.radar}>
@@ -865,7 +865,7 @@ export const RetroHud: React.FC<HudDesignProps> = ({
       {rightExtra ? <div className="mt-2">{rightExtra}</div> : null}
     </div>
 
-    {showRadar !== false ? <RetroRadar t={t} /> : null}
+    {showRadar !== false ? <RetroRadar t={t} scale={scale} /> : null}
 
     {touch ? null : (
       <div data-hud-floor data-hud-avoid className="absolute w-[218px] compact:hidden" style={{ bottom: EDGE, left: EDGE, ...anchor(scale, "bottom left") }}>

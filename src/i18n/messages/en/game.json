@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "Safe start active after GPU reset.",
     "graphicsLow": "Graphics set to Low after GPU reset.",
+    "recoveredCrash": "LibreCorsa crashed, so the desktop app opened it again. This start uses safer graphics: WebGL and Low quality. You can change them in Settings.",
+    "recoveredHang": "LibreCorsa stopped responding, so the desktop app opened it again. This start uses safer graphics: WebGL and Low quality. You can change them in Settings.",
     "weakGpu": "Graphics set to Low (Automatic quality) for this GPU. You can change this in Settings.",
     "loadFailedStaying": "Track load failed. Staying on {circuit}.",
     "loadFailedDefault": "Track load failed. Loaded {circuit}.",
@@ -1358,5 +1360,35 @@
     "leftForAi": "Left the online race queue to race AI",
     "leftForCareer": "Left the online race queue for career mode",
     "gridSoon": "Grid in 30 s: you'll be placed on your grid slot automatically"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "In the menus",
+      "garage": "In the garage",
+      "practice": "Practice at {circuit}",
+      "qualifying": "Qualifying at {circuit}",
+      "race": "Race at {circuit}",
+      "onlineRace": "Online race at {circuit}",
+      "replay": "Watching a replay at {circuit}",
+      "lap": "Lap {lap}",
+      "lapOf": "Lap {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "Saved {name}",
+      "showInFolder": "Show in folder",
+      "failed": "Couldn't save the file in your LibreCorsa folder, so it was downloaded instead."
+    },
+    "wheel": {
+      "connected": "Wheel connected: {name}. Native force feedback is on.",
+      "disconnected": "Wheel disconnected.",
+      "busy": "Another app is using the wheel's force feedback."
+    },
+    "drop": {
+      "title": "Drop to add it in Mods",
+      "hint": "A .zip, .7z or .rar archive of a circuit, a car or a mod package",
+      "notAccepted": "Only .zip, .7z and .rar archives can be dropped here. Zip a folder first.",
+      "oneAtATime": "Drop one archive at a time."
+    }
   }
 }

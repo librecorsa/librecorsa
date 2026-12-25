@@ -130,7 +130,7 @@ const WHEEL_SCREENS: Readonly<Record<string, PortedWheelScreenConfig>> = {
  * Cars whose dash screen (on the body, not the wheel) shows a baked SimHub dash (simhub-dash/), by car: the dash and
  * the screen mesh's material. Without the hosted dash the model's own picture of the screen stays
  */
-const BODY_DASHES: Readonly<Record<string, { url: string; material: string }>> = {
+export const BODY_DASHES: Readonly<Record<string, { url: string; material: string }>> = {
   // The BMW M6 GT3's dash LCD (the mod's INT_LCD), Ignacio Prieto's dash for the car
   "bmw-m6-gt3": { url: "/cars/bmw-m6-gt3/dash/dash.json", material: "lcd_017" },
 };

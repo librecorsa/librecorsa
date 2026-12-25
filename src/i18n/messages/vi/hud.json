@@ -79,7 +79,10 @@
       "tiltMore": "Ngẩng lên",
       "fov": "FOV",
       "fovLess": "Hẹp hơn",
-      "fovMore": "Rộng hơn"
+      "fovMore": "Rộng hơn",
+      "halo": "Trụ halo",
+      "haloShown": "Hiện",
+      "haloHidden": "Ẩn"
     },
     "viewGroup": "Góc nhìn",
     "resetView": "Đặt lại góc nhìn",
@@ -549,6 +552,7 @@
       "mainMenu": "Menu chính",
       "switchToUltra": "Chuyển sang Siêu cao ngay",
       "leaveUltra": "Rời mức Siêu cao ngay",
+      "switchGraphics": "Áp dụng đồ họa mới ngay",
       "switchRestarts": "Lượt chạy sẽ bắt đầu lại",
       "raceTheAi": "Đua với AI",
       "raceSettings": "Cài đặt cuộc đua"
@@ -1299,6 +1303,12 @@
       "offTrack": "Ra ngoài đường đua",
       "underReview": "Đang xem xét"
     }
+  },
+  "leadIn": {
+    "go": "Đi",
+    "hint": "Chuẩn bị: chiếc xe là của bạn khi hiện “Đi”",
+    "countLabel": "Vòng chạy đà bắt đầu sau {count}",
+    "goLabel": "Đi: chiếc xe là của bạn"
   },
   "startLights": {
     "startsIn": "Cuộc đua bắt đầu sau <n>{seconds}</n>",

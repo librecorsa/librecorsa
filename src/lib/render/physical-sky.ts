@@ -3,7 +3,7 @@ import { AerialPerspectiveEffect, PrecomputedTexturesGenerator, SkyMaterial } fr
 import { CloudShape, CloudShapeDetail, CloudsEffect, LocalWeather, Turbulence } from "@takram/three-clouds";
 import { withBasePath } from "@/lib/base-path";
 import { mobileClassGpu } from "@/lib/vr/headset";
-import { compilingDrawn, hasParallelCompile, linkedAhead } from "./compile-slices";
+import { hasParallelCompile, inDryRun, linkedAhead } from "./compile-slices";
 import { patchShader, type ShaderPatch } from "./shader-patch";
 import { cloudSkyFor, describeClouds, pickCloudRecipe, type CloudRecipe, type CloudSkySetup } from "./cloud-recipes";
 import { NIGHT_SKY_TOWN, nightShareOfElevation, nightSkyGlsl } from "./night-sky";
@@ -544,16 +544,17 @@ function allowReversedDepth(owner: unknown): void {
 }
 
 /**
- * The clouds' noise volumes draw themselves once, on the first frame with clouds. The loading's dry run of a frame
- * (compileDrawn: every draw turned into a compile) can be that frame, when the sky is ready early: they counted as
- * drawn and stayed empty, and the session had no clouds at all. A dry run now leaves them still to draw.
+ * The clouds' noise volumes draw themselves once, on the first frame with clouds. A dry run of a frame (every draw
+ * turned into a compile: the loading's, compileDrawn, and the garage's, compileShown) can be that frame, when the sky
+ * is ready early: they counted as drawn and stayed empty, and the session had no clouds at all. A dry run leaves them
+ * still to draw.
  */
 export function drawAfterDryRun(texture: { needsRender: boolean; render(renderer: THREE.WebGLRenderer, deltaTime?: number): void }): void {
   const render = texture.render.bind(texture);
   texture.render = (renderer, deltaTime) => {
     const due = texture.needsRender;
     render(renderer, deltaTime);
-    if (compilingDrawn()) texture.needsRender = due;
+    if (inDryRun()) texture.needsRender = due;
   };
 }
 
@@ -568,15 +569,16 @@ const CLOUD_SHADOW_FIRST_UPDATES = 8;
  * too) the clouds' sun irradiance is zero and their radiance (sun irradiance times the optical depth's scattering) is
  * zero whatever the shadow maps hold; the aerial perspective's cloud shadows are off then too (physical-sky-look.ts
  * cloudShadowStrength) and the light shafts always. The shadow pass (High: three cascades raymarched every frame,
- * Medium two) rests until the sun comes back. Nothing on screen changes.
+ * Medium two) rests until the sun comes back. Nothing on screen changes. Exported for scripts/verify/verify-dry-runs.ts
  */
-function restAtNight(clouds: CloudsEffect, sunless: () => boolean): void {
+export function restAtNight(clouds: CloudsEffect, sunless: () => boolean): void {
   const shadowPass = (clouds as unknown as { shadowPass: { update(...args: unknown[]): void } }).shadowPass;
   const update = shadowPass.update.bind(shadowPass);
   let updates = 0;
   shadowPass.update = (...args: unknown[]) => {
     if (updates >= CLOUD_SHADOW_FIRST_UPDATES && sunless()) return;
-    updates++;
+    // (a dry run draws nothing: it isn't one of the first)
+    if (!inDryRun()) updates++;
     update(...args);
   };
 }

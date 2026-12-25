@@ -49,7 +49,16 @@
     "career": "Kariyer",
     "careerDetail": "Kulüp yarışlarından Grand Prix’ye yüksel",
     "careerDetailRound": "{series} · ayak {round}/{rounds}",
-    "careerDetailPreseason": "{series} · sezon öncesi"
+    "careerDetailPreseason": "{series} · sezon öncesi",
+    "desktopApp": "Masaüstü uygulaması",
+    "desktopVersion": "Masaüstü uygulaması {version}",
+    "desktopPhysics": {
+      "native2k": "V4 fizik, yerel, tüm araçlar için 2 kHz",
+      "native": "V4 fizik, yerel",
+      "wasm": "Tarayıcıda V4 fizik",
+      "page": "Tarayıcıda fizik"
+    },
+    "desktopWheel": "{device}: yerel force feedback"
   },
   "prompts": {
     "move": "Gezin",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "Ekran kartı sürücün yanıt vermeyi durdurdu",
     "lostBodyLower": "Oyun duraklatıldı. Düşük grafik ayarına geçmek genellikle sorunu çözer.",
+    "lostBodyVeryLow": "Oyun duraklatıldı. Çok düşük grafik ayarına geçmek genellikle sorunu çözer.",
     "lostBody": "Oyun duraklatıldı. Tekrarlarsa tarayıcı ayarlarında donanım hızlandırmanın açık olduğundan emin ol.",
     "backgroundTitle": "Grafikler sıfırlandı",
     "backgroundBody": "Bu, oyun arka plandayken olabilir. Oyun duraklatıldı.",
@@ -498,7 +508,8 @@
     "unavailableBody": "Tarayıcı ayarlarında donanım hızlandırmayı aç, sonra sayfayı yenile.",
     "reloadPage": "Sayfayı yenile",
     "retry": "Tekrar dene",
-    "lower": "Düşük ayara geç ve yenile"
+    "lower": "Düşük ayara geç ve yenile",
+    "lowerVeryLow": "Çok düşük ayara geç ve yenile"
   },
   "physicsLost": {
     "failedTitle": "Fizik çalışmayı durdurdu",
@@ -556,6 +567,16 @@
     "confirmRestart": "Yeniden başlat",
     "notNow": "Şimdi değil"
   },
+  "quitDesktop": {
+    "label": "Masaüstüne çık",
+    "title": "LibreCorsa’dan çıkılsın mı?",
+    "stay": "Kal",
+    "leavesRoom": "Çıkarsan mevcut odadan ayrılırsın.",
+    "leavesRace": "Çıkarsan katıldığın yarıştan ayrılırsın.",
+    "closing": "LibreCorsa kapatılıyor…",
+    "busy": "LibreCorsa dönüştürüyor, indiriyor veya bir güncelleme yüklüyor. Bitince çık.",
+    "failed": "Çıkılamadı: {error}"
+  },
   "retiredApp": {
     "title": "Bu masaüstü uygulaması artık desteklenmiyor",
     "body": "Bu uygulamayı artık düzeltmiyorum ve force feedback burada çalışmıyor. Yeni LibreCorsa uygulamasını indir ya da Chrome veya Edge’de oyna.",
@@ -596,6 +617,7 @@
     "contentLocked": "LibreCorsa’nın bu kopyası librecorsa.org üzerinde barındırılan araçları ve pistleri açamıyor, bu yüzden yerlerine yedek modeller gösteriliyor. Onları librecorsa.org üzerinden veya masaüstü uygulamasında sürün.",
     "drawing": "{circuit} yüklenirken çiziliyor",
     "trackLine": "{place} · {length} · {turns, plural, one {# viraj} other {# viraj}}",
+    "trackHeight": "{height} yükseklik farkı",
     "slowShaders": "Bu tarayıcı grafikleri tek tek hazırlıyor. Oyun Chrome veya Edge’de daha hızlı yüklenir."
   },
   "raceRules": {

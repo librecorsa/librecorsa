@@ -49,7 +49,16 @@
     "career": "Karier",
     "careerDetail": "Naik dari balap klub hingga Grand Prix",
     "careerDetailRound": "{series} · ronde {round} dari {rounds}",
-    "careerDetailPreseason": "{series} · pramusim"
+    "careerDetailPreseason": "{series} · pramusim",
+    "desktopApp": "Aplikasi desktop",
+    "desktopVersion": "Aplikasi desktop {version}",
+    "desktopPhysics": {
+      "native2k": "Fisika V4, native, 2 kHz untuk semua mobil",
+      "native": "Fisika V4, native",
+      "wasm": "Fisika V4 di browser",
+      "page": "Fisika di browser"
+    },
+    "desktopWheel": "{device}: force feedback native"
   },
   "prompts": {
     "move": "Pindah",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "Driver grafismu berhenti merespons",
     "lostBodyLower": "Game dijeda. Beralih ke grafis Rendah biasanya mengatasinya.",
+    "lostBodyVeryLow": "Game dijeda. Beralih ke grafis Sangat rendah biasanya mengatasinya.",
     "lostBody": "Game dijeda. Jika terus terjadi, pastikan akselerasi perangkat keras aktif di pengaturan browser.",
     "backgroundTitle": "Grafis direset",
     "backgroundBody": "Itu dapat terjadi saat game berjalan di latar belakang. Game dijeda.",
@@ -498,7 +508,8 @@
     "unavailableBody": "Aktifkan akselerasi perangkat keras di pengaturan browser, lalu muat ulang halaman.",
     "reloadPage": "Muat ulang halaman",
     "retry": "Coba lagi",
-    "lower": "Ubah ke Rendah dan muat ulang"
+    "lower": "Ubah ke Rendah dan muat ulang",
+    "lowerVeryLow": "Ubah ke Sangat rendah dan muat ulang"
   },
   "physicsLost": {
     "failedTitle": "Fisika berhenti bekerja",
@@ -556,6 +567,16 @@
     "confirmRestart": "Mulai ulang",
     "notNow": "Nanti saja"
   },
+  "quitDesktop": {
+    "label": "Keluar ke desktop",
+    "title": "Keluar dari LibreCorsa?",
+    "stay": "Tetap di sini",
+    "leavesRoom": "Keluar akan meninggalkan ruang saat ini.",
+    "leavesRace": "Keluar akan meninggalkan balapan yang kamu ikuti.",
+    "closing": "Menutup LibreCorsa…",
+    "busy": "LibreCorsa sedang mengonversi, mengunduh, atau memasang pembaruan. Keluar setelah selesai.",
+    "failed": "Tidak bisa keluar: {error}"
+  },
   "retiredApp": {
     "title": "Aplikasi desktop ini sudah dihentikan",
     "body": "Aku tidak lagi memperbaikinya, dan force feedback tidak berfungsi di aplikasi ini. Pakai aplikasi LibreCorsa yang baru, atau main di Chrome atau Edge.",
@@ -596,6 +617,7 @@
     "contentLocked": "Salinan LibreCorsa ini tidak dapat membuka mobil dan sirkuit yang di-hosting di librecorsa.org, jadi model pengganti yang ditampilkan. Mainkan di librecorsa.org atau di aplikasi desktop.",
     "drawing": "Peta {circuit} sedang digambar saat memuat",
     "trackLine": "{place} · {length} · {turns, plural, other {# tikungan}}",
+    "trackHeight": "beda tinggi {height}",
     "slowShaders": "Browser ini menyiapkan grafis satu per satu. Game dimuat lebih cepat di Chrome atau Edge."
   },
   "raceRules": {

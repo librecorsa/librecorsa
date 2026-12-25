@@ -52,7 +52,7 @@ import { aeroReadout } from "../aero-label";
 import { pedalLayers } from "../PedalBars";
 import { cornerData } from "../TyreBrakeWidget";
 import { type WeatherHudState } from "../WeatherBadge";
-import { anchor, formatOnce, gearLabel, liveMessage, type HudDesignProps } from "./hud-style-parts";
+import { anchor, formatOnce, gearLabel, liveMessage, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
 import { REV_BAND_COLOR, revLights, useDisplayLap, useFuelPerLap, useLapHistory, useSessionClock, useStartFuel } from "./third-party-parts";
 import {
   dayClock,
@@ -714,15 +714,15 @@ const WeatherBlocks: React.FC<{ weather: WeatherHudState }> = ({ weather }) => {
   );
 };
 
-const BlocksRadar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+const BlocksRadar: React.FC<{ t: CarTelemetry; scale?: number }> = ({ t, scale }) => {
   const w = useBlocksWords();
-  const { blips, leftCar, rightCar, opacity } = evaluateRadar(t.radar ?? []);
+  const { blips, leftCar, rightCar, opacity } = evaluateRadar(radarBlipsOrSample(t.radar));
   if (opacity <= 0.01) return null;
   const range = RADAR_VIEW_RANGE_M;
   return (
     <div
       className="pointer-events-none absolute top-[53%] left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150 ease-out"
-      style={{ width: 148, height: 148, opacity }}
+      style={{ width: 148, height: 148, opacity, ...anchor(scale, "center") }}
     >
       <div className={`relative size-full ${BLOCK}`}>
         {leftCar ? (
@@ -839,7 +839,7 @@ export const BlocksHud: React.FC<HudDesignProps> = ({
         {rightExtra}
       </div>
 
-      {showRadar !== false ? <BlocksRadar t={t} /> : null}
+      {showRadar !== false ? <BlocksRadar t={t} scale={scale} /> : null}
 
       {/* Bottom-left: the lap timing and the lap history (the steering pad's place with the touch controls up) */}
       {touch ? null : (

@@ -2655,7 +2655,8 @@ check('a touch screen starts on Medium graphics until the player picks; a saved 
     assert.equal(parsePlayerSettings({ graphics: { fpsCap: 60 } }).graphics.fpsCap, 60, 'a saved 60 fps is kept');
     assert.equal(parsePlayerSettings({ graphics: { fpsCap: 90 } }).graphics.fpsCap, 90, 'a saved 90 fps is kept');
     assert.equal(parsePlayerSettings({ graphics: { fpsCap: 120 } }).graphics.fpsCap, 120, 'a saved 120 fps is kept');
-    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 45 } }).graphics.fpsCap, 0, 'an unknown cap is none');
+    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 45 } }).graphics.fpsCap, 45, 'a limit of the player\'s own is kept');
+    assert.equal(parsePlayerSettings({ graphics: { fpsCap: 5 } }).graphics.fpsCap, 0, 'an unknown cap is none');
   } finally {
     delete g.window;
     if (prevStorage === undefined) delete g.localStorage;

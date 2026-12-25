@@ -48,10 +48,9 @@ const POWER_ON_CARS: [&str; 9] = ["lc26", "lc25", "amg-gt3", "lc-lmdh", "audi-r8
 /// Cars hidden from players (`CARS_ON_HOLD`, `src/lib/cars/cars-on-hold.ts`) whose held turn is measured and printed but
 /// not held to V3's slide. One comes off this list before it comes off that one.
 ///
-/// `legends-car`: β 0.194 rad on a key held at 180 km/h, 0.150 allowed (V3's 0.093 and 0.05 on top); the cause isn't
-/// found. Off once β is under 0.150, or once the owner has driven it and takes a looser car: the real one is known to be
-/// lively.
-const HELD_CARS: [&str; 1] = ["legends-car"];
+/// None now. The Legends car's β 0.194 rad on a key held at 180 km/h (0.150 allowed) came of its rear axle: on one that is
+/// solid it is 0.085.
+const HELD_CARS: [&str; 0] = [];
 
 /// How long the scenarios run: release in full, debug shorter.
 struct Budget {

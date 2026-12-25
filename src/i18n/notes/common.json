@@ -101,5 +101,9 @@
   "notifications.countShort": "Small badge on a message that appeared again while it was still showing: × and the number of times. Keep the × sign.",
   "notifications.countSpoken": "Read out by screen readers in place of the ×{count} badge: how many times the same message has appeared.",
   "hold.again": "Label a press-and-hold button (such as Reset all settings) shows after a short tap: a second press confirms the action. Short.",
-  "hold.spoken": "Read out by screen readers on a button that confirms a costly action when held down: hold it, or press it twice."
+  "hold.spoken": "Read out by screen readers on a button that confirms a costly action when held down: hold it, or press it twice.",
+  "holiday.holidays": "Greeting on the home page and the main menu from 1 to 23 December, beside a string of lights. Short; a general seasonal wish, not Christmas.",
+  "holiday.christmas": "The same greeting from 24 to 26 December. Short.",
+  "holiday.newYear": "The same greeting from 27 December to 7 January. Short.",
+  "holiday.turnOff": "Name of the × button beside the greeting: removes the lights, the snow and the greeting until next year."
 }

@@ -49,7 +49,16 @@
     "career": "生涯模式",
     "careerDetail": "從俱樂部賽一路挑戰到大獎賽",
     "careerDetailRound": "{series} · 第 {round} 站（共 {rounds} 站）",
-    "careerDetailPreseason": "{series} · 季前準備"
+    "careerDetailPreseason": "{series} · 季前準備",
+    "desktopApp": "桌面應用程式",
+    "desktopVersion": "桌面應用程式 {version}",
+    "desktopPhysics": {
+      "native2k": "V4 物理，原生，所有車輛 2 kHz",
+      "native": "V4 物理，原生",
+      "wasm": "瀏覽器中的 V4 物理",
+      "page": "瀏覽器物理"
+    },
+    "desktopWheel": "{device}：原生力回饋"
   },
   "prompts": {
     "move": "移動",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "你的顯示卡驅動程式已停止回應",
     "lostBodyLower": "遊戲已暫停。切換至「低」畫質通常可解決此問題。",
+    "lostBodyVeryLow": "遊戲已暫停。切換至「極低」畫質通常可解決此問題。",
     "lostBody": "遊戲已暫停。若問題反覆發生，請確認瀏覽器設定已開啟硬體加速。",
     "backgroundTitle": "畫面已重設",
     "backgroundBody": "遊戲退至背景時可能發生此情形。遊戲目前已暫停。",
@@ -498,7 +508,8 @@
     "unavailableBody": "請在瀏覽器設定中開啟硬體加速，再重新整理頁面。",
     "reloadPage": "重新整理頁面",
     "retry": "重試",
-    "lower": "切換至低畫質並重新載入"
+    "lower": "切換至低畫質並重新載入",
+    "lowerVeryLow": "切換至極低畫質並重新載入"
   },
   "physicsLost": {
     "failedTitle": "物理引擎已停止運作",
@@ -556,6 +567,16 @@
     "confirmRestart": "重新啟動",
     "notNow": "稍後再說"
   },
+  "quitDesktop": {
+    "label": "離開至桌面",
+    "title": "要離開 LibreCorsa 嗎？",
+    "stay": "留下",
+    "leavesRoom": "離開會退出目前的房間。",
+    "leavesRace": "離開會退出你加入的賽事。",
+    "closing": "正在關閉 LibreCorsa…",
+    "busy": "LibreCorsa 正在轉換、下載或安裝更新。完成後再離開。",
+    "failed": "無法離開：{error}"
+  },
   "retiredApp": {
     "title": "此桌面應用程式已停止維護",
     "body": "我不再修正這個應用程式，力回饋在其中也無法運作。請改用新版 LibreCorsa 應用程式，或在 Chrome 或 Edge 中遊玩。",
@@ -596,6 +617,7 @@
     "contentLocked": "此版本的 LibreCorsa 無法開啟託管在 librecorsa.org 上的賽車和賽道，因此顯示的是替代模型。請在 librecorsa.org 或桌面應用程式中遊玩。",
     "drawing": "正在載入並繪製 {circuit}",
     "trackLine": "{place} · {length} · {turns, plural, other {# 個彎道}}",
+    "trackHeight": "高低差 {height}",
     "slowShaders": "這個瀏覽器會逐一準備圖形。遊戲在 Chrome 或 Edge 中載入更快。"
   },
   "raceRules": {

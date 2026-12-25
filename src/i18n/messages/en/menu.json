@@ -49,7 +49,16 @@
     "career": "Career",
     "careerDetail": "Climb from club racing to Grand Prix",
     "careerDetailRound": "{series} · round {round} of {rounds}",
-    "careerDetailPreseason": "{series} · pre-season"
+    "careerDetailPreseason": "{series} · pre-season",
+    "desktopApp": "Desktop app",
+    "desktopVersion": "Desktop app {version}",
+    "desktopPhysics": {
+      "native2k": "V4 physics, native, 2 kHz for all cars",
+      "native": "V4 physics, native",
+      "wasm": "V4 physics in the browser",
+      "page": "Physics in the browser"
+    },
+    "desktopWheel": "{device}: native force feedback"
   },
   "prompts": {
     "move": "Move",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "Your graphics driver stopped responding",
     "lostBodyLower": "The game is paused. Switching to Low graphics usually fixes it.",
+    "lostBodyVeryLow": "The game is paused. Switching to Very Low graphics usually fixes it.",
     "lostBody": "The game is paused. If it keeps happening, check that hardware acceleration is enabled in your browser settings.",
     "backgroundTitle": "Graphics reset",
     "backgroundBody": "This can happen while the game is in the background. The session is paused.",
@@ -498,7 +508,8 @@
     "unavailableBody": "Enable hardware acceleration in your browser settings, then reload the page.",
     "reloadPage": "Reload page",
     "retry": "Try again",
-    "lower": "Switch to Low and reload"
+    "lower": "Switch to Low and reload",
+    "lowerVeryLow": "Switch to Very Low and reload"
   },
   "physicsLost": {
     "failedTitle": "The physics stopped working",
@@ -556,6 +567,16 @@
     "confirmRestart": "Restart",
     "notNow": "Not now"
   },
+  "quitDesktop": {
+    "label": "Quit to desktop",
+    "title": "Quit LibreCorsa?",
+    "stay": "Stay",
+    "leavesRoom": "Quitting leaves the current room.",
+    "leavesRace": "Quitting leaves the race you joined.",
+    "closing": "Closing LibreCorsa…",
+    "busy": "LibreCorsa is converting, downloading or installing an update. Quit once it has finished.",
+    "failed": "Couldn't quit: {error}"
+  },
   "retiredApp": {
     "title": "This desktop app is retired",
     "body": "I no longer maintain this app, and force feedback doesn't work in it. Download the new LibreCorsa app, or play in Chrome or Edge.",
@@ -596,6 +617,7 @@
     "contentLocked": "This build can't load cars and circuits hosted on librecorsa.org, so placeholders are shown. Play them on librecorsa.org or in the desktop app.",
     "drawing": "Drawing {circuit} as it loads",
     "trackLine": "{place} · {length} · {turns, plural, one {# turn} other {# turns}}",
+    "trackHeight": "{height} elevation change",
     "slowShaders": "This browser compiles graphics one at a time. LibreCorsa loads faster in Chrome or Edge."
   },
   "raceRules": {

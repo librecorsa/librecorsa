@@ -35,6 +35,7 @@
         "hud": "HUD",
         "camera": "Caméra",
         "interface": "Interface",
+        "desktop": "Application de bureau",
         "screens": "Écrans"
       },
       "audio": {
@@ -532,18 +533,22 @@
     "quality": {
       "label": "Qualité",
       "options": {
+        "verylow": "Très basse",
         "low": "Basse",
         "medium": "Moyenne",
         "high": "Élevée",
-        "ultra": "Ultra (bêta)"
+        "ultra": "Ultra (bêta)",
+        "custom": "Personnalisé"
       },
       "details": {
+        "verylow": "Moins à l'écran, sans effets d'écran",
         "low": "Sans ombres ni bloom, résolution réduite",
         "medium": "Ombres, sans bloom",
         "mediumTouch": "Ombres, sans bloom ni MSAA",
         "high": "Effets complets",
         "highTouch": "Effets complets sauf MSAA",
-        "ultra": "Les effets d'Élevée avec WebGPU"
+        "ultra": "Les effets d'Élevée avec WebGPU",
+        "custom": "Réglez chaque option vous-même"
       },
       "weakHigh": "Cette puce graphique fait tourner Élevée lentement : Basse lui convient.",
       "weakUltra": "Cette puce graphique fait tourner Ultra lentement : Basse lui convient.",
@@ -570,15 +575,21 @@
     },
     "sharpen": {
       "label": "Netteté",
-      "hint": "Accentue les bords et l’asphalte après la mise à l’échelle"
+      "hint": "Accentue les bords et l’asphalte après la mise à l’échelle",
+      "offVeryLow": "Indisponible en Très basse"
     },
     "fpsCap": {
       "label": "Fréquence d’images",
       "hint": "Sans limite suit la fréquence de votre écran. 30 fps réduit la chauffe sur mobile",
       "options": {
         "full": "Sans limite",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Personnalisée"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Limite personnalisée",
+      "hint": "Une limite qui divise exactement la fréquence de votre écran paraît la plus régulière, comme 72 ou 48 sur un écran 144 Hz."
     },
     "autoQuality": {
       "label": "Qualité automatique",
@@ -704,6 +715,11 @@
         "natural": "Naturel",
         "static": "Verrouillé"
       }
+    },
+    "haloPillar": {
+      "label": "Pilier du halo",
+      "hint": "Le montant devant vous dans les vues embarquées de la LC26 et de la LC25",
+      "offCar": "LC26 et LC25 uniquement"
     },
     "wheelScreen": {
       "label": "Écran du volant",
@@ -903,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Flou radial",
-      "hint": "Floute les bords de l’image du centre vers l’extérieur à haute vitesse."
+      "hint": "Floute les bords de l’image du centre vers l’extérieur à haute vitesse.",
+      "offVeryLow": "Indisponible en Très basse"
     },
     "cameraShake": {
       "label": "Tremblement de la caméra",
@@ -1220,6 +1237,69 @@
         "label": "Navigation virages",
         "hint": "Secteur actuel, numéro et nom du virage, et pente de la piste."
       }
+    },
+    "screenEffects": {
+      "label": "Effets d'écran",
+      "hint": "Désactivés, l'image est dessinée directement : ni lissage, ni ciel détaillé, ni halo",
+      "ultra": "Toujours actifs en Ultra",
+      "views": "Toujours actifs avec trois écrans et en VR",
+      "needed": "Nécessite les effets d'écran"
+    },
+    "smoothing": {
+      "label": "Lissage des contours",
+      "options": {
+        "basic": "Simple",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Ombres",
+      "hint": "La forme des ombres des voitures change au prochain circuit",
+      "options": {
+        "off": "Non",
+        "hard": "Nettes",
+        "soft": "Douces"
+      }
+    },
+    "sky": {
+      "label": "Ciel et nuages",
+      "options": {
+        "simple": "Simple",
+        "real": "Ciel réaliste",
+        "clouds": "Nuages détaillés"
+      }
+    },
+    "reflections": {
+      "label": "Reflets des voitures",
+      "options": {
+        "off": "Non",
+        "medium": "Moyens",
+        "high": "Élevés"
+      }
+    },
+    "glow": {
+      "label": "Halo et ombrage",
+      "hint": "L'ombrage assombrit les recoins, le halo fait briller les points lumineux",
+      "options": {
+        "off": "Non",
+        "shading": "Ombrage",
+        "on": "Les deux"
+      }
+    },
+    "crowds": {
+      "label": "Public et commissaires",
+      "hint": "Les gens dans les tribunes et aux postes de commissaires"
+    },
+    "trackside": {
+      "label": "Détails du bord de piste",
+      "hint": "Minimum éclaircit aussitôt les arbres et les abords. En remontant, ces éléments reviennent au prochain circuit chargé.",
+      "options": {
+        "minimum": "Minimum",
+        "low": "Faibles",
+        "medium": "Moyens",
+        "high": "Élevés"
+      }
     }
   },
   "driving": {
@@ -1290,10 +1370,15 @@
       "ultraLeaving": "Toujours en Ultra",
       "ultraLeavingHint": "Changer maintenant relance cette session avec WebGL.",
       "ultraLeavingLater": "Le nouveau niveau démarrera avec WebGL quand vous quitterez la voiture.",
+      "graphicsWaiting": "Les graphismes attendent de changer",
+      "graphicsWaitingHint": "Changer maintenant relance cette session avec le nouveau réglage.",
+      "graphicsWaitingLater": "Le nouveau réglage s'applique quand vous quittez la voiture.",
       "switchNow": "Changer maintenant",
       "ultraOnWebGL": "Ultra tourne en Élevée",
       "ultraOnWebGLHint": "WebGPU a échoué récemment dans ce navigateur : le jeu dessine avec WebGL.",
-      "tryAgain": "Réessayer"
+      "tryAgain": "Réessayer",
+      "customTitle": "Graphismes personnalisés",
+      "customHint": "Part de {preset}. La qualité automatique peut encore les réduire."
     },
     "hud": {
       "title": "Ce que le HUD affiche",
@@ -1349,6 +1434,102 @@
       "extraTitle": "TinyPedal · Télémétrie et châssis",
       "extraDescription": "Widgets d’ingénierie optionnels pour les forces G, les pressions des pneus, la charge des roues, la suspension, la puissance hybride et les arrêts aux stands."
     }
+  },
+  "desktop": {
+    "window": "Fenêtre",
+    "windowNote": "La façon dont l’application de bureau ouvre sa fenêtre. Les changements s’appliquent à sa prochaine ouverture.",
+    "mode": "Mode de fenêtre",
+    "modeHint": "Le plein écran est une fenêtre sans bordure qui couvre tout l’écran : Chromium n’a pas de plein écran exclusif.",
+    "modes": {
+      "windowed": "Fenêtré",
+      "maximized": "Agrandie",
+      "fullscreen": "Plein écran"
+    },
+    "screen": "Écran",
+    "screenHint": "L’écran sur lequel la fenêtre s’ouvre.",
+    "screenAsk": "Pour lister vos écrans, le navigateur demande une fois si LibreCorsa peut les voir.",
+    "screenDenied": "L’accès à vos écrans a été refusé, aucun écran ne peut donc être choisi ici.",
+    "screenFind": "Chercher les écrans",
+    "screenAuto": "Automatique",
+    "screenMain": "principal",
+    "screenSaved": "Écran enregistré",
+    "screenNumber": "Écran {number}",
+    "uncapped": "Fréquence d’images illimitée",
+    "uncappedHint": "Affiche autant d’images que le GPU le permet, sans VSync. Consomme plus d’énergie, et l’image peut se déchirer.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Lance Chrome avec WebGPU, que la qualité Ultra utilise. Chrome sous Linux le laisse désactivé par défaut.",
+    "fixedByOption": "Défini par une option de ligne de commande pour ce lancement.",
+    "restartLabel": "Redémarrer la fenêtre pour appliquer",
+    "restartHint": "Ferme la fenêtre et la rouvre avec ces paramètres.",
+    "restartPending": "Enregistré. Redémarrez la fenêtre pour appliquer.",
+    "restartNoWindow": "Le jeu est ouvert dans votre navigateur par défaut, l’application ne peut donc pas le rouvrir. Les changements s’appliquent au prochain lancement.",
+    "restart": "Redémarrer la fenêtre",
+    "restartTitle": "Redémarrer la fenêtre ?",
+    "restartBody": "La fenêtre se ferme et se rouvre avec ces paramètres. Une session ou un salon en cours prend fin.",
+    "notNow": "Pas maintenant",
+    "restartFailed": "Impossible de redémarrer la fenêtre : {error}",
+    "saveFailed": "Impossible d’enregistrer : {error}",
+    "ffb": "Force Feedback",
+    "ffbNote": "Pour un volant dont l’application de bureau pilote elle-même le Force Feedback (le Statut l’indique).",
+    "playout": "Force Feedback à 500 Hz",
+    "playoutHint": "Envoie au volant la force de chaque pas de physique, 500 fois par seconde, au lieu de la plus récente de chaque image : plus de détail, environ une image plus tard. Je le teste encore, il est donc désactivé au départ.",
+    "matchRotation": "Reprendre la rotation de direction de la voiture",
+    "matchRotationHint": "Quand la direction de la voiture tourne moins que votre volant, votre volant s’arrête là où s’arrête celui de la voiture, et votre propre rotation revient après la session. La direction reste aussi directe. Volants Logitech classiques : G25, G27, G29, G923 pour PlayStation, Driving Force GT.",
+    "matchRotationNow": "Votre volant est réglé sur les {deg}° de la voiture.",
+    "telemetry": "Journaux de télémétrie",
+    "telemetryNote": "Chaque relais que vous pilotez est enregistré comme journal MoTeC i2 (fichiers .ld et .ldx) dans Documents/LibreCorsa/Telemetry.",
+    "telemetrySave": "Enregistrer les journaux de télémétrie",
+    "telemetrySaveHint": "Un relais va du départ jusqu’à la voie des stands, jusqu’à ce que vous quittiez la session ou fermiez l’application. Vitesse, commandes, pneus et suspensions 100 fois par seconde, force au volant 500 fois par seconde. Votre nom de profil n’y figure que si vous l’avez choisi.",
+    "telemetryFolder": "Dossier de télémétrie",
+    "telemetryFolderHint": "Ouvrez un journal dans MoTeC i2 ou un autre outil qui lit les fichiers .ld.",
+    "telemetryLast": "Dernier enregistré : {file}",
+    "telemetryOpen": "Ouvrir le dossier",
+    "telemetryOpenFailed": "Impossible d’ouvrir le dossier : {error}",
+    "offline": "Jouer hors ligne",
+    "offlineNote": "Garde toutes les voitures, tous les circuits et la musique sur cet ordinateur, pour jouer sans connexion. Ce que vous avez déjà chargé est conservé de toute façon.",
+    "offlineAll": "Tout télécharger",
+    "offlineAllHint": "Gardez LibreCorsa ouvert pendant le téléchargement. Si vous le fermez, Tout télécharger reprendra la prochaine fois.",
+    "offlineListing": "Liste des fichiers en cours…",
+    "offlineChecking": "Vérification : {done} fichiers sur {total}",
+    "offlineDownloading": "{done} sur {total} téléchargés",
+    "offlineDone": "Tout est téléchargé.",
+    "offlineSomeFailed": "{count, plural, one {# fichier n’a pas pu être téléchargé.} other {# fichiers n’ont pas pu être téléchargés.}}",
+    "offlineCancelled": "Annulé. Ce qui a été téléchargé est conservé.",
+    "offlineUnreachable": "Arrêté : le site est inaccessible. Réessayez une fois en ligne.",
+    "offlineNoSpace": "Pas assez d’espace. Le téléchargement demande {size} et laisse au moins {keep} libres. Le disque a {free} libres.",
+    "offlineDiskFailed": "Arrêté : impossible d’enregistrer les fichiers sur le disque.",
+    "offlineStartedOffline": "LibreCorsa a été lancé hors ligne, rien n’est donc téléchargé.",
+    "offlineUnread": "Certaines listes de fichiers n’ont pas pu être lues. Relancez Tout télécharger pour obtenir le reste.",
+    "offlineCancel": "Annuler",
+    "offlineResume": "Reprendre",
+    "offlineKept": "Contenu téléchargé",
+    "offlineKeptSize": "{size} sur cet ordinateur",
+    "offlineKeptNone": "Rien de téléchargé pour l’instant",
+    "offlineRemove": "Supprimer le contenu téléchargé",
+    "offlineBusy": "Attendez la fin du téléchargement ou annulez-le.",
+    "offlineConfirmTitle": "Télécharger {size} ?",
+    "offlineConfirmLabel": "Télécharger",
+    "offlineConfirm": "{files, plural, one {# fichier} other {# fichiers}}. Le disque a {free} libres et au moins {keep} restent libres.",
+    "offlineRemoveTitle": "Supprimer le contenu téléchargé ?",
+    "offlineRemoveBody": "Cela libère {size}. Vos sauvegardes, réglages et mods sont conservés. Les voitures et circuits se rechargent quand vous les utilisez.",
+    "offlineFailed": "Cela n’a pas fonctionné : {error}",
+    "status": "État",
+    "physics": "Physique",
+    "physicsState": {
+      "native2k": "V4, native, toutes les voitures à 2 kHz",
+      "native": "V4, native",
+      "wasm": "V4 dans le navigateur (WebAssembly)",
+      "page": "Celle du jeu, dans le navigateur",
+      "notYet": "Affiché après la première sortie en piste"
+    },
+    "wheel": "Volant",
+    "wheelState": {
+      "none": "Aucun volant trouvé",
+      "native": "{device}, Force Feedback natif",
+      "notNative": "{device}, Force Feedback natif désactivé",
+      "busy": "{device} est utilisé par un autre programme"
+    },
+    "version": "Version"
   },
   "audio": {
     "sound": "Son",
@@ -1469,7 +1650,20 @@
       "dataProblemNotWritable": "Je ne peux pas écrire dans ce dossier. Choisissez-en un autre ou vérifiez ses autorisations.",
       "dataProblemHasData": "Ce dossier contient déjà des données LibreCorsa. Utilisez-le tel quel ou choisissez un dossier vide pour y déplacer les vôtres.",
       "dataProblemNotEmpty": "Ce dossier contient déjà des fichiers. Vos données ne peuvent être déplacées que vers un dossier vide ou nouveau, mais vous pouvez repartir de zéro là-bas.",
-      "dataProblemNoSpace": "Ce disque dispose de {free} libres, et vos données occupent {need}."
+      "dataProblemNoSpace": "Ce disque dispose de {free} libres, et vos données occupent {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Activité sur Discord",
+        "discordHint": "Votre profil Discord affiche le circuit, la voiture et la session pendant que vous roulez. Votre nom et votre compte ne sont jamais envoyés.",
+        "joinLabel": "Afficher un bouton Rejoindre sur mon profil Discord",
+        "joinHint": "Toute personne qui voit votre profil Discord peut rejoindre votre salon en ligne depuis celui-ci. Uniquement pour un salon sans mot de passe, jamais en mode streamer ni quand vous êtes spectateur.",
+        "joinNeedsPresence": "Activez d’abord Activité sur Discord.",
+        "files": "Vos fichiers",
+        "filesLabel": "Dossier LibreCorsa",
+        "filesHint": "Les captures d’écran, clips de replay, tours fantômes, réglages et résultats de course sont enregistrés dans Documents/LibreCorsa.",
+        "openFolder": "Ouvrir le dossier",
+        "openFailed": "Impossible d’ouvrir le dossier : {error}"
+      }
     }
   },
   "hudPicker": {

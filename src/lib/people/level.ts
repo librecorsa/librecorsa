@@ -2,6 +2,7 @@
  * How many people a free-roam city's pavements have: the traffic setting (none, light, normal, heavy), the hour, the
  * weather and what the graphics can draw. No DOM, no three.js.
  */
+import type { GraphicsQuality } from "@/lib/render/graphics-preset";
 import { DEFAULT_TRAFFIC_LEVEL, type TrafficLevel } from "@/lib/traffic/level";
 
 /** People on a kilometre of walkway at the busiest hour */
@@ -40,9 +41,9 @@ export function peoplePerKm(level: TrafficLevel = DEFAULT_TRAFFIC_LEVEL, hour: n
 /** The most that are drawn at once; phones and Low have far fewer, or none */
 export const MOST_DRAWN = 120;
 
-/** What the graphics leave of the people (0..1): 0 on Low, where nothing of them is even loaded */
-export function peopleShare(quality: "low" | "medium" | "high" | "ultra", touch: boolean): number {
-  if (quality === "low") return 0;
+/** What the graphics leave of the people (0..1): 0 on Low and Very Low, where nothing of them is even loaded */
+export function peopleShare(quality: GraphicsQuality, touch: boolean): number {
+  if (quality === "low" || quality === "verylow") return 0;
   if (touch) return quality === "medium" ? 0.2 : 0.3;
   return quality === "medium" ? 0.7 : 1;
 }

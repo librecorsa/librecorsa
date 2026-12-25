@@ -50,7 +50,7 @@ import {
   trackSurfaceState,
 } from "../third-party-data";
 import { revLights, useDisplayLap, useFuelPerLap, useLapHistory, useSessionClock } from "./third-party-parts";
-import { anchor, formatOnce, gearLabel, type HudDesignProps } from "./hud-style-parts";
+import { anchor, formatOnce, gearLabel, radarBlipsOrSample, type HudDesignProps } from "./hud-style-parts";
 import palette from "./racevision.module.css";
 import { usePitGap } from "../pit-clock";
 
@@ -562,15 +562,15 @@ const WeatherStrip: React.FC<{ weather: WeatherHudState }> = ({ weather }) => {
 };
 
 /** Crisp black square proximity radar matching RaceVision's telemetry aesthetic */
-const RaceVisionRadar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+const RaceVisionRadar: React.FC<{ t: CarTelemetry; scale?: number }> = ({ t, scale }) => {
   const w = useRaceVisionWords();
-  const { blips, leftCar, rightCar, opacity } = evaluateRadar(t.radar ?? []);
+  const { blips, leftCar, rightCar, opacity } = evaluateRadar(radarBlipsOrSample(t.radar));
   if (opacity <= 0.01) return null;
   const range = RADAR_VIEW_RANGE_M;
   return (
     <div
       className="pointer-events-none absolute top-[53%] left-1/2 -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150 ease-out"
-      style={{ width: 148, height: 148, opacity }}
+      style={{ width: 148, height: 148, opacity, ...anchor(scale, "center") }}
     >
       <div className={`${PANEL} relative size-full border border-white/20`}>
         {leftCar ? (
@@ -690,7 +690,7 @@ export const RaceVisionHud: React.FC<HudDesignProps> = ({
         ) : null}
       </div>
 
-      {showRadar ? <RaceVisionRadar t={t} /> : null}
+      {showRadar ? <RaceVisionRadar t={t} scale={scale} /> : null}
 
       {touch ? null : (
         <>

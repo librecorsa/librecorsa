@@ -5,7 +5,7 @@
  *  3. Rest stability, gearbox shift plateau, 3-phase diff, rear-only DRS, aero packages, braking, ride heights, FFB headroom & cornering stability
  *  4. Multi-lap thermal/brake/pressure/wear balance & Nuzzi rain-tyre water-clearing + thermal windows
  *  5. AI flying laps on RISE Motordrome (repo) + 2025 OpenF1 Spielberg / Monaco telemetry checks (when track files exist locally)
- *  6. 3D model (`public/cars/lc25/model/lc25.glb`) rig, DRS hinge, tyre, steering wheel and size invariants (the model is
+ *  6. 3D model (`public/cars/lc25-r2/model/lc25.glb`) rig, DRS hinge, tyre, steering wheel and size invariants (the model is
  *     hosted on librecorsa.org with the car's sound: `npm run fetch-dev-content` fetches it, and a copy without it skips this)
  *
  * Run: npx tsx scripts/verify/verify-lc25.ts
@@ -566,8 +566,8 @@ console.log('\n5. AI Flying Laps & 2025 OpenF1 Circuit Benchmarks');
   }
 }
 
-console.log('\n6. 3D Model Rig & Compression Invariants (public/cars/lc25/model/lc25.glb)');
-const LC25_GLB = path.join('public', 'cars', 'lc25', 'model', 'lc25.glb');
+console.log('\n6. 3D Model Rig & Compression Invariants (public/cars/lc25-r2/model/lc25.glb)');
+const LC25_GLB = path.join('public', 'cars', 'lc25-r2', 'model', 'lc25.glb');
 if (!existsSync(LC25_GLB)) noteSkip('the LC25 model checks', LC25_GLB);
 else {
   const glbPath = LC25_GLB;

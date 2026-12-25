@@ -11,12 +11,12 @@ export interface OptionTileGroupProps {
   "aria-label"?: string;
   "aria-labelledby"?: string;
   /** Columns from `sm` up (one column on phones); default 3 */
-  columns?: 2 | 3 | 4;
+  columns?: 2 | 3 | 4 | 5;
   children: React.ReactNode;
   className?: string;
 }
 
-const COLUMNS = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4" } as const;
+const COLUMNS = { 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-2 lg:grid-cols-4", 5: "sm:grid-cols-2 lg:grid-cols-5" } as const;
 
 /** The radio group around a set of `OptionTile`s, laid out as a grid */
 export function OptionTileGroup({ columns = 3, children, className, ...aria }: OptionTileGroupProps) {

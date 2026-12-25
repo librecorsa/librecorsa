@@ -74,13 +74,14 @@ import { PitStopOverlay } from "./hud/PitStopOverlay";
 import { TyreCallChip } from "./hud/TyreCallChip";
 import { QualityNotice } from "./hud/QualityNotice";
 import { RaceIncidentFeed } from "./hud/RaceIncidentFeed";
-import { noticesCompact } from "./hud/race-messages";
+import { noticesCompact, OffTrackNoteHold } from "./hud/race-messages";
 import { WrongWayNotice } from "./hud/WrongWayNotice";
 import { RecoveryPrompt } from "./hud/RecoveryPrompt";
 import { FreeRoamQuickMenu } from "./hud/FreeRoamQuickMenu";
 import { StreetEventsHud } from "./hud/StreetEventsHud";
 import { LowFuelNotice } from "./hud/LowFuelNotice";
 import { InputOffNotice } from "./hud/InputOffNotice";
+import { LeadInCountdown } from "./hud/LeadInCountdown";
 import { TOUCH_MENU_ROOM, TouchMenuButton, touchMenuMayFade, useCoarsePointer } from "./hud/TouchMenuButton";
 import { inputOffNotice } from "@/lib/input/input-off-notice";
 import { DamageWidget } from "./hud/DamageWidget";
@@ -604,6 +605,14 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   // until Done saves it
   const editMode = Boolean(props.hudEditor);
   const hudRootRef = useRef<HTMLDivElement | null>(null);
+  /** The off-track note held a moment after the car is back, so a wheel over the line and back can't flash it */
+  const offTrackNote = useRef<OffTrackNoteHold | null>(null);
+  if (offTrackNote.current === null) offTrackNote.current = new OffTrackNoteHold();
+  // (an excursion under review says so at once: the hold only keeps the plain off-track note up)
+  const offTrackHeld = (t: CarTelemetry) => {
+    const held = offTrackNote.current!.at(Boolean(t.offTrack), performance.now(), t.runId);
+    return Boolean(t.offTrack) || (held && !t.trackLimits?.pending);
+  };
   const [draftParts, setDraftParts] = useState<HudLayoutParts | null>(null);
   // Kept per layout drawn: a phone's HUD (or the touch pads') has its own, apart from the layout it stands in for
   const partsKey = hudPartsKey(preset, phone);
@@ -909,7 +918,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       {(hud?.radar !== false || editMode) && !ownRadar && !hudHidden && !lightsPhase && !phone ? (
         <div
           className="absolute top-[58%] left-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={anchor(undefined, "center")}
+          style={anchor(scale, "center")}
         >
           {/* Nothing is drawn until a car comes within 25 m: with none near, the blips cost no render */}
           <ProximityRadar
@@ -1021,6 +1030,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           (t) => (t.race && (t.race.phase === "lights" || t.race.rollingFormation) ? null : [Boolean(t.race), t.race?.phase, t.startReactionMs]),
           (t) => <StartLights race={t.race} speedKmh={t.speedKmh} reactionMs={t.startReactionMs} ownLightsS={gtRing ? WAIT_TICKS : undefined} />,
         )}
+        {/* A flying lap's lead-in: 3, 2, 1 as the car comes up to its start, then GO as it is the driver's (sim/lead-in.ts) */}
+        {props.replay || props.watch ? null : <LeadInCountdown compact={compactNotices || phone} />}
         {/* GT-Like's countdown ring in the gantry's place, the grid and launch notices under it */}
         {gtRing ? <GtCountdown t={telemetry} beeps={gtLike.countdownBeeps} /> : null}
         {props.gridRulesBanner ?? null}
@@ -1042,11 +1053,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             (t) =>
               t.trackLimits?.pending || t.race?.giveBack
                 ? null
-                : [t.offTrack, Boolean(t.race), Boolean(t.race?.yellow || t.race?.vsc), t.trackLimits?.warnings, t.trackLimits?.strikesPerPenalty, t.trackLimits?.penaltyS, t.trackLimits?.message?.atMs, t.trackLimits?.message?.kind],
+                : [offTrackHeld(t), Boolean(t.race), Boolean(t.race?.yellow || t.race?.vsc), t.trackLimits?.warnings, t.trackLimits?.strikesPerPenalty, t.trackLimits?.penaltyS, t.trackLimits?.message?.atMs, t.trackLimits?.message?.kind],
             (t) => (
               <RaceControlBanner
                 status={t.trackLimits}
-                offTrack={t.offTrack && !freeRoam}
+                offTrack={!freeRoam && offTrackHeld(t)}
                 race={Boolean(t.race)}
                 yellow={Boolean(t.race?.yellow || t.race?.vsc)}
                 yellowGiveBack={t.race?.giveBack}
@@ -1231,8 +1242,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
       </div>
 
-      {/* With the HUD hidden too: without it a touch screen has no way to the pause menu */}
-      {menuShown
+      {/* With the HUD hidden too: without it a touch screen has no way to the pause menu. Not behind a phone's results card,
+          which fills the screen and would leave half a button showing: its Close brings this back */}
+      {menuShown && !(phone && hudMode === "results")
         ? live(
             (t) => [touchMenuMayFade(t)],
             (t) => <TouchMenuButton label={words.menu} corner={phone ? "left" : "right"} mayFade={hudMode === "live" && touchMenuMayFade(t)} onPress={props.onTogglePause} />,

@@ -35,6 +35,7 @@
         "hud": "HUD",
         "camera": "카메라",
         "interface": "인터페이스",
+        "desktop": "데스크톱 앱",
         "screens": "화면"
       },
       "audio": {
@@ -532,18 +533,22 @@
     "quality": {
       "label": "품질",
       "options": {
+        "verylow": "매우 낮음",
         "low": "낮음",
         "medium": "보통",
         "high": "높음",
-        "ultra": "울트라 (베타)"
+        "ultra": "울트라 (베타)",
+        "custom": "사용자 지정"
       },
       "details": {
+        "verylow": "화면에 그리는 것 감소, 화면 효과 없음",
         "low": "그림자·블룸 없음, 낮은 해상도",
         "medium": "그림자 켜짐, 블룸 없음",
         "mediumTouch": "그림자 켜짐, 블룸·MSAA 없음",
         "high": "모든 효과 적용",
         "highTouch": "MSAA 제외 모든 효과 적용",
-        "ultra": "WebGPU로 구현한 높음의 효과"
+        "ultra": "WebGPU로 구현한 높음의 효과",
+        "custom": "각 기능을 직접 설정"
       },
       "weakHigh": "이 그래픽 칩에서는 높음이 느리게 돌아갑니다. 낮음이 맞습니다.",
       "weakUltra": "이 그래픽 칩에서는 울트라가 느리게 돌아갑니다. 낮음이 맞습니다.",
@@ -570,15 +575,21 @@
     },
     "sharpen": {
       "label": "선명하게",
-      "hint": "스케일링 후 윤곽선과 아스팔트를 선명하게 만듭니다"
+      "hint": "스케일링 후 윤곽선과 아스팔트를 선명하게 만듭니다",
+      "offVeryLow": "매우 낮음에서는 사용할 수 없음"
     },
     "fpsCap": {
       "label": "프레임 레이트",
       "hint": "제한 없음은 화면 주사율을 따릅니다. 30 fps는 모바일 발열을 줄입니다",
       "options": {
         "full": "제한 없음",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "사용자 지정"
       }
+    },
+    "fpsCapCustom": {
+      "label": "사용자 지정 제한",
+      "hint": "화면 주사율을 나누어떨어지게 하는 제한이 가장 안정적으로 보입니다. 144 Hz 화면이라면 72나 48입니다."
     },
     "autoQuality": {
       "label": "자동 품질",
@@ -704,6 +715,11 @@
         "natural": "자연스럽게",
         "static": "고정"
       }
+    },
+    "haloPillar": {
+      "label": "헤일로 기둥",
+      "hint": "LC26과 LC25의 온보드 시점에서 정면에 보이는 기둥",
+      "offCar": "LC26과 LC25 전용"
     },
     "wheelScreen": {
       "label": "휠 화면",
@@ -903,7 +919,8 @@
     },
     "radialBlur": {
       "label": "방사형 블러",
-      "hint": "고속에서 화면 가장자리를 중앙에서 바깥쪽으로 흐리게 합니다."
+      "hint": "고속에서 화면 가장자리를 중앙에서 바깥쪽으로 흐리게 합니다.",
+      "offVeryLow": "매우 낮음에서는 사용할 수 없음"
     },
     "cameraShake": {
       "label": "카메라 흔들림",
@@ -1220,6 +1237,69 @@
         "label": "코너 안내",
         "hint": "현재 섹터, 코너 번호 및 이름, 노면 경사도."
       }
+    },
+    "screenEffects": {
+      "label": "화면 효과",
+      "hint": "끄면 화면에 바로 그립니다. 안티앨리어싱, 정밀한 하늘, 글로우가 없습니다",
+      "ultra": "Ultra에서는 항상 켜짐",
+      "views": "화면 3개와 VR에서는 항상 켜짐",
+      "needed": "화면 효과가 필요합니다"
+    },
+    "smoothing": {
+      "label": "가장자리 다듬기",
+      "options": {
+        "basic": "기본",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "그림자",
+      "hint": "차량의 그림자 모양은 다음 서킷부터 바뀝니다",
+      "options": {
+        "off": "끔",
+        "hard": "선명하게",
+        "soft": "부드럽게"
+      }
+    },
+    "sky": {
+      "label": "하늘과 구름",
+      "options": {
+        "simple": "단순",
+        "real": "실제 같은 하늘",
+        "clouds": "정밀한 구름"
+      }
+    },
+    "reflections": {
+      "label": "차량 반사",
+      "options": {
+        "off": "끔",
+        "medium": "중간",
+        "high": "높음"
+      }
+    },
+    "glow": {
+      "label": "글로우와 음영",
+      "hint": "음영은 구석을 어둡게 하고, 글로우는 밝은 것을 빛나게 합니다",
+      "options": {
+        "off": "끔",
+        "shading": "음영",
+        "on": "둘 다"
+      }
+    },
+    "crowds": {
+      "label": "관중과 마셜",
+      "hint": "관중석과 마셜 초소의 사람들"
+    },
+    "trackside": {
+      "label": "트랙 주변 디테일",
+      "hint": "최소는 나무와 트랙 주변 사물을 바로 줄입니다. 다시 올리면 다음에 불러오는 서킷부터 돌아옵니다.",
+      "options": {
+        "minimum": "최소",
+        "low": "낮음",
+        "medium": "중간",
+        "high": "높음"
+      }
     }
   },
   "driving": {
@@ -1290,10 +1370,15 @@
       "ultraLeaving": "아직 울트라로 실행 중",
       "ultraLeavingHint": "지금 전환하면 이 주행을 WebGL로 다시 시작합니다.",
       "ultraLeavingLater": "차에서 내리면 새 품질이 WebGL로 시작됩니다.",
+      "graphicsWaiting": "그래픽 변경 대기 중",
+      "graphicsWaitingHint": "지금 전환하면 새 설정으로 이 주행을 다시 시작합니다.",
+      "graphicsWaitingLater": "차에서 내리면 새 설정이 적용됩니다.",
       "switchNow": "지금 전환",
       "ultraOnWebGL": "울트라가 높음으로 실행 중",
       "ultraOnWebGLHint": "최근 이 브라우저에서 WebGPU가 실패해 WebGL로 그리고 있습니다.",
-      "tryAgain": "다시 시도"
+      "tryAgain": "다시 시도",
+      "customTitle": "사용자 지정 그래픽",
+      "customHint": "{preset}에서 시작합니다. 자동 품질이 더 낮출 수 있습니다."
     },
     "hud": {
       "title": "HUD 표시 항목",
@@ -1349,6 +1434,102 @@
       "extraTitle": "TinyPedal · 텔레메트리 및 섀시",
       "extraDescription": "G-포스, 타이어 공기압, 휠 하중, 서스펜션, 하이브리드 출력, 피트 스톱용 선택형 엔지니어링 위젯입니다."
     }
+  },
+  "desktop": {
+    "window": "창",
+    "windowNote": "데스크톱 앱이 창을 여는 방식입니다. 변경 사항은 다음에 창을 열 때 적용됩니다.",
+    "mode": "창 모드",
+    "modeHint": "전체 화면은 화면 전체를 덮는 테두리 없는 창입니다. Chromium에는 독점 전체 화면이 없습니다.",
+    "modes": {
+      "windowed": "창",
+      "maximized": "최대화",
+      "fullscreen": "전체 화면"
+    },
+    "screen": "화면",
+    "screenHint": "창이 열리는 화면입니다.",
+    "screenAsk": "화면 목록을 보려면 브라우저가 LibreCorsa가 화면을 볼 수 있는지 한 번 묻습니다.",
+    "screenDenied": "화면 접근이 거부되어 여기서 화면을 고를 수 없습니다.",
+    "screenFind": "화면 찾기",
+    "screenAuto": "자동",
+    "screenMain": "기본",
+    "screenSaved": "저장된 화면",
+    "screenNumber": "화면 {number}",
+    "uncapped": "프레임 제한 해제",
+    "uncappedHint": "수직 동기화 없이 GPU가 그릴 수 있는 만큼 프레임을 그립니다. 전력을 더 쓰고 화면 찢어짐이 생길 수 있습니다.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Ultra 품질이 사용하는 WebGPU를 켠 상태로 Chrome을 시작합니다. Linux의 Chrome은 기본적으로 꺼 둡니다.",
+    "fixedByOption": "이번 실행에서는 명령줄 옵션으로 설정되었습니다.",
+    "restartLabel": "적용하려면 창 다시 시작",
+    "restartHint": "창을 닫고 이 설정으로 다시 엽니다.",
+    "restartPending": "저장했습니다. 적용하려면 창을 다시 시작하세요.",
+    "restartNoWindow": "게임이 기본 브라우저에서 열려 있어 앱이 다시 열 수 없습니다. 변경 사항은 다음 실행 때 적용됩니다.",
+    "restart": "창 다시 시작",
+    "restartTitle": "창을 다시 시작할까요?",
+    "restartBody": "창이 닫혔다가 이 설정으로 다시 열립니다. 진행 중인 주행이나 방은 끝납니다.",
+    "notNow": "나중에",
+    "restartFailed": "창을 다시 시작할 수 없습니다: {error}",
+    "saveFailed": "저장할 수 없습니다: {error}",
+    "ffb": "포스 피드백",
+    "ffbNote": "데스크톱 앱이 직접 포스 피드백을 구동하는 휠에 적용됩니다(상태에 표시됨).",
+    "playout": "500Hz 포스 피드백",
+    "playoutHint": "프레임마다 가장 최근 힘만 보내는 대신 모든 물리 스텝의 힘을 초당 500번 휠에 보냅니다. 더 섬세하지만 약 한 프레임 늦습니다. 아직 시험 중이라 기본값은 꺼짐입니다.",
+    "matchRotation": "차의 조향 회전각에 맞추기",
+    "matchRotationHint": "차의 조향이 휠보다 덜 돌 때, 휠이 차의 핸들이 멈추는 곳에서 멈추고 주행이 끝나면 원래 회전각으로 돌아갑니다. 조향 속도는 그대로입니다. 클래식 로지텍 휠: G25, G27, G29, PlayStation용 G923, Driving Force GT.",
+    "matchRotationNow": "휠이 지금 차의 {deg}°로 설정되어 있습니다.",
+    "telemetry": "텔레메트리 로그",
+    "telemetryNote": "주행한 모든 스틴트를 MoTeC i2 로그(.ld 및 .ldx 파일)로 문서/LibreCorsa/Telemetry에 저장합니다.",
+    "telemetrySave": "텔레메트리 로그 저장",
+    "telemetrySaveHint": "스틴트는 출발부터 피트 레인에 들어가거나, 주행을 끝내거나, 앱을 닫을 때까지입니다. 속도, 입력, 타이어, 서스펜션은 초당 100회, 스티어링 포스는 초당 500회 기록합니다. 프로필 이름은 직접 정한 경우에만 들어갑니다.",
+    "telemetryFolder": "텔레메트리 폴더",
+    "telemetryFolderHint": "MoTeC i2 또는 .ld 파일을 읽는 다른 도구로 로그를 여세요.",
+    "telemetryLast": "마지막 저장: {file}",
+    "telemetryOpen": "폴더 열기",
+    "telemetryOpenFailed": "폴더를 열지 못했습니다: {error}",
+    "offline": "오프라인 플레이",
+    "offlineNote": "모든 차량, 서킷, 음악을 이 컴퓨터에 저장해 인터넷 연결 없이 플레이할 수 있습니다. 이미 불러온 것은 어차피 저장됩니다.",
+    "offlineAll": "모두 다운로드",
+    "offlineAllHint": "다운로드하는 동안 LibreCorsa를 켜 두세요. 닫으면 다음에 모두 다운로드를 누를 때 이어서 받습니다.",
+    "offlineListing": "파일 목록을 만드는 중…",
+    "offlineChecking": "파일 {total}개 중 {done}개 확인",
+    "offlineDownloading": "{total} 중 {done} 다운로드함",
+    "offlineDone": "모두 다운로드했습니다.",
+    "offlineSomeFailed": "{count, plural, other {파일 #개를 다운로드하지 못했습니다.}}",
+    "offlineCancelled": "취소했습니다. 다운로드한 것은 남아 있습니다.",
+    "offlineUnreachable": "중단됨: 사이트에 연결할 수 없습니다. 온라인일 때 다시 시도하세요.",
+    "offlineNoSpace": "공간이 부족합니다. 다운로드에 {size}가 필요하고 최소 {keep}는 남겨야 합니다. 디스크 여유 공간은 {free}입니다.",
+    "offlineDiskFailed": "중단됨: 파일을 디스크에 저장하지 못했습니다.",
+    "offlineStartedOffline": "LibreCorsa가 오프라인으로 시작되어 아무것도 다운로드하지 않습니다.",
+    "offlineUnread": "일부 파일 목록을 읽지 못했습니다. 나머지를 받으려면 모두 다운로드를 다시 실행하세요.",
+    "offlineCancel": "취소",
+    "offlineResume": "이어받기",
+    "offlineKept": "다운로드한 콘텐츠",
+    "offlineKeptSize": "이 컴퓨터에 {size}",
+    "offlineKeptNone": "아직 다운로드한 것이 없습니다",
+    "offlineRemove": "다운로드한 콘텐츠 삭제",
+    "offlineBusy": "다운로드가 끝날 때까지 기다리거나 취소하세요.",
+    "offlineConfirmTitle": "{size}를 다운로드할까요?",
+    "offlineConfirmLabel": "다운로드",
+    "offlineConfirm": "{files, plural, other {파일 #개}}. 디스크 여유 공간은 {free}이며 최소 {keep}는 남겨 둡니다.",
+    "offlineRemoveTitle": "다운로드한 콘텐츠를 삭제할까요?",
+    "offlineRemoveBody": "{size}가 확보됩니다. 저장 데이터, 설정, 모드는 그대로 남습니다. 차량과 서킷은 다시 사용할 때 다운로드됩니다.",
+    "offlineFailed": "실패했습니다: {error}",
+    "status": "상태",
+    "physics": "물리",
+    "physicsState": {
+      "native2k": "V4, 네이티브, 모든 차량 2 kHz",
+      "native": "V4, 네이티브",
+      "wasm": "브라우저의 V4 (WebAssembly)",
+      "page": "게임 자체 물리, 브라우저에서",
+      "notYet": "첫 주행 후에 표시됩니다"
+    },
+    "wheel": "휠",
+    "wheelState": {
+      "none": "휠을 찾을 수 없음",
+      "native": "{device}, 네이티브 포스 피드백",
+      "notNative": "{device}, 네이티브 포스 피드백 꺼짐",
+      "busy": "다른 프로그램이 {device}을(를) 사용 중"
+    },
+    "version": "버전"
   },
   "audio": {
     "sound": "사운드",
@@ -1469,7 +1650,20 @@
       "dataProblemNotWritable": "그 폴더에는 기록할 수 없습니다. 다른 폴더를 선택하거나 권한을 확인해 주십시오.",
       "dataProblemHasData": "해당 폴더에는 이미 LibreCorsa 데이터가 있습니다. 그대로 사용하거나, 내 데이터를 옮길 빈 폴더를 선택하십시오.",
       "dataProblemNotEmpty": "해당 폴더에 파일이 들어 있습니다. 데이터를 이동하려면 비어 있거나 새로 만든 폴더여야 하지만, 여기서 새로 시작할 수는 있습니다.",
-      "dataProblemNoSpace": "해당 드라이브의 남은 공간은 {free}이며, 내 데이터 크기는 {need}입니다."
+      "dataProblemNoSpace": "해당 드라이브의 남은 공간은 {free}이며, 내 데이터 크기는 {need}입니다.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Discord 활동",
+        "discordHint": "주행하는 동안 Discord 프로필에 서킷, 차량, 세션이 표시됩니다. 이름과 계정은 절대 전송되지 않습니다.",
+        "joinLabel": "내 Discord 프로필에 참가 버튼 표시",
+        "joinHint": "내 Discord 프로필을 볼 수 있는 사람은 누구나 프로필에서 내 온라인 방에 참가할 수 있습니다. 비밀번호가 없는 방에서만 표시되며, 스트리머 모드이거나 관전 중일 때는 표시되지 않습니다.",
+        "joinNeedsPresence": "먼저 Discord 활동을 켜세요.",
+        "files": "내 파일",
+        "filesLabel": "LibreCorsa 폴더",
+        "filesHint": "스크린샷, 리플레이 클립, 고스트 랩, 셋업, 레이스 결과는 문서/LibreCorsa에 저장됩니다.",
+        "openFolder": "폴더 열기",
+        "openFailed": "폴더를 열지 못했습니다: {error}"
+      }
     }
   },
   "hudPicker": {

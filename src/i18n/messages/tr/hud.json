@@ -79,7 +79,10 @@
       "tiltMore": "Yukarı eğ",
       "fov": "FOV",
       "fovLess": "Daralt",
-      "fovMore": "Genişlet"
+      "fovMore": "Genişlet",
+      "halo": "Halo direği",
+      "haloShown": "Görünür",
+      "haloHidden": "Gizli"
     },
     "viewGroup": "Görünüm",
     "resetView": "Görünümü sıfırla",
@@ -549,6 +552,7 @@
       "mainMenu": "Ana menü",
       "switchToUltra": "Şimdi Ultra'ya geç",
       "leaveUltra": "Ultra'dan şimdi çık",
+      "switchGraphics": "Yeni grafikleri şimdi uygula",
       "switchRestarts": "Sürüş yeniden başlar",
       "raceTheAi": "Yapay zekayla yarış",
       "raceSettings": "Yarış ayarları"
@@ -1299,6 +1303,12 @@
       "offTrack": "Pist dışı",
       "underReview": "İnceleniyor"
     }
+  },
+  "leadIn": {
+    "go": "Başla",
+    "hint": "Hazırlan: “Başla” dendiğinde araç senin",
+    "countLabel": "Uçan tur {count} saniye sonra başlıyor",
+    "goLabel": "Başla: araç senin"
   },
   "startLights": {
     "startsIn": "Yarış <n>{seconds}</n> sn içinde başlıyor",

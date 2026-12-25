@@ -73,7 +73,7 @@ export interface SettingsEnv {
 }
 
 export type RendererStatus =
-  | { kind: "toUltra" | "fromUltra"; onSwitchNow?: () => void }
+  | { kind: "toUltra" | "fromUltra" | "graphics"; onSwitchNow?: () => void }
   | { kind: "ultraOnWebGL"; onTryAgain: () => void };
 
 const EnvContext = createContext<SettingsEnv | null>(null);

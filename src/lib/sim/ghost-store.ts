@@ -8,6 +8,7 @@ import type { VehicleModelId } from "@/types/f1";
 import { validateLapRecording } from "@/lib/sim/lap-recorder";
 import { isLapOfCurrentPhysics, lapBoardClass, lapModCar, type LapRecording } from "@/lib/sim/lap-types";
 import { extractBestLapSummary, LATEST_STORE_NAME, notifyBestLapsChanged, openDb, patchSummaryIndex, STORE_NAME } from "./ghost-summaries";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 export {
   bestLapForCircuit,
@@ -308,19 +309,29 @@ function formatLapFileTime(ms: number): string {
   return `${minutes}.${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
 
-/** Downloads the lap as a .json ghost file (anchor + Blob URL, revoked afterwards). File name: `ghost-<trackId>-<vehicle>-<m.ss.mmm>.json` */
+/**
+ * Downloads the lap as a .json ghost file (anchor + Blob URL, revoked afterwards); the desktop app saves it in
+ * Documents/LibreCorsa/Replays. File name: `ghost-<trackId>-<vehicle>-<m.ss.mmm>.json`
+ */
 export function exportLapFile(rec: LapRecording): void {
   try {
     const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]+/g, "-");
     const blob = new Blob([JSON.stringify(rec)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `ghost-${safe(rec.trackId)}-${safe(rec.vehicle)}-${formatLapFileTime(rec.lapTimeMs)}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const name = `ghost-${safe(rec.trackId)}-${safe(rec.vehicle)}-${formatLapFileTime(rec.lapTimeMs)}.json`;
+    deliverFile("replays", name, blob, () => {
+      try {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        // Downloads blocked or unavailable: nothing to do
+      }
+    });
   } catch {
     // Downloads blocked or unavailable: nothing to do
   }

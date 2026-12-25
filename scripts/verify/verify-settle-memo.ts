@@ -13,6 +13,9 @@
  *  4. It stays off where it can't be sure: the track-sample ground (it remembers where it last projected), a car that
  *     differs in one setting
  *  5. Building a car on the track settles it once
+ *  6. A V4 race's grid settled ahead a part at a time (`src/lib/sim/v4-grid-ahead.ts`): the race's cars are given it
+ *  7. A V4 race started again: the field's cars, shown on track and in the race's weather till then, are given the rest
+ *     they came to on their places at the first start; a car changed since is not
  */
 import '../lib/needs-rise';
 import { readFileSync } from 'node:fs';
@@ -22,7 +25,15 @@ import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { MTR_496R_SIM_PROFILE } from '../../src/lib/sim/proto/Mtr496rSim';
 import { AiOpponentField } from '../../src/lib/sim/ai-opponents';
-import { clearSettleMemo, setSettleMemoEnabled, settleMemoStats } from '../../src/lib/sim/f12026-car/settle-memo';
+import { clearSettleMemo, LEFTOVER, setSettleMemoEnabled, settleMemoStats } from '../../src/lib/sim/f12026-car/settle-memo';
+import { aiDriversFor } from '../../src/lib/sim/ai-opponents';
+import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
+import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
+import { TrackEnvironment } from '../../src/lib/sim/track-environment';
+import { V4AiField, type V4FieldLinkLike } from '../../src/lib/sim/v4-ai-field';
+import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort, type V4FieldPose } from '../../src/lib/sim/v4-field-car';
+import { settleV4GridAhead } from '../../src/lib/sim/v4-grid-ahead';
+import type { RaceSetup } from '../../src/lib/sim/race-setup';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 
 const failures: string[] = [];
@@ -216,6 +227,151 @@ for (const [flying, slot] of [[false, 4], [true, 3]] as const) {
   proto.reset = reset;
   setSettleMemoEnabled(true);
   check('Build: a car built on the track settles once', settles === 1, `${settles}`);
+}
+
+// ---- 6. A V4 race's grid settled ahead
+{
+  const refusedBefore = settleMemoStats().refused;
+  const drivers = aiDriversFor(5);
+  const n = drivers.length;
+  const noV4 = (pose: (slot: number) => V4FieldPose | null = () => null) => ({
+    pose, leadS: 0, place: () => {}, capMs: new Float64Array(20), biasM: new Float64Array(20), frame() {}, dispose() {}, setHold() {}, carFlags: new Uint32Array(20),
+    carFuelKg: new Float32Array(20), retire() {}, onIncident: null, setDriver() {}, recoverable: () => false, pits: 'none', carPitState: new Uint8Array(20), pitRequest: () => false,
+    pitCancel() {}, snapshotSlots: 0, snapshotSave() {}, snapshotHeld: () => false, snapshotRestore: () => false,
+  }) as unknown as V4FieldPort & V4FieldLinkLike;
+  type Setup = Pick<RaceSetup, 'aiGrid' | 'grid' | 'startMode'>;
+  /** The page's V4 race, made and started: its cars, and how many settles each half was given */
+  const race = (player: F12026CarSim, setup: Setup, pose?: (slot: number) => V4FieldPose | null) => {
+    const link = noV4(pose);
+    const h0 = hits();
+    const cars = drivers.map((_, i) => V4FieldCar.of(player, i + 1, link));
+    const standIn = V4FieldPlayerCar.ofPlayer(player, link, player, () => {});
+    const h1 = hits();
+    const field = new V4AiField(link, track, standIn, drivers, new TrackEnvironment(track), cars, 85, { info: () => {} }, 11);
+    field.gridOrder = setup.aiGrid;
+    field.playerGrid = setup.grid;
+    const t = performance.now();
+    field.startRace(setup.startMode !== 'rolling');
+    return { sims: [...cars, standIn], made: h1 - h0, started: hits() - h1, startMs: performance.now() - t, field, standIn };
+  };
+  const setups: Setup[] = [
+    { aiGrid: 'pace', grid: 'back', startMode: 'standing' },
+    { aiGrid: 'reversed', grid: 'middle', startMode: 'rolling' },
+  ];
+  for (const [car, make] of [['GT3', createAmgGt3Sim], ['LC26', createLc26Sim]] as const) for (const setup of setups) {
+    const tag = `Ahead: ${car}, ${setup.startMode}`;
+    setSettleMemoEnabled(false);
+    const real = race(make(track, root), setup);
+    setSettleMemoEnabled(true);
+    clearSettleMemo();
+    const player = make(track, root);
+    const before = flatten(player).vals;
+    // The page's other cars go on between the parts, on the same scratch numbers: one drives here
+    const other = new F12026CarSim(track, root);
+    let parts = 0;
+    let longestMs = 0;
+    for (const ahead = settleV4GridAhead(player, track, drivers, setup); ; parts++) {
+      const t = performance.now();
+      const { done } = ahead.next();
+      longestMs = Math.max(longestMs, performance.now() - t);
+      if (done) break;
+      if (parts % 4 === 0) drive([other], 1 / 120);
+    }
+    const after = flatten(player).vals;
+    check(`${tag}: the player's car is left alone`, before.length === after.length && before.every((v, i) => Object.is(v, after[i])));
+    const given = race(player, setup);
+    // (n cars and the player's stand-in; the player's own car, driven till now, settles for itself)
+    check(`${tag}: every car of the race is given its settles`, given.made === n + 1 && given.started === n + 1, `${given.made} made, ${given.started} on the grid, of ${n + 1}; start ${real.startMs.toFixed(0)} -> ${given.startMs.toFixed(0)} ms; ${parts} parts, the longest ${longestMs.toFixed(1)} ms`);
+    const diffs = real.sims.flatMap((sim, i) => differences(sim, given.sims[i]).slice(0, 1).map((d) => `car ${i}: ${d}`));
+    check(`${tag}: ... and is the car a real settle makes`, diffs.length === 0, diffs.slice(0, 3).join('; '));
+  }
+  check('Ahead: no settle was refused', settleMemoStats().refused === refusedBefore, JSON.stringify(settleMemoStats()));
+
+  // ---- 7. A V4 race started again
+  type Physics = Record<string, unknown> & { wheels: Record<string, unknown>[]; position: { x: number; y: number; z: number } };
+  const physicsOf = (sim: unknown) => (sim as { vehicle: Physics }).vehicle;
+  /** What the race gives a car, which a rest given back must leave alone, and the shown wheels' turn, which nothing resets */
+  const session = ['airDensity', 'ambientC', 'trackTempC', 'trackEvolution', 'wheelEvoGrip', 'windWorld', 'aeroWake', 'wakeTowDragMult', 'lastInputs', 'followInputs', 'lastStepTimeS'];
+  for (const [car, make] of [['GT3', createAmgGt3Sim], ['LC26', createLc26Sim]] as const) for (const setup of setups) {
+    const tag = `Again: ${car}, ${setup.startMode}`;
+    /** A race of ten seconds, started, driven behind a car of the page's own, and started again */
+    const twice = (memoOn: boolean) => {
+      setSettleMemoEnabled(memoOn);
+      clearSettleMemo();
+      const ahead = make(track, root);
+      ahead.aiAutopilot = true;
+      let shown: V4FieldPose | null = null;
+      const first = race(make(track, root), setup, () => shown);
+      const atFirst = first.sims.map((sim) => flatten(physicsOf(sim)));
+      for (let i = 0; i < 600; i++) {
+        ahead.step(1 / 60, {});
+        const v = physicsOf(ahead) as unknown as VehiclePhysics;
+        const t = ahead.telemetry;
+        shown = {
+          valid: true, flags: 0, pos: v.modelPosition.toArray(), quat: v.quaternion.toArray(), vel: v.velocity.toArray(), yawRate: v.angularVelocity.y, steerAngle: 0.02, speedKmh: t.speedKmh,
+          rpm: t.rpm, throttle: 0.7, brake: 0, gear: t.gear, wheelSpinRad: v.wheels.map((w) => w.rotationRad), wheelHubY: v.wheels.map((w) => w.hubY),
+        };
+        first.standIn.step(1 / 60, {});
+        first.field.update(1 / 60);
+      }
+      const before = settleMemoStats();
+      const t = performance.now();
+      first.field.startRace(setup.startMode !== 'rolling');
+      return { sims: first.sims, atFirst, ms: performance.now() - t, rests: settleMemoStats().rests - before.rests, first };
+    };
+    const real = twice(false);
+    const given = twice(true);
+    check(`${tag}: every car of the field is given its rest back`, given.rests === n + 1, `${given.rests} of ${n + 1}; start again ${real.ms.toFixed(0)} -> ${given.ms.toFixed(0)} ms`);
+    // The race's weather is still each car's own, as it is after a real settle
+    // (the start works the wake out again from where the cars are, a hair apart: to a millionth)
+    const close = (k: string, d: string) => {
+      const pair = /wake/i.test(k) && d.match(/(\S+) vs (\S+)$/);
+      return !!pair && Math.abs(Number(pair[1]) - Number(pair[2])) < 1e-6;
+    };
+    const kept = real.sims.flatMap((sim, i) => session.flatMap((k) => differences(physicsOf(sim)[k], physicsOf(given.sims[i])[k]).filter((d) => !close(k, d)).map((d) => `car ${i} ${k}${d}`)));
+    check(`${tag}: ... and keeps the race's air, track and wake`, kept.length === 0, kept.slice(0, 3).join('; '));
+    // A real settle in the race's weather comes to rest a hair from where the first one did: no more than that
+    const apart = Math.max(...real.sims.map((sim, i) => {
+      const a = physicsOf(sim).position, b = physicsOf(given.sims[i]).position;
+      return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    }));
+    check(`${tag}: ... within a millimetre of where a real settle puts it`, apart < 1e-3, `${(apart * 1000).toFixed(3)} mm`);
+    // And on its wheels as at the first start, to the last bit
+    const wheels = ['hubY', 'compression', 'suspensionForce', 'fz', 'loadedRadius', 'contactY'];
+    const moved = given.sims.flatMap((sim, i) => {
+      const now = flatten(physicsOf(sim)), then = given.atFirst[i];
+      const was = new Map(then.paths.map((p, k) => [p, then.vals[k]]));
+      return now.paths.flatMap((p, k) => (/^\.(position|quaternion)\b/.test(p) || wheels.some((w) => new RegExp(`^\\.wheels\\.\\d\\.${w}$`).test(p))) && !Object.is(now.vals[k], was.get(p)) ? [`car ${i}${p}`] : []);
+    });
+    check(`${tag}: ... and as it stood at the first start`, moved.length === 0, moved.slice(0, 3).join('; '));
+    // Another tyre on one car: that one settles for itself
+    const other = given.sims[0] as F12026CarSim;
+    other.tireCompound = other.tireCompound === 'hard' ? 'medium' : 'hard';
+    const r0 = settleMemoStats().rests;
+    other.resetToStartGrid(setup.startMode === 'rolling', 0, setup.startMode === 'rolling' ? n + 1 : undefined);
+    check(`${tag}: a car on other tyres settles for itself`, settleMemoStats().rests === r0);
+  }
+  // Writing a rest into a car must never reach another: what is copied but not compared belongs to that car alone
+  {
+    const link = noV4();
+    const player = createLc26Sim(track, root);
+    const [a, b] = [1, 2].map((slot) => physicsOf(V4FieldCar.of(player, slot, link)));
+    const objects = (o: unknown, into = new Set<object>()): Set<object> => {
+      if (o === null || typeof o !== 'object' || into.has(o)) return into;
+      into.add(o);
+      if (!ArrayBuffer.isView(o)) for (const v of o instanceof Map ? o.values() : Object.values(o)) objects(v, into);
+      return into;
+    };
+    const uncompared = (c: Physics) => {
+      const parts = [...LEFTOVER.car].filter((k) => !session.includes(k)).map((k) => c[k]);
+      return objects([...parts, ...c.wheels.flatMap((w) => [...LEFTOVER.wheel].map((k) => w[k]))]);
+    };
+    const ofB = objects(b);
+    const both = [...uncompared(a)].filter((o) => ofB.has(o));
+    check('Again: what a rest writes unseen belongs to one car', both.length === 0, `${both.length} shared`);
+    const named = [...LEFTOVER.car].filter((k) => !(k in a)).concat([...LEFTOVER.wheel].filter((k) => !(k in a.wheels[0])));
+    check('Again: every field named in settle-memo.ts is one the car has', named.length === 0, named.join(', '));
+  }
 }
 
 if (failures.length) {

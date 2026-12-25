@@ -49,7 +49,16 @@
     "career": "Sự nghiệp",
     "careerDetail": "Leo từ đua câu lạc bộ lên Grand Prix",
     "careerDetailRound": "{series} · chặng {round}/{rounds}",
-    "careerDetailPreseason": "{series} · tiền mùa giải"
+    "careerDetailPreseason": "{series} · tiền mùa giải",
+    "desktopApp": "Ứng dụng máy tính",
+    "desktopVersion": "Ứng dụng máy tính {version}",
+    "desktopPhysics": {
+      "native2k": "Vật lý V4 chạy trực tiếp, 2 kHz cho mọi xe",
+      "native": "Vật lý V4 chạy trực tiếp",
+      "wasm": "Vật lý V4 trong trình duyệt",
+      "page": "Vật lý trong trình duyệt"
+    },
+    "desktopWheel": "{device}: phản hồi lực trực tiếp"
   },
   "prompts": {
     "move": "Di chuyển",
@@ -489,6 +498,7 @@
   "gpuLost": {
     "lostTitle": "Trình điều khiển đồ họa ngừng phản hồi",
     "lostBodyLower": "Trò chơi đã tạm dừng. Chuyển sang đồ họa Thấp thường sẽ khắc phục được.",
+    "lostBodyVeryLow": "Trò chơi đã tạm dừng. Chuyển sang đồ họa Rất thấp thường sẽ khắc phục được.",
     "lostBody": "Trò chơi đã tạm dừng. Nếu sự cố lặp lại, hãy kiểm tra xem tăng tốc phần cứng đã bật trong cài đặt trình duyệt chưa.",
     "backgroundTitle": "Hệ thống đồ họa đã được đặt lại",
     "backgroundBody": "Điều này có thể xảy ra khi trò chơi chạy ở nền. Trò chơi đã tạm dừng.",
@@ -498,7 +508,8 @@
     "unavailableBody": "Hãy bật tăng tốc phần cứng trong cài đặt trình duyệt rồi tải lại trang.",
     "reloadPage": "Tải lại trang",
     "retry": "Thử lại",
-    "lower": "Chuyển sang Thấp và tải lại"
+    "lower": "Chuyển sang Thấp và tải lại",
+    "lowerVeryLow": "Chuyển sang Rất thấp và tải lại"
   },
   "physicsLost": {
     "failedTitle": "Phần vật lý đã ngừng hoạt động",
@@ -556,6 +567,16 @@
     "confirmRestart": "Khởi động lại",
     "notNow": "Để sau"
   },
+  "quitDesktop": {
+    "label": "Thoát ra màn hình nền",
+    "title": "Thoát LibreCorsa?",
+    "stay": "Ở lại",
+    "leavesRoom": "Thoát sẽ rời khỏi phòng hiện tại.",
+    "leavesRace": "Thoát sẽ rời khỏi cuộc đua bạn đã tham gia.",
+    "closing": "Đang đóng LibreCorsa…",
+    "busy": "LibreCorsa đang chuyển đổi, tải xuống hoặc cài đặt bản cập nhật. Hãy thoát khi xong.",
+    "failed": "Không thể thoát: {error}"
+  },
   "retiredApp": {
     "title": "Ứng dụng máy tính này đã ngừng hỗ trợ",
     "body": "Tôi không còn sửa lỗi cho ứng dụng này nữa, và phản hồi lực không hoạt động trong đó. Hãy tải ứng dụng LibreCorsa mới, hoặc chơi trên Chrome hay Edge.",
@@ -596,6 +617,7 @@
     "contentLocked": "Bản LibreCorsa này không mở được các xe và đường đua lưu trữ trên librecorsa.org nên đang hiển thị mô hình thay thế. Hãy chơi chúng trên librecorsa.org hoặc trong ứng dụng máy tính.",
     "drawing": "Bản đồ {circuit} đang được vẽ trong lúc tải",
     "trackLine": "{place} · {length} · {turns, plural, other {# khúc cua}}",
+    "trackHeight": "chênh cao {height}",
     "slowShaders": "Trình duyệt này chuẩn bị đồ họa từng phần một. Trò chơi tải nhanh hơn trên Chrome hoặc Edge."
   },
   "raceRules": {

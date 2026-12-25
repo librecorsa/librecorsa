@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "Đang khởi động chế độ an toàn sau sự cố GPU.",
     "graphicsLow": "Đồ họa đã chuyển về Thấp sau sự cố GPU.",
+    "recoveredCrash": "LibreCorsa bị sập, nên ứng dụng máy tính đã mở lại. Lần chạy này dùng đồ họa an toàn hơn: WebGL và chất lượng Thấp. Bạn có thể đổi lại trong Cài đặt.",
+    "recoveredHang": "LibreCorsa không phản hồi, nên ứng dụng máy tính đã mở lại. Lần chạy này dùng đồ họa an toàn hơn: WebGL và chất lượng Thấp. Bạn có thể đổi lại trong Cài đặt.",
     "weakGpu": "Đồ họa đã chuyển về Thấp và bật Chất lượng tự động cho card đồ họa này. Bạn có thể đổi lại trong Cài đặt.",
     "loadFailedStaying": "Tải đường đua thất bại. Tiếp tục ở {circuit}.",
     "loadFailedDefault": "Tải đường đua thất bại. Đã tải {circuit}.",
@@ -1358,5 +1360,35 @@
     "leftForAi": "Đã rời hàng chờ cuộc đua trực tuyến: bạn đang đua với AI",
     "leftForCareer": "Đã rời hàng chờ cuộc đua trực tuyến để vào chế độ Sự nghiệp",
     "gridSoon": "Lên hàng xuất phát sau 30 giây: cuộc đua sẽ đưa bạn vào vị trí xuất phát"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "Đang ở menu",
+      "garage": "Đang ở garage",
+      "practice": "Luyện tập tại {circuit}",
+      "qualifying": "Phân hạng tại {circuit}",
+      "race": "Đua tại {circuit}",
+      "onlineRace": "Đua trực tuyến tại {circuit}",
+      "replay": "Đang xem phát lại tại {circuit}",
+      "lap": "Vòng {lap}",
+      "lapOf": "Vòng {lap}/{total}",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "Đã lưu {name}",
+      "showInFolder": "Hiện trong thư mục",
+      "failed": "Không thể lưu tệp vào thư mục LibreCorsa của bạn, nên tệp đã được tải xuống."
+    },
+    "wheel": {
+      "connected": "Đã kết nối vô lăng: {name}. Phản hồi lực gốc đang bật.",
+      "disconnected": "Đã ngắt kết nối vô lăng.",
+      "busy": "Một ứng dụng khác đang dùng phản hồi lực của vô lăng."
+    },
+    "drop": {
+      "title": "Thả để thêm vào Mod",
+      "hint": "Tệp nén .zip, .7z hoặc .rar chứa đường đua, xe hoặc gói mod",
+      "notAccepted": "Chỉ có thể thả tệp nén .zip, .7z và .rar vào đây. Hãy nén thư mục thành ZIP trước.",
+      "oneAtATime": "Mỗi lần chỉ thả một tệp nén."
+    }
   }
 }

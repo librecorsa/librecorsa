@@ -1211,6 +1211,8 @@
   "trackGate": {
     "safeStart": "GPUリセット後のためセーフスタートで起動しました。",
     "graphicsLow": "GPUリセット後のためグラフィック品質を「低」に設定しました。",
+    "recoveredCrash": "LibreCorsa がクラッシュしたため、デスクトップアプリが開き直しました。今回はより安全なグラフィック設定（WebGL、品質「低」）で起動しています。設定で変更できます。",
+    "recoveredHang": "LibreCorsa が応答しなくなったため、デスクトップアプリが開き直しました。今回はより安全なグラフィック設定（WebGL、品質「低」）で起動しています。設定で変更できます。",
     "weakGpu": "このGPUに合わせてグラフィックを「低」（自動品質）に設定しました。設定から変更できます。",
     "loadFailedStaying": "サーキットの読み込みに失敗しました。{circuit} を維持します。",
     "loadFailedDefault": "サーキットの読み込みに失敗しました。{circuit} を読み込みました。",
@@ -1358,5 +1360,35 @@
     "leftForAi": "AIレース開始のためオンラインレースの待機列から抜けました",
     "leftForCareer": "キャリアモード開始のためオンラインレースの待機列から抜けました",
     "gridSoon": "30秒後にグリッド整列: 自動的にスターティンググリッドへ移動します"
+  },
+  "desktop": {
+    "presence": {
+      "menu": "メニュー画面",
+      "garage": "ガレージ",
+      "practice": "{circuit} でプラクティス中",
+      "qualifying": "{circuit} で予選中",
+      "race": "{circuit} でレース中",
+      "onlineRace": "{circuit} でオンラインレース中",
+      "replay": "{circuit} のリプレイを視聴中",
+      "lap": "{lap}周目",
+      "lapOf": "{lap}/{total}周",
+      "position": "P{position}/{field}"
+    },
+    "files": {
+      "saved": "{name} を保存しました",
+      "showInFolder": "フォルダで表示",
+      "failed": "LibreCorsa フォルダに保存できなかったため、代わりにダウンロードしました。"
+    },
+    "wheel": {
+      "connected": "ステアリングを接続しました: {name}。ネイティブのフォースフィードバックが有効です。",
+      "disconnected": "ステアリングの接続が切れました。",
+      "busy": "別のアプリがステアリングのフォースフィードバックを使用中です。"
+    },
+    "drop": {
+      "title": "ドロップして MOD に追加",
+      "hint": "サーキット、マシン、MOD パッケージの .zip・.7z・.rar アーカイブ",
+      "notAccepted": "ここにドロップできるのは .zip・.7z・.rar アーカイブだけです。フォルダは先に ZIP にしてください。",
+      "oneAtATime": "アーカイブは1つずつドロップしてください。"
+    }
   }
 }

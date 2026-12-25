@@ -262,6 +262,9 @@ export interface HeadlightProfile {
   rearHeightM: number;
   /** Beam and lens colour (hex) */
   color: number;
+  /** `color` is this car's lamps' colour whatever its data's lamp list gives: a GTE car's yellow, which its film gives
+   *  the light and no listed lamp does */
+  ownColor?: boolean;
   /** SpotLight peak intensity per lamp (cd-scaled with decay = 1.4; set under the earlier tone mapper, kept under GT7) */
   intensity: number;
   /** Maximum illumination distance (m) */
@@ -280,6 +283,8 @@ export interface HeadlightProfile {
   rearLamps?: readonly LampPlacement[];
   /** True when lamp coordinates are measured from the car's GLB (skip coarse bounding-box Z clamping) */
   measured?: boolean;
+  /** The lamps stand where this entry has them on the player's car too, not where the middle of its lit meshes is guessed (their colours stay the mod's) */
+  tablePlaces?: boolean;
   /**
    * The parts of the headlight that glow when it is lit, for a model whose lamp texture does not say: its UV islands
    * by a point inside each, and how strongly each glows (lamp-island-mask.ts). Light guides (the DRL) at full, the
@@ -681,6 +686,7 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.908, -1.485, 0.08],
     ]),
     measured: true,
+    tablePlaces: true,
   },
   // From mx5-gt4.glb, each on its cover glass: the headlamps' projectors (lights.ini LIGHT_2; LIGHT_1 and LIGHT_4, 9 cm
   // outboard of them), the round tail lamps, which are also the brake lamps (BRAKE_1), the strips outboard of them
@@ -700,6 +706,7 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 1.077, -0.88, 0.08],
     ]),
     measured: true,
+    tablePlaces: true,
   },
   // From aston-vantage-gte.glb: the outer headlamps (lights.ini LIGHT_0, the inner pair LIGHT_1 runs 12 cm inboard of
   // them, the endurance lamps LIGHT_2 low in the grille), the tail lamps, which are also the brake lamps (BRAKE_0 and
@@ -735,6 +742,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.556, -1.98, 0.08],
     ]),
     measured: true,
+    // Yellow, as GTE cars ran and as the model names its lamp covers (EXT_Glass_Yellow): the Vantage GTE data's yellow
+    color: 0xffd931,
+    ownColor: true,
   },
   // From nissan-gtr-gt1.glb: the outer headlamps (lights.ini LIGHT_0; the inner pair, LIGHT_1, sit 8 cm inboard of them)
   // and the tail-light clusters, which are also the brake lamps (LIGHT_2, BRAKE_0)
@@ -904,6 +914,9 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
       [0, 0.747, -2.182, 0.08],
     ]),
     measured: true,
+    // White bulbs behind a yellow film: the colour of the mod's own headlamp glow (its extFx light)
+    color: 0xfeff9b,
+    ownColor: true,
   },
   "porsche-934-rsr": {
     halfWidthM: 0.63,
@@ -1477,7 +1490,7 @@ export class CarHeadlights {
     p.heightM = sumY / lamps.length;
     p.frontZM = sumZ / lamps.length;
     if (countAbsX > 0) p.halfWidthM = sumAbsX / countAbsX;
-    if (opts?.colorHex != null) p.color = opts.colorHex;
+    if (opts?.colorHex != null && !p.ownColor) p.color = opts.colorHex;
     if (opts?.rangeM && opts.rangeM > 0) {
       p.distanceM = THREE.MathUtils.clamp(opts.rangeM, 40, 500);
     }
@@ -1865,10 +1878,12 @@ export class CarHeadlights {
 
     if (derivedFrontLamps.length > 0) {
       const frontColor = extFrontEmissives ? rgb3ToHex(beamColorOf(extFrontEmissives, frontAtFront)) : null;
-      this.applyFrontPlacements(derivedFrontLamps, { colorHex: frontColor });
+      const p = this.profile;
+      const own = p.tablePlaces ? [{ x: p.halfWidthM, y: p.heightM, z: p.frontZM }, { x: -p.halfWidthM, y: p.heightM, z: p.frontZM }] : derivedFrontLamps;
+      this.applyFrontPlacements(own, { colorHex: frontColor });
     }
     if (derivedRearLamps.length > 0) {
-      this.applyRearPlacements(derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
+      this.applyRearPlacements((this.profile.tablePlaces && this.profile.rearLamps) || derivedRearLamps, extRearEmissives ? rgb3ToHex(tailColorOf(extRearEmissives)) : null);
     }
 
     // For unmeasured fallback profiles only, keep flares outside lamp-height body geometry (ignoring wings/splitters).
@@ -2133,8 +2148,10 @@ export class CarHeadlights {
       lamp.pos.copy(_wetLampSum).divideScalar(count);
       lamp.color.setRGB(1, 0.07, 0.035).multiplyScalar(strength * Math.min(2, count));
       lamp.radiusM = size * 0.5;
-      lamp.dir = null;
-      lamp.coneCos = -2;
+      // Seen from ahead of the car its tail lamps are behind it: they shine backwards only
+      this.group.updateWorldMatrix(true, false);
+      lamp.dir = (lamp.dir ?? new THREE.Vector3()).set(0, 0, -1).transformDirection(this.group.matrixWorld);
+      lamp.coneCos = -0.2;
       n++;
     }
     return n;

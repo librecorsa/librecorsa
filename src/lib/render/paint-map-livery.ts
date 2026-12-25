@@ -4,6 +4,7 @@ import { lightCarMemory } from "@/lib/render/car-memory";
 import { decodeImageAt } from "@/lib/render/car-texture-budget";
 import { LIVERY_FINISH_PROFILES } from "@/lib/render/f1-livery-painter";
 import { liveryAtlasSize } from "@/lib/render/livery-atlas-size";
+import { WornTextures, type TextureSource } from "@/lib/render/worn-textures";
 import type { LiveryFinish } from "@/types/f1";
 
 /**
@@ -65,7 +66,8 @@ const PLAIN_SIZE = 1024;
 /** Bare carbon under a satin lacquer, as on the car's floor and diffuser: its colour, lacquer, roughness and metal */
 const CARBON = { colour: "#46464a", clearcoat: 0.25, roughness: 0.42, metalness: 0 } as const;
 
-const pictures = new Map<string, Promise<THREE.Texture | null>>();
+/** Colours and finish of the liveries on the cars, and of the last one taken off (85 MB for the player's car, 110 on the GPU) */
+const pictures = new WornTextures(2);
 
 function asPaintMap<T extends THREE.Texture>(tex: T, colours: boolean): T {
   tex.flipY = false;
@@ -76,11 +78,10 @@ function asPaintMap<T extends THREE.Texture>(tex: T, colours: boolean): T {
 }
 
 /** A livery's picture at most `size` px wide, loaded once for every car that wears it */
-function loadPicture(url: string, size: number, colours: boolean): Promise<THREE.Texture | null> {
-  const key = `${url}@${size}`;
-  let tex = pictures.get(key);
-  if (!tex) {
-    tex = fetch(withBasePath(url))
+const picture = (url: string, size: number, colours: boolean): TextureSource => ({
+  key: `${url}@${size}`,
+  load: () =>
+    fetch(withBasePath(url))
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.blob();
@@ -90,17 +91,13 @@ function loadPicture(url: string, size: number, colours: boolean): Promise<THREE
       .catch((err) => {
         console.warn(`Livery picture ${url} not loaded, keeping the model's paint`, err);
         return null;
-      });
-    pictures.set(key, tex);
-  }
-  return tex;
-}
+      }),
+});
 
 /** A picture of plain paint: `base` all over, and other colours on some pieces */
-function plainPicture(base: string, pieces: readonly { style: string; at: readonly MapShape[] }[], colours: boolean): Promise<THREE.Texture | null> {
-  const key = `${base}|${pieces.map((p) => p.style).join("|")}`;
-  let tex = pictures.get(key);
-  if (!tex) {
+const plainPicture = (base: string, pieces: readonly { style: string; at: readonly MapShape[] }[], colours: boolean): TextureSource => ({
+  key: `${base}|${pieces.map((p) => p.style).join("|")}`,
+  load: () => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = PLAIN_SIZE;
     const ctx = canvas.getContext("2d");
@@ -115,11 +112,9 @@ function plainPicture(base: string, pieces: readonly { style: string; at: readon
         ctx.fill();
       }
     }
-    tex = Promise.resolve(asPaintMap(new THREE.CanvasTexture(canvas), colours));
-    pictures.set(key, tex);
-  }
-  return tex;
-}
+    return Promise.resolve(asPaintMap(new THREE.CanvasTexture(canvas), colours));
+  },
+});
 
 /** How paint shines as a colour of a finish picture: lacquer in red, roughness in green, metal in blue */
 function finishStyle(f: { clearcoat: number; roughness: number; metalness: number }): string {
@@ -128,9 +123,7 @@ function finishStyle(f: { clearcoat: number; roughness: number; metalness: numbe
 
 /** Drops every livery picture (`clearSkinTextureCache`) */
 export function clearPaintMapPictures(): void {
-  const all = [...pictures.values()];
-  pictures.clear();
-  for (const p of all) void p.then((tex) => tex?.dispose());
+  void pictures.clear();
 }
 
 export interface PaintMapController {
@@ -153,6 +146,13 @@ export function installPaintMap(materials: readonly THREE.MeshPhysicalMaterial[]
     specularIntensity: m.specularIntensity,
   }));
   let latest = 0;
+  /** The pictures on the car now */
+  let worn: string[] = [];
+  const wear = (keys: string[]) => {
+    const before = worn;
+    worn = keys;
+    for (const key of before) pictures.takeOff(key);
+  };
 
   const size = () => (lightCarMemory() ? LIGHT_SIZE : liveryAtlasSize(opponent ? OTHERS_SIZE : PLAYER_SIZE));
 
@@ -164,16 +164,14 @@ export function installPaintMap(materials: readonly THREE.MeshPhysicalMaterial[]
           Object.assign(m, own[i]);
           m.needsUpdate = true;
         });
+        wear([]);
         return;
       }
       const places = PAINT_MAP_MATERIALS[materials[0]?.name];
       const profile = LIVERY_FINISH_PROFILES["finish" in livery ? livery.finish : "gloss"];
-      const [colours, finish] = await Promise.all(
+      const sources: (TextureSource | null)[] =
         "picture" in livery
-          ? [
-              loadPicture(livery.picture, size(), true),
-              livery.finishPicture ? loadPicture(livery.finishPicture, size() / 2, false) : null,
-            ]
+          ? [picture(livery.picture, size(), true), livery.finishPicture ? picture(livery.finishPicture, size() / 2, false) : null]
           : [
               plainPicture(
                 livery.colour,
@@ -184,9 +182,13 @@ export function installPaintMap(materials: readonly THREE.MeshPhysicalMaterial[]
                 true
               ),
               plainPicture(finishStyle(profile), [{ style: finishStyle(CARBON), at: places?.carbon ?? [] }], false),
-            ]
-      );
-      if (turn !== latest || !colours) return;
+            ];
+      const keys = sources.flatMap((s) => (s ? [s.key] : []));
+      const [colours = null, finish = null] = await Promise.all(sources.map((s) => (s ? pictures.putOn(s) : null)));
+      if (turn !== latest || !colours) {
+        for (const key of keys) pictures.takeOff(key);
+        return;
+      }
       const painted = "picture" in livery && finish !== null;
       for (const m of materials) {
         m.map = colours;
@@ -198,9 +200,11 @@ export function installPaintMap(materials: readonly THREE.MeshPhysicalMaterial[]
         m.specularIntensity = painted ? 1 : profile.specularIntensity;
         m.needsUpdate = true;
       }
+      wear(keys);
     },
     dispose: () => {
       latest++;
+      wear([]);
       for (const m of materials) m.dispose();
     },
   };

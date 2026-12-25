@@ -132,7 +132,7 @@ const LAST_RACE = "291 km/h, gear 7, 36.5 kg";
 // 4. The wiring
 {
   const src = readFileSync(new URL("./drive-session.ts", import.meta.url), "utf8");
-  check("4. asked in the driving frame, right after V4's HUD buffer was read", /v4Play\.frame\(v4Inputs, gridWaits \? 0 : dtSeconds, nowMs\);\s*v4HudWait\.frame\(gridWaits, v4Reads\(\)\);/.test(src));
+  check("4. asked in the driving frame, right after V4's HUD buffer was read", /v4Play\.frame\(v4Inputs, gridWaits \? 0 : carDtS, nowMs\);\s*v4HudWait\.frame\(gridWaits, v4Reads\(\)\);/.test(src));
   check("4. the page is told V4's runtime through it only", (src.match(/host\.onV4SabHud/g) ?? []).length === 1 && /new V4HudWait<SabHudRuntime>\(\(hud\) => host\.onV4SabHud\?\.\(hud\)\)/.test(src) && /v4HudWait\.tell\(hud\);/.test(src));
 }
 

@@ -35,6 +35,7 @@
         "hud": "HUD",
         "camera": "Camera",
         "interface": "Giao diện",
+        "desktop": "Ứng dụng máy tính",
         "screens": "Màn hình"
       },
       "audio": {
@@ -532,18 +533,22 @@
     "quality": {
       "label": "Chất lượng",
       "options": {
+        "verylow": "Rất thấp",
         "low": "Thấp",
         "medium": "Trung bình",
         "high": "Cao",
-        "ultra": "Siêu cao (beta)"
+        "ultra": "Siêu cao (beta)",
+        "custom": "Tùy chỉnh"
       },
       "details": {
+        "verylow": "Ít chi tiết trên màn hình hơn, không hiệu ứng màn hình",
         "low": "Không đổ bóng hoặc tỏa sáng, độ phân giải thấp hơn",
         "medium": "Có đổ bóng, không hiệu ứng tỏa sáng",
         "mediumTouch": "Có đổ bóng, không tỏa sáng hay MSAA",
         "high": "Đầy đủ hiệu ứng",
         "highTouch": "Đầy đủ hiệu ứng trừ MSAA",
-        "ultra": "Hiệu ứng của mức Cao trên WebGPU"
+        "ultra": "Hiệu ứng của mức Cao trên WebGPU",
+        "custom": "Tự chỉnh từng tính năng"
       },
       "weakHigh": "Chip đồ họa này chạy mức Cao chậm: mức Thấp hợp hơn.",
       "weakUltra": "Chip đồ họa này chạy mức Siêu cao chậm: mức Thấp hợp hơn.",
@@ -570,15 +575,21 @@
     },
     "sharpen": {
       "label": "Làm nét",
-      "hint": "Làm sắc cạnh và mặt đường nhựa sau khi phóng tỉ lệ"
+      "hint": "Làm sắc cạnh và mặt đường nhựa sau khi phóng tỉ lệ",
+      "offVeryLow": "Không có ở mức Rất thấp"
     },
     "fpsCap": {
       "label": "Tốc độ khung hình",
       "hint": "Không giới hạn theo tần số quét của màn hình. 30 fps giúp giảm nóng máy trên di động",
       "options": {
         "full": "Không giới hạn",
-        "fps": "{fps} fps"
+        "fps": "{fps} fps",
+        "custom": "Tùy chỉnh"
       }
+    },
+    "fpsCapCustom": {
+      "label": "Giới hạn tùy chỉnh",
+      "hint": "Mức giới hạn mà tần số quét màn hình chia hết sẽ trông đều nhất, ví dụ 72 hoặc 48 trên màn hình 144 Hz."
     },
     "autoQuality": {
       "label": "Chất lượng tự động",
@@ -704,6 +715,11 @@
         "natural": "Tự nhiên",
         "static": "Khóa cố định"
       }
+    },
+    "haloPillar": {
+      "label": "Trụ halo",
+      "hint": "Trụ đứng trước mặt bạn trong các góc nhìn trên xe của LC26 và LC25",
+      "offCar": "Chỉ LC26 và LC25"
     },
     "wheelScreen": {
       "label": "Màn hình vô lăng",
@@ -903,7 +919,8 @@
     },
     "radialBlur": {
       "label": "Làm mờ hướng tâm",
-      "hint": "Làm mờ các cạnh hình từ giữa ra ngoài ở tốc độ cao."
+      "hint": "Làm mờ các cạnh hình từ giữa ra ngoài ở tốc độ cao.",
+      "offVeryLow": "Không có ở mức Rất thấp"
     },
     "cameraShake": {
       "label": "Rung camera",
@@ -1220,6 +1237,69 @@
         "label": "Chỉ dẫn cua",
         "hint": "Sector hiện tại, số và tên góc cua, cùng độ dốc mặt đường."
       }
+    },
+    "screenEffects": {
+      "label": "Hiệu ứng màn hình",
+      "hint": "Tắt thì vẽ thẳng lên màn hình: không khử răng cưa, bầu trời chi tiết hay quầng sáng",
+      "ultra": "Luôn bật ở Ultra",
+      "views": "Luôn bật với ba màn hình và VR",
+      "needed": "Cần hiệu ứng màn hình"
+    },
+    "smoothing": {
+      "label": "Làm mịn cạnh",
+      "options": {
+        "basic": "Cơ bản",
+        "2x": "2x",
+        "4x": "4x"
+      }
+    },
+    "shadows": {
+      "label": "Bóng đổ",
+      "hint": "Hình bóng của xe đổi từ đường đua tiếp theo",
+      "options": {
+        "off": "Tắt",
+        "hard": "Sắc nét",
+        "soft": "Mềm"
+      }
+    },
+    "sky": {
+      "label": "Trời và mây",
+      "options": {
+        "simple": "Đơn giản",
+        "real": "Bầu trời thật",
+        "clouds": "Mây chi tiết"
+      }
+    },
+    "reflections": {
+      "label": "Phản chiếu trên xe",
+      "options": {
+        "off": "Tắt",
+        "medium": "Vừa",
+        "high": "Cao"
+      }
+    },
+    "glow": {
+      "label": "Quầng sáng và đổ bóng góc",
+      "hint": "Đổ bóng góc làm tối các góc, quầng sáng làm vật sáng tỏa sáng",
+      "options": {
+        "off": "Tắt",
+        "shading": "Bóng góc",
+        "on": "Cả hai"
+      }
+    },
+    "crowds": {
+      "label": "Khán giả và trọng tài đường",
+      "hint": "Người trên khán đài và tại các trạm trọng tài"
+    },
+    "trackside": {
+      "label": "Chi tiết ven đường",
+      "hint": "Tối thiểu làm thưa cây và đồ vật quanh đường đua ngay lập tức. Khi tăng lại, chúng trở lại từ đường đua tải tiếp theo.",
+      "options": {
+        "minimum": "Tối thiểu",
+        "low": "Thấp",
+        "medium": "Vừa",
+        "high": "Cao"
+      }
     }
   },
   "driving": {
@@ -1290,10 +1370,15 @@
       "ultraLeaving": "Vẫn đang ở mức Siêu cao",
       "ultraLeavingHint": "Chuyển ngay sẽ bắt đầu lại lượt chạy này bằng WebGL.",
       "ultraLeavingLater": "Mức mới sẽ bắt đầu bằng WebGL khi bạn rời xe.",
+      "graphicsWaiting": "Đang chờ đổi đồ họa",
+      "graphicsWaitingHint": "Chuyển ngay sẽ bắt đầu lại lượt chạy này với thiết lập mới.",
+      "graphicsWaitingLater": "Thiết lập mới sẽ áp dụng khi bạn rời xe.",
       "switchNow": "Chuyển ngay",
       "ultraOnWebGL": "Siêu cao đang chạy như mức Cao",
       "ultraOnWebGLHint": "WebGPU vừa gặp lỗi trên trình duyệt này, nên trò chơi vẽ bằng WebGL.",
-      "tryAgain": "Thử lại"
+      "tryAgain": "Thử lại",
+      "customTitle": "Đồ họa tùy chỉnh",
+      "customHint": "Bắt đầu từ {preset}. Chất lượng tự động vẫn có thể hạ xuống."
     },
     "hud": {
       "title": "Nội dung hiển thị trên HUD",
@@ -1349,6 +1434,102 @@
       "extraTitle": "TinyPedal · Đo từ xa & khung gầm",
       "extraDescription": "Các tiện ích kỹ thuật tùy chọn cho lực G, áp suất lốp, tải trọng bánh, hệ thống treo, động cơ hybrid và dừng pit."
     }
+  },
+  "desktop": {
+    "window": "Cửa sổ",
+    "windowNote": "Cách ứng dụng máy tính mở cửa sổ. Thay đổi có hiệu lực ở lần mở tiếp theo.",
+    "mode": "Chế độ cửa sổ",
+    "modeHint": "Toàn màn hình là một cửa sổ không viền phủ kín màn hình: Chromium không có chế độ toàn màn hình độc quyền.",
+    "modes": {
+      "windowed": "Dạng cửa sổ",
+      "maximized": "Phóng to",
+      "fullscreen": "Toàn màn hình"
+    },
+    "screen": "Màn hình",
+    "screenHint": "Màn hình mà cửa sổ mở trên đó.",
+    "screenAsk": "Để liệt kê các màn hình của bạn, trình duyệt sẽ hỏi một lần xem LibreCorsa có được xem chúng không.",
+    "screenDenied": "Quyền truy cập màn hình đã bị từ chối, nên không thể chọn màn hình ở đây.",
+    "screenFind": "Tìm màn hình",
+    "screenAuto": "Tự động",
+    "screenMain": "chính",
+    "screenSaved": "Màn hình đã lưu",
+    "screenNumber": "Màn hình {number}",
+    "uncapped": "Không giới hạn tốc độ khung hình",
+    "uncappedHint": "Vẽ nhiều khung hình nhất mà GPU có thể, không có VSync. Tốn điện hơn và hình có thể bị xé.",
+    "webgpu": "WebGPU",
+    "webgpuHint": "Khởi động Chrome với WebGPU, thứ mà chất lượng Ultra dùng. Chrome trên Linux mặc định tắt nó.",
+    "fixedByOption": "Được đặt bằng tùy chọn dòng lệnh cho lần chạy này.",
+    "restartLabel": "Khởi động lại cửa sổ để áp dụng",
+    "restartHint": "Đóng cửa sổ và mở lại với các cài đặt này.",
+    "restartPending": "Đã lưu. Khởi động lại cửa sổ để áp dụng.",
+    "restartNoWindow": "Trò chơi đang mở trong trình duyệt mặc định của bạn nên ứng dụng không thể mở lại. Thay đổi có hiệu lực ở lần chạy tiếp theo.",
+    "restart": "Khởi động lại cửa sổ",
+    "restartTitle": "Khởi động lại cửa sổ?",
+    "restartBody": "Cửa sổ sẽ đóng và mở lại với các cài đặt này. Lượt lái hoặc phòng đang diễn ra sẽ kết thúc.",
+    "notNow": "Để sau",
+    "restartFailed": "Không thể khởi động lại cửa sổ: {error}",
+    "saveFailed": "Không thể lưu: {error}",
+    "ffb": "Phản hồi lực",
+    "ffbNote": "Dành cho vô lăng mà ứng dụng máy tính tự điều khiển phản hồi lực (mục Trạng thái cho biết điều này).",
+    "playout": "Phản hồi lực 500 Hz",
+    "playoutHint": "Gửi tới vô lăng lực của mọi bước vật lý, 500 lần mỗi giây, thay vì chỉ lực mới nhất của mỗi khung hình: chi tiết hơn, chậm khoảng một khung hình. Tôi vẫn đang thử nghiệm nên mặc định tắt.",
+    "matchRotation": "Theo góc quay lái của xe",
+    "matchRotationHint": "Khi tay lái của xe quay ít hơn vô lăng của bạn, vô lăng sẽ dừng ở chỗ tay lái xe dừng, và góc quay của riêng bạn được trả lại sau khi lái. Độ nhạy lái vẫn như cũ. Vô lăng Logitech đời cũ: G25, G27, G29, G923 cho PlayStation, Driving Force GT.",
+    "matchRotationNow": "Vô lăng của bạn hiện đặt theo {deg}° của xe.",
+    "telemetry": "Nhật ký telemetry",
+    "telemetryNote": "Mỗi stint bạn lái được lưu thành nhật ký MoTeC i2 (tệp .ld và .ldx) trong Documents/LibreCorsa/Telemetry.",
+    "telemetrySave": "Lưu nhật ký telemetry",
+    "telemetrySaveHint": "Một stint tính từ lúc xuất phát đến khi vào làn pit, rời phiên lái hoặc đóng ứng dụng. Tốc độ, thao tác điều khiển, lốp và hệ thống treo 100 lần mỗi giây; lực vô lăng 500 lần mỗi giây. Tên hồ sơ của bạn chỉ được ghi vào nếu bạn tự chọn.",
+    "telemetryFolder": "Thư mục telemetry",
+    "telemetryFolderHint": "Mở nhật ký bằng MoTeC i2 hoặc công cụ khác đọc được tệp .ld.",
+    "telemetryLast": "Lưu gần nhất: {file}",
+    "telemetryOpen": "Mở thư mục",
+    "telemetryOpenFailed": "Không thể mở thư mục: {error}",
+    "offline": "Chơi ngoại tuyến",
+    "offlineNote": "Lưu mọi xe, đường đua và nhạc trên máy tính này để bạn chơi được khi không có mạng. Những gì bạn đã tải vẫn được giữ lại.",
+    "offlineAll": "Tải tất cả",
+    "offlineAllHint": "Hãy để LibreCorsa mở trong lúc tải. Nếu bạn đóng, lần sau Tải tất cả sẽ tải tiếp.",
+    "offlineListing": "Đang lập danh sách tệp…",
+    "offlineChecking": "Đang kiểm tra {done} trên {total} tệp",
+    "offlineDownloading": "Đã tải {done} trên {total}",
+    "offlineDone": "Đã tải xong tất cả.",
+    "offlineSomeFailed": "{count, plural, other {Không tải được # tệp.}}",
+    "offlineCancelled": "Đã hủy. Những gì đã tải vẫn được giữ.",
+    "offlineUnreachable": "Đã dừng: không truy cập được trang. Hãy thử lại khi có mạng.",
+    "offlineNoSpace": "Không đủ chỗ. Cần {size} để tải và phải còn trống ít nhất {keep}. Đĩa còn trống {free}.",
+    "offlineDiskFailed": "Đã dừng: không lưu được tệp vào đĩa.",
+    "offlineStartedOffline": "LibreCorsa được mở ở chế độ ngoại tuyến nên không tải gì cả.",
+    "offlineUnread": "Không đọc được một số danh sách tệp. Chạy lại Tải tất cả để tải phần còn lại.",
+    "offlineCancel": "Hủy",
+    "offlineResume": "Tiếp tục",
+    "offlineKept": "Nội dung đã tải",
+    "offlineKeptSize": "{size} trên máy tính này",
+    "offlineKeptNone": "Chưa tải gì",
+    "offlineRemove": "Xóa nội dung đã tải",
+    "offlineBusy": "Chờ tải xong hoặc hủy tải.",
+    "offlineConfirmTitle": "Tải {size}?",
+    "offlineConfirmLabel": "Tải",
+    "offlineConfirm": "{files, plural, other {# tệp}}. Đĩa còn trống {free} và luôn giữ trống ít nhất {keep}.",
+    "offlineRemoveTitle": "Xóa nội dung đã tải?",
+    "offlineRemoveBody": "Giải phóng {size}. Dữ liệu lưu, cài đặt và mod vẫn còn. Xe và đường đua sẽ được tải lại khi bạn dùng.",
+    "offlineFailed": "Không thành công: {error}",
+    "status": "Tình trạng",
+    "physics": "Vật lý",
+    "physicsState": {
+      "native2k": "V4, chạy trực tiếp, mọi xe ở 2 kHz",
+      "native": "V4, chạy trực tiếp",
+      "wasm": "V4 trong trình duyệt (WebAssembly)",
+      "page": "Vật lý riêng của trò chơi, trong trình duyệt",
+      "notYet": "Hiển thị sau lượt lái đầu tiên"
+    },
+    "wheel": "Vô lăng",
+    "wheelState": {
+      "none": "Không tìm thấy vô lăng",
+      "native": "{device}, phản hồi lực trực tiếp",
+      "notNative": "{device}, phản hồi lực trực tiếp đang tắt",
+      "busy": "{device} đang được chương trình khác sử dụng"
+    },
+    "version": "Phiên bản"
   },
   "audio": {
     "sound": "Âm thanh",
@@ -1469,7 +1650,20 @@
       "dataProblemNotWritable": "Tôi không thể ghi vào thư mục đó. Hãy chọn thư mục khác, hoặc kiểm tra quyền truy cập của nó.",
       "dataProblemHasData": "Thư mục đó đã có sẵn dữ liệu LibreCorsa. Hãy dùng nguyên dữ liệu đó, hoặc chọn một thư mục trống để chuyển dữ liệu của bạn vào.",
       "dataProblemNotEmpty": "Thư mục đó đang có tệp bên trong. Dữ liệu của bạn chỉ có thể chuyển sang thư mục trống hoặc mới, nhưng bạn vẫn có thể bắt đầu mới tại đó.",
-      "dataProblemNoSpace": "Ổ đĩa đó còn trống {free}, trong khi dữ liệu của bạn cần {need}."
+      "dataProblemNoSpace": "Ổ đĩa đó còn trống {free}, trong khi dữ liệu của bạn cần {need}.",
+      "desktop": {
+        "discord": "Discord",
+        "discordLabel": "Hoạt động trên Discord",
+        "discordHint": "Hồ sơ Discord của bạn hiển thị đường đua, xe và phiên đua khi bạn lái. Tên và tài khoản của bạn không bao giờ được gửi đi.",
+        "joinLabel": "Hiện nút Tham gia trên hồ sơ Discord của tôi",
+        "joinHint": "Bất kỳ ai xem được hồ sơ Discord của bạn đều có thể tham gia phòng trực tuyến của bạn từ đó. Chỉ với phòng không có mật khẩu, không bao giờ ở chế độ streamer hoặc khi bạn đang là khán giả.",
+        "joinNeedsPresence": "Hãy bật Hoạt động trên Discord trước.",
+        "files": "Tệp của bạn",
+        "filesLabel": "Thư mục LibreCorsa",
+        "filesHint": "Ảnh chụp màn hình, clip phát lại, vòng xe bóng ma, thiết lập xe và kết quả đua được lưu trong Documents/LibreCorsa.",
+        "openFolder": "Mở thư mục",
+        "openFailed": "Không thể mở thư mục: {error}"
+      }
     }
   },
   "hudPicker": {

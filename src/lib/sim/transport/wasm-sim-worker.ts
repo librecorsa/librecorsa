@@ -231,6 +231,8 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "set_sector_gates",
   "place_car",
   "retire_car",
+  "withdraw_car",
+  "settle_ahead",
   "set_car_hold",
   "snapshot_capacity",
   "snapshot_save",
@@ -423,6 +425,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     }
     try {
       world = new Ctor();
+      // Nothing on the page reads the digest in the HUD frame, and it hashes every car once per frame
+      world.set_hash_in_hud?.(false);
     } catch (err) {
       throw new RequestError("world", message(err));
     }

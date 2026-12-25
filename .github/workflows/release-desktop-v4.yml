@@ -96,6 +96,13 @@ jobs:
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
+          # LibreCorsa's Discord application (public id, no secret) turns Rich Presence on in official builds only; a
+          # fork's build leaves it empty, and presence stays off until the fork sets its own application's id
+          LIBRECORSA_DISCORD_CLIENT_ID: ${{ github.repository == 'librecorsa/librecorsa' && '1574463884960600114' || '' }}
+          # The site the Join button on a player's Discord profile links to (lc-desktop's presence.rs): LibreCorsa's own
+          # in its own builds only. A fork's build leaves it empty and shows no Join button, so it never sends players
+          # to librecorsa.org as if it were the official game; a fork sets its own site's origin here
+          LIBRECORSA_SITE_ORIGIN: ${{ github.repository == 'librecorsa/librecorsa' && 'https://librecorsa.org' || '' }}
         run: |
           LIBRECORSA_VERSION="$VERSION" cargo build -p lc-desktop --release --target "$TARGET"
           ls -l "target/$TARGET/release/${{ matrix.exe }}"

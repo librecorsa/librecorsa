@@ -112,6 +112,66 @@ export function surfaceMeshes(host: THREE.Object3D): THREE.Mesh[] {
   return out;
 }
 
+/** Added all round the column the rays stand in, for the sums' rounding (the node's units) */
+const COLUMN_MARGIN = 0.001;
+
+/**
+ * `meshes` with only the triangles an item's rays can meet: those reaching into the flat column at `x` across its node
+ * (`world`), from the rays' starts to their ends, any height. Every ray looked at every triangle of the wheel, a dozen
+ * or two rays for each of 20-40 texts: over a second in the frame that first drew the Vanwall. The corners are copied
+ * as they are, so a ray meets the same triangle at the same distance. A mesh that is more than its triangles (skinned,
+ * morphed, instanced, several materials, a part drawn) stays whole.
+ */
+export function nearColumn(meshes: readonly THREE.Mesh[], world: THREE.Matrix4, x: number, z: number): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  const toNode = world.clone().invert();
+  const m = new THREE.Matrix4();
+  const xMin = x - COLUMN_MARGIN;
+  const xMax = x + COLUMN_MARGIN;
+  const zMin = z - REACH_FRONT_M - COLUMN_MARGIN;
+  const zMax = z + REACH_BEHIND_M + COLUMN_MARGIN;
+  for (const mesh of meshes) {
+    const geometry = mesh.geometry;
+    const pos = geometry.getAttribute("position");
+    const range = geometry.drawRange;
+    const whole = range.start === 0 && range.count === Infinity;
+    const special = (mesh as Partial<THREE.SkinnedMesh>).isSkinnedMesh || (mesh as Partial<THREE.InstancedMesh>).isInstancedMesh || geometry.morphAttributes.position;
+    if (!pos || !whole || special || Array.isArray(mesh.material)) {
+      out.push(mesh);
+      continue;
+    }
+    const e = m.multiplyMatrices(toNode, mesh.matrixWorld).elements;
+    const count = pos.count;
+    const nx = new Float64Array(count);
+    const nz = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      nx[i] = e[0] * px + e[4] * py + e[8] * pz + e[12];
+      nz[i] = e[2] * px + e[6] * py + e[10] * pz + e[14];
+    }
+    const index = geometry.getIndex();
+    const corners = index ? index.count : count;
+    const kept: number[] = [];
+    for (let f = 0; f + 2 < corners; f += 3) {
+      const a = index ? index.getX(f) : f;
+      const b = index ? index.getX(f + 1) : f + 1;
+      const c = index ? index.getX(f + 2) : f + 2;
+      if (Math.min(nx[a], nx[b], nx[c]) > xMax || Math.max(nx[a], nx[b], nx[c]) < xMin) continue;
+      if (Math.min(nz[a], nz[b], nz[c]) > zMax || Math.max(nz[a], nz[b], nz[c]) < zMin) continue;
+      for (const v of [a, b, c]) kept.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+    }
+    if (kept.length === 0) continue;
+    // (as doubles: a quantized model's corners are fractions)
+    const cut = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float64Array(kept), 3)), mesh.material);
+    cut.matrixWorld.copy(mesh.matrixWorld);
+    cut.layers.mask = mesh.layers.mask;
+    out.push(cut);
+  }
+  return out;
+}
+
 /**
  * A {@link SurfaceCast} for an item: rays along its node's +Z at `x` across the node (the text's middle) and its
  * POSITION's depth `z`, onto `meshes`. `frame` is the item's node in `host` (as the item's `frame`); the host's world
@@ -119,6 +179,7 @@ export function surfaceMeshes(host: THREE.Object3D): THREE.Mesh[] {
  */
 export function surfaceCaster(host: THREE.Object3D, frame: THREE.Matrix4, meshes: readonly THREE.Mesh[], x: number, z: number): SurfaceCast {
   const world = new THREE.Matrix4().multiplyMatrices(host.matrixWorld, frame);
+  let near: THREE.Mesh[] | null = null;
   const raycaster = new THREE.Raycaster();
   const from = new THREE.Vector3();
   const to = new THREE.Vector3();
@@ -132,7 +193,8 @@ export function surfaceCaster(host: THREE.Object3D, frame: THREE.Matrix4, meshes
     raycaster.set(from, dir.divideScalar(length));
     raycaster.near = 0;
     raycaster.far = length;
-    const hit = raycaster.intersectObjects(meshes as THREE.Mesh[], false)[0];
+    near ??= nearColumn(meshes, world, x, z);
+    const hit = raycaster.intersectObjects(near, false)[0];
     return hit ? (hit.distance / length) * reach - REACH_FRONT_M : null;
   };
 }

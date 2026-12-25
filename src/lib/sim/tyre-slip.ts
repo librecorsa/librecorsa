@@ -139,14 +139,17 @@ const _telemetryWheels = [createWheelSlip(), createWheelSlip(), createWheelSlip(
  */
 export function worstBrakingSlip(t: AxleSlipTelemetry, peaks: readonly [number, number]): number {
   let worst = 0;
-  const w = _telemetryWheels[0];
+  // Read every drawn frame, so it allocates nothing: `brakingNdSlip`'s sum is written out on the numbers themselves,
+  // as filling a sample object, or calling `Math.hypot`, boxes them
+  const loads = t.wheelLoadsN, ratios = t.wheelSlipRatios, angles = t.wheelSlipAnglesDeg, combined = t.tireSlipRatio;
   for (let i = 0; i < 4; i++) {
-    w.loadN = t.wheelLoadsN?.[i] ?? 0;
-    if (t.wheelLoadsN && w.loadN <= 1) continue;
-    w.slipAngleRad = (t.wheelSlipAnglesDeg?.[i] ?? 0) / RAD2DEG;
-    w.ndSlip = t.tireSlipRatio?.[i] ?? 0;
-    w.slipRatio = t.wheelSlipRatios?.[i] ?? 0;
-    worst = Math.max(worst, brakingNdSlip(w) / peaks[i < 2 ? 0 : 1]);
+    if (loads && (loads[i] ?? 0) <= 1) continue;
+    const slipRatio = ratios ? (ratios[i] ?? 0) : 0;
+    const lateral = Math.tan((angles ? (angles[i] ?? 0) : 0) / RAD2DEG) / PEAK_ANGLE_OVER_RATIO;
+    const len = Math.sqrt(slipRatio * slipRatio + lateral * lateral);
+    let share = combined ? (combined[i] ?? 0) : 0;
+    if (len > 1e-9) share = (share * Math.max(0, -slipRatio)) / len;
+    worst = Math.max(worst, share / peaks[i < 2 ? 0 : 1]);
   }
   return worst;
 }

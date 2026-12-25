@@ -453,7 +453,7 @@ export class V4PlaySession {
   private fxReady = false;
   private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
-  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
+  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number]; pageLapClock?: boolean } = {
     telemetry: null as unknown as V4VisualBase["telemetry"],
     tyreVisuals: undefined,
     maxSteerAngleRad: 0,
@@ -796,6 +796,18 @@ export class V4PlaySession {
     hud.placeOnLap();
   }
 
+  /**
+   * The lap clock's own reading for the next `placeOnLap()` (v4-lap-reading.ts): [0] the sim's clock at the pose V4
+   * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The drawn car `placeOnLap` is
+   * given is that pose carried ahead, a different lead every frame
+   */
+  timeOnLap(reading: Float64Array): void {
+    const hud = this.hudTold;
+    if (hud === null) return;
+    hud.lapAt.set(reading);
+    hud.lapAtGiven = true;
+  }
+
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
   private syncHud(): void {
     const hud = !this.disposed && this.phase !== "failed" && !this.flatGround && this.drive.failed === null && this.hudDriving ? this.drive.sabHud : null;
@@ -890,6 +902,9 @@ export class V4PlaySession {
   /** A command sent: its frame time, and the sim time and the worker's carry after it, as the worker counts them */
   private noteSent(frameDtS: number, wallMs: number): void {
     const dt = Number.isFinite(frameDtS) && frameDtS > 0 ? Math.min(frameDtS, MAX_COMMAND_DT_S) : 0;
+    // A command of no time steps nothing, so no pose is ever stamped with it: left out of the ring, which keeps the last
+    // stepped command through a car held still (a flying lap's lead-in), and its pose is carried on from there
+    if (dt === 0) return;
     this.sentTotalS += dt;
     this.sentCarryS += dt;
     const steps = Math.min(Math.floor(this.sentCarryS / FIXED_DT_S + 1e-9), MAX_STEPS_PER_CALL);
@@ -1169,6 +1184,8 @@ export class V4PlaySession {
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
     const config = this.spawnedVehicle !== null ? CAR_CONFIGS[this.spawnedVehicle] : undefined;
     vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    // With the page's lap clock, the sectors are that clock's too (never the sim's beside the page's lap time)
+    vb.pageLapClock = this.drive.sabHud?.hasLapClock === true;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
     if (this.drawnTel) this.hudTold?.setBrakeSlip(worstBrakingSlip(this.drawnTel, V4_BRAKE_PEAKS));

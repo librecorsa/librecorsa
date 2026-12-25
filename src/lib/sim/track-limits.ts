@@ -43,7 +43,8 @@
  * breach deletes the lap ("Wall contact"), in practice, a time trial and a race alike; on a circuit, as an excursion
  * does outside a race, one in the final corner zone or still going at the line deletes the next lap too (a run onto
  * the straight off the wall), and a hill climb's run ends at its finish. In a race it is also a strike, as a cut is,
- * on the race's ladder (one point on every ladder, however long the scrape), with no give-back: it
+ * on the race's ladder (one point on every ladder), with no give-back; a breach still scraping the wall after
+ * `WALL_CLEAR_WINDOW_S` is a strike again, once per that time, within a lap the touch deleted already: it
  * is not judged as an excursion, which goes on being judged on its own. With track limits off in a race the lap is
  * still deleted, with no strike. The pit lane is not judged (`TrackLimitsFrame.active`).
  */
@@ -66,6 +67,11 @@ const CUT_GAIN_THRESHOLD_S = 0.03;
 const GIVE_BACK_WINDOW_S = 6;
 /** Time allowed to hand back a position gained off the track (s) */
 const ILLEGAL_OVERTAKE_WINDOW_S = 10;
+/**
+ * A place taken off the track is not an illegal overtake when the car touched another car this long before it left
+ * the track, or while it was off (s): it was pushed off, and the place came out of the contact
+ */
+export const PUSHED_OFF_CONTACT_S = 2;
 /** Without a reference: kept the throttle above this and did not brake = did not lift */
 const NO_LIFT_THROTTLE = 0.6;
 const NO_LIFT_BRAKE = 0.15;
@@ -81,14 +87,21 @@ const CORNER_CURVATURE = 1 / 450;
 const MESSAGE_HOLD_MS = 4200;
 /**
  * Barrier contact: one breach lasts until the car has been clear of every barrier this long (s). A car riding a wall
- * bounces along it, touching it a fifth to a third of the time: that is one breach, one deletion and one strike
+ * bounces along it, touching it a fifth to a third of the time: that is one breach and one deletion, and in a race a
+ * strike for every this long it goes on touching (the first at the first touch)
  */
 const WALL_CLEAR_WINDOW_S = 3.0;
 
 export const STRIKES_PER_PENALTY = 3;
-/** A course cut's penalty: the time it saved plus this, rounded up to the second, and at least the minimum (s) */
+/**
+ * A course cut's penalty: the time it saved plus this, rounded up to the second, at least the minimum and at most the
+ * maximum (s). The most a real cut saves (a chicane or a hairpin complex skipped) is well under 25 s; a figure past it
+ * is far likelier a lap-distance jump onto a parallel stretch (an open airfield's runways) than a cut that big, and
+ * such jumps stacked +48 s, +92 s and +178 s on one car (issue list of 17 Dec)
+ */
 export const COURSE_CUT_MARGIN_S = 5;
 export const COURSE_CUT_MIN_PENALTY_S = 10;
+export const COURSE_CUT_MAX_PENALTY_S = 30;
 export const FIRST_PENALTY_S = 3;
 export const REPEAT_PENALTY_S = 5;
 
@@ -267,6 +280,8 @@ export interface TrackLimitsFrame {
    * no strike in a race. A lap it shortened is still deleted
    */
   freezeGrace?: boolean;
+  /** The car touched another car this frame (absent: none, or not known) */
+  carContact?: boolean;
 }
 
 /** Cars moving slower than this (m/s, ~29 km/h) are treated as hazards/crawling, not racing cars to give a place back to */
@@ -355,6 +370,8 @@ interface Excursion {
   points: number;
   /** It began in the grace after a freeze (`TrackLimitsFrame.freezeGrace`): judged, but never a strike */
   afterFreeze: boolean;
+  /** Car contact shortly before it began, or while off (`PUSHED_OFF_CONTACT_S`): a place it took is no overtake */
+  pushedOff: boolean;
 }
 
 export class TrackLimitsMonitor {
@@ -373,6 +390,8 @@ export class TrackLimitsMonitor {
   private penaltyS = 0;
   private lastOnTrackPosition: number | null = null;
   private lastOnTrackAheadIds: Set<string> | null = null;
+  /** Session clock (`clockS`) of the car's last contact with another car */
+  private lastCarContactClockS = -Infinity;
   private exc: Excursion | null = null;
   /**
    * Strict limits: the car was off the track last frame. The next lap is to be deleted too (strict limits' excursions,
@@ -404,6 +423,13 @@ export class TrackLimitsMonitor {
   /** A breach of the wall rule in progress (from the frame it broke it until the window holds no contact), and contact this frame */
   private wallBreach = false;
   private wallNow = false;
+  /**
+   * A race's breach still scraping: the clock of its last strike, the lap that strike deleted, and whether a strike is
+   * due again this frame (`WALL_CLEAR_WINDOW_S` since the last, touching now)
+   */
+  private wallStruckAtS = 0;
+  private wallStrikeLap: number | null = null;
+  private wallRestrike = false;
   private message: TrackLimitsStatus["message"] = null;
   private readonly ladderStatus: NonNullable<TrackLimitsStatus["ladder"]> = {
     scoring: "four_strike",
@@ -436,6 +462,7 @@ export class TrackLimitsMonitor {
     this.penaltyS = 0;
     this.lastOnTrackPosition = null;
     this.lastOnTrackAheadIds = null;
+    this.lastCarContactClockS = -Infinity;
     this.exc = null;
     this.wasOff = false;
     this.nextLapDeleted = false;
@@ -502,6 +529,8 @@ export class TrackLimitsMonitor {
       this.nextLapDeletedAtClockS = restoredClockS;
     }
     this.clockS = restoredClockS;
+    // A contact the rewind undid never happened
+    if (this.lastCarContactClockS > restoredClockS) this.lastCarContactClockS = -Infinity;
     this.seenLapCount = null;
     this.seenLapTimeMs = null;
     this.wasOff = false;
@@ -574,6 +603,10 @@ export class TrackLimitsMonitor {
   update(f: TrackLimitsFrame): TrackLimitsEvent | null {
     this.active = f.active;
     this.clockS += f.dtS;
+    if (f.carContact) {
+      this.lastCarContactClockS = this.clockS;
+      if (this.exc?.stage === "off") this.exc.pushedOff = true;
+    }
     const wallBroken = this.wallFrame(f);
     const started = this.lapStarted(f);
     if (this.courseCut(f)) {
@@ -668,6 +701,7 @@ export class TrackLimitsMonitor {
     }
     const d = Math.max(0, total - prev);
     this.wallNow = d > 0;
+    this.wallRestrike = false;
     if (d > 0) {
       this.wallLog.push(this.clockS, d);
       this.wallSumS += d;
@@ -679,8 +713,11 @@ export class TrackLimitsMonitor {
     if (this.wallLog.length === 0) this.wallSumS = 0;
     if (this.wallNow && !this.wallBreach) {
       this.wallBreach = true;
+      this.wallStruckAtS = this.clockS;
+      this.wallStrikeLap = null;
       return true;
     }
+    this.wallRestrike = this.wallBreach && this.wallNow && this.clockS - this.wallStruckAtS >= WALL_CLEAR_WINDOW_S;
     if (this.wallLog.length === 0) this.wallBreach = false;
     return false;
   }
@@ -717,6 +754,8 @@ export class TrackLimitsMonitor {
     const lapBreach = f.wallRule === "lap" && this.wallBreach;
     if (started && (this.nextLapWall || (lapBreach && f.sector === undefined && f.finalCornerZone === undefined))) {
       this.clearNextLap();
+      // (a breach still scraping goes on striking in this lap: the wall rule has deleted it already)
+      if (this.wallBreach) this.wallStrikeLap = f.lapCount;
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.touchedBarrierBeforeLine"), atMs: f.nowMs };
       return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
     }
@@ -724,7 +763,14 @@ export class TrackLimitsMonitor {
       this.nextLapDeleted = this.nextLapWall = true;
       this.nextLapDeletedAtClockS = this.clockS;
     }
-    if (!broken) return null;
+    if (!broken) {
+      // Riding the wall: a breach still touching it is a strike again every `WALL_CLEAR_WINDOW_S`, within a lap the
+      // wall rule has deleted already (a lap is never deleted by it that the touch rule would not have deleted)
+      if (!this.wallRestrike || f.lapCount !== this.wallStrikeLap || this.rules.scoring === "disabled" || f.freezeGrace) return null;
+      this.wallStruckAtS = this.clockS;
+      return this.charge("wall_contact", f, f.lapCount, 1);
+    }
+    this.wallStrikeLap = f.lapCount;
     if (this.rules.scoring === "disabled") {
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.wallDeleted"), detail: t("game.trackLimits.touchedBarrier"), atMs: f.nowMs };
       return { kind: "lap_invalid", reason: "wall_contact", lap: f.lapCount };
@@ -754,7 +800,7 @@ export class TrackLimitsMonitor {
 
   /**
    * A race's course cut, the car back on the track: a time penalty of what the cut saved against the reference lap
-   * (from where it left the road to here), plus the margin, and at least the minimum
+   * (from where it left the road to here), plus the margin, at least the minimum and at most the maximum
    */
   private cutPenalty(f: TrackLimitsFrame): TrackLimitsEvent {
     const from = this.cutFrom;
@@ -767,7 +813,7 @@ export class TrackLimitsMonitor {
       this.message = { kind: "lap_invalid", text: t("game.trackLimits.courseCutDeleted"), detail: t("game.trackLimits.noTimeGained"), atMs: f.nowMs };
       return { kind: "lap_invalid", lap: f.lapCount };
     }
-    const seconds = Math.max(COURSE_CUT_MIN_PENALTY_S, Math.ceil((savedS ?? 0) + COURSE_CUT_MARGIN_S));
+    const seconds = Math.min(COURSE_CUT_MAX_PENALTY_S, Math.max(COURSE_CUT_MIN_PENALTY_S, Math.ceil((savedS ?? 0) + COURSE_CUT_MARGIN_S)));
     this.penalties++;
     this.penaltyS += seconds;
     this.message = {
@@ -927,6 +973,7 @@ export class TrackLimitsMonitor {
       shortcutM: 0,
       points: 0,
       afterFreeze: f.freezeGrace === true,
+      pushedOff: this.clockS - this.lastCarContactClockS <= PUSHED_OFF_CONTACT_S,
     };
   }
 
@@ -1012,9 +1059,10 @@ export class TrackLimitsMonitor {
     e.owedOvertakeIds = null;
 
     // Off-track overtake check: if the player gained a position against an active racing car during the excursion,
-    // require handing it back. Pitting, retired/DNF, DQ, off-track, and crawling/spun hazard cars are ignored.
+    // require handing it back. Pitting, retired/DNF, DQ, off-track, and crawling/spun hazard cars are ignored. Not for a
+    // car pushed off by another: the place came out of the contact, and the time it gained is judged below
     const overtakes = this.illegalOvertakesOf(e, f);
-    if (overtakes.count > 0 && f.racePosition !== undefined) {
+    if (!e.pushedOff && overtakes.count > 0 && f.racePosition !== undefined) {
       e.reason = "illegal_overtake";
       e.placesGained = overtakes.count;
       e.giveBackPosition = overtakes.ids ? f.racePosition + overtakes.count : e.entryPosition;

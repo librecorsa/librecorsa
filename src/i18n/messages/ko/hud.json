@@ -79,7 +79,10 @@
       "tiltMore": "위로 기울이기",
       "fov": "FOV",
       "fovLess": "좁게",
-      "fovMore": "넓게"
+      "fovMore": "넓게",
+      "halo": "헤일로 기둥",
+      "haloShown": "표시",
+      "haloHidden": "숨김"
     },
     "viewGroup": "시점",
     "resetView": "시점 초기화",
@@ -549,6 +552,7 @@
       "mainMenu": "메인 메뉴",
       "switchToUltra": "지금 울트라로 전환",
       "leaveUltra": "지금 울트라 끄기",
+      "switchGraphics": "지금 새 그래픽 적용",
       "switchRestarts": "주행이 다시 시작됩니다",
       "raceTheAi": "AI와 레이스",
       "raceSettings": "레이스 설정"
@@ -1299,6 +1303,12 @@
       "offTrack": "트랙 이탈",
       "underReview": "심의 중"
     }
+  },
+  "leadIn": {
+    "go": "출발",
+    "hint": "준비하세요: “출발”에 차를 넘겨받습니다",
+    "countLabel": "{count}초 후 플라잉 랩 시작",
+    "goLabel": "출발: 이제 직접 운전하세요"
   },
   "startLights": {
     "startsIn": "레이스 시작까지 <n>{seconds}</n>",

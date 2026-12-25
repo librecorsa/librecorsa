@@ -32,6 +32,8 @@ export class StewardClient {
   private readonly seen = new Set<number>();
   private readonly ghostUntilS = new Map<string, number>();
   private readonly out = new Set<string>();
+  /** Of those, the ones disqualified (the rest were taken out) */
+  private readonly dqd = new Set<string>();
   private readonly ghostAllRace: Set<string>;
   private readonly shown: Shown[] = [];
   private pitsOrdered = false;
@@ -66,6 +68,7 @@ export class StewardClient {
       this.ghostUntilS.set(call.peer, Math.max(this.ghostUntilS.get(call.peer) ?? -Infinity, until));
     }
     if (call.kind === 'dq' || call.kind === 'removed') this.out.add(call.peer);
+    if (call.kind === 'dq') this.dqd.add(call.peer);
     if (call.peer === this.localPeerId) {
       if (call.kind === 'dq') this.selfOut = 'dq';
       if (call.kind === 'removed') this.selfOut ??= 'removed';
@@ -91,6 +94,11 @@ export class StewardClient {
     return this.out.has(peerId);
   }
 
+  /** Disqualified by race control (or the race director) */
+  disqualified(peerId: string): boolean {
+    return this.dqd.has(peerId);
+  }
+
   /** An order to go back to the pits, once (the caller moves the car) */
   takePitsOrder(): boolean {
     const was = this.pitsOrdered;
@@ -112,7 +120,9 @@ export class StewardClient {
     for (let i = this.shown.length - 1; i >= 0; i--) {
       const { call, atS } = this.shown[i];
       const base = call.kind === 'message' || call.kind === 'drive_through' || call.kind === 'stop_go' ? DIRECTOR_MESSAGE_LIFE_S : MESSAGE_LIFE_S;
-      const life = call.inS ? Math.max(base, call.inS) : base;
+      // The player's own disqualification, or removal, stays up for the rest of the race: the car is out, and why
+      const ownOut = call.peer === this.localPeerId && (call.kind === 'dq' || call.kind === 'removed');
+      const life = ownOut ? Infinity : call.inS ? Math.max(base, call.inS) : base;
       if (raceTimeS - atS > life || raceTimeS < atS - 1) continue;
       const m = this.message(call, codeOf, Math.max(0, Math.ceil((call.inS ?? 0) - (raceTimeS - atS))));
       if (m) out.push({ id: 100_000 + call.n, ...m });

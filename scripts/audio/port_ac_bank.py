@@ -1634,9 +1634,31 @@ def max_loop_s_of(section: dict[str, Any], whole: bool, where: str) -> float:
     return max_loop_s
 
 
-def whole_loop(x: np.ndarray, max_loop_s: float = 0.0) -> np.ndarray:
+def close_seam(x: np.ndarray, fade_s: float) -> np.ndarray:
     """
-    A recording looped whole (`wholeLoops`), as the bank loops it: no window, no crossfade. With `maxLoopS`, one longer
+    A whole recording's end faded over its start (`seamFadeMs`), so the wrap has no step: the loop is `fade_s` shorter,
+    its last sample followed by the one that followed it in the recording. The two sides' correlation sets how much of
+    the equal-power fade's swell is taken back, as in make_seamless_loop
+    """
+    n = int(round(fade_s * RATE))
+    if n < 2 or len(x) <= 4 * n:
+        return x
+    head, tail = x[:n], x[-n:]
+    t = np.linspace(0.0, 1.0, n, dtype=np.float32)[:, None]
+    g_out, g_in = np.cos(t * np.pi * 0.5), np.sin(t * np.pi * 0.5)
+    hc = head - head.mean(axis=0, keepdims=True)
+    tc = tail - tail.mean(axis=0, keepdims=True)
+    corr = np.sum(tc * hc, axis=0) / (np.linalg.norm(tc, axis=0) * np.linalg.norm(hc, axis=0) + 1e-12)
+    comp = 1.0 / np.sqrt(1.0 + 2.0 * np.clip(corr, 0.0, 1.0)[None, :] * g_out * g_in)
+    out = x[:-n].copy()
+    out[:n] = (tail * g_out + head * g_in) * comp
+    return out.astype(np.float32)
+
+
+def whole_loop(x: np.ndarray, max_loop_s: float = 0.0, seam_fade_s: float = 0.0) -> np.ndarray:
+    """
+    A recording looped whole (`wholeLoops`), as the bank loops it: no window, no crossfade (unless `seamFadeMs` closes
+    a recording whose ends do not meet, close_seam). With `maxLoopS`, one longer
     than that is looped seamlessly at that length instead (its steadiest window, the XFADE_S phase-aligned crossfade),
     for a long recording whose every second sounds alike. One option, set on the section whose loops it caps:
     `engineFromBank` for the engine's (the Porsche 911 RSR's, 10 s), a `transmission` for its own (the MTRacing 496R's
@@ -1644,7 +1666,7 @@ def whole_loop(x: np.ndarray, max_loop_s: float = 0.0) -> np.ndarray:
     """
     if max_loop_s > 0.0 and len(x) > max_loop_s * RATE:
         return make_seamless_loop(ensure_2d(x), max_loop_s, XFADE_S, RATE)
-    return ensure_2d(x).copy()
+    return close_seam(ensure_2d(x).copy(), seam_fade_s)
 
 
 def scale_under_peak(x: np.ndarray, target_rms: float, peak_ceiling: float = 0.92) -> np.ndarray:
@@ -2306,6 +2328,7 @@ def port_engine_from_bank(
     # `maxLoopS` (whole_loop): the engine's whole loops held to that length; the Porsche 911 RSR's engine plays
     # recordings of 37 to 155 s, which the runtime restarts from their top each time the revs enter their range
     max_loop_s = max_loop_s_of(spec, whole, "engineFromBank")
+    seam_fade_s = float(spec.get("seamFadeMs", 0.0)) / 1000.0
     manifest["throttleGain"] = {}
     manifest["throttleCurve"] = {}
     manifest["flatEngine"] = True
@@ -2360,7 +2383,7 @@ def port_engine_from_bank(
                 used_samples.add(f"{view}:{sname}")
                 if whole:
                     # `wholeLoops`: the recording whole, as the bank loops it: no window, no crossfade (`maxLoopS`)
-                    loop = whole_loop(raw_x, max_loop_s)
+                    loop = whole_loop(raw_x, max_loop_s, seam_fade_s)
                 else:
                     # The loop from the opening seconds after the start offset (BANK_LOOP_FROM_S); its level the whole
                     # recording's, as FMOD loops all of it
@@ -2598,8 +2621,77 @@ def port_engine_from_bank(
         if lp:
             manifest["cone"]["lowpassHz"] = lp
         print(f"[port_ac_bank] extFront: {spec['ext']['event']} at {front}: {len(manifest['engineFront'])} recordings", file=sys.stderr)
+    if spec.get("level"):
+        level_engine(manifest, spec["level"], limiter)
+    for lift in spec.get("raise", []):
+        raise_layer(manifest, lift)
     roots = {e["fsbName"]: float(e["rpm"]) for e in manifest["engine"]["int"]}
     return {"specs": specs, "maxBoundaryJump": max_jump, "roots": roots, "scales": scales}
+
+
+def raise_layer(manifest: dict[str, Any], spec: dict[str, Any]) -> None:
+    """
+    `engineFromBank.raise`: a view and layer's loops `db` louder up to `toRpm`, fading to none at `fadeRpm`, where a bank
+    brought down by `levelDb` leaves them under the sound suite's floor (the MP4-13's outside overrun at its idle)
+    """
+    to, fade = float(spec["toRpm"]), float(spec["fadeRpm"])
+    for e in manifest["engine"][spec["view"]]:
+        if e["layer"] != spec["layer"] or not any(g > 0 and x < fade for x, g in e["gain"]):
+            continue
+        at = sorted({float(x) for x, _ in e["gain"]} | set(np.arange(to, fade + 1.0, 50.0).tolist()))
+        share = np.clip((fade - np.array(at)) / (fade - to), 0.0, 1.0)
+        e["gain"] = [[round(x, 1), round(_table_at(e["gain"], x) * 10 ** (float(spec["db"]) * w / 20), 5)] for x, w in zip(at, share)]
+
+
+def level_engine(manifest: dict[str, Any], level: dict[str, Any], limiter: float) -> None:
+    """
+    `engineFromBank.level`: one view's loops brought to a level that climbs smoothly with the revs, where the source's own
+    mix jumps (the FR3.5's cockpit, 8 dB louder over 300 rpm near the top). Only the loops' gains over rpm change.
+
+    `view`; the on-load loops at full throttle keep their level below `fromRpm`, then climb `riseDb` to the limiter; the
+    whole view moves by `gainDb`; the overrun's loops at a shut throttle stay at least `offUnderDb` under the on-load
+    ones and climb no more than `offDbPer300` a 300 rpm. `crossfades`: [low, high, from, to] widens the handover between
+    two on-load loops (by their rpm) to an equal-power fade from `from` to `to` rpm
+    """
+    view = level["view"]
+    entries = manifest["engine"][view]
+    start, rise, shift_db = float(level["fromRpm"]), float(level["riseDb"]), float(level.get("gainDb", 0.0))
+    grid = sorted({float(r) for r in range(0, 20001, 100)} | {start, limiter})
+    gain = [np.array([_table_at(e["gain"], r) for r in grid]) for e in entries]
+    x = np.array(grid)
+
+    def loop(rpm: float) -> int:
+        return next(i for i, e in enumerate(entries) if e["layer"] == "on" and e["rpm"] == rpm)
+
+    for low, high, a, b in level.get("crossfades", []):
+        lo, hi = loop(low), loop(high)
+        ref = float(np.interp(a, x, gain[lo])) * entries[lo]["rms"]
+        f = np.clip((x - a) / (b - a), 0.0, 1.0) * np.pi / 2
+        gain[lo] = np.where(x < a, gain[lo], ref / entries[lo]["rms"] * np.cos(f))
+        gain[lo][x >= b] = 0.0
+        gain[hi] = np.where(x < a, 0.0, ref / entries[hi]["rms"] * np.sin(f))
+
+    def heard(layer: str) -> tuple[list[int], np.ndarray]:
+        """A layer's loops and its level over the grid (dB) at its own end of the pedal"""
+        t = 1.0 if layer == "on" else 0.0
+        mine = [i for i, e in enumerate(entries) if e["layer"] == layer]
+        of_layer = manifest["throttleGain"][view][layer]
+        power = sum((entries[i]["rms"] * gain[i] * _table_at(entries[i].get("throttle") or [[0, 1]], t) * _table_at(of_layer, t)) ** 2 for i in mine)
+        return mine, 10 * np.log10(power + 1e-12)
+
+    on, on_now = heard("on")
+    below = float(np.interp(start, x, on_now))
+    on_want = np.where(x < start, on_now, below + rise * np.clip((x - start) / (limiter - start), 0.0, 1.0)) + shift_db
+    off, off_now = heard("off")
+    off_want = np.minimum(off_now + shift_db, on_want - float(level["offUnderDb"]))
+    slope = float(level["offDbPer300"]) / 300.0
+    for i in range(len(grid) - 2, -1, -1):
+        off_want[i] = max(off_want[i], off_want[i + 1] - slope * (grid[i + 1] - grid[i]))
+    for mine, now, want in ((on, on_now, on_want), (off, off_now, off_want)):
+        # (where a layer is silent there is nothing to move)
+        g = np.where(now > -100, 10 ** ((want - now) / 20), 1.0)
+        for i in mine:
+            entries[i]["gain"] = [[round(r, 1), round(float(v), 5)] for r, v in zip(grid, gain[i] * g)]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -42,10 +42,10 @@ function halfTexture(data: Float32Array, nx: number, nz: number): THREE.DataText
 const _sunNow = new THREE.Vector3();
 
 /**
- * A grid's uniforms before there is a grid: open sky everywhere, strength 0 (the shader skips it). The player's car is
- * in the garage before the circuit has arrived: patched with these from its first compile, its programs are the ones
- * the circuit's grid needs too, and the grid only fills them in (ProbeGrid's `uniforms`). Patched when the grid came,
- * every material of the car on screen was built a second time, in the one frame that showed it
+ * A grid's uniforms before there is a grid: open sky everywhere, strength 0. Made where probes are wanted before the
+ * circuit has arrived, so the player's car in the garage is patched from its first compile and its programs are the ones
+ * the circuit's grid needs too (patched when the grid came, every material of the car was built a second time, in the
+ * one frame that showed it). The materials read whichever grid is in use (probe-grid.ts), none until one is set
  */
 export function openProbeUniforms(): ProbeGridUniforms {
   const open = () => halfTexture(new Float32Array([1, 0, 0, 0]), 1, 1);
@@ -97,7 +97,7 @@ export class ProbeGrid {
       uLcProbeSun: { value: new THREE.Color(0, 0, 0) },
     };
     if (opened) {
-      // The materials hold the opened entries themselves: the grid's values go into those
+      // The session holds the opened object already: the grid's values go into it
       opened.uLcProbeA.value.dispose();
       opened.uLcProbeB.value.dispose();
       for (const k of Object.keys(this.uniforms) as (keyof ProbeGridUniforms)[]) (opened[k] as { value: unknown }).value = this.uniforms[k].value;

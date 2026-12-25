@@ -33,6 +33,7 @@ import { clampChassisToCarSheet, clampTunerToCarSheet, savedTuner } from "./setu
 import { ABS_SCALE, absLevelOnScale } from "./abs-levels";
 import { TC_SCALE, tcLevelOnScale } from "./tc-levels";
 import { clampAidsForPreset } from "./effective-assists";
+import { deliverFile } from "@/lib/desktop/player-files";
 
 export const SHARE_CODE_PREFIX = "LC1-";
 export const MAX_SHARED_SETUP_BYTES = 4096;
@@ -400,19 +401,26 @@ export function summarizeSharedSetup(setup: SharedCarSetup, onV4 = false): strin
   return parts.join(" · ");
 }
 
-/** Downloads a shared setup as a `.json` file in the browser */
+/** Downloads a shared setup as a `.json` file in the browser; the desktop app saves it in Documents/LibreCorsa/Setups */
 export function exportSetupFile(setup: SharedCarSetup, fallbackName = "setup"): void {
   try {
     const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || fallbackName;
     const blob = new Blob([JSON.stringify(setup, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `setup-${safe(setup.vehicle)}-${safe(setup.name ?? fallbackName)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const name = `setup-${safe(setup.vehicle)}-${safe(setup.name ?? fallbackName)}.json`;
+    deliverFile("setups", name, blob, () => {
+      try {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        // Downloads unavailable
+      }
+    });
   } catch {
     // Downloads unavailable
   }

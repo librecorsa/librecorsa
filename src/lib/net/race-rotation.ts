@@ -216,10 +216,9 @@ export const RACE_PAIRS_ALL: readonly RacePair[] = [
   ...RACE_PAIRS_2026_W51,
   // NASCAR Whelen Euro Series car
   { trackId: "watkins_glen_short", vehicle: "euronascar", lapS: 83.9, ownDriver: true },
-  // Lusail: Formula 1's Qatar Grand Prix, and the WEC's 1812 km with its Hypercars and GT3s
+  // Lusail: Formula 1's Qatar Grand Prix, and the WEC's 1812 km with its Hypercars
   { trackId: "lusail", vehicle: "lc26", lapS: 91.7, ownDriver: true },
   { trackId: "lusail", vehicle: "lc-lmdh", lapS: 107.8, ownDriver: true },
-  { trackId: "lusail", vehicle: "amg-gt3", car: "bmw-m4-gt3", lapS: 114.5, ownDriver: true },
   // Korea: the Korean Grand Prix (2010-2013), GT World Challenge Asia, and Superrace's stock cars and sports prototypes
   { trackId: "korea", vehicle: "f1-2007", lapS: 112.0, ownDriver: true },
   { trackId: "korea", vehicle: "amg-gt3", lapS: 128.3, ownDriver: true },

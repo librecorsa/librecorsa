@@ -12,6 +12,8 @@ pub enum DryEvent {
     Force(f32),
     RevLeds(u16),
     StopAndZero,
+    /// The rotation set (deg, lock to lock): at open, and put back after the stop
+    Range(u16),
 }
 
 /// The shared log a [`DryRunDevice`] writes to.
@@ -41,6 +43,8 @@ impl DryLog {
 pub struct DryRunDevice {
     info: DeviceInfo,
     log: DryLog,
+    /// The rotation set and the one to put back
+    range: Option<(u16, u16)>,
     /// Fail every write after this many (to test the lost-wheel path)
     pub fail_after: Option<usize>,
     writes: usize,
@@ -59,7 +63,7 @@ impl DryRunDevice {
             backend: "dry-run",
             path: String::new(),
         };
-        (Self { info, log: log.clone(), fail_after: None, writes: 0 }, log)
+        (Self { info, log: log.clone(), range: None, fail_after: None, writes: 0 }, log)
     }
 }
 
@@ -80,11 +84,18 @@ impl FfbDevice for DryRunDevice {
 
     fn stop_and_zero(&mut self) -> Result<(), BackendError> {
         self.log.push(DryEvent::StopAndZero);
+        if let Some((_, restore)) = self.range.take() {
+            self.log.push(DryEvent::Range(restore));
+        }
         Ok(())
     }
 
     fn info(&self) -> &DeviceInfo {
         &self.info
+    }
+
+    fn range_deg(&self) -> Option<u16> {
+        self.range.map(|(deg, _)| deg)
     }
 }
 
@@ -107,10 +118,16 @@ impl FfbBackend for DryRunBackend {
         vec![DryRunDevice::new().0.info]
     }
 
-    fn open(&self, filter: &DeviceFilter, _opts: &OpenOptions) -> Result<Box<dyn FfbDevice>, BackendError> {
-        let (dev, log) = DryRunDevice::new();
+    fn open(&self, filter: &DeviceFilter, opts: &OpenOptions) -> Result<Box<dyn FfbDevice>, BackendError> {
+        let (mut dev, log) = DryRunDevice::new();
         if !filter.matches(&dev.info) {
             return Err(BackendError::NotFound("No force-feedback wheel found".to_owned()));
+        }
+        // Records the rotation as a classic Logitech wheel takes it
+        if let Some(r) = opts.range {
+            let deg = super::lg4ff::range_deg(r.deg);
+            dev.log.push(DryEvent::Range(deg));
+            dev.range = Some((deg, super::lg4ff::range_deg(r.restore_deg)));
         }
         *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(log);
         Ok(Box::new(dev))

@@ -298,6 +298,16 @@
     max-width: 43%;
     flex-wrap: nowrap;
   }
+  /* Under the logo, over the camera window: in the header's row it would squeeze the driver's button */
+  .identity {
+    position: relative;
+  }
+  .holiday {
+    position: absolute;
+    top: calc(100% + 10px);
+    inset-inline-start: 0;
+    white-space: nowrap;
+  }
   .driver > p, .driverName, .bigLogo, .live, .setup, .classLine, .extras, .footerLinks, .footer,
   .screen[data-panel] .header {
     display: none;

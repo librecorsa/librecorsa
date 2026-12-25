@@ -203,9 +203,9 @@ fn is_current(relay: &Relay, id: u64) -> bool {
 fn on_message(relay: &Relay, text: &str) {
     match protocol::parse_page_message(text) {
         Some(PageMessage::Force(f)) => {
+            // The subframes reach the wheel only with the 500 Hz playout on (the packet's force otherwise)
             #[allow(clippy::cast_possible_truncation)]
-            let sample = FfbSample::force(f.force as f32, f.kerb as f32, f.abs as f32);
-            relay.wheel.push(Feeder::Relay, sample);
+            relay.wheel.push_packet(Feeder::Relay, f.force as f32, f.kerb as f32, f.abs as f32, &f.subframes);
         }
         Some(PageMessage::Test { inverted }) => {
             let flags = FfbSample::FLAG_TEST | if inverted { FfbSample::FLAG_TEST_INVERTED } else { 0 };

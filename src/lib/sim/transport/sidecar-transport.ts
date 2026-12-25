@@ -102,6 +102,8 @@ export interface FfbStatus {
   nativeFfbActive: boolean;
   suppressWebHid: boolean;
   errorCode?: string;
+  /** The rotation the desktop app set on the wheel for the car (deg), while it drives it with one set */
+  rangeDeg?: number;
 }
 
 export type SidecarState = "idle" | "connecting" | "ready" | "reconnecting" | "closed" | "rejected";
@@ -494,7 +496,13 @@ export class SidecarTransport {
       }
       case "ffbStatus": {
         const errorCode = msg.errorCode === undefined || msg.errorCode === null ? undefined : String(msg.errorCode);
-        this.ffb = { nativeFfbActive: msg.nativeFfbActive === true, suppressWebHid: msg.suppressWebHid === true, ...(errorCode !== undefined ? { errorCode } : {}) };
+        const rangeDeg = typeof msg.rangeDeg === "number" && Number.isFinite(msg.rangeDeg) && msg.rangeDeg > 0 ? msg.rangeDeg : undefined;
+        this.ffb = {
+          nativeFfbActive: msg.nativeFfbActive === true,
+          suppressWebHid: msg.suppressWebHid === true,
+          ...(errorCode !== undefined ? { errorCode } : {}),
+          ...(rangeDeg !== undefined ? { rangeDeg } : {}),
+        };
         for (const l of this.ffbListeners.slice()) l(this.ffb);
         return;
       }

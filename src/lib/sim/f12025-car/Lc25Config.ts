@@ -5,7 +5,7 @@
  *  - [fia25]    2025 FIA Formula 1 Technical Regulations (Issue 3, 2025-04-07) & Sporting Regulations (Issue 5)
  *  - [pirelli]  2025 FIA / Pirelli Event Notes (Austria `25R11SPI` & Monaco `25R08MNC`)
  *  - [openf1]   2025 OpenF1 qualifying & race telemetry (#4 Norris, Austria Q 63.971 s & Monaco Q 69.954 s)
- *  - [model]    Measured hardpoints & outline of `public/cars/lc25/model/lc25.glb`
+ *  - [model]    Measured hardpoints & outline of `public/cars/lc25-r2/model/lc25.glb`
  *  - [mercedes] Mercedes-AMG F1's 2025 / 2026 power unit table (mercedesamgf1.com, "Facts and Stats: Power Unit
  *               Regulation Changes"): the 2025 MGU-H's 75 kW
  *  - [nuzzi]    Nuzzi's F1 tyre pack with wet physics (OverTake, used with
@@ -1132,7 +1132,7 @@ export const LC25_CAR_CONFIG: CarPhysicsConfig = {
     // Hydraulic power steering assist (~49% assist above 18 Nm column deadband): keeps crisp, unclipped FFB headroom
     // across 90–280 km/h (0.45–0.85 norm even at 5 g ground-effect loads) [est]
     powerSteering: { steeringRatio: LC25_STEERING.ratio, deadbandNm: 18, rampNm: 8, maxRatio: 0.95 },
-    // Body plan at barrier height, measured from `public/cars/lc25/model/lc25.glb` (`scripts/measure-car-plans.ts`)
+    // Body plan at barrier height, measured from `public/cars/lc25-r2/model/lc25.glb` (`scripts/measure-car-plans.ts`)
     bodyPlan: [
       [0.0, 2.92],
       [0.23, 2.92],

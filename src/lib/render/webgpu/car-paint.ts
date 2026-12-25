@@ -332,14 +332,13 @@ registerNodePatch("f1-livery", (material, ...args) => {
       const sideO = select(onEndplate, fwOrigin, select(isLeft, lO, rO)) as unknown as V2;
       const sideS = select(onEndplate, fwS, select(isLeft, lS, rS)) as unknown as V2;
       const colSide0 = atlas("uLiveryAtlas", atlasClamp(sideUv, sideO, sideS, pad), tile);
-      // The halo's inner faces take the top view's colour
-      const haloInner = lp.y
+      // The halo's inner and front faces take the top view's colour
+      const onHalo = lp.y
         .greaterThan(halo.yMin)
         .and(lp.z.greaterThan(halo.zMin))
         .and(lp.z.lessThan(halo.zMax))
-        .and(abs(lp.x).lessThan(halo.absXMax))
-        .and(ln.x.mul(lp.x).lessThan(0.0));
-      const colSide = select(haloInner, colTop, colSide0) as unknown as V3;
+        .and(abs(lp.x).lessThan(halo.absXMax));
+      const colSide = select(onHalo.and(ln.x.mul(lp.x).lessThan(0.0)), colTop, colSide0) as unknown as V3;
       // 3) Rear or front face
       const rear = ln.z.lessThan(0.0);
       const uvRear = vec2(float(rf.xMax).sub(lp.x).div(rf.xSpan), float(rf.yMax).sub(lp.y).div(rf.ySpan));
@@ -352,7 +351,7 @@ registerNodePatch("f1-livery", (material, ...args) => {
         tile
       );
       const midCar = smoothstep(rf.midCarZFrom, rf.midCarZTo, lp.z).mul(smoothstep(rf.midCarYFrom, rf.midCarYTo, lp.y));
-      const colEnd = select(rear, mix(colEnd0, colTop, midCar), colEnd0) as unknown as V3;
+      const colEnd = select(rear, mix(colEnd0, colTop, midCar), select(onHalo, colTop, colEnd0)) as unknown as V3;
       // Sharp tri-orthographic weights
       const wx = pow(abs(ln.x), w.xPower);
       const wy = pow(max(ln.y, 0.0).add(max(ln.y.negate(), 0.0).mul(w.yNegScale)), w.yPower);
@@ -363,7 +362,11 @@ registerNodePatch("f1-livery", (material, ...args) => {
         .and(abs(lp.x).lessThan(w.rearWingAbsXMax))
         .and(ln.z.lessThan(w.rearWingNzMax));
       const wz = select(rearWing, max(wz0, w.rearWingWzMin), wz0);
-      const livCol = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4)) as unknown as V3;
+      const blend = colTop.mul(wy).add(colSide.mul(wx)).add(colEnd.mul(wz)).div(max(wx.add(wy).add(wz), 1e-4));
+      // The front wing's flaps, where they look up, take the top view's colour
+      const besideNose = lp.z.greaterThan(fw.zMinTrigger).and(abs(lp.x).greaterThan(p.fwFlap.absXMin));
+      const flapTop = select(besideNose, smoothstep(p.fwFlap.nyFrom, p.fwFlap.nyTo, ln.y), 0.0);
+      const livCol = mix(blend, colTop, flapTop) as unknown as V3;
       const enabled = (liv ? liv.x : own("uLiveryEnabled", 0, "float")) as unknown as F;
       const strength = (liv ? liv.y : own("uLiveryCarbonStrength", 0, "float")) as unknown as F;
       finishLivery(self, enabled, livCol, lp, nrmRaw, { from: p.carbon.smoothFrom, to: p.carbon.smoothTo }, strength);

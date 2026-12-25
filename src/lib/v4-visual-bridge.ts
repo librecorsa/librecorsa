@@ -33,7 +33,7 @@ import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
 import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
-import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_OVERTAKE_STATE, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
@@ -75,6 +75,8 @@ interface XYZW extends XYZ {
 
 /** The TS car the bridge takes the corners' mounting points, tyre radii and the rest of the telemetry from */
 export interface V4VisualBase {
+  /** The page times the laps with its own clock (v4-lap-clock.ts): the sim's sector times are not the lap's */
+  pageLapClock?: boolean;
   telemetry: CarTelemetry;
   tyreVisuals?: readonly TyreVisualState[];
   /** Road-wheel angle at full lock (rad) */
@@ -150,6 +152,8 @@ export interface V4HudRaw {
   readonly sectorTimesMs?: ArrayLike<number>;
   /** Best sector times from the sim's HudFrame (ms; 0 when none) */
   readonly bestSectorTimesMs?: ArrayLike<number>;
+  /** V4's Overtake for car 0 (`HUD_OVERTAKE_STATE`; NONE outside the 2026 straight-mode rules) */
+  readonly overtakeState?: number;
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
@@ -583,10 +587,23 @@ export class V4VisualBridge {
     this.surfaces(t, pose, raw ?? null);
     this.hudFields(t, base, hud ?? null, raw ?? null);
     this.fxWheels(pose, quat, hud ?? null);
-    if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
+    // (the sim's own sector times only where the page has no lap clock: beside the page's lap time they do not add up)
+    if (hud) this.hudLapAndTyres(t, hud, base.pageLapClock ? null : raw ?? null);
     this.wallTime(t, raw ?? null);
+    this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
     return tyres;
+  }
+
+  /**
+   * The Overtake lamp as V4 grants it (`overtake_state`), never the TS car's: that car judges its own copy of the drive,
+   * somewhere else on the lap. Off in Low Grip, where V4 gives none. No state (not the 2026 rules): the TS car's
+   */
+  private overtakeLamp(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+    const state = raw?.overtakeState ?? HUD_OVERTAKE_STATE.NONE;
+    const v4 = state !== HUD_OVERTAKE_STATE.NONE;
+    t.overtakeAvailable = v4 ? state !== HUD_OVERTAKE_STATE.UNAVAILABLE && baseTel.lowGrip !== true : baseTel.overtakeAvailable;
+    t.overtakeInUse = v4 ? state === HUD_OVERTAKE_STATE.IN_USE : baseTel.overtakeInUse;
   }
 
   /** The driveline's inputs, its electric running and its tyres' dirt, ahead of the turbo's step */
@@ -612,11 +629,17 @@ export class V4VisualBridge {
     line.begin(this.dirtUnder, raw.marblePickup ?? null);
   }
 
-  /** The boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
-  private boostBar(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): number {
+  /** `t.turboBoostBar`: the boost pressure (absolute bar, 1 without a turbo) at V4's engine speed, pedals, gear and motor power */
+  private boostBar(t: CarTelemetry, base: V4VisualBase, raw: V4HudRaw | null): void {
     const turbo = this.turbo;
-    if (turbo === null) return 1;
-    if (raw === null) return turbo.bar[0];
+    if (turbo === null) {
+      t.turboBoostBar = 1;
+      return;
+    }
+    if (raw === null) {
+      t.turboBoostBar = turbo.bar[0];
+      return;
+    }
     const tuner = base.telemetry.liveTuner;
     const driven = base.drivenWheels ?? DRIVEN_REAR;
     const i = turbo.in;
@@ -636,7 +659,7 @@ export class V4VisualBridge {
     i[TURBO_IN.STALLED] = (raw.flagBits & HUD_FLAG.ENGINE_STALLED) !== 0 || this.driveline?.electric ? 1 : 0;
     turbo.mode = base.telemetry.f12026?.performanceMode ?? "";
     turbo.step();
-    return turbo.bar[0];
+    t.turboBoostBar = turbo.bar[0];
   }
 
   /**
@@ -835,14 +858,18 @@ export class V4VisualBridge {
     t.chassisVerticalG = loaded ? c[LOAD_G_FAST] : 1;
     const line = this.driveline;
     if (line !== null && raw !== null) this.beginDriveline(line, t, pose, raw);
-    t.turboBoostBar = this.boostBar(t, base, raw);
+    this.boostBar(t, base, raw);
     if (line !== null && raw !== null) {
       line.in[DRIVE_IN.ENGINE_NM] = this.turbo ? this.turbo.engineNm[0] : 0;
       line.finish();
     }
     // (the shafts' torque where the engine's is known: a turbo car's. The gear whines go by the pedal without it)
-    t.driveshaftTorqueNm = line !== null && this.turbo !== null ? line.out[DRIVE_OUT.SHAFT_NM] : undefined;
-    t.mguRpm = line?.motorOnGearbox ? line.out[DRIVE_OUT.MOTOR_RPM] : undefined;
+    // (in branches, and the boost written by `boostBar` itself: a number that may also be undefined, or is returned, is
+    // boxed on every frame drawn)
+    if (line !== null && this.turbo !== null) t.driveshaftTorqueNm = line.out[DRIVE_OUT.SHAFT_NM];
+    else t.driveshaftTorqueNm = undefined;
+    if (line?.motorOnGearbox) t.mguRpm = line.out[DRIVE_OUT.MOTOR_RPM];
+    else t.mguRpm = undefined;
     // Out of the pit box on the motor alone: the engine is off, and its speed reads none, as the TS car's
     t.iceOff = line !== null && line.electric;
     if (t.iceOff) t.rpm = 0;
