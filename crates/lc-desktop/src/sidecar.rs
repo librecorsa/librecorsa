@@ -680,6 +680,10 @@ impl Session {
                 let out = self.world.measure_lap(arg_u32(args, 0, name)?, arg_u32(args, 1, name)?, &arg_json(args, 2, name)?)?;
                 json!(out)
             }
+            "car_limits_json" => {
+                let out = self.world.car_limits_json(arg_u32(args, 0, name)?, &arg_json(args, 1, name)?)?;
+                json!(out)
+            }
             "set_sector_gates" => {
                 self.world.set_sector_gates(arg_f64(args, 0, name)?, arg_f64(args, 1, name)?)?;
                 Value::Null

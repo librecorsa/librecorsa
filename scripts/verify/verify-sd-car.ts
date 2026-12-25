@@ -169,6 +169,8 @@ check("gears, final drive (the driven differential's ratio), efficiency (gears Ã
 const front = 0.19 * 0.005 * 0.3 * 2e7 * 0.55;
 const rear = 0.175 * 0.003 * 0.3 * 2e7 * 0.45;
 check("brakes: a front and a rear wheel's full-pedal torque, and the front's share", near(C.brakes.maxTorqueNm, front + rear, 1e-6) && near(C.brakes.front_bias, front / (front + rear)), `${C.brakes.maxTorqueNm.toFixed(0)} Nm, ${C.brakes.front_bias.toFixed(3)}`);
+const onRoad = (sdCarPhysics(params, { base: "vw-scirocco-gtx" }).patch as Record<string, any>).config.brakes.discGeometry;
+check("the discs V4 heats: the file's diameters, on a base that states its own", onRoad.front.diameterMm === 380 && onRoad.rear.diameterMm === 350 && onRoad.front.thicknessMm >= 20 && C.brakes.discGeometry === undefined, JSON.stringify(onRoad));
 const comp = Object.values(C.tyreCompounds)[0] as Record<string, any>;
 check("tyre radius = rim / 2 + width Ã— ratio", near(comp.front.radius, 0.2286 + 0.275 * 0.3) && near(comp.rear.width, 0.315));
 const tf = car.tyres.front;

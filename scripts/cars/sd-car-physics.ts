@@ -31,6 +31,7 @@ import type { VehicleModelId } from "../../src/types/f1";
 import type { ModCarClass } from "../../src/lib/mods/mod-manifest";
 import { VEHICLE_MODELS } from "../../src/lib/cars/vehicle-models";
 import type { SdParams } from "../lib/sd-params";
+import { roadDiscs } from "./disc-size";
 
 const G = 9.81;
 const RAD_S_TO_RPM = 30 / Math.PI;
@@ -121,7 +122,8 @@ export interface SdCar {
   drive: "RWD" | "FWD" | "4WD";
   diff: { type: string; ratio: number; efficiency: number; lockTorque: number; maxSlipBias: number; coastSlipBias: number };
   steerLockDeg: number;
-  brakes: { frontWheelNm: number; rearWheelNm: number };
+  /** `discMm`: the discs' diameter, front and rear, where the file gives it */
+  brakes: { frontWheelNm: number; rearWheelNm: number; discMm?: { front: number; rear: number } };
   tyres: { front: SdTyre; rear: SdTyre };
   compounds: boolean;
   compoundSet: number;
@@ -244,6 +246,8 @@ export function readSdCar(p: SdParams): SdCar {
   const rep = num(p, "Brake System", "front-rear brake repartition", 0.5);
   const wheelNm = (sec: string, share: number) => (num(p, sec, "disk diameter", 0.38) / 2) * num(p, sec, "piston area", 0.005) * num(p, sec, "mu", 0.3) * pMax * share;
 
+  const discMm = { front: 1000 * num(p, CORNER_SECTIONS.FR[2], "disk diameter", 0), rear: 1000 * num(p, CORNER_SECTIONS.RR[2], "disk diameter", 0) };
+
   const front = readTyre(p, CORNER_SECTIONS.FR[0], CORNER_SECTIONS.FL[0], "Front");
   const rear = readTyre(p, CORNER_SECTIONS.RR[0], CORNER_SECTIONS.RL[0], "Rear");
   // `operating load` defaults to 1.2 × the static corner load (wheel.cpp)
@@ -306,7 +310,7 @@ export function readSdCar(p: SdParams): SdCar {
     drive,
     diff,
     steerLockDeg: (num(p, "Steer", "steer lock", 0.43) * 180) / Math.PI,
-    brakes: { frontWheelNm: wheelNm(CORNER_SECTIONS.FR[2], rep), rearWheelNm: wheelNm(CORNER_SECTIONS.RR[2], 1 - rep) },
+    brakes: { frontWheelNm: wheelNm(CORNER_SECTIONS.FR[2], rep), rearWheelNm: wheelNm(CORNER_SECTIONS.RR[2], 1 - rep), ...(discMm.front > 0 && discMm.rear > 0 ? { discMm } : {}) },
     tyres: { front, rear },
     compounds: feature("tire compounds"),
     compoundSet: Math.round(num(p, "Tires Set", "compound set", 5)),
@@ -833,7 +837,16 @@ export function sdCarPhysics(params: SdParams, opts: { base?: VehicleModelId } =
   const bf = car.brakes.frontWheelNm;
   const br = car.brakes.rearWheelNm;
   P.set(`${C}.brakes.maxTorqueNm`, bf + br, "Brake System/max pressure × (disk diameter / 2 × piston area × mu) of a front and a rear wheel");
-  P.set(`${C}.brakes.front_bias`, Math.min(0.8, Math.max(0.3, bf / (bf + br))), "Brake System/front-rear brake repartition and the discs (front wheel's share)");
+  const frontShare = Math.min(0.8, Math.max(0.3, bf / (bf + br)));
+  P.set(`${C}.brakes.front_bias`, frontShare, "Brake System/front-rear brake repartition and the discs (front wheel's share)");
+  const discs = roadDiscs(base, {
+    massKg: car.massKg,
+    vMaxMs: Math.cbrt((1000 * peakPowerKw(car.engine.torque)) / Math.max(0.05, sdAeroTargets(car).drag)),
+    frontShare,
+    rimRadiusM: { front: car.tyres.front.rimRadius, rear: car.tyres.rear.rimRadius },
+    diameterMm: car.brakes.discMm,
+  });
+  if (discs) for (const ax of ["front", "rear"] as const) for (const k of ["diameterMm", "thicknessMm", "vented"] as const) P.set(`${C}.brakes.discGeometry.${ax}.${k}`, discs[ax][k], "the brakes' disk diameter, the car's mass and power (no file gives the thickness: the base's, for this car's weight and speed)");
 
   // ---- Tyres
   const tF = car.tyres.front;

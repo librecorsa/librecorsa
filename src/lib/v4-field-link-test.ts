@@ -849,6 +849,20 @@ async function main(): Promise<void> {
       refused.link.drivePlayer(auto, 1);
       await settle();
     }
+    // A converted car: on what V4 measured of it, none of its base's own figures; and none measured, no driver
+    const measured = rig(has, new Set(), {}, { carPlan: "measured" });
+    measured.link.drivePlayer({ ...auto, vehicle: "bmw-m1-procar" }, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    const told = measured.drivers.map(([, json]) => json).join();
+    check("13c. a converted car V4 has measured: driven, at V4's own share of its grip", measured.link.drivesPlayer(1) && told.length > 0 && !told.includes("gripScale"), told);
+    measured.link.dispose();
+    const none = rig(has, new Set(), {}, { carPlan: "none" });
+    for (let k = 0; k < 4; k++) {
+      none.link.drivePlayer(auto, 1);
+      await settle();
+    }
+    check("13c. one V4 couldn't measure stays the player's: V4 is asked nothing", none.calls.length === 0 && !none.link.drivesPlayer(1), none.calls.join());
+    none.link.dispose();
     check("13b. refused: asked once, not every frame", refused.calls.filter((c) => c.startsWith("enable_ai_driver")).length === 1 && !refused.link.drivesPlayer(1), refused.calls.join());
     refused.link.dispose();
   }

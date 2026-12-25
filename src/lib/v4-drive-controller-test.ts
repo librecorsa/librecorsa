@@ -63,7 +63,10 @@ import type { TrackFluxFactory } from "./render/v4-session-hook";
 import { v4FieldRequested, v4PhysicsRequested } from "./sim/v4-realism";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
 import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
-import { carConfigToJson, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import { carConfigToJson, MOD_VEHICLE_CODE, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
+import { MOD_PHYSICS_FORMAT, modSimProfile } from "./mods/mod-physics";
+import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { garageTables, serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { encodeTrackCollider, encodeTrackWalls } from "./sim/transport/track-codec";
@@ -1326,6 +1329,75 @@ async function main(): Promise<void> {
     await v46.dispose();
     await settle();
     check("6d. disposed mid-configure: not ready, HUD let go once", !v46.ready && huds6.length === 2 && huds6[1] === null && s6.disposed);
+
+    // A converted car: its own physics under the code kept for it, V4's measure of its limits before it is spawned
+    {
+      const base = VEHICLE_MODELS["vw-scirocco-gtx"].simProfile!;
+      const make = (id: string, massKg: number): CarSimProfile => {
+        const r = modSimProfile(base, { format: MOD_PHYSICS_FORMAT, profile: { config: { chassis: { totalMassKg: massKg } } } }, id);
+        if (!r.ok) throw new Error(r.errors.join("; "));
+        return r.profile;
+      };
+      const [a, b] = [make("mod:a", 1100), make("mod:b", 1300)];
+      const limits = '{"speedsMs":[10,60]}';
+      type Answer = { applied: boolean; result: unknown };
+      const withCalls = (stub: StubDrive, answer: () => Answer = () => ({ applied: true, result: limits })): StubDrive =>
+        Object.assign(stub, {
+          fieldCall: async (name: string, args: unknown[]): Promise<Answer> => {
+            if (name !== "car_limits_json") return { applied: false, result: null };
+            stub.calls.push(`limits:${args.join(":")}`);
+            return answer();
+          },
+        });
+      const car: { vehicle: VehicleModelId; chassis: ChassisSetup; own?: CarSimProfile | null } = { vehicle: "vw-scirocco-gtx", chassis, own: a };
+      const s8 = withCalls(new StubDrive());
+      const v48 = (await mk(s8, car, { ground, walls: null }))!;
+      let t = 0;
+      const go = async () => {
+        v48.frame({}, 1 / 60, (t += 17));
+        await settle();
+        return s8.calls.splice(0).filter((c) => !c.startsWith("track") && !c.startsWith("start")).join();
+      };
+      const first = await go();
+      check("6d. a converted car: its own physics registered, measured, set up on its base's sheet and spawned", first === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:{},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, first);
+      check("6d. ... with the envelope of its own physics, for V4's driver to plan on what was measured", s8.jsons.get(MOD_VEHICLE_CODE) === serializeCarConfigEnvelopeJson("vw-scirocco-gtx", a) && v48.carPlan === "measured" && v48.ready);
+      check("6d. the same car: nothing sent again", (await go()) === "");
+      car.own = b;
+      const second = await go();
+      check("6d. another converted car on the same base is a new car", second === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:{},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, second);
+      car.own = null;
+      const model = await go();
+      const code = VEHICLE_CODES["vw-scirocco-gtx"];
+      check("6d. ... and the base itself is another, under its own code", model === `register:${code},setup:0:vw-scirocco-gtx,spawn:0:${code}` && v48.carPlan === "model", model);
+      car.own = a;
+      const back = await go();
+      check("6d. back in the first: what V4 measured of it is given back, not measured again", back === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:${limits},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, back);
+      await v48.dispose();
+
+      // A sim without the call: the car drives, with no driver of V4's for it
+      const s9 = withCalls(new StubDrive(), () => ({ applied: false, result: null }));
+      const v49 = (await mk(s9, { vehicle: "vw-scirocco-gtx", chassis, own: b } as typeof car, { ground, walls: null }))!;
+      v49.frame({}, 1 / 60, 0);
+      await settle();
+      check("6d. a sim that can't measure it: spawned all the same, no plan for a driver", v49.ready && v49.carPlan === "none" && s9.calls.includes(`spawn:0:${MOD_VEHICLE_CODE}`), s9.calls.join());
+      await v49.dispose();
+
+      // Physics V4 refuses: the car on its base's, as said in the log, and not asked again
+      const s10 = withCalls(new StubDrive());
+      s10.failOn = `register:${MOD_VEHICLE_CODE}`;
+      const said: unknown[] = [];
+      const v410 = (await mk(s10, { vehicle: "vw-scirocco-gtx", chassis, own: make("mod:c", 900) } as typeof car, { ground, walls: null }, [], { log: { info: () => undefined, warn: (...m: unknown[]) => void said.push(m[0]) } }))!;
+      for (let k = 0; k < 3; k++) {
+        v410.frame({}, 1 / 60, 17 * k);
+        await settle();
+      }
+      check(
+        "6d. physics V4 refuses: it drives on its base's, said once",
+        v410.ready && v410.failed === null && v410.carPlan === "model" && s10.calls.filter((c) => c.startsWith("spawn")).join() === `spawn:0:${code}` && said.filter((m) => /own physics/.test(String(m))).length === 1,
+        `${s10.calls.join()} ${said.join()}`
+      );
+      await v410.dispose();
+    }
 
     // preload(): the track to the sim before driving, once; the first configure does not send it again
     const s7 = new StubDrive();

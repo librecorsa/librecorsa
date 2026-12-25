@@ -16,8 +16,9 @@ import { classLabel } from "./car-classes";
  *
  * - ac-car 2: engines whose idle is near 0 rpm pull away; missing textures and sounds stood in for
  * - ac-car 3: single-seaters keep their DRS
+ * - ac-car 4, sd-car 2: road cars get brake discs of their own size
  */
-export const IMPORTER_REVISIONS: Readonly<Record<string, number>> = { "ac-car": 3 };
+export const IMPORTER_REVISIONS: Readonly<Record<string, number>> = { "ac-car": 4, "sd-car": 2 };
 
 interface Choice {
   id: string;

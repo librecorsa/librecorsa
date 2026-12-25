@@ -135,9 +135,30 @@ function simProfile(vehicle: VehicleModelId): CarSimProfile {
   return p;
 }
 
-/** The garage's per-car tables (lc-sim's `GarageTables`) */
-export function garageTables(vehicle: VehicleModelId): GarageTablesJson {
-  const profile = simProfile(vehicle);
+/**
+ * How a model's tyres are built, by which V4 gives a car with no model id its belt (`tyre_construction` in
+ * crates/lc-ai/src/v4_calibration.rs, held to this table by v4-aids-serializer-test.ts); every other is a radial slick,
+ * V4's own answer where the envelope names none
+ */
+export const V4_TYRE_CONSTRUCTION: Readonly<Partial<Record<VehicleModelId, "biasSlick" | "f1Slick" | "treaded">>> = {
+  "bmw-m1-procar": "biasSlick",
+  "porsche-934-rsr": "biasSlick",
+  "chaparral-2d": "biasSlick",
+  "chaparral-2d-67": "biasSlick",
+  ka100: "biasSlick",
+  "f1-2007": "f1Slick",
+  lc25: "f1Slick",
+  lc26: "f1Slick",
+  "f12026-car": "f1Slick",
+  "mclaren-mp4-13": "f1Slick",
+  "vw-scirocco-gtx": "treaded",
+  liana: "treaded",
+  "legends-car": "treaded",
+};
+
+/** The garage's per-car tables (lc-sim's `GarageTables`); `own`: a converted car's own physics, on the model's garage */
+export function garageTables(vehicle: VehicleModelId, own?: CarSimProfile | null): GarageTablesJson {
+  const profile = own ?? simProfile(vehicle);
   const wing = WING_CLICK_DEG[vehicle];
   const fuel = FUEL_LOAD[vehicle];
   const toe = profile.staticToeDeg;
@@ -152,8 +173,21 @@ export function garageTables(vehicle: VehicleModelId): GarageTablesJson {
   }, "garage") as GarageTablesJson;
 }
 
-/** The car's config JSON, its garage tables and its model id: `{ "config": {...}, "garage": {...}, "carId": "..." }` */
-export function serializeCarConfigEnvelopeJson(vehicle: VehicleModelId): string {
+/**
+ * The car's config JSON, its garage tables and its model id: `{ "config": {...}, "garage": {...}, "carId": "..." }`.
+ *
+ * `own`: a converted car's own physics, made on `vehicle`. It goes with no model id, since what V4 has measured of the
+ * model is not the car's: its own fuel flow goes instead, and how the model's tyres are built
+ */
+export function serializeCarConfigEnvelopeJson(vehicle: VehicleModelId, own?: CarSimProfile | null): string {
+  if (own) {
+    const { fuelLPerS1000Rpm, fuelFlowCurveKgS, fuelFlowKgS, fuelFromEngineWork } = own;
+    const fuel = finiteDeep({ fuelLPerS1000Rpm, fuelFlowCurveKgS, fuelFlowKgS, fuelFromEngineWork }, "fuel");
+    const construction = V4_TYRE_CONSTRUCTION[vehicle];
+    return `{\n"config": ${carConfigToJson(own.config)},\n"garage": ${JSON.stringify(garageTables(vehicle, own))},\n"fuel": ${JSON.stringify(fuel)}${
+      construction ? `,\n"tyreConstruction": ${JSON.stringify(construction)}` : ""
+    }\n}`;
+  }
   // The config the TS sim runs the model on (the profile's: the one `serializeCarConfigJson` writes), as
   // `carConfigToJson` writes it, byte for byte, inside the envelope
   const config = simProfile(vehicle).config;
@@ -161,8 +195,12 @@ export function serializeCarConfigEnvelopeJson(vehicle: VehicleModelId): string 
   return `{\n"config": ${carConfigToJson(config)},\n"garage": ${JSON.stringify(garageTables(vehicle))},\n"carId": ${JSON.stringify(vehicle)}\n}`;
 }
 
-/** The front axle's share of the brakes V4 gives a model's car (0..1): V4's own, else the config's it is sent with */
-export function v4BrakeFrontShare(vehicle: VehicleModelId): number {
+/**
+ * The front axle's share of the brakes V4 gives a model's car (0..1): V4's own, else the config's it is sent with. A
+ * converted car (`own`: its physics) brakes with its own config's
+ */
+export function v4BrakeFrontShare(vehicle: VehicleModelId, own?: CarSimProfile | null): number {
+  if (own) return own.config.brakes.front_bias;
   return V4_BRAKE_FRONT_SHARE[vehicle] ?? simProfile(vehicle).config.brakes.front_bias;
 }
 
@@ -180,7 +218,7 @@ function noneAtZero(device: Record<string, unknown>, tuning: { selfSteerStrength
   };
 }
 
-/** The driver-aids object (`serializeDriverAidsJson` is its JSON) */
+/** The driver-aids object (`serializeDriverAidsJson` is its JSON); `own`: a converted car's own physics, for the model's */
 export function driverAids(
   id: CarId | VehicleModelId,
   preset: AssistPreset,
@@ -188,10 +226,11 @@ export function driverAids(
   aidLevels: DriverAidLevels,
   autoShift: boolean,
   autoClutch: boolean,
-  padSteer: V4PadSteerVariant | null = null
+  padSteer: V4PadSteerVariant | null = null,
+  own?: CarSimProfile | null
 ): DriverAidsJson {
   const vehicle = aidsVehicle(id);
-  const profile = simProfile(vehicle);
+  const profile = own ?? simProfile(vehicle);
   // On V4: a keyboard self-steer the player hasn't set is V4's own (`V4_KEYBOARD_SELF_STEER`), sent resolved
   const steer: SteeringAssistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning, true);
   const controller = snake(steer.controller) as Record<string, unknown> & { steering_rate: number; rate_increase_with_speed: number };
@@ -285,9 +324,10 @@ export function serializeDriverAidsJson(
   aidLevels: DriverAidLevels,
   autoShift: boolean,
   autoClutch: boolean,
-  padSteer: V4PadSteerVariant | null = null
+  padSteer: V4PadSteerVariant | null = null,
+  own?: CarSimProfile | null
 ): string {
-  return JSON.stringify(driverAids(id, settings.assistPreset, settings, aidLevels, autoShift, autoClutch, padSteer));
+  return JSON.stringify(driverAids(id, settings.assistPreset, settings, aidLevels, autoShift, autoClutch, padSteer, own));
 }
 
 /** A dial's whole level, `lo`..12 (a value that is not a number: `lo`) */
