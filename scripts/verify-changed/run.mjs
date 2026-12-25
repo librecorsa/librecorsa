@@ -269,6 +269,8 @@ const run = (suite) =>
         console.log(`passed ${suite} in ${seconds}s${why ? ` (run again next time: ${why})` : ""}`);
       } else {
         failed.push({ suite, why: `exit ${code ?? signal}` });
+        // An earlier pass with the same inputs must not hide this failure next time
+        rmSync(`${CACHE}/${suite}.json`, { force: true });
         process.stdout.write(`\n=== ${suite} ===\n${Buffer.concat(output)}\n--- ${suite} FAILED (exit ${code ?? signal}) after ${seconds}s\n`);
       }
       resolve();
