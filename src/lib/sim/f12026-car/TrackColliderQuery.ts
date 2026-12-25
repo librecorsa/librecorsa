@@ -311,8 +311,8 @@ function splitDenseCells(
 }
 
 /**
- * Numbers whole-number keys 0, 1, 2… in the order they are first seen, as a `Map` of them would: a circuit has up to
- * 5.5 million corners to look up as it loads, and a `Map` took longer over them than the rest of the build
+ * Numbers whole-number keys 0, 1, 2… in the order they are first seen, as a `Map` of them would, but from one flat
+ * table: a circuit has up to 5.5 million corners to look up as it loads
  */
 export class KeyNumbers {
   count = 0;
