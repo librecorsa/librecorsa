@@ -1,11 +1,10 @@
 [
   {
-    "date": "2026-12-25",
-    "part": 5,
-    "title": "25 December, part 5: brighter headlights, and controller steering as in part 1",
+    "date": "2026-12-26",
+    "title": "26 December: brighter headlights, and controller steering as it was with the new physics",
     "items": [
       "At night your headlights light the road fully again, and barriers show up much better in them.",
-      "On a controller, the GT3s, GTEs and most other cars steer as they did in part 1 again: full stick under braking can slide the rear as before. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
+      "On a controller, the GT3s, GTEs and most other cars steer as they did when the new physics came out: full stick under braking can slide the rear again. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
       "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
       "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
       "On Low, the glow round a setting sun now fades with the sky.",
