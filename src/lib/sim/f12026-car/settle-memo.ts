@@ -43,6 +43,21 @@ interface Entry {
   uses: number;
 }
 
+/** A settle for its caller to run: `run(n)` takes its next `n` sub-steps, and says whether the last of them is taken */
+export interface SettleRun {
+  run(n: number): boolean;
+  /** The events it has fired so far (a barrier hit) */
+  readonly events: number;
+}
+
+/** What {@link beginSettle} tells the settle's caller */
+interface BegunSettle {
+  applied: boolean;
+  store(eventsFired: boolean): void;
+  /** Leaves the settle, `run`, to {@link putOffSettles}'s caller */
+  putOff(run: SettleRun): void;
+}
+
 const memo = new Map<string, Entry>();
 let enabled = true;
 const stats = { hits: 0, misses: 0, stored: 0, refused: 0 };
@@ -298,17 +313,87 @@ function read(root: object, opaque: ReadonlySet<object>, inputs: readonly number
   }
 }
 
+/** The settles put off in the {@link putOffSettles} running now; null outside one */
+let puttingOff: PutOffSettle[] | null = null;
+
+/** Whether settles are being put off now: a car's reset then runs none, known or not */
+export const settlesPutOff = (): boolean => puttingOff !== null;
+
+/**
+ * Runs `make`, which makes cars or places them, with every settle not known yet left out, and returns those settles: run
+ * a part at a time (in the menus' idle time), each is then known, and the race's own cars are given it. The cars `make`
+ * placed never settled, so they are for nothing else.
+ */
+export function putOffSettles(make: () => void): PutOffSettle[] {
+  if (puttingOff) throw new Error('putOffSettles: already putting off settles');
+  const list: PutOffSettle[] = [];
+  puttingOff = list;
+  try {
+    make();
+  } finally {
+    puttingOff = null;
+  }
+  return list;
+}
+
+/** A settle its car's reset left out ({@link putOffSettles}) */
+export class PutOffSettle {
+  private begun = false;
+  private done = false;
+
+  constructor(
+    private readonly key: string,
+    private readonly car: object,
+    private readonly opaque: ReadonlySet<object>,
+    private readonly inputs: readonly number[],
+    private readonly before: StateWalk,
+    private readonly settle: SettleRun,
+    private readonly store: (eventsFired: boolean) => void
+  ) {}
+
+  /** Whether it is the settle of the state `key` stands for */
+  is(key: string): boolean {
+    return this.key === key;
+  }
+
+  /** Its next `n` sub-steps. True when nothing is left to do: it has run and is kept, or it can't be */
+  run(n: number): boolean {
+    if (this.done) return true;
+    if (!this.begun) {
+      this.begun = true;
+      if (memo.has(this.key) || !this.rewind()) return (this.done = true);
+    }
+    if (!this.settle.run(n)) return false;
+    this.store(this.settle.events > 0);
+    return (this.done = true);
+  }
+
+  /**
+   * The car back to the state its settle starts from: the rest of its reset ran after the settle was left out. False when
+   * that changed the shape of the state, which can't be written back
+   */
+  private rewind(): boolean {
+    const now = read(this.car, this.opaque, this.inputs);
+    const { before } = this;
+    if (!now || !sameShape(now, before)) return false;
+    const w = new Walker(this.opaque, before);
+    w.leading(this.inputs);
+    w.object(this.car);
+    return true;
+  }
+}
+
+/** The two walks went through the same objects with the same kinds of leaves, so one can be written over the other */
+const sameShape = (a: StateWalk, b: StateWalk): boolean =>
+  a.shape === b.shape && a.nums.length === b.nums.length && a.others.length === b.others.length && sameTokens(a, b) && sameIds(a.ids, b.ids);
+
 /**
  * A settle about to run on `car` (the settle's own inputs in `inputs`; `opaque`: the shared, stateless queries it reads,
  * taken by identity). Returns a token to finish it with: `apply` when a settle from this very state is known (the car
- * now holds its result), otherwise `store` once the settle has run.
+ * now holds its result), otherwise `store` once the settle has run, or `putOff` where settles are put off.
  */
-export function beginSettle(
-  car: object,
-  opaque: ReadonlySet<object>,
-  inputs: readonly number[]
-): { applied: boolean; store(eventsFired: boolean): void } {
-  const none = { applied: false, store: () => {} };
+export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: readonly number[]): BegunSettle {
+  const none = { applied: false, store: () => {}, putOff: () => {} };
   if (!enabled) return none;
   const before = read(car, opaque, inputs);
   if (!before) {
@@ -326,41 +411,36 @@ export function beginSettle(
     memo.set(key, hit);
     hit.uses++;
     stats.hits++;
-    return { applied: true, store: () => {} };
+    return { applied: true, store: () => {}, putOff: () => {} };
   }
   stats.misses++;
+  const store = (eventsFired: boolean, uses: number): void => {
+    const after = eventsFired ? null : read(car, opaque, inputs);
+    if (!after || !sameShape(before, after)) {
+      stats.refused++;
+      return;
+    }
+    // Identities are this car's, of no use to another
+    memo.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS }, uses });
+    stats.stored++;
+    while (memo.size > MAX_ENTRIES) {
+      let drop: string | undefined;
+      for (const [k, e] of memo) {
+        if (k !== key && e.uses === 0) {
+          drop = k;
+          break;
+        }
+      }
+      memo.delete(drop ?? (memo.keys().next().value as string));
+    }
+  };
   return {
     applied: false,
-    store(eventsFired: boolean) {
-      if (eventsFired) {
-        stats.refused++;
-        return;
-      }
-      const after = read(car, opaque, inputs);
-      if (
-        !after ||
-        after.shape !== before.shape ||
-        after.nums.length !== before.nums.length ||
-        after.others.length !== before.others.length ||
-        !sameTokens(before, after) ||
-        !sameIds(before.ids, after.ids)
-      ) {
-        stats.refused++;
-        return;
-      }
-      // Identities are this car's, of no use to another
-      memo.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS }, uses: 0 });
-      stats.stored++;
-      while (memo.size > MAX_ENTRIES) {
-        let drop: string | undefined;
-        for (const [k, e] of memo) {
-          if (k !== key && e.uses === 0) {
-            drop = k;
-            break;
-          }
-        }
-        memo.delete(drop ?? (memo.keys().next().value as string));
-      }
+    store: (eventsFired) => store(eventsFired, 0),
+    putOff(run) {
+      if (puttingOff?.some((p) => p.is(key))) return;
+      // (as if copied once: a car is coming for it, and the player's own resets meanwhile don't push it out)
+      puttingOff?.push(new PutOffSettle(key, car, opaque, inputs, before, run, (eventsFired) => store(eventsFired, 1)));
     },
   };
 }
