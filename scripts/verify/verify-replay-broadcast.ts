@@ -9,7 +9,7 @@
  */
 import { ReplayBuffer } from "../../src/lib/sim/replay-buffer";
 import { ReplayTiming } from "../../src/lib/broadcast/replay-timing";
-import { DRIVER_S, gapMode, lowerThirdAt, packageFor, rowsAround, type BroadcastCar, type BroadcastEvent } from "../../src/lib/broadcast/programme";
+import { DRIVER_S, gapMode, HoldClock, lowerThirdAt, packageFor, rowsAround, type BroadcastCar, type BroadcastEvent } from "../../src/lib/broadcast/programme";
 import { BroadcastPainter } from "../../src/components/hud/broadcast/painter";
 import type { BroadcastWords } from "../../src/components/hud/broadcast/scene";
 import { MadeUpRace, type CarPlan } from "../lib/replay-race";
@@ -118,12 +118,45 @@ function timeAtPass(): number {
   const empty = new ReplayTiming(new ReplayBuffer(), { lengthM: LENGTH });
   check("nothing recorded, nothing shown", !empty.isRace && empty.boardAt(0) === null && empty.battles().length === 0);
 }
+{
+  // A hill climb of 1,800 m on a loop of 4,800: 60 m of waiting for the start, 200 m of road past the finish, and back to
+  // the wait by hand. Two runs, 50 m/s and then 60
+  const climb = new ReplayBuffer();
+  const runs = [{ at: 5, v: 50 }, { at: 60, v: 60 }];
+  for (let t = 0; t < 110; t += 1 / 20) {
+    const run = runs[t < 55 ? 0 : 1];
+    const s = -60 + Math.min(2060, Math.max(0, t - run.at) * run.v);
+    climb.push(t, [{ id: "player", x: s, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, speedKmh: run.v * 3.6, steer: 0, throttle: 1, brake: 0, gear: 5, rpm: 9000, s: (s + 4800) % 4800, lap: 1, pit: false }]);
+  }
+  const timed = new ReplayTiming(climb, { lengthM: 4800, finishM: 1800 });
+  const [waiting, up, over, again, end] = [3, 16.2, 50, 70, 105].map((t) => timed.lapClock("player", t)!);
+  check("a hill climb's clock starts at its start line", waiting.currentMs === null && near(up.currentMs, 10000, 2) && up.lastMs === null, `${up.currentMs?.toFixed(1)}`);
+  check("and stops at its finish", near(over.currentMs, 36000, 2) && near(over.lastMs, 36000, 2) && near(over.lastAtS, 42.2, 0.01), `${over.lastMs?.toFixed(1)}`);
+  check("the next run starts it again", again.lap === 2 && near(again.currentMs, 9000, 2) && again.lastLap === 1 && near(end.lastMs, 30000, 2) && near(end.bestMs, 30000, 2) && end.lastLap === 2);
+}
+{
+  // An online race: the others' distances come over the network, a metre and a half off either way from frame to frame
+  const rough = new ReplayTiming(race.record(true, ids, END_S, 1.5), { lengthM: LENGTH, totalLaps: LAPS });
+  let gapOff = 0;
+  let orders = 0;
+  for (let t = 20; t < 190; t += 3.7) {
+    const a = timing.boardAt(t)!.rows;
+    const b = rough.boardAt(t)!.rows;
+    if (a.map((r) => r.id).join() !== b.map((r) => r.id).join() && Math.abs(t - timeAtPass()) > 6) orders++;
+    for (const r of a) {
+      const g = b.find((x) => x.id === r.id)!;
+      if (r.gapS !== null && g.gapS !== null && !r.out && !g.out) gapOff = Math.max(gapOff, Math.abs(r.gapS - g.gapS));
+    }
+  }
+  const laps = (t: ReplayTiming) => t.boardAt(END_S - 1)!.rows.map((r) => `${r.id}+${r.lapsDown}${r.finished ? "f" : ""}`).join(" ");
+  check("the same race over a rough connection", orders === 0 && gapOff < 0.12 && laps(rough) === laps(timing) && near(rough.wonS, timing.wonS, 0.06), `gaps at most ${(gapOff * 1000).toFixed(0)} ms off, won ${((rough.wonS - timing.wonS) * 1000).toFixed(0)} ms off`);
+}
 
 // ── The programme ──
 console.log("What is on when");
 const carOf = (id: string, i: number, classId: BroadcastCar["classId"] = "f1"): BroadcastCar => ({
   id,
-  code: id.replace("ai_", "CA").slice(0, 4).toUpperCase(),
+  code: id === "player" ? "YOU" : id.replace("ai_", "CA"),
   first: i % 2 ? "Jean-Baptiste" : "",
   last: i === 1 ? "van der Westhuizen-Montgomery" : `Driver ${id}`,
   number: i === 0 ? null : 10 + i,
@@ -157,6 +190,36 @@ const event = eventOf(timing, ids.map((id, i) => carOf(id, i)));
   const fast = timing.fastestLaps[0];
   check("a fastest lap when it is set", kind(fast.tS + 1) === "fastest");
 }
+{
+  /** The card after `pausedS` on a replay paused at `atS`, played up to there and on for `thenS` */
+  const pausedAt = (atS: number, pausedS: number, thenS = 0) => {
+    const hold = new HoldClock();
+    let clock = 0;
+    let card: ReturnType<HoldClock["settle"]> = null;
+    let least = Infinity;
+    const look = (t: number, dt: number) => {
+      clock += dt;
+      card = hold.settle(event, lowerThirdAt(event, t, "player", 100), t, clock);
+      if (t >= atS) least = Math.min(least, card?.inS ?? -1);
+    };
+    for (let t = Math.max(0, atS - 1); t < atS; t += 1 / 60) look(t, 1 / 60);
+    for (let s = 0; s < pausedS; s += 1 / 60) look(atS, 1 / 60);
+    for (let t = atS + 1 / 60; t < atS + thenS; t += 1 / 60) look(t, 1 / 60);
+    return { card: card as ReturnType<HoldClock["settle"]>, hold, least };
+  };
+  const opening = pausedAt(0.8, 3);
+  check("paused with the title half in, it comes in whole and stays", opening.card?.kind === "title" && opening.card.inS > 2 && opening.card.inS < 3 && opening.card.leftS > 5, `${opening.card?.inS.toFixed(1)} s in`);
+  const step = opening.hold.step;
+  opening.hold.settle(event, lowerThirdAt(event, 0.8, "player", 100), 0.8, 99);
+  check("then nothing on it moves", opening.hold.step === step);
+  check("half out, it leaves", pausedAt(6.8, 1).card === null);
+  check("whole, it stays as it is", pausedAt(4, 3).card?.inS === lowerThirdAt(event, 4, "player", 100)?.inS);
+  check("played on, it doesn't come in a second time", pausedAt(0.8, 3, 2).least > 0.15 && pausedAt(0.8, 3, 2).card!.inS > 3);
+  const timed = pausedAt(6.4, 4);
+  check("the timing slides all the way in too", timed.hold.introS > 2, `${timed.hold.introS.toFixed(1)} s ahead`);
+  timed.hold.settle(event, lowerThirdAt(event, 30, "player", 100), 30, 50);
+  check("a seek starts from the replay's own time", timed.hold.introS === 0);
+}
 check("single-seaters get the Grand Prix look", packageFor([carOf("a", 0, "f1")]) === "grandPrix" && packageFor([carOf("a", 0, "fs")]) === "grandPrix");
 check("prototypes and mixed grids the Endurance one", packageFor([carOf("a", 0, "hypercar")]) === "endurance" && packageFor([carOf("a", 0, "gt3"), carOf("b", 1, "road")]) === "endurance");
 check("everything else the Sprint one", packageFor([carOf("a", 0, "gt3")]) === "sprint" && packageFor([carOf("a", 0, "stock")]) === "sprint");
@@ -167,6 +230,7 @@ check("a short list keeps the leader and the followed car", JSON.stringify(rowsA
 console.log("The looks");
 {
   let bad = "";
+  let cut = "";
   let texts: { text: string; x: number; y: number }[] = [];
   let depth = 0;
   let scale = 1;
@@ -198,10 +262,12 @@ console.log("The looks");
     moveTo: (...a: number[]) => finite("moveTo", ...a),
     lineTo: (...a: number[]) => finite("lineTo", ...a),
     arc: (x: number, y: number, r: number, a: number, b: number) => finite("arc", x, y, r, a, b),
-    measureText: (t: string) => ({ width: t.length * Number(/([\d.]+)px/.exec(ink.font)?.[1] ?? 10) * 0.58 }),
+    // Wide letters, and a width that doesn't quite go with the size, as in some browsers
+    measureText: (t: string) => ({ width: t.length * Number(/([\d.]+)px/.exec(ink.font)?.[1] ?? 10) * 0.68 + 0.3 }),
     fillText: (text: string, x: number, y: number) => {
       finite("fillText", x, y);
       if (/undefined|NaN|null|Infinity/.test(text)) bad ||= `text "${text}"`;
+      if (/^.{0,3}…$/.test(text)) cut ||= text;
       texts.push({ text, x, y });
     },
     createLinearGradient: (...a: number[]) => (finite("gradient", ...a), { addColorStop() {} }),
@@ -224,7 +290,7 @@ console.log("The looks");
             texts = [];
             ink.globalAlpha = 1;
             const gauge = { speed: 212, unit: "km/h", gear: focus === "ai_B" ? null : "6", revs: focus === "ai_B" ? null : 0.8, throttle: 1, brake: 0 };
-            painter.draw(w, h, look, race, { tS: t, focusId: focus, focusForS: t % 20, gauge: focus === "ai_D" ? null : gauge, places: ids.map((id) => ({ id, x: distOf(id, t) % 300, z: 0 })), bottom: 0 });
+            painter.draw(w, h, look, race, { tS: t, focusId: focus, focusForS: t % 20, gauge: focus === "ai_D" ? null : gauge, places: ids.map((id) => ({ id, x: distOf(id, t) % 300, z: 0 })), bottom: 0, card: lowerThirdAt(race, t, focus, t % 20), introS: 0 });
             drawn++;
             if (depth !== 0) bad ||= `${look}: save and restore don't pair up at ${t}`;
             if (ink.globalAlpha !== 1) bad ||= `${look}: left half see-through at ${t}`;
@@ -235,7 +301,36 @@ console.log("The looks");
     }
   }
   check("every moment of the race draws in every look", bad === "", bad || `${drawn} pictures`);
+
+  // A full grid, close together and lapping its last cars
+  const grid: CarPlan[] = Array.from({ length: 20 }, (_, i) => ({ id: i === 9 ? "player" : `ai_${i}`, grid: 8 + 8 * i, speed: (t) => 50 - 0.55 * i + Math.sin(t / 9 + i * 2) }));
+  const full = new MadeUpRace(grid, LENGTH, LIGHTS_S, 220);
+  const fullTiming = new ReplayTiming(full.record(), { lengthM: LENGTH, totalLaps: LAPS });
+  const fullEvent = eventOf(fullTiming, grid.map((c, i) => carOf(c.id, i)));
+  let missing = "";
+  let unplaced = "";
+  const began = performance.now();
+  let pictures = 0;
+  for (const look of ["grandPrix", "endurance", "sprint"] as const) {
+    for (const [w, h] of [[1920, 1080], [844, 390]] as const) {
+      for (let t = 15; t < 220; t += 2.3) {
+        texts = [];
+        const focus = pictures % 2 ? "player" : "ai_19";
+        painter.draw(w, h, look, fullEvent, { tS: t, focusId: focus, focusForS: 100, gauge: null, places: [], bottom: 0, card: null, introS: 0 });
+        pictures++;
+        const rows = fullTiming.boardAt(t)!.rows;
+        if (rows.length !== 20 || rows.some((x, i) => x.position !== i + 1)) unplaced ||= `${rows.length} at ${t}`;
+        // (the Endurance list goes by the cars' numbers)
+        const { code, number } = fullEvent.cars.get(focus)!;
+        if (!texts.some((x) => x.text === code || x.text === String(number))) missing ||= `${look} ${w}x${h} at ${t.toFixed(1)}: ${code}`;
+        for (const x of texts) if (x.y * scale > h + 1 || x.x * scale > w + 1) outside ||= `20 cars, ${look} ${w}x${h} at ${t.toFixed(1)}: "${x.text}" at ${(x.x * scale).toFixed(0)}, ${(x.y * scale).toFixed(0)}`;
+      }
+    }
+  }
+  check("twenty cars all have their place", unplaced === "" && bad === "", unplaced || bad || `${pictures} pictures, ${((performance.now() - began) / pictures).toFixed(2)} ms each`);
+  check("and the followed one is always on the list", missing === "", missing);
   check("and nothing is written off the picture", outside === "", outside);
+  check("nor is a driver's code cut short", cut === "", cut);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

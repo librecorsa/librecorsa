@@ -402,7 +402,7 @@ export function lapTag(s: Scene, right: number, foot: number): void {
   k.within(x, y, w * open, h, () => {
     k.rect(x, y, w, h, plate.deep());
     k.rect(x, y, 6, h, tokenColor(overall ? "best" : best ? "gain" : "caution"));
-    k.text(`${words.upper(words.lap)} ${Math.max(1, lap.lap - 1)}`, x + 22, y + 17, { size: 15, face: "body", weight: 700, color: tokenColor("slate") });
+    k.text(s.event.oneWay ? words.upper(words.finished) : `${words.upper(words.lap)} ${lap.lastLap}`, x + 22, y + 17, { size: 15, face: "body", weight: 700, color: tokenColor("slate") });
     if (best) k.text(words.upper(words.best), x + w - 14, y + 17, { size: 14, face: "body", weight: 700, align: "right", color: tokenColor(overall ? "best-ink" : "gain") });
     k.digits(lapTime(lap.lastMs), x + 22, y + 42, { size: 27, weight: 700 });
   });
@@ -425,7 +425,7 @@ export function lapTimer(s: Scene): void {
   k.rect(LEFT, y, W, 82, plate.base());
   k.rect(LEFT, y, 6, 82, markOf(car.color));
   k.text(words.upper(car.last), LEFT + 24, y + 22, { size: 21, max: 160 });
-  if (lap && lap.lap > 0) k.text(`${words.upper(words.lap)} ${lap.lap}`, LEFT + W - 16, y + 22, { size: 15, face: "body", weight: 700, align: "right", color: tokenColor("slate") });
+  if (lap && lap.lap > 0 && !event.oneWay) k.text(`${words.upper(words.lap)} ${lap.lap}`, LEFT + W - 16, y + 22, { size: 15, face: "body", weight: 700, align: "right", color: tokenColor("slate") });
   const running = lap?.currentMs ?? null;
   k.digits(running === null ? "–:––.–" : lapTime(running).slice(0, -2), LEFT + 24, y + 56, { size: 36, weight: 700, color: running === null ? tokenColor("dim") : tokenColor("chalk") });
   const rows: [string, number | null, "fog" | "best-ink"][] = [

@@ -129,7 +129,8 @@ export class Kit {
     if (s.max !== undefined && w > s.max) {
       size = Math.max(size * 0.72, (size * s.max) / w);
       w = this.width(shown, s, size);
-      while (w > s.max && shown.length > 2) {
+      // (a text shrunk to fit may measure a hair wider than it worked out)
+      while (w > s.max * 1.03 && shown.length > 2) {
         shown = `${shown.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
         w = this.width(shown, s, size);
       }

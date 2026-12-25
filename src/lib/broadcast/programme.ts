@@ -41,6 +41,8 @@ export interface BroadcastEvent {
   totalLaps: number | null;
   /** The centreline, evenly spaced, for the circuit's map */
   outline: readonly { x: number; z: number }[];
+  /** A hill climb: the outline has two ends */
+  oneWay?: boolean;
   /** The recording's first moment (s), and whether that is the run's own beginning */
   startS: number;
   fromTheStart: boolean;
@@ -116,6 +118,60 @@ export function lowerThirdAt(event: BroadcastEvent, tS: number, focusId: string,
     return { kind: "battle", battle, inS: Math.min(phase, focusForS - DRIVER_S), leftS: Math.min(BATTLE_ON_S - phase, battle.toS - tS) };
   }
   return null;
+}
+
+/** When the timing comes in, under the title as it leaves, and the dial after it (s) */
+export const timingFromS = (event: BroadcastEvent) => (event.fromTheStart ? event.startS + TITLE_S - 0.2 : event.startS - 10);
+export const gaugeFromS = (event: BroadcastEvent) => (event.fromTheStart ? event.startS + TITLE_FROM_S + TITLE_S : -Infinity);
+
+/** The longest a graphic takes to come in with all that is on it, and to leave (s) */
+const COMES_IN_S = 2.4;
+const LEAVES_S = 0.45;
+/** The replay's time moving further than this between two pictures is a seek (s) */
+const SEEK_S = 1;
+
+/**
+ * A paused replay holds its picture, but a graphic caught halfway in or out finishes its move, on the viewer's clock.
+ * It stays that far ahead of the replay's time once that runs on, so nothing jumps back
+ */
+export class HoldClock {
+  private timeS = Number.NaN;
+  private clockS = 0;
+  private kind = "";
+  private fromS = 0;
+  private cardInS = 0;
+  private cardOutS = 0;
+  /** How far ahead the timing and the dial are (s) */
+  introS = 0;
+
+  /** The lower third to show; call once for each picture. `clockS` runs as the viewer's time does */
+  settle(event: BroadcastEvent, card: LowerThird | null, timeS: number, clockS: number): LowerThird | null {
+    const dt = Math.max(0, clockS - this.clockS);
+    const moved = timeS - this.timeS;
+    this.clockS = clockS;
+    this.timeS = timeS;
+    const sought = !(moved >= 0 && moved < SEEK_S);
+    // (a card on the viewer's clock starts anew at every look: it needs no help)
+    const kind = card?.kind ?? "";
+    const fromS = card ? timeS - card.inS : 0;
+    if (sought || kind !== this.kind || Math.abs(fromS - this.fromS) > 1e-3) this.cardInS = this.cardOutS = 0;
+    if (sought) this.introS = 0;
+    this.kind = kind;
+    this.fromS = fromS;
+    if (moved === 0) {
+      if (card && card.leftS < LEAVES_S) this.cardOutS += dt;
+      else if (card && card.inS + this.cardInS < COMES_IN_S) this.cardInS += dt;
+      const coming = [timingFromS(event), gaugeFromS(event)].some((s) => timeS > s && timeS + this.introS < s + COMES_IN_S);
+      if (coming) this.introS += dt;
+    }
+    if (!card || card.leftS <= this.cardOutS) return null;
+    return this.cardInS > 0 || this.cardOutS > 0 ? { ...card, inS: card.inS + this.cardInS, leftS: card.leftS - this.cardOutS } : card;
+  }
+
+  /** Changes whenever the picture does while the replay's time stands still */
+  get step(): string {
+    return `${this.cardInS.toFixed(3)}|${this.cardOutS.toFixed(3)}|${this.introS.toFixed(3)}`;
+  }
 }
 
 /** What the tower's last column shows: the gap to the car ahead, and every so often the gap to the leader */

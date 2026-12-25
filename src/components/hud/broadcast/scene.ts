@@ -1,5 +1,5 @@
 /** What the three looks of the broadcast's graphics share: the moment they draw, the words, and how a value reads */
-import type { BroadcastCar, BroadcastEvent } from "@/lib/broadcast/programme";
+import type { BroadcastCar, BroadcastEvent, LowerThird } from "@/lib/broadcast/programme";
 import type { TimingBoard, TimingRow } from "@/lib/broadcast/replay-timing";
 import { BOARD_STEP_S } from "@/lib/broadcast/replay-timing";
 import { formatGap, formatLapTime } from "../hud-format";
@@ -50,6 +50,9 @@ export interface BroadcastMoment {
   places: readonly { id: string; x: number; z: number }[];
   /** How far up from the picture's bottom the graphics stay (units): the replay's controls are there */
   bottom: number;
+  /** The lower third that is up, and how far ahead of the replay's time the rest comes in (s; programme.ts HoldClock) */
+  card: LowerThird | null;
+  introS: number;
 }
 
 export interface Scene {
@@ -159,7 +162,7 @@ export function strokeMap(s: Scene, x: number, y: number, w: number, h: number, 
   g.beginPath();
   g.moveTo(x + points[0][0], y + points[0][1]);
   for (let i = 1; i < n; i++) g.lineTo(x + points[i][0], y + points[i][1]);
-  if (drawn >= 1) g.closePath();
+  if (drawn >= 1 && !s.event.oneWay) g.closePath();
   g.lineJoin = "round";
   g.lineCap = "round";
   for (const layer of layers) {

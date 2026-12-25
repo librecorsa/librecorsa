@@ -1,6 +1,21 @@
 [
   {
     "date": "2026-12-25",
+    "part": 4,
+    "title": "25 December, part 4: Goodwood and Borgloh on TV",
+    "items": [
+      "Goodwood's replays look like the Festival of Speed on TV: the camera on a wire past Goodwood House follows the car up the park straight and through the bridge, and the hill's own cameras film the rest.",
+      "At Goodwood and Borgloh trees no longer hide the car from the trackside cameras. On other circuits more of the circuit's own cameras are used too.",
+      "On a hill climb the TV clock runs from the start line to the finish, and the title card shows the climb's real length.",
+      "No trackside camera films a board or a fence right in front of it any more, Jeddah's pit straight included.",
+      "On a phone, Exit is always in sight on the replay bar.",
+      "Camera files made for another version of a circuit now line up with ours."
+    ],
+    "commits": 10,
+    "lastSha": "a0482e7d84763ae9efc6f3b7c370a8d9afbf2e0f"
+  },
+  {
+    "date": "2026-12-25",
     "part": 3,
     "title": "25 December, part 3: TV cameras, a TV director and TV graphics for replays",
     "items": [

@@ -59,6 +59,8 @@ export interface DeskHost {
   watch(): void;
   /** Takes the circuit's place in the game to its place in Assetto Corsa, where CamTool's files are made */
   readonly offset: Readonly<CamToolVec3>;
+  /** The middle of the road round the lap, evenly spaced */
+  readonly road: readonly CamToolVec3[];
 }
 
 export interface DeskState {
@@ -144,6 +146,56 @@ export function movedBy(doc: CamToolDocument, by: Readonly<CamToolVec3>, sign: 1
   path(out.track_spline);
   path(out.pit_spline);
   return out;
+}
+
+/** A line driven round the lap is this close to the middle of the road over half of it, and nearly all of it (m) */
+const ON_ROAD_M = 8;
+const NEARLY_ALL_M = 20;
+/** Fewer points than this don't say which road it is */
+const ROAD_MIN_POINTS = 24;
+const FIT_ROUNDS = 40;
+
+/**
+ * How far a file's places are from the game's. That is the circuit's own offset, unless the file was made on another
+ * version of the circuit, which may lie elsewhere: the line round the lap that CamTool records in it then tells where
+ */
+export function offsetOf(file: CamToolDocument, { offset, road }: Pick<DeskHost, "offset" | "road">): Readonly<CamToolVec3> {
+  const { loc_x: xs = [], loc_y: ys = [], loc_z: zs = [] } = file.track_spline ?? {};
+  const n = Math.min(xs.length, ys.length, zs.length);
+  if (n < ROAD_MIN_POINTS || road.length === 0) return offset;
+  /** From the road to the line under an offset: how far each point is off it, and the mean of the way there */
+  const against = (by: Readonly<CamToolVec3>) => {
+    const off: number[] = [];
+    const mean = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < n; i++) {
+      const x = xs[i] - by.x;
+      const y = ys[i] - by.y;
+      let near = road[0];
+      let least = Infinity;
+      for (const p of road) {
+        const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+        if (d < least) {
+          least = d;
+          near = p;
+        }
+      }
+      off.push(Math.sqrt(least));
+      mean.x += (x - near.x) / n;
+      mean.y += (y - near.y) / n;
+      mean.z += (zs[i] - by.z - near.z) / n;
+    }
+    off.sort((a, b) => a - b);
+    return { mean, on: off[n >> 1] <= ON_ROAD_M && off[Math.floor(n * 0.9)] <= NEARLY_ALL_M };
+  };
+  if (against(offset).on) return offset;
+  const middle = (v: readonly number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+  let by: CamToolVec3 = { x: middle(xs) - middle(road.map((p) => p.x)), y: middle(ys) - middle(road.map((p) => p.y)), z: offset.z };
+  for (let round = 0; round < FIT_ROUNDS; round++) {
+    const { mean } = against(by);
+    by = { x: by.x + mean.x, y: by.y + mean.y, z: by.z + mean.z };
+    if (Math.hypot(mean.x, mean.y, mean.z) < 0.01) break;
+  }
+  return against(by).on ? by : offset;
 }
 
 export class CameraDesk {
@@ -435,7 +487,8 @@ export class CameraDesk {
 
   /** Opens a camera file, CamTool 2's, CamTool 3's or one saved here. Throws on one that isn't, or with no cameras along the lap */
   open(text: string): void {
-    const doc = movedBy(loadDocument(JSON.parse(text)), this.host.offset, -1);
+    const file = loadDocument(JSON.parse(text));
+    const doc = movedBy(file, offsetOf(file, this.host), -1);
     if (doc.pos.length === 0) throw new Error("no cameras along the lap in this file");
     doc.pos.sort((a, b) => a.camera_in - b.camera_in);
     this.recorder = null;
