@@ -1,4 +1,4 @@
-# Temporary: before and after timings for one pull request. This branch is never merged.
+# Temporary: main and all of the 10WH pull requests, built, to look at them side by side. This branch is never merged.
 name: Bench 10WH b
 on:
   push:
@@ -9,46 +9,26 @@ concurrency:
   group: bench-10wh-b
   cancel-in-progress: true
 jobs:
-  checks:
+  site:
+    strategy:
+      matrix:
+        include:
+          - { name: old, ref: main }
+          - { name: new, ref: bench/10wh-all }
+    name: site-${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-        with: { ref: perf/v4-grid-ahead }
+        with: { ref: "${{ matrix.ref }}" }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
-      - run: npm ci --ignore-scripts && node node_modules/esbuild/install.js
-      - run: mkdir -p public/tracks/rwanda_official && curl -sSf -o public/tracks/rwanda_official/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
-      - run: npx tsc --noEmit -p .
-      - if: ${{ !cancelled() }}
-        run: npx eslint src/lib/sim/v4-grid-ahead.ts src/lib/sim/f12026-car/settle-memo.ts src/lib/sim/f12026-car/VehiclePhysics.ts src/lib/drive-session.ts src/lib/sim/ai-opponents.ts scripts/verify/verify-settle-memo.ts
-      - if: ${{ !cancelled() }}
-        run: node --import tsx src/lib/sim/race-setup-grid-cap-test.ts
-      - if: ${{ !cancelled() }}
-        run: node --import tsx src/lib/sim/v4-ai-field-test.ts
-      - if: ${{ !cancelled() }}
-        run: node --expose-gc --import tsx src/lib/sim/v4-field-car-test.ts
-  ahead:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with: { path: bench }
-      - uses: actions/checkout@v7
-        with: { path: old, ref: main }
-      - uses: actions/checkout@v7
-        with: { path: new, ref: perf/v4-grid-ahead }
-      - uses: actions/setup-node@v7
-        with: { node-version: "24" }
-      - run: cd old && npm ci --ignore-scripts && node node_modules/esbuild/install.js && ln -s "$PWD/node_modules" ../new/node_modules
-      - name: Times
-        run: |
-          mkdir -p site && curl -sSf -o site/track_data.json "$(node -p 'JSON.parse(require("fs").readFileSync("old/scripts/site/dev-content.json")).origin.replace(/\/+$/,"")')/tracks/rwanda_official/track_data.json"
-          sed -e '/\/\/NEW$/d' -e "s#SRC/#$PWD/old/src/#" bench/bench-10wh/ahead.ts > old/bench-ahead.ts
-          sed -e "s#SRC/#$PWD/new/src/#" bench/bench-10wh/ahead.ts > new/bench-ahead.ts
-          for d in old new; do (cd $d && npx esbuild bench-ahead.ts --bundle --platform=node --format=cjs --alias:@=./src --outfile=bench-ahead.cjs --log-level=error); done
-          for n in 5 19; do for car in gt3 lc26; do for start in standing rolling; do for r in 1 2 3; do
-            echo "main: $(node old/bench-ahead.cjs cold $car $start $n)"
-            echo "new:  $(node new/bench-ahead.cjs cold $car $start $n)"
-            echo "new:  $(node new/bench-ahead.cjs ahead $car $start $n)"
-          done; done; done; done
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_BASE_PATH: ""
+          NEXT_PUBLIC_ONLINE_API: "/api"
+          NEXT_PUBLIC_HOSTED_CONTENT: "1"
+      - run: rm -rf out/music out/press; du -sh out; tar czf site.tgz out
+      - uses: actions/upload-artifact@v7
+        with: { name: "site-${{ matrix.name }}", path: site.tgz, retention-days: 1 }
