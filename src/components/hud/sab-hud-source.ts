@@ -878,7 +878,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.gear = dv.getInt8(fb + F.gear.offset);
     m.throttle = dv.getFloat32(fb + F.throttle.offset, true);
     m.brake = dv.getFloat32(fb + F.brake.offset, true);
-    m.clutch = dv.getFloat32(fb + F.clutch.offset, true);
+    // The frame's clutch is the driver's pedal (1 pressed), telemetry's the engagement (1 engaged, types/f1.ts)
+    m.clutch = 1 - dv.getFloat32(fb + F.clutch.offset, true);
     m.steering = dv.getFloat32(fb + F.steer_norm.offset, true);
     // + turning right, as the TS car's telemetry (F12026CarSim: −a·carLeft): the sim's is + toward the car's left.
     // (0 − g, not −g: a level 0 stays 0, where −0 is no small integer and its store boxed a number each frame)

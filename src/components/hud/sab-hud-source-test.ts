@@ -283,7 +283,7 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
   eq("gear", t.gear, g(F.gear));
   eq("throttle", t.throttle, g(F.throttle));
   eq("brake", t.brake, g(F.brake));
-  eq("clutch", t.clutch, g(F.clutch));
+  eq("clutch", t.clutch, 1 - g(F.clutch));
   eq("steering", t.steering, g(F.steer_norm));
   // (+ turning right, as the TS car's: the frame's lat_g is + toward the car's left)
   eq("lateralG", t.lateralG, 0 - g(F.lat_g));
