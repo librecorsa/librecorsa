@@ -1240,8 +1240,9 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       </div>
       </div>
 
-      {/* With the HUD hidden too: without it a touch screen has no way to the pause menu */}
-      {menuShown
+      {/* With the HUD hidden too: without it a touch screen has no way to the pause menu. Not behind a phone's results card,
+          which fills the screen and would leave half a button showing: its Close brings this back */}
+      {menuShown && !(phone && hudMode === "results")
         ? live(
             (t) => [touchMenuMayFade(t)],
             (t) => <TouchMenuButton label={words.menu} corner={phone ? "left" : "right"} mayFade={hudMode === "live" && touchMenuMayFade(t)} onPress={props.onTogglePause} />,
