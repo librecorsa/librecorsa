@@ -143,7 +143,7 @@ export const GtSimHud: React.FC<HudDesignProps> = ({
 
       {/* Top right: the weather, the engineering channels */}
       {topRight ? (
-        <div className={`absolute flex flex-col items-end gap-2 ${HARD}`} style={{ top: EDGE, right: EDGE, ...atTopRight }}>
+        <div data-hud-top-right="" className={`absolute flex flex-col items-end gap-2 ${HARD}`} style={{ top: EDGE, right: EDGE, ...atTopRight }}>
           {rightExtra}
           {channels}
         </div>

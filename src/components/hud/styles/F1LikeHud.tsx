@@ -916,7 +916,7 @@ export const F1LikeHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top right: three-sector timing card */}
-      <div className="absolute flex w-[258px] flex-col gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
+      <div data-hud-top-right="" className="absolute flex w-[258px] flex-col gap-2" style={{ top: EDGE, right: EDGE, ...anchor(scale, "top right") }}>
         {onFreeRoamMap() ? null : <TimingCard t={t} deltaS={deltaS} lapInvalid={lapInvalid} showDelta={showDeltaBar !== false} w={w} />}
         {rightExtra}
       </div>

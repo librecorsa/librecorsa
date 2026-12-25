@@ -778,7 +778,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
       </div>
 
       {/* Top right: lap timing. The weather is in the order window's footer, so the shared weather panel is not drawn */}
-      <div className="absolute flex w-[392px] flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
+      <div data-hud-top-right="" className="absolute flex w-[392px] flex-col items-end" style={{ top: EDGE, right: EDGE, ...anchor(s, "top right") }}>
         {onFreeRoamMap() ? null : <LapTiming t={t} w={w} />}
       </div>
 

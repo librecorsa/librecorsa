@@ -396,6 +396,13 @@ body {
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
 }
 
+/* A touch screen's menu button holds the very top-right corner (hud/TouchMenuButton.tsx, whose TOUCH_MENU_ROOM this is):
+   the layout's own group there starts under it. One the player has moved (HUD editor: `anchor` translates it) stays
+   exactly where it was put */
+[data-hud-menu-room] [data-hud-top-right]:not([style*="translate("]) {
+  margin-top: 52px;
+}
+
 @keyframes hud-fade-out {
   0%,
   60% {
