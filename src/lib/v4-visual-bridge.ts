@@ -33,7 +33,7 @@ import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
 import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
-import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
+import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_OVERTAKE_STATE, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
@@ -150,6 +150,8 @@ export interface V4HudRaw {
   readonly sectorTimesMs?: ArrayLike<number>;
   /** Best sector times from the sim's HudFrame (ms; 0 when none) */
   readonly bestSectorTimesMs?: ArrayLike<number>;
+  /** V4's Overtake for car 0 (`HUD_OVERTAKE_STATE`; NONE outside the 2026 straight-mode rules) */
+  readonly overtakeState?: number;
 }
 
 /** lc-track `SurfaceKind` codes (`SURFACE_CODES`) as the TS car names its wheels' surfaces (F12026CarSim's `surfaceType`) */
@@ -585,8 +587,20 @@ export class V4VisualBridge {
     this.fxWheels(pose, quat, hud ?? null);
     if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
     this.wallTime(t, raw ?? null);
+    this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
     return tyres;
+  }
+
+  /**
+   * The Overtake lamp as V4 grants it (`overtake_state`), never the TS car's: that car judges its own copy of the drive,
+   * somewhere else on the lap. Off in Low Grip, where V4 gives none. No state (not the 2026 rules): the TS car's
+   */
+  private overtakeLamp(t: CarTelemetry, baseTel: CarTelemetry, raw: V4HudRaw | null): void {
+    const state = raw?.overtakeState ?? HUD_OVERTAKE_STATE.NONE;
+    const v4 = state !== HUD_OVERTAKE_STATE.NONE;
+    t.overtakeAvailable = v4 ? state !== HUD_OVERTAKE_STATE.UNAVAILABLE && baseTel.lowGrip !== true : baseTel.overtakeAvailable;
+    t.overtakeInUse = v4 ? state === HUD_OVERTAKE_STATE.IN_USE : baseTel.overtakeInUse;
   }
 
   /** The driveline's inputs, its electric running and its tyres' dirt, ahead of the turbo's step */
