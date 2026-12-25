@@ -76,6 +76,10 @@ export function resolveRaceRules(classId: CarClassId, choice: Partial<RaceRulesC
   };
 }
 
+/** A room's rules close the overtaking aids under a yellow as an AI race's would: the room's preset, or the class's */
+export const roomLocksAidsInYellow = (classId: CarClassId, preset: RulePresetId | "classic" | undefined): boolean =>
+  resolveRaceRules(classId, { rulePreset: preset === "classic" ? "auto" : preset }).lockAidsInYellow;
+
 /** Dry slick compound (not intermediate or wet) */
 export const isDryCompound = (c: TireCompound): boolean => c !== "intermediate" && c !== "wet";
 

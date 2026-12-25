@@ -269,6 +269,7 @@ import { prepareCarSurfaceNow, resetCarSurface, setCarSurfaceRain, updateCarSurf
 import { circuitWaterCount, resetCircuitWater, setCircuitWater } from "@/lib/render/circuit-water";
 import {
   isRainCompound,
+  isRearFlapAllowedInWet,
   recommendedCompound,
   wetnessFromWater,
 } from "@/lib/sim/wet-tyres";
@@ -2406,6 +2407,7 @@ export class DriveSession {
           },
           get aidsLocked() {
             const race = raceNow();
+            if (race.kind === "mp") return race.race.aidsLockedFor(self.overtakingRules);
             return race.kind === "ai" ? (race.field.aidsLockedFor?.(self) ?? false) : false;
           },
         };
@@ -11482,6 +11484,7 @@ export class DriveSession {
           if (physics.telemetry.race && mpFrame.phase === "racing" && !mpRace.spectating && !mpRace.selfRetired) {
             flagMultiplayerRace(mpRace, physics.telemetry.race, track, tailPeers, dtSeconds, mpFrame.raceTimeS, otc.trackS, (v, s) => vehicleOwnSpeedMs(track, v, s));
           }
+          if (!mpRace.spectating) mpRace.aidsTick(physics.overtakingRules, isRearFlapAllowedInWet(trackEnv.weather.wetness));
         }
       });
       // A tail that waits has this frame's room AI cars: they are drawn as the last one left them
@@ -12068,6 +12071,8 @@ export class DriveSession {
         // (the rigs' order is FR, FL, RR, RL; the packet's FL, FR, RL, RR)
         if (v4Vis) for (let i = 0; i < 4; i++) v4SpinRadS[i] = v4Vis.tyres[i ^ 1]?.spinVelRadS ?? 0;
         v4CarTel = v4Drawn && v4Play ? v4Play.drawnTelemetry() : null;
+        // Its flap and Overtake notices, judged where it is (the TS car's are its own drive's)
+        if (v4CarTel && v4Play) v4Play.noticeAt(v4OnLap.s / track.totalLengthM, physics);
         v4DrewCar = v4Drawn;
         if (v4Drawn) landOnRoad();
         streetEvents?.update(v4Drawn ? v4Play : null, carIdNow, physics.aiAutopilot === true, skyConditions.elevationDeg, nowMs);

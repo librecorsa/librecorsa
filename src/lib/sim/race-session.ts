@@ -9,7 +9,9 @@ import type { InterpolatedPeerState, PeerRaceProgress, RaceStartInfo } from "@/l
 import { dedupeDriverCodes, isRoomAiId, normalizeDriverCode } from "@/lib/net/wire";
 import { ROLLING_SLOT_SPACING_M, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { rollingFormationStep, rollingStartLimitMs } from "@/lib/sim/race-start";
-import { carAheadOnRoad, earnedAtDetection } from "@/lib/sim/overtaking-rules";
+import { carAheadOnRoad, earnedAtDetection, WetDrsLockout, type OvertakingRules } from "@/lib/sim/overtaking-rules";
+import { mpYellowUp } from "@/lib/sim/mp-flags";
+import { roomLocksAidsInYellow } from "@/lib/sim/race-rules";
 import { CarDamage } from "@/lib/sim/car-damage";
 import { damageStatusOf, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M } from "@/lib/sim/player-damage";
 import { ClearHold, ContactGuard } from "@/lib/sim/contact-guard";
@@ -36,7 +38,7 @@ import type { StatePacketLike } from "@/lib/net/steward/car-history";
 import type { DirectorAction, FlagPenaltyWhy, RaceFlagKind, RaceFlagRequest, RaceFlagState, RejoinRecord, StewardCall } from "@/lib/net/wire";
 import { PenaltyServing, DRIVE_THROUGH_LAPS, type ServingCar } from "@/lib/net/steward/penalty-serving";
 import { MandatoryStops, stopsRequiredFor } from "@/lib/net/steward/mandatory-stops";
-import { FLAG_PENALTY_S, FlagJudge, FlagPassJudge, flagNow, GIVE_BACK_S, nextFlag, RED_LIMIT_KMH, type FlagJudgeView, type PassCar } from "@/lib/net/steward/race-flags";
+import { FLAG_PENALTY_S, FlagJudge, FlagPassJudge, flagNow, GIVE_BACK_S, nextFlag, RED_LIMIT_KMH, type FlagJudgeView, type PassCar, neutralised } from "@/lib/net/steward/race-flags";
 import { LapLog, type LoggedLap } from "@/lib/net/lap-log";
 import type { IncidentRecord } from "@/lib/net/results-export";
 import { finalLapsAt, lapsToRun, raceTimeLimitS, TIMED_RACE_MAX_LAPS, timedCloseS } from "@/lib/sim/race-length";
@@ -700,6 +702,7 @@ export class MultiplayerRace {
     options: { spectating?: boolean; pitLane?: boolean } = {}
   ) {
     this.spectating = options.spectating === true;
+    this.locksAidsInYellow = roomLocksAidsInYellow("f1", start.rules?.preset);
     this.stops = new MandatoryStops(stopsRequiredFor(start.rules?.pitStops, start.laps, options.pitLane === true));
     this.lapClock = new LapClock(lapLengthM);
     this.timeLimitS = raceTimeLimitS(start);
@@ -1037,10 +1040,40 @@ export class MultiplayerRace {
     return (phase === "lights" || phase === "racing") && this.lapClock.finishTimeS === null;
   }
 
+  /** DRS held back by a wet track and for two laps after it (2011 to 2025), as in an AI race */
+  private readonly wetDrs = new WetDrsLockout();
+
+  /**
+   * Once a frame: DRS's wait after a wet track, told on the feed as in an AI race. `dryEnough`: the rear flap may open
+   * at the track's wetness (`isRearFlapAllowedInWet`)
+   */
+  aidsTick(rules: OvertakingRules | undefined, dryEnough: boolean): void {
+    if (rules !== "drs-rear" || this.latestFrame?.phase !== "racing" || this.rollingFormation) return;
+    const ev = this.wetDrs.update(dryEnough, this.leaderLapsCompleted());
+    if (ev?.kind === "disabled_wet") this.announceLocal("warning", "DRS disabled", "Wet track");
+    else if (ev?.kind === "reenable_countdown") this.announceLocal("info", `DRS enabled in ${ev.laps} laps`, "Track drying");
+    else if (ev?.kind === "enabled") this.announceLocal("green", "DRS enabled", "Track clear");
+  }
+
+  /** The room's rules close the aids under a yellow; asked for open-wheel cars, the only ones with any, once */
+  private readonly locksAidsInYellow: boolean;
+
+  /**
+   * The player's overtaking aids are closed, as in an AI race: before a rolling start's green flag, DRS still held back
+   * by the wet, and under rules that close them in a yellow a yellow flag or a neutralised race
+   */
+  aidsLockedFor(rules: OvertakingRules | undefined): boolean {
+    if (this.rollingFormation) return true;
+    const frame = this.latestFrame;
+    if (frame?.phase !== "racing") return false;
+    if (rules === "drs-rear" && this.wetDrs.locked) return true;
+    return this.locksAidsInYellow && (neutralised(flagNow(this.flagJudge.current, frame.raceTimeS)) || mpYellowUp(this));
+  }
+
   /** Race control's call at a detection point for the player's car: within 1 s of the car ahead, and for DRS once the leader has done two laps */
   detectionEarnedFor(sim: Pick<SimulatorCar, "overtakingRules">): boolean {
     const rules = sim.overtakingRules;
-    if (!rules) return false;
+    if (!rules || (rules === "drs-rear" && this.wetDrs.locked)) return false;
     return earnedAtDetection({ rules, gapAheadS: this.gapAheadOnRoadS(), leaderLapsCompleted: this.leaderLapsCompleted() });
   }
 

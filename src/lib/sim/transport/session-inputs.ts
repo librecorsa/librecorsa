@@ -40,7 +40,10 @@ export type V4SessionInput =
   | { type: "setAero"; carIdx: number; json: string }
   /** `{inRace?, timeTrial?}` */
   | { type: "setRaceSession"; carIdx: number; json: string }
-  /** `{aidsLocked?, safetyCar?, pitLane?, autoOvertake?}`: race control's calls on a car and its Automatic Overtake (a patch) */
+  /**
+   * `{aidsLocked?, safetyCar?, pitLane?, autoOvertake?, detectionOk?}`: race control's calls on a car, its verdict for a
+   * detection point crossed now (null: none, which takes the last back), and the car's Automatic Overtake (a patch)
+   */
   | { type: "setRaceControl"; carIdx: number; json: string }
   | { type: "setDamageLevel"; carIdx: number; level: "off" | "reduced" | "full" }
   /**

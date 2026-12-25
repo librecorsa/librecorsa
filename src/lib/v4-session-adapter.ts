@@ -796,6 +796,11 @@ export class V4PlaySession {
     hud.placeOnLap();
   }
 
+  /** The drawn car is at lap fraction `progress` (the page's projection, as `placeOnLap`'s): `car`'s notices are judged there */
+  noticeAt(progress: number, car: Parameters<V4VisualBridge["noticeAt"]>[1]): void {
+    this.visual.noticeAt(progress, car);
+  }
+
   /**
    * The lap clock's own reading for the next `placeOnLap()` (v4-lap-reading.ts): [0] the sim's clock at the pose V4
    * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The drawn car `placeOnLap` is

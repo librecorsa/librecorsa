@@ -1257,5 +1257,8 @@ export interface F12026Channels {
   wallHardHits: number;
 }
 
+/** The channels that say the car was told of its flaps or judged, and when: written where the car is */
+export type AeroNotices = Pick<F12026Channels, "drsDetection" | "straightModeAhead" | "overtakeDetection">;
+
 export type TelemetryData = CarTelemetry;
 

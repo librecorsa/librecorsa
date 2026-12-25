@@ -282,6 +282,8 @@ export interface SimulatorCar {
   activateBoostOverride(): boolean;
   /** Race control for the overtaking aids (the 1 s and lap rules, `overtaking-rules.ts`); null = practice, free use */
   raceControl?: import('./overtaking-rules').OvertakingRaceControl | null;
+  /** Where it is told of its flaps and judged, for a car another sim drives (`judgeAeroNotices`) */
+  aeroNoticePoints?(): import('./overtaking-rules').AeroNoticePoints;
   /** The car's overtaking aids (absent: none, e.g. a GT3) */
   readonly overtakingRules?: import('./overtaking-rules').OvertakingRules;
   /** Set the overtaking aids of the car's era (a 2026-model car standing in for an older one) */
