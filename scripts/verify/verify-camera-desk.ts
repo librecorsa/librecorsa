@@ -7,7 +7,7 @@
  * Run: npx tsx scripts/verify/verify-camera-desk.ts
  */
 import { CameraDesk, movedBy, passNearest, type DeskHost, type DeskNow } from "../../src/lib/replay/camera-desk";
-import { claimCameraId, loadDocument, newDocument } from "../../src/lib/replay/camtool/data";
+import { claimCameraId, emptySpline, loadDocument, newDocument } from "../../src/lib/replay/camtool/data";
 import { addCamera, holderOf, setValue } from "../../src/lib/replay/camtool/edit";
 import { CamToolPlayback } from "../../src/lib/replay/camtool/playback";
 import type { CamToolDocument } from "../../src/lib/replay/camtool/types";
@@ -34,7 +34,14 @@ for (const [i, at] of [0.1, 0.4, 0.75].entries()) {
 const now: DeskNow = { timeS: 10, lap: 0.5, view: { x: 12, y: -7, z: 3, heading: 0.4, pitch: -0.1, roll: 0, fovDeg: 33 }, onAir: null };
 let playing: CamToolDocument | null = null;
 let sought: number | null = null;
+/** The middle of the road at a place on the lap: a bean, 1,000 m across, up and down 20 m */
+const roadAt = (lap: number) => {
+  const a = lap * 2 * Math.PI;
+  const r = 400 + 100 * Math.sin(2 * a) + 45 * Math.cos(3 * a);
+  return { x: r * Math.cos(a) * 1.2, y: r * Math.sin(a) * 0.7, z: 20 * Math.sin(a) };
+};
 const host: DeskHost = {
+  road: Array.from({ length: 600 }, (_, i) => roadAt(i / 600)),
   get document() {
     return playing ?? circuits;
   },
@@ -178,6 +185,41 @@ const same = (a: unknown, b: unknown): boolean =>
       ? [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
       : a === b;
 check("a file opened again is the set it was saved from", state().own && same(playing, back));
+{
+  /** A file with a line round the lap in it, driven to one side of the road and then the other, and a camera by the start */
+  const made = (by: { x: number; y: number; z: number }, line = roadAt, points = 96) => {
+    const doc = newDocument();
+    const start = roadAt(0);
+    addCamera(doc, doc.pos, 0, { loc_x: start.x + 15 + by.x, loc_y: start.y + by.y, loc_z: start.z + 4 + by.z, camera_fov: 20 });
+    const path = emptySpline();
+    for (let i = 0; i < points; i++) {
+      const p = line((i + 0.3) / points);
+      const wide = 1 + 0.008 * Math.sin(i / 5);
+      path.the_x.push(i / points);
+      path.loc_x.push(p.x * wide + by.x);
+      path.loc_y.push(p.y * wide + by.y);
+      path.loc_z.push(p.z + by.z);
+    }
+    doc.track_spline = path;
+    return JSON.stringify(doc);
+  };
+  const opened = (file: string) => {
+    desk.open(file);
+    const at = playing!.pos[0].keyframes[0].interpolation;
+    const start = roadAt(0);
+    return Math.hypot(at.loc_x! - start.x - 15, at.loc_y! - start.y, at.loc_z! - start.z - 4);
+  };
+  const kept = JSON.stringify(playing);
+  check("a file made on this circuit goes by the circuit's own place", opened(made(host.offset)) < 1e-9);
+  const off = opened(made({ x: 131, y: -88, z: -31 }));
+  check("one made on another version of it, by the line round the lap in it", off < 3, `${off.toFixed(1)} m off`);
+  const elsewhere = (lap: number) => ({ x: 900 * Math.cos(lap * 2 * Math.PI), y: 250 * Math.sin(lap * 2 * Math.PI), z: 0 });
+  const by = { x: 131 - host.offset.x, y: -88 - host.offset.y, z: -31 - host.offset.z };
+  check("a line that is no lap of this road moves nothing", near(opened(made({ x: 131, y: -88, z: -31 }, elsewhere)), Math.hypot(by.x, by.y, by.z), 1e-6));
+  check("nor do a few points", near(opened(made({ x: 131, y: -88, z: -31 }, roadAt, 10)), Math.hypot(by.x, by.y, by.z), 1e-6));
+  desk.open(text);
+  check("and the set is back as it was", JSON.stringify(playing) === kept);
+}
 const throws = (bad: string) => {
   try {
     desk.open(bad);

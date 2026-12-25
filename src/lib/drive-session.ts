@@ -7364,6 +7364,10 @@ export class DriveSession {
         return cameraRig.circuitTv?.own ?? false;
       },
       offset: { x: -modelOffset[0], y: -modelOffset[2], z: -modelOffset[1] },
+      get road() {
+        const step = Math.max(1, Math.floor(track.samples.length / 2000));
+        return track.samples.filter((_, i) => i % step === 0).map(({ position: p }) => ({ x: p.x, y: p.z, z: p.y }));
+      },
       play: (doc) => {
         cameraRig.circuitTv?.setOwn(doc);
         // (the director cuts where the cameras do)
