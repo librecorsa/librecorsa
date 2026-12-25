@@ -213,7 +213,10 @@ export function gyroSteerValue(steerDeg: number, lockDeg: number, sensitivity = 
   return Math.sign(steerDeg) * Math.pow(x, exponent);
 }
 
-/** The shaped stick and the gyro steer together: their sum, held to full lock */
-export function combineStickAndGyro(stick: number, gyro: number | undefined): number {
-  return gyro === undefined ? stick : clamp(stick + gyro, -1, 1);
+/**
+ * The shaped stick and the gyro steer together: their sum, held to full lock. `stickRange` scales the stick's part only
+ * (`noAssistStickRange`): it is there for a thumb, and a tilted pad is turned as a wheel is (#685)
+ */
+export function combineStickAndGyro(stick: number, gyro: number | undefined, stickRange = 1): number {
+  return gyro === undefined ? stick * stickRange : clamp(stick * stickRange + gyro, -1, 1);
 }

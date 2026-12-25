@@ -9773,7 +9773,8 @@ export class DriveSession {
             ? touch.steer
             : gamepadSteer;
 
-      // With its steering assist off, a stick on V4 still gets less lock the faster the car goes (v4-pad-steer.ts)
+      // With its steering assist off, a stick on V4 still gets less lock the faster the car goes (v4-pad-steer.ts). The
+      // stick alone: a gyro's tilt goes to the rack in full
       const stickRange =
         v4Play && !physics.gamepadAssistEnabled ? noAssistStickRange(drivenSpeedMs(), physics.maxSteerAngleRad * (180 / Math.PI)) : 1;
 
@@ -9788,7 +9789,7 @@ export class DriveSession {
         // an unbound device keep the car's limit on how fast the rack turns
         steerRim: device.source === "wheel" && !settings.mouseSteer && !touchSteering,
         kbSteer: kbSteerDir,
-        padSteer: directSteer === undefined && gamepadStick !== undefined ? gamepadStick * stickRange : undefined,
+        padSteer: directSteer === undefined && padStick !== undefined ? combineStickAndGyro(padStick, gyroStick, stickRange) : undefined,
         manualOverride:
           heldKeys.boostHold || this.snapshot.boostLatch || gamepadBoost,
         overtake: heldKeys.overtake,
