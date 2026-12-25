@@ -218,8 +218,9 @@ jobs:
           # application's id
           LIBRECORSA_DISCORD_CLIENT_ID: ${{ github.repository == 'librecorsa/librecorsa' && !inputs.test_build && '1574463884960600114' || '' }}
           # The site the Join button on a player's Discord profile links to (lc-desktop's presence.rs): LibreCorsa's own
-          # in its own builds only, and none in a test build. A fork's build leaves it empty and shows no Join button, so it never sends players
-          # to librecorsa.org as if it were the official game; a fork sets its own site's origin here
+          # in its own builds only, and none in a test build. A fork's build leaves it empty and shows no Join button, so
+          # it never sends players to librecorsa.org as if it were the official game; a fork sets its own site's origin
+          # here
           LIBRECORSA_SITE_ORIGIN: ${{ github.repository == 'librecorsa/librecorsa' && !inputs.test_build && 'https://librecorsa.org' || '' }}
         run: |
           cargo build -p lc-desktop --release --target "$TARGET"
@@ -274,6 +275,21 @@ jobs:
           EXE: ${{ matrix.exe }}
           APP: ${{ matrix.app }}
         run: node launcher/build.mjs --bundle --only "$APP" --version "$VERSION" --program "target/$TARGET/release/$EXE"
+
+      # Its icon and version are put into the finished program (launcher/build.mjs), which must still run with them
+      - name: Check the packed Windows program
+        if: matrix.app == 'windows-amd64'
+        shell: pwsh
+        run: |
+          $exe = Get-Item launcher/dist/windows-amd64/LibreCorsa/LibreCorsa.exe
+          $said = (& $exe.FullName --version | Out-String).Trim()
+          $want = "LibreCorsa launcher " + $(if ($env:STAMP) { $env:STAMP } else { "dev" })
+          if ($said -ne $want) { throw "the packed program says '$said', not '$want'" }
+          $info = $exe.VersionInfo
+          $number = ($env:VERSION -replace "-.*", "") + ".0"
+          if ($info.ProductName -ne "LibreCorsa" -or $info.ProductVersion -ne $number) {
+            throw "its details say '$($info.ProductName)' '$($info.ProductVersion)', not 'LibreCorsa' '$number'"
+          }
 
       # The archive as it is, not in another zip
       - name: Upload the app

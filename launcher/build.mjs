@@ -25,8 +25,8 @@
 //          [-- --no-archive]     the folders only (CI signs the Windows launcher, then packs)
 //          [-- --archive-only]   pack folders built earlier
 //          [-- --program <file>]     carry this program instead of building the Go launcher: the Rust one for the one
-//                                    target (crates/lc-desktop, release-desktop-v4.yml), which has its icon, version,
-//                                    update key and wheel support in it
+//                                    target (crates/lc-desktop, release-desktop-v4.yml), which has its update key and
+//                                    wheel support in it; LibreCorsa.exe gets its icon and version here
 //          [-- --update-key <file>]  build in another key than update-key.pub (a test's throwaway one)
 //          [-- --sign <identity>]    sign the macOS app and .dmg with this identity (or LAUNCHER_SIGN_IDENTITY): a
 //                                    Developer ID Application certificate's name or SHA-1 in the keychain, or `-` for
@@ -234,6 +234,33 @@ const windowsResources = () => {
   return syso;
 };
 
+/**
+ * Puts the same resources into a finished Windows program (--program): the Rust launcher has none of its own. It
+ * changes the file, so it goes before signing.
+ */
+const addWindowsResources = (exe) => {
+  const four = `${numericVersion}.0`;
+  // Its paths are relative to the file's own folder
+  const list = join(distDir, "winres.json");
+  const english = "0409";
+  writeFileSync(list, JSON.stringify({
+    RT_GROUP_ICON: { "#1": { [english]: relative(distDir, join(iconsDir, "icon.ico")).replaceAll("\\", "/") } },
+    // What `simply --manifest gui` writes (windowsResources)
+    RT_MANIFEST: { "#1": { [english]: { "dpi-awareness": "per monitor v2", "use-common-controls-v6": true } } },
+    RT_VERSION: { "#1": { [english]: { info: { [english]: {
+      ProductName: "LibreCorsa", FileDescription: "LibreCorsa", LegalCopyright: "LibreCorsa contributors, AGPL-3.0", OriginalFilename: "LibreCorsa.exe",
+    } } } } },
+  }));
+  try {
+    run("go", ["run", GO_WINRES, "patch", "--in", list, "--no-backup", "--product-version", four, "--file-version", four, exe], {
+      cwd: launcherDir,
+      env: { ...process.env, GOOS: "", GOARCH: "" },
+    });
+  } finally {
+    rmSync(list, { force: true });
+  }
+};
+
 /** The force feedback helper's version information, compiled in beside FfbHelper.cs: the app's name and version */
 const ffbHelperAssemblyInfo = () => {
   const four = `${numericVersion}.0`;
@@ -362,6 +389,7 @@ for (const t of targets) {
   if (program) {
     cpSync(program, l.binary);
     chmodSync(l.binary, 0o755);
+    if (t.os === "windows") addWindowsResources(l.binary);
   } else buildLauncher(t, l.binary);
   if (!bundle) {
     console.log(relative(repoDir, l.binary));
