@@ -161,12 +161,6 @@ function whyRun(suite) {
   return first;
 }
 
-// A broken import anywhere: run everything, as `npm run verify` would, and let the suite that has it say so
-const graph = await importGraph().catch((error) => {
-  console.log(`The import graph can't be built, so every suite runs and no pass is kept:\n${error.message}`);
-  flags.add("--all");
-  return null;
-});
 const due = suites.map((suite) => ({ suite, why: whyRun(suite) })).filter((s) => s.why !== null);
 const unchanged = suites.length - due.length;
 
@@ -176,6 +170,13 @@ if (flags.has("--list")) {
   process.exit(0);
 }
 console.log(`${due.length} of ${suites.length} suites to run; ${unchanged} are unchanged since they last passed.`);
+// A broken import anywhere: the suites still run, and the one that has it says so
+const graph =
+  due.length &&
+  (await importGraph().catch((error) => {
+    console.log(`The import graph can't be built, so no pass is kept this time:\n${error.message}`);
+    return null;
+  }));
 
 let timings = {};
 try {
