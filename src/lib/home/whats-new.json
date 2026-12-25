@@ -1,6 +1,23 @@
 [
   {
     "date": "2026-12-25",
+    "part": 3,
+    "title": "25 December, part 3: TV cameras, a TV director and TV graphics for replays",
+    "items": [
+      "Replays now look like a race on TV. Every circuit has its own trackside cameras that turn, zoom and focus on the car, and the picture cuts from one to the next as it goes round.",
+      "A TV director picks the car and the camera in race replays, and goes to the fights, the passes and the finish. Pick a car or a view yourself to take over; TV director, at the top of the camera list, hands it back.",
+      "TV graphics in race replays: a timing tower, driver cards and a race clock, in a Grand Prix, an Endurance or a Sprint look, or none. The clips you export have them too.",
+      "From a trackside camera you hear the race from where the camera stands: the car comes, goes by and fades away.",
+      "Tyre smoke, spray and sparks now show in replays as they happened.",
+      "New: a Camera desk, the camera button on the replay bar. Place your own cameras for a circuit, let them follow a path you fly, and save them to a file. Files made with CamTool 2 or 3 for the same circuit open here too.",
+      "The trackside cameras run on code from CamTool by kasperski95 and tmeedend (GPL-3.0).",
+      "Your own headlights no longer glare into a trackside camera at night."
+    ],
+    "commits": 11,
+    "lastSha": "2fce55a578e45bfd0d0681cb58d26debd50252ac"
+  },
+  {
+    "date": "2026-12-25",
     "part": 2,
     "title": "25 December, part 2: a 3, 2, 1 before every flying lap, Very Low graphics, a new LC25 cockpit and two new open-wheel cars",
     "items": [
