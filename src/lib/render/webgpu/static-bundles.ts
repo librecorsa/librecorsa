@@ -570,8 +570,11 @@ export function installStaticBundles(renderer: unknown): StaticBundler | null {
     if (!ours || this.opaque !== true) return;
     const opaque = (ours.list as { opaque?: unknown[] } | null)?.opaque;
     if (opaque && opaque.length > 0) pending.set(opaque, ours);
-    else if (opaque) pending.delete(opaque);
-    else run(ours, scene, lightsNode);
+    else {
+      // Every opaque draw is in the bundle: three skips _renderObjects for an empty list, so it is drawn here
+      if (opaque) pending.delete(opaque);
+      run(ours, scene, lightsNode);
+    }
   };
   const renderObjects = r._renderObjects;
   r._renderObjects = function (this: RendererLike, list: unknown[], camera: unknown, scene: unknown, lightsNode: unknown, passId: string | null = null): void {
