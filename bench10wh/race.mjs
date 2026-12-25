@@ -48,6 +48,6 @@ try {
     if (shots && !i) { await page.screenshot({ path: `${shots}-pause.png` }); say('buttons', await buttons()); }
     await page.getByRole('button', { name: /^Restart race/i }).first().click(); await page.waitForTimeout(mac ? 1200 : 4000);
     if (shots && !i) await page.screenshot({ path: `${shots}-ask.png` });
-    await go('started again', () => page.getByRole('dialog').last().getByRole('button', { name: /^Restart race/i }).last().click());
+    await go('started again', () => page.getByRole('alertdialog').last().getByRole('button', { name: /^Restart race/i }).last().click());
   }
 } finally { await browser.close(); }
