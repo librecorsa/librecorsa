@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { CamToolPlayback } from "../replay/camtool/playback";
 import type { CamToolDocument, CamToolVec3 } from "../replay/camtool/types";
 import { AIM_HEIGHT_M, ASPECT, authoredSources, CircuitCameraPlan, MIN_GLIMPSE_S, type Sight, type TvSource } from "../replay/circuit-cameras";
+import { wireCameras } from "../replay/wire-cameras";
 import { inDeadZone, type BuiltTrackData, type TracksideTvCameraDef } from "../track-data";
 import { carJumped } from "./chase-camera";
 import { underGround, type Holed, type SegmentOccluder } from "./segment-occluder";
@@ -143,8 +144,8 @@ export class CircuitTv {
     cameras: readonly TracksideTvCameraDef[]
   ) {
     this.lengthM = track.totalLengthM;
-    this.plan = new CircuitCameraPlan(track.samples, track.totalLengthM);
-    this.authored = authoredSources(cameras, track.totalLengthM);
+    this.plan = new CircuitCameraPlan(track.samples, track.totalLengthM, track.pointToPoint?.startS);
+    this.authored = [...authoredSources(cameras, track.totalLengthM), ...wireCameras(track.id)];
     this.playback.setMode("fixed");
   }
 

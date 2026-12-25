@@ -32,6 +32,8 @@ export interface TvSource {
   stand: readonly Readonly<CamToolVec3>[];
   minFovDeg: number;
   maxFovDeg: number;
+  /** How much more than the car it shows: its picture is this many times as wide as another camera's (default 1) */
+  loose?: number;
 }
 
 /** What a source sees at a cell of the lap: the car, the car with much of the picture behind something nearer, or no car */
@@ -58,6 +60,8 @@ const REACH_MARGIN_M = 80;
 
 /** The aim, over the road under the car (m) */
 export const AIM_HEIGHT_M = 0.55;
+/** How hard a car leaves a standing start (m/s²), over the whole of it */
+const LAUNCH_MSS = 7;
 /** A racing car, seen from the side and from the front (m) */
 const CAR_LENGTH_M = 5.2;
 const CAR_WIDTH_M = 2;
@@ -86,6 +90,12 @@ const MAX_LEAD_M = 4;
 /** How long the mean of the car's last places is behind it (tracking.ts) */
 const LAG_S = (SMOOTHNESS - 1) / 2 / 60;
 
+/**
+ * Every other place a dolly is keyframed at is this far on towards the next. CamTool's curve has a cubic to solve between
+ * two keyframes, whose first term is all but nothing where they are evenly spaced: the camera then sticks and jumps
+ */
+const UNEVEN = 0.2;
+
 /** The operator's hands: the tremble of the head, and how far the car wanders in the frame */
 const SHAKE = 0.35;
 const WANDER = 0.2;
@@ -101,9 +111,11 @@ export class CircuitCameraPlan {
   readonly cellM: number;
   private readonly seconds: Float64Array;
 
+  /** `launchM`: where a hill climb's cars wait for their start, on a road that is driven once and from rest */
   constructor(
     private readonly lap: readonly LapPoint[],
-    private readonly lengthM: number
+    private readonly lengthM: number,
+    private readonly launchM: number | null = null
   ) {
     this.cells = Math.max(12, Math.round(lengthM / CELL_M));
     this.cellM = lengthM / this.cells;
@@ -340,12 +352,18 @@ export class CircuitCameraPlan {
     const place = (p: Readonly<CamToolVec3>) => ({ loc_x: p.x, loc_y: p.z, loc_z: p.y });
     if (source.stand.length === 1) Object.assign(keyframes[0].interpolation, place(source.stand[0]));
     else {
-      // A dolly runs over its own stretch, wherever the shot begins and ends
+      // A dolly runs over its own stretch, wherever the shot begins and ends, and stands still past either end of it
       const start = this.into(source, first);
-      source.stand.forEach((p, j) => {
-        const i = (j / (source.stand.length - 1)) * this.span(source) - start;
-        keyframes.push({ keyframe: at(i), interpolation: place(p) });
-      });
+      const last = source.stand.length - 1;
+      const key = (j: number, p: Readonly<CamToolVec3>) => keyframes.push({ keyframe: at((j / last) * this.span(source) - start), interpolation: place(p) });
+      key(-1, source.stand[0]);
+      for (let j = 0; j <= last; j++) {
+        const a = source.stand[j];
+        const b = source.stand[Math.min(last, j + 1)];
+        const w = j % 2 === 1 && j < last ? UNEVEN : 0;
+        key(j + w, { x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, z: a.z + (b.z - a.z) * w });
+      }
+      key(last + 1, source.stand[last]);
       keyframes.sort((a, b) => a.keyframe - b.keyframe);
     }
 
@@ -383,7 +401,7 @@ export class CircuitCameraPlan {
   /** The lens that frames the car at a cell */
   private framing(source: TvSource, cell: number): number {
     // No two cameras frame alike: some keep the car small in its corner, some fill the picture with it
-    const variety = 0.74 + 0.48 * ((source.id * 0.618034) % 1);
+    const variety = source.loose ?? 0.74 + 0.48 * ((source.id * 0.618034) % 1);
     const { distanceM, across } = this.lookAt(source, cell);
     const seenM = CAR_WIDTH_M + (CAR_LENGTH_M - CAR_WIDTH_M) * across;
     const widthM = (seenM / (FRAME_SHARE_ENDS + (FRAME_SHARE_SIDE - FRAME_SHARE_ENDS) * across)) * variety;
@@ -451,7 +469,10 @@ export class CircuitCameraPlan {
   }
 
   private speedAt(cell: number): number {
-    return Math.max(14, this.pointAt(cell).optimalSpeedKmh / 3.6);
+    const fast = Math.max(14, this.pointAt(cell).optimalSpeedKmh / 3.6);
+    if (this.launchM === null) return fast;
+    const goneM = (this.wrap(cell) + 0.5) * this.cellM - this.launchM;
+    return Math.min(fast, Math.sqrt(2 * LAUNCH_MSS * Math.max(0.5 * this.cellM, goneM < 0 ? goneM + this.lengthM : goneM)));
   }
 
   /** A source's stretch in cells */

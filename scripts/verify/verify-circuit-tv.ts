@@ -9,9 +9,13 @@
  */
 import * as THREE from "three";
 import { CircuitTv, ROADSIDE_ID, STATION_ID, type TvCar } from "../../src/lib/render/circuit-tv";
-import { SegmentOccluder } from "../../src/lib/render/segment-occluder";
+import { masksOf } from "../../src/lib/render/cutout-masks";
+import { SegmentOccluder, type Cutout } from "../../src/lib/render/segment-occluder";
 import { authoredSources, CircuitCameraPlan, type LapPoint, type TvSource } from "../../src/lib/replay/circuit-cameras";
+import { newDocument } from "../../src/lib/replay/camtool/data";
+import { CamToolPlayback } from "../../src/lib/replay/camtool/playback";
 import type { CamToolDocument } from "../../src/lib/replay/camtool/types";
+import { WIRE_ID, wireCameras } from "../../src/lib/replay/wire-cameras";
 import type { BuiltTrackData, TracksideTvCameraDef } from "../../src/lib/track-data";
 
 let passed = 0;
@@ -146,10 +150,10 @@ console.log("Sight lines");
 }
 {
   /** The lap's plan with these things standing by the road */
-  const among = (things: THREE.Mesh[], lap = track) => {
+  const among = (things: THREE.Mesh[], lap = track, cut: Cutout | null = null) => {
     const occluder = new SegmentOccluder();
     for (const thing of things) thing.updateMatrixWorld(true);
-    for (const step = occluder.build(things); !step.next().done; );
+    for (const step = occluder.build(things, undefined, () => cut); !step.next().done; );
     const tv = new CircuitTv(lap, OWN);
     tv.setStations(STATIONS);
     for (const step = tv.sightLines(occluder, STATIONS); !step.next().done; );
@@ -176,6 +180,83 @@ console.log("Sight lines");
   // The same fences where a hill climb has no road: nobody drives between them
   const climb = among(fences, { ...track, pointToPoint: { finishS: 60, endS: 90, startS: 1300 } } as unknown as BuiltTrackData);
   check("a stretch without a road, on a hill climb, needs none", !climb.pos.some((c) => c.id! >= ROADSIDE_ID));
+
+  // The same fences, of leaves with holes between them: `alpha` by column and row of an 8 × 8 texture
+  const leaves = (alpha: (x: number, y: number) => number): Cutout =>
+    ({ alpha: Uint8Array.from({ length: 64 }, (_, i) => alpha(i % 8, i >> 3)), size: 8, cutoff: 115, channel: 0, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  check("leaves with holes between them hide nobody", filmed(among(fences, track, leaves((x) => (x === 0 ? 255 : 0))), 480) === 1);
+  check("leaves with hardly any do", filmed(among(fences, track, leaves((x) => (x === 0 ? 0 : 255))), 600) >= ROADSIDE_ID);
+  // Right in front of the camera's lens, a few centimetres of wire each way
+  const curtain = [box([0.02, 4, 4], [599, 5, -25])];
+  check("a camera behind wire gives way", filmed(among(curtain, track, leaves(() => 40)), 480) !== 1);
+  check("under a branch, seeing past its leaves, it does not", filmed(among(curtain, track, leaves(() => 0)), 480) === 1);
+  // One side of the picture behind something at a third of the way: a wall hems it in, a hedge is the scenery
+  const hems = (cut: Cutout | null) => {
+    const occluder = new SegmentOccluder();
+    const side = box([0.2, 12, 12], [40, 0, 7]);
+    side.updateMatrixWorld(true);
+    for (const step = occluder.build([side], undefined, () => cut); !step.next().done; );
+    const rig = new CircuitTv(track, OWN) as unknown as { hemmed(from: THREE.Vector3, to: THREE.Vector3, fovDeg: number, o: SegmentOccluder): Generator<void, boolean, void> };
+    const step = rig.hemmed(new THREE.Vector3(0, 0, 0), new THREE.Vector3(120, 0, 0), 10, occluder);
+    for (;;) {
+      const { done, value } = step.next();
+      if (done) return value;
+    }
+  };
+  check("a wall over one side of its picture hems it in, a hedge does not", hems(null) && !hems(leaves((x) => (x === 0 ? 0 : 255))));
+}
+{
+  const from = new THREE.Vector3(0, 0, 5);
+  const to = new THREE.Vector3(0, 0, -1);
+  // A square half of which (u < 0.5) is a hole, as it stands and as one of many; seen through and beside the hole
+  const cut: Cutout = { alpha: Uint8Array.of(0, 255, 0, 255), size: 2, cutoff: 115, channel: 0, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
+  const plain = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  const many = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial(), 2);
+  many.setMatrixAt(0, new THREE.Matrix4());
+  many.setMatrixAt(1, new THREE.Matrix4().makeTranslation(40, 0, 0));
+  for (const [name, mesh] of [["a mesh", plain], ["one of many", many]] as const) {
+    mesh.updateMatrixWorld(true);
+    const occluder = new SegmentOccluder();
+    for (const step = occluder.build([mesh], undefined, () => cut); !step.next().done; );
+    const through = !occluder.blocked(from.clone().setX(-0.5), to, 10) && occluder.throughHole;
+    const beside = occluder.blocked(from.clone().setX(0.5), to, 10);
+    const past = !occluder.blocked(from.clone().setX(0.5), to, 10, "solid");
+    check(`a sight line goes through the holes of ${name}, not through the rest`, through && beside && past, `${through} ${beside} ${past}`);
+  }
+  // What the GPU gives back, either row first: a marker tile covered in its lower half, then a texture covered at v < 0.25
+  const S = 128;
+  const W = 16 * S;
+  for (const upward of [true, false]) {
+    const px = new Uint8Array(W * S * 4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < 2 * S; x++) px[((upward ? y : S - 1 - y) * W + x) * 4 + 3] = y < (x < S ? S / 2 : S / 4) ? 255 : 0;
+    const [mask] = masksOf(px, 2, 1);
+    check(`a texture's holes come back the right way up, ${upward ? "bottom" : "top"} row first`, mask[10 * S + 5] === 255 && mask[60 * S + 5] === 0 && mask[120 * S + 5] === 0);
+  }
+}
+
+// ── A hill climb's start, and a camera on a wire ──
+console.log("Standing start and wire");
+{
+  const flying = new CircuitCameraPlan(samples, LENGTH);
+  const standing = new CircuitCameraPlan(samples, LENGTH, 100);
+  const first = Math.round(100 / flying.cellM);
+  check("a car that waited for its start is slow to leave", standing.lasts(first, 7) > 2 * flying.lasts(first, 7), `${flying.lasts(first, 7).toFixed(1)} s flying, ${standing.lasts(first, 7).toFixed(1)} s from rest`);
+  check("and no slower once it is up to speed", Math.abs(standing.lasts(first + 80, 20) - flying.lasts(first + 80, 20)) < 1e-9);
+
+  const [wire] = wireCameras("goodwood");
+  check("Goodwood has its wire camera, and nobody else does", wire?.id === WIRE_ID && wireCameras("monza").length === 0 && wireCameras(undefined).length === 0);
+  // The same run beside this lap's main straight: 120 m of wire for 330 m of road
+  const run: TvSource = { ...wire, fromM: 390, toM: 721, stand: Array.from({ length: 5 }, (_, i) => ({ x: 460 + i * 30, y: 6, z: 14 })) };
+  const doc: CamToolDocument = { ...newDocument(), ...flying.document([run])! };
+  const playback = new CamToolPlayback();
+  playback.setMode("fixed");
+  const v = 250 / 3.6;
+  const at: number[] = [];
+  for (let s = 395; s < 715; s += v / 60)
+    at.push(playback.frame(doc, { trackPos: s / LENGTH, car: { x: s, y: 0, z: 0.55 }, inPitLane: false, replayRate: 1, dt: 1 / 60, clock: s / v }).position.x);
+  const speeds = at.slice(1).map((x, i) => (x - at[i]) * 60);
+  const jerk = Math.max(...speeds.slice(1).map((x, i) => Math.abs(x - speeds[i])));
+  check("a camera on a wire runs without a jolt", jerk < 1.5 && Math.min(...speeds) > 0 && Math.max(...speeds) < 40, `${Math.min(...speeds).toFixed(0)} to ${Math.max(...speeds).toFixed(0)} m/s, at most ${jerk.toFixed(2)} m/s from one frame to the next`);
 }
 
 // ── A lap on air ──
