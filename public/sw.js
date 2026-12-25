@@ -11,9 +11,14 @@
  * Most of these files keep their name when they change: a circuit's GLB and track_data.json, a layout's file, car
  * models and sounds get replaced in place on R2. So a kept copy is only used once the server says it is current: the
  * first time a page asks for a file, this asks the server with the copy's ETag. A 304 (a few hundred bytes) serves the
- * copy; a 200 is a new file, which is served and kept in its place. The page then uses that copy until it closes. The
- * answer always comes from what the server has now, so it doesn't matter which build's worker answers (the previous
+ * copy; a 200 is a new file, which is served and kept in its place. The page then uses that copy until it closes. A
+ * check's answer comes from what the server has now, so it doesn't matter which build's worker asks (the previous
  * build's worker can still control the first page after a deploy).
+ *
+ * That check is a request, and the site is billed for each one. A file only changes with a deploy, so a copy checked
+ * (or downloaded) for a page of one build is served to that build's next pages without asking, for CHECK_HOLDS_MS at
+ * most. The build is read from each page as it is served (its lc-build tag, src/app/layout.tsx). A page without one, a
+ * copy of the game on this computer, or a browser that doesn't say which page a navigation opens, checks as before.
  *
  * The check asks the plain URL, so it gets Cloudflare's edge copy. A re-uploaded file reaches the edge at the next
  * deploy (cloudflare/worker.js), and a player gets it then, like a player without this worker.
@@ -84,6 +89,14 @@ const TOUCH_EVERY_MS = 10 * 60 * 1000;
 /** The record that holds when the clean-up last ran */
 const SWEPT = `${self.location.origin}/__librecorsa-files-swept`;
 
+/** How long a copy checked for one build is served to that build's pages without asking the server again */
+const CHECK_HOLDS_MS = 12 * 3600 * 1000;
+/** The build each page was served as, by the page's client id (this worker may be stopped between a page's requests) */
+const PAGE_BUILDS = "librecorsa-page-builds";
+/** The most pages remembered there */
+const PAGE_BUILDS_KEPT = 30;
+const pageBuilds = new Map();
+
 /** `<page> <url>` for each file a page has had checked (lost when the browser stops this worker, which only means one more check) */
 const checked = new Set();
 let lastSweepCheck = -Infinity;
@@ -117,7 +130,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (req.mode === "navigate") {
-    event.respondWith(servePage(req, url));
+    const page = event.resultingClientId;
+    event.respondWith(
+      servePage(req, url).then((res) => {
+        // A local copy's files can change with no new build (the launcher fetches them)
+        // (only a page: a navigation can also be a large download, which must not be read into memory)
+        if (page && !MODS_HERE && res.ok && /^text\/html/i.test(res.headers.get("content-type") || "")) event.waitUntil(noteBuild(page, res.clone()));
+        return res;
+      })
+    );
     return;
   }
   // Next's scripts and styles never change under the same name: the shell's copy, else the server. The sim's WASM
@@ -154,6 +175,7 @@ async function serve(event, key, later) {
   }
   const seen = event.clientId ? `${event.clientId} ${key}` : "";
   const immutable = IMMUTABLE_ASSET.test(key);
+  const build = immutable ? "" : await buildOfPage(event.clientId);
   const files = await caches.open(FILES);
   const kept = await files.match(key);
   if (!kept) {
@@ -162,18 +184,19 @@ async function serve(event, key, later) {
     const now = copy && !immutable ? await check(key, copy).catch(() => null) : null;
     if (copy && (immutable || now?.status === 304 || (now?.status === 200 && sameVersion(now, copy)))) {
       discard(now);
-      return keep(later, files, key, copy, false, seen, immutable);
+      return keep(later, files, key, copy, false, seen, immutable, build);
     }
     discard(copy);
     // Replaced on the server since: that answer is the new file
-    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen);
+    if (now?.status === 200 && now.type === "basic") return keep(later, files, key, now, false, seen, false, build);
     discard(now);
   }
   // Downloaded past the browser's own cache: a copy from there would keep the headers of when it was stored (an older
   // server's, without X-File-Size for the loading bar), and the file would sit on disk twice
-  if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable);
+  if (!kept || (!immutable && !validator(kept))) return keep(later, files, key, await fetch(event.request, { cache: "no-store" }), !!kept, seen, immutable, build);
 
-  if (immutable || (seen && checked.has(seen))) {
+  if (immutable || (seen && checked.has(seen)) || (build && (await checkHolds(key, build)))) {
+    remember(seen);
     later.push(touch(key));
     return kept;
   }
@@ -190,7 +213,7 @@ async function serve(event, key, later) {
     // A server that ignored the condition sends the whole file again: only its first bytes are read
     if (res.status === 200) res.body?.cancel().catch(() => {});
     remember(seen);
-    later.push(touch(key));
+    later.push(build ? noteCheck(key, build) : touch(key));
     return kept;
   }
   if (res.status === 404 || res.status === 410) {
@@ -203,7 +226,7 @@ async function serve(event, key, later) {
     return kept;
   }
   // A new file under the same name
-  return keep(later, files, key, res, true, seen);
+  return keep(later, files, key, res, true, seen, false, build);
 }
 
 /**
@@ -239,20 +262,20 @@ async function check(key, kept) {
 }
 
 /** Serves a download and keeps it as it arrives (`replacing`: the copy kept under this name is out of date) */
-function keep(later, files, key, res, replacing, seen, immutable = false) {
+function keep(later, files, key, res, replacing, seen, immutable = false, build = "") {
   const keepIt = keepable(res, immutable);
   const copy = keepIt ? res.clone() : null;
   const tally = keepIt ? res.clone() : null;
   later.push(
     (async () => {
       if (replacing) await files.delete(key);
-      if (keepIt) await store(files, key, copy, tally, seen);
+      if (keepIt) await store(files, key, copy, tally, seen, build);
     })()
   );
   return res;
 }
 
-async function store(files, key, copy, tally, seen) {
+async function store(files, key, copy, tally, seen, build) {
   const counted = countBytes(tally);
   const declared = declaredSize(copy);
   try {
@@ -265,7 +288,7 @@ async function store(files, key, copy, tally, seen) {
     return;
   }
   const size = await counted;
-  await updateRecord(key, size);
+  await updateRecord(key, size, checkedFor(build));
   remember(seen);
   if (keptBytes !== null) keptBytes += size;
   if (!roomFor(0)) await sweep(0, key, {});
@@ -340,20 +363,62 @@ async function readRecord(used, key) {
   }
 }
 
+/** What a record says of a copy the server has just called current, for a page of `build` */
+const checkedFor = (build) => (build ? { build, checkedAt: Date.now() } : {});
+
+/** Whether the server called the kept copy current recently enough, for a page of this same build */
+async function checkHolds(key, build) {
+  await recordChain.get(key);
+  const record = await readRecord(await caches.open(USED), key);
+  return !!record && record.build === build && Date.now() - record.checkedAt < CHECK_HOLDS_MS;
+}
+
+/** The build a page was served as, or "" when unknown */
+function buildOfPage(page) {
+  if (!page) return Promise.resolve("");
+  let build = pageBuilds.get(page);
+  if (!build) {
+    build = caches
+      .open(PAGE_BUILDS)
+      .then((cache) => cache.match(`${self.location.origin}/__page-build/${page}`))
+      .then((kept) => (kept ? kept.text() : ""))
+      .catch(() => "");
+    pageBuilds.set(page, build);
+  }
+  return build;
+}
+
+/** Reads the build from a page as it is served and remembers it for the page's requests */
+function noteBuild(page, res) {
+  const build = res
+    .text()
+    .then((html) => /<meta name="lc-build" content="([0-9a-f]{7,40})"/.exec(html)?.[1] ?? "")
+    .catch(() => "");
+  if (pageBuilds.size >= PAGE_BUILDS_KEPT) pageBuilds.clear();
+  pageBuilds.set(page, build);
+  return build.then(async (value) => {
+    if (!value) return;
+    const cache = await caches.open(PAGE_BUILDS);
+    await cache.put(`${self.location.origin}/__page-build/${page}`, new Response(value));
+    for (const old of (await cache.keys()).slice(0, -PAGE_BUILDS_KEPT)) await cache.delete(old);
+  }).catch(() => {});
+}
+
 /**
  * Notes a use of a kept file, with its size when it was just written (`size`). A use alone is noted only on a file
  * that has a record (the clean-up gives one to a file without) and at most every TOUCH_EVERY_MS.
  */
-function updateRecord(key, size) {
+function updateRecord(key, size, check) {
   const run = async () => {
     const used = await caches.open(USED);
     const now = Date.now();
+    let record;
     if (size === undefined) {
-      const record = await readRecord(used, key);
-      if (!record || now - record.used < TOUCH_EVERY_MS) return;
+      record = await readRecord(used, key);
+      if (!record || (!check && now - record.used < TOUCH_EVERY_MS)) return;
       size = record.size;
     }
-    await used.put(key, recordResponse({ used: now, size }));
+    await used.put(key, recordResponse({ ...record, ...check, used: now, size }));
   };
   const next = (recordChain.get(key) || Promise.resolve()).then(run).catch(() => {});
   recordChain.set(key, next);
@@ -365,6 +430,11 @@ function updateRecord(key, size) {
 
 function touch(key) {
   return updateRecord(key, undefined);
+}
+
+/** The server has just called the kept copy current, for a page of `build` */
+function noteCheck(key, build) {
+  return updateRecord(key, undefined, checkedFor(build));
 }
 
 async function drop(key) {
