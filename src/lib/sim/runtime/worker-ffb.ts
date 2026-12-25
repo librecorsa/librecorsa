@@ -490,6 +490,16 @@ export class WorkerFfb {
     return m;
   }
 
+  /**
+   * A car was put on the road (`init`): its first force fades in, as the page's does after the frames out of the car.
+   * A new `FfbShaper` starts faded in and `resetShaping` leaves one alone that has shaped nothing yet, and no frame
+   * from out of the car reaches the worker before the first drive
+   */
+  carPut(): void {
+    this.shaping = false;
+    this.shaper.reset();
+  }
+
   /** The worker's car stopped (a hold): the next step starts the driving state over */
   hold(): void {
     this.resetShaping();

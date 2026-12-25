@@ -224,6 +224,7 @@ export class SimRuntime {
         this.endRace();
         this.spare = null;
         this.car = createVehicleSim(command.vehicle, this.track, this.trackRoot, command.bodyPlan, command.profile);
+        this.wheelFfb.carPut();
         this.carNumber = command.car;
         this.ownRaceControl = undefined;
         this.epoch = 0;
