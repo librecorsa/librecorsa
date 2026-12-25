@@ -12,6 +12,11 @@
  * without anyone remembering this file. Anything the walk cannot read for certain turns the reuse off for that settle:
  * an object it does not know (a Set of objects, a Map keyed by objects), a ground or barrier query whose answers depend
  * on its own earlier queries, a settle that fired an event (a barrier hit) or changed the shape of the state.
+ *
+ * A car another sim drives ({@link followedCar}: the page's copies of a V4 race's cars) is also given its rest back when
+ * it returns to a spot, which the rule above never allows: it comes with what it was last shown doing, and with the
+ * race's weather. There the copy is the rest of the race's first start, not of this one: see {@link SESSION} and
+ * {@link LEFTOVER} for the only values that may differ between the two.
  */
 
 /**
@@ -60,12 +65,13 @@ interface BegunSettle {
 
 const memo = new Map<string, Entry>();
 let enabled = true;
-const stats = { hits: 0, misses: 0, stored: 0, refused: 0 };
+/** (`rests`: rests given back to followed cars) */
+const stats = { hits: 0, misses: 0, stored: 0, refused: 0, rests: 0 };
 
 /** Turns the reuse off (every settle runs) or back on; off clears it */
 export function setSettleMemoEnabled(on: boolean): void {
   enabled = on;
-  if (!on) memo.clear();
+  if (!on) clearSettleMemo();
 }
 
 /** Counts since the page started, for tests and timing */
@@ -75,6 +81,7 @@ export function settleMemoStats(): Readonly<typeof stats> & { entries: number } 
 
 export function clearSettleMemo(): void {
   memo.clear();
+  rests.clear();
 }
 
 const TOKEN = '\u0000';
@@ -135,7 +142,9 @@ class Walker {
 
   constructor(
     private readonly opaque: ReadonlySet<object>,
-    private readonly source: StateWalk | null
+    private readonly source: StateWalk | null,
+    /** What to leave out of the walk of a car */
+    private readonly without: Without | null = null
   ) {}
 
   /** Numbers that lead the walk (the settle's own inputs): read like the graph's, stepped over in write mode */
@@ -256,8 +265,10 @@ class Walker {
     }
     this.hash.shapeString(proto?.constructor?.name ?? '');
     const rec = v as Record<string, unknown>;
+    // (the walk's first object is the car)
+    const out = this.without && (this.seen.size === 1 ? this.without.car : 'hubY' in rec ? this.without.wheel : null);
     for (const k in rec) {
-      if (!Object.prototype.hasOwnProperty.call(rec, k)) continue;
+      if (!Object.prototype.hasOwnProperty.call(rec, k) || out?.has(k)) continue;
       this.hash.shapeString(k);
       this.visit(rec, k);
     }
@@ -301,9 +312,9 @@ function sameTokens(a: StateWalk, b: StateWalk): boolean {
   return true;
 }
 
-function read(root: object, opaque: ReadonlySet<object>, inputs: readonly number[]): StateWalk | null {
+function read(root: object, opaque: ReadonlySet<object>, inputs: readonly number[], without: Without | null = null): StateWalk | null {
   try {
-    const w = new Walker(opaque, null);
+    const w = new Walker(opaque, null, without);
     w.leading(inputs);
     w.object(root);
     return w.result();
@@ -311,6 +322,96 @@ function read(root: object, opaque: ReadonlySet<object>, inputs: readonly number
     if (e instanceof Unsupported) return null;
     throw e;
   }
+}
+
+/** Fields left out of a walk: the car's own (`VehiclePhysics`), and each wheel's */
+interface Without {
+  car: ReadonlySet<string>;
+  wheel: ReadonlySet<string>;
+}
+
+/**
+ * What the session gives a car while it races: the air, the track's state, the wake it runs in, its last pedals. A
+ * settle reads some of it and writes none. A followed car keeps its own
+ */
+const SESSION = ['airDensity', 'ambientC', 'trackTempC', 'trackEvolution', 'wheelEvoGrip', 'windWorld', 'aeroWake', 'wakeTowDragMult', 'lastInputs', 'followInputs', 'lastStepTimeS'];
+/**
+ * What a car still has from before it was put on its spot, and the settle works out anew: what it shows (`telemetry`),
+ * where its parts were, the last contact and suspension solutions. Everything not named here or in {@link SESSION} (its
+ * setup, tyres and their heat, fuel, damage, where it stands) has to be equal to the last bit for a rest to be given back
+ */
+export const LEFTOVER: Without = {
+  car: new Set([
+    ...SESSION,
+    'telemetry',
+    'modelPosition',
+    'force',
+    'torque',
+    'frontKin',
+    'rearKin',
+    'aeroYawDeg',
+    'diffActivePhase',
+    'dynamicBrakeBias',
+    'ersOmegaStep',
+  ]),
+  wheel: new Set([
+    'hardpointWorld',
+    'hardpointVel',
+    'groundRefX',
+    'groundRefY',
+    'groundRefZ',
+    'bumpStopTravel',
+    'kerbHit',
+    'rotationRad',
+    'casterTrailM',
+    'scrubRadiusM',
+    'bandLoadShares',
+    'peakSlipAngleRad',
+    'thermalGrip',
+    'verticalRate',
+  ]),
+};
+const OWN: Without = { car: new Set(SESSION), wheel: new Set() };
+
+/** The rests followed cars came to, by the state they were put down in ({@link LEFTOVER} left out); the oldest goes first */
+const rests = new Map<string, { before: StateWalk; after: StateWalk }>();
+const followed = new WeakSet<object>();
+
+/**
+ * From now on `car` (a `VehiclePhysics`) is one another sim drives: this one only places it, and shows it where the other
+ * has it. Put down again on a spot where a car like it stood, it is given that car's rest
+ */
+export function followedCar(car: object): void {
+  followed.add(car);
+}
+
+/** The rest of a followed car about to settle: `give` it, if one is known, or `keep` the one it has come to */
+function followedRest(car: object, opaque: ReadonlySet<object>, inputs: readonly number[]): { give(): boolean; keep(): void } | null {
+  const before = read(car, opaque, inputs, LEFTOVER);
+  if (!before) return null;
+  const key = keyOf(before);
+  const known = rests.get(key);
+  const rest = known && sameWalk(known.before, before) ? known : null;
+  return {
+    give() {
+      const now = rest && read(car, opaque, inputs, OWN);
+      if (!rest || !now || now.shape !== rest.after.shape || !sameTokens(now, rest.after)) return false;
+      const w = new Walker(opaque, rest.after, OWN);
+      w.leading(inputs);
+      w.object(car);
+      rests.delete(key);
+      rests.set(key, rest);
+      stats.rests++;
+      return true;
+    },
+    keep() {
+      if (rest) return;
+      const after = read(car, opaque, inputs, OWN);
+      if (!after) return;
+      rests.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS } });
+      if (rests.size > MAX_ENTRIES) rests.delete(rests.keys().next().value as string);
+    },
+  };
 }
 
 /** The settles put off in the {@link putOffSettles} running now; null outside one */
@@ -402,6 +503,7 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
   }
   const key = keyOf(before);
   const hit = memo.get(key);
+  const rest = followed.has(car) && !puttingOff ? followedRest(car, opaque, inputs) : null;
   if (hit && sameWalk(hit.before, before)) {
     // The car's graph was just read as the same shape as the stored settle's, so this walk lines up value for value
     const w = new Walker(opaque, hit.after);
@@ -411,8 +513,10 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
     memo.set(key, hit);
     hit.uses++;
     stats.hits++;
+    rest?.keep();
     return { applied: true, store: () => {}, putOff: () => {} };
   }
+  if (rest?.give()) return { applied: true, store: () => {}, putOff: () => {} };
   stats.misses++;
   const store = (eventsFired: boolean, uses: number): void => {
     const after = eventsFired ? null : read(car, opaque, inputs);
@@ -420,6 +524,7 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
       stats.refused++;
       return;
     }
+    rest?.keep();
     // Identities are this car's, of no use to another
     memo.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS }, uses });
     stats.stored++;
