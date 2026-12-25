@@ -73,6 +73,10 @@
       "hint": "Giữ LibreCorsa miễn phí và máy chủ luôn chạy",
       "label": "Ủng hộ: ủng hộ LibreCorsa qua biểu mẫu Buy Me a Coffee, mở ngay trên trang này"
     },
+    "discordTile": {
+      "hint": "Tìm cuộc đua, nhờ giúp đỡ, trò chuyện với tôi",
+      "label": "Discord: tìm cuộc đua, nhờ giúp đỡ và trò chuyện với tôi"
+    },
     "whatsNew": {
       "intro": "Ghi chú bản vá và các cập nhật gần đây.",
       "commitLog": "Nhật ký commit trên GitHub",
