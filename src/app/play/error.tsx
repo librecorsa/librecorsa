@@ -6,6 +6,7 @@ import { LibreCorsaLogo } from "@/components/ui/LibreCorsaLogo";
 import { Button, Well } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { noteCaughtError, pageTranslated, translationCrash } from "@/lib/diagnostics/caught-error";
+import { emergencyStopAllOutputs } from "@/lib/input/hardware-safety";
 
 /** The page's translation is read once per render: nothing to subscribe to */
 const noSubscribe = () => () => {};
@@ -19,6 +20,9 @@ export default function ErrorBoundary({
   reset: () => void;
 }) {
   const t = useTranslations("game.playError");
+  useEffect(() => {
+    emergencyStopAllOutputs();
+  }, []);
   // The browser's translation running over the page (never on the server)
   const translated = useSyncExternalStore(noSubscribe, () => pageTranslated(), notTranslated);
   // Into the game's error log, so the report sent after the restart carries it (React's console line about it doesn't)
