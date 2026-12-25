@@ -617,6 +617,7 @@
     "contentLocked": "このビルドではlibrecorsa.org上のマシンやサーキットを読み込めないため、代替モデルを表示しています。librecorsa.orgまたはデスクトップアプリでプレイしてください。",
     "drawing": "読込中の {circuit} コース図を描画中",
     "trackLine": "{place} · {length} · {turns, plural, other {#コーナー}}",
+    "trackHeight": "高低差 {height}",
     "slowShaders": "このブラウザはグラフィックを1つずつコンパイルします。ChromeまたはEdgeのほうが速く読み込めます。"
   },
   "raceRules": {

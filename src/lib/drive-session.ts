@@ -108,7 +108,7 @@ import { PlainMirrorGlass, WING_MIRROR_FAR_M, WING_MIRROR_HALF_FAR_M, WingMirror
 import { portedMirrorMeshes } from "@/lib/render/mirror-reflection";
 import { VIRTUAL_MIRROR_FAR_M, VIRTUAL_MIRROR_HALF_FAR_M, VirtualMirror } from "@/lib/render/virtual-mirror";
 import { virtualMirrorWanted } from "@/lib/render/virtual-mirror-auto";
-import { mouseSteerFromPointer } from "@/lib/input/mouse-steer";
+import { mousePointerShare, mouseSteer, v4MouseSteer } from "@/lib/input/mouse-steer";
 import { TripleViewRig } from "@/lib/render/triple-views";
 import { physicalVerticalFovDeg, screenRig, tripleFits, tripleRects, type ScreenRect } from "@/lib/display/screen-layout";
 import { MIRROR_EVERY_FRAME_BELOW_42FPS, MirrorClock } from "@/lib/render/mirror-clock";
@@ -131,6 +131,7 @@ import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
 import { AiOpponentField, raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
+import { settleV4GridAhead } from "@/lib/sim/v4-grid-ahead";
 import { followPlacements, V4FieldCar, V4FieldPlayerCar } from "@/lib/sim/v4-field-car";
 import { aiTrackJson, V4FieldLink } from "@/lib/v4-field-link";
 import { requiresTwoDryCompounds, resolveRaceRules } from "@/lib/sim/race-rules";
@@ -846,6 +847,8 @@ export function createCompileWatchdog(
 }
 /** Safari's wait between the spare AI field's build steps (a few frames for the menus between two AI cars) */
 const AI_PREP_GAP_MS = 150;
+/** How long a slice of settling the next V4 grid in the menus may take (ms): short of a frame, for the menus to stay smooth */
+const V4_GRID_SLICE_MS = 5;
 
 /** What the drive shows the UI: one snapshot, replaced whenever any part changes (see DriveSession.subscribe) */
 /** The car a spectator (or a room's host running the race from outside it) follows, for its HUD */
@@ -1531,6 +1534,8 @@ export class DriveSession {
     let wizardStep = "device";
     let rumbleEnabled = false;
     this.setPhase = (phase) => {
+      // The menus are in: the next V4 grid, which does nothing where it was asked for behind the loading screen
+      if (appPhaseNow === "loading" && phase !== "loading" && v4FieldWanted) this.prepareAiField();
       appPhaseNow = phase;
       // Back behind the loading screen (a drive asked for before the circuit was ready): its warm-up may run now;
       // arriving on the title screen or the first-run setup (the garage behind both) may start the non-blocking
@@ -1749,6 +1754,8 @@ export class DriveSession {
     const kbPedalAssist = new KeyboardPedalAssist();
     /** The mouse's steering, -1..1, while mouse steering is on */
     let mouseSteerValue = 0;
+    /** Where the pointer is in the mouse's travel, -1..1; null: not moved since the keys last steered, or not at all */
+    let mouseShare: number | null = null;
     /** The mouse's throttle and brake while mouse steering and its pedals are on, and where the pointer last was */
     const mousePedals = new MousePedals();
     let mouseClientY = Number.NaN;
@@ -2998,10 +3005,41 @@ export class DriveSession {
     const workerRaceLink = () => (simHost && !hidPlaysForce(settings) ? simHost.raceLink() : null);
     /** The car and field size the worker was last asked to build a spare field for */
     let workerPrepared: { physics: SimulatorCar; opponents: number } | null = null;
-    this.prepareAiField = () => {
-      // V4's own field is made at the start of its race; a spare of the page's old cars would never race
-      if (v4FieldWanted || aiPrepQueued) return;
+    /** The next V4 grid being settled, or settled, ahead (v4-grid-ahead.ts), for this car and field; `work` null: done */
+    let v4GridAhead: { physics: SimulatorCar; key: string; work: Iterator<void> | null } | null = null;
+    /**
+     * V4's own field is made at the start of its race (a spare of the page's old cars would never race). Its cars are let
+     * down onto their springs there, most of what the press of Drive takes: that is done here before, a slice at a time
+     */
+    const prepareV4Grid = () => {
+      aiPrepQueued = false;
+      if (disposed || raceOverride || appPhaseNow === "driving" || appPhaseNow === "loading") return;
+      const base = (physics as { twin?: SimulatorCar }).twin ?? physics;
+      // (no race starts on a free-roam map or a hill climb; before the circuit's own ground is in, no settle there is known)
+      if (freeRoam || track.pointToPoint || !(base instanceof F12026CarSim) || !base.onTrackColliders) return;
+      const setup = raceSetupNow();
+      const drivers = driversNow(setup.opponents);
+      const key = `${drivers.length}:${setup.startMode}:${setup.grid}`;
+      if (v4GridAhead?.physics !== physics || v4GridAhead.key !== key) v4GridAhead = { physics, key, work: settleV4GridAhead(base, track, drivers, setup) };
+      const ahead = v4GridAhead;
+      try {
+        for (const until = performance.now() + V4_GRID_SLICE_MS; ahead.work && performance.now() < until; ) if (ahead.work.next().done) ahead.work = null;
+      } catch (err) {
+        // The race settles its own cars then, as ever
+        ahead.work = null;
+        console.warn("[sim] V4 race: the next grid was not settled ahead", err);
+      }
+      if (!ahead.work) return;
       aiPrepQueued = true;
+      scheduleSessionIdle(prepareV4Grid, 16, 100);
+    };
+    this.prepareAiField = () => {
+      if (aiPrepQueued) return;
+      aiPrepQueued = true;
+      if (v4FieldWanted) {
+        scheduleSessionIdle(prepareV4Grid, AI_PREP_GAP_MS);
+        return;
+      }
       const run = () => {
         aiPrepQueued = false;
         // Never while driving: the build would be a hitch on track instead; and not for a career round (built at its start)
@@ -4204,6 +4242,8 @@ export class DriveSession {
       aiFieldOf(raceNow())?.attachTrackRoot(root);
       aiFieldSpare?.field.attachTrackRoot(root);
       for (const peer of sparePeers?.cars ?? []) peer.attachTrackRoot?.(root);
+      // Its ground is what the next V4 grid waited for
+      if (v4FieldWanted) this.prepareAiField();
       // Move broadcast cameras that would film the inside of a grandstand: about a second of raycasts on a scan,
       // spread over idle slices so neither the loading screen nor the menus freeze (until done, the TV view uses
       // the stations as built)
@@ -5399,7 +5439,10 @@ export class DriveSession {
       physics.restInNeutral = restsInNeutral(next);
       builtCircuit.racingLineMesh.visible = lineShown(next.racingLine, lineReplayWas);
       if (next.racingLineStyle !== prev.racingLineStyle) styleLines(next.racingLineStyle);
-      if (prev.mouseSteer && !next.mouseSteer) mouseSteerValue = 0;
+      if (prev.mouseSteer && !next.mouseSteer) {
+        mouseSteerValue = 0;
+        mouseShare = null;
+      }
       // Switched on with the pointer anywhere, the mouse pedals wait for it to come back to the middle
       if (next.mouseSteer !== prev.mouseSteer || next.mousePedals.mode !== prev.mousePedals.mode) mousePedals.release();
       const customChanged =
@@ -5478,6 +5521,8 @@ export class DriveSession {
           startAiRace(field, raceSetupFor(next.race, race), next.profile, undefined, next.autoGearbox);
         }
       }
+      // In the menus, the next V4 grid for the new race setup (nothing to do where that is settled already)
+      if (v4FieldWanted && next.race !== prev.race) this.prepareAiField();
     };
     // Never re-entered: what it publishes reaches the page, and a listener that answered by applying settings again
     // would run inside this call, on half-applied state. Such a call waits for this one to return (the latest wins), and
@@ -5728,7 +5773,7 @@ export class DriveSession {
       mouseClientY = e.clientY;
       if (!settings.mouseSteer) return;
       // Full lock at the player's travel from the middle of the window (65 % unless set: mouse-steer.ts)
-      mouseSteerValue = mouseSteerFromPointer(e.clientX, window.innerWidth, settings.mouseSteerTravel);
+      mouseShare = mousePointerShare(e.clientX, window.innerWidth, settings.mouseSteerTravel);
     };
 
     // The pointer gone off the page: the game no longer sees where it is, so the mouse pedals lift until it is back
@@ -9710,6 +9755,11 @@ export class DriveSession {
       }
       if (mouseBtn.shiftUp) runAction("shiftUp");
       if (mouseBtn.shiftDown) runAction("shiftDown");
+      if (mouseShare !== null) {
+        mouseSteerValue = v4Reads()
+          ? v4MouseSteer(mouseShare, drivenSpeedMs(), physics.maxSteerAngleRad * (180 / Math.PI))
+          : mouseSteer(mouseShare);
+      }
       // Wheel, mouse and touch steer the rack directly; the car's steering assist picks between them, the keys and the
       // stick (steering-assist.ts: a pressed key takes over, and hands back once its ramp is at centre)
       const directSteer = freeCamControl
@@ -11663,6 +11713,7 @@ export class DriveSession {
       // where the steering is instead of where the mouse was
       if (settings.mouseSteer && physics.steeringAssist.source === "keyboard") {
         mouseSteerValue = v4Reads() ? v4CarTel!.steering : physics.steerAngleNorm;
+        mouseShare = null;
       }
 
       // The latched boost lets go once the battery is empty (where the cars stop deploying it), and on the brake or a

@@ -2,7 +2,8 @@
  * V4FieldLink (node --import tsx src/lib/v4-field-link-test.ts): it puts each placed AI car into V4 (the AI track and
  * the field's line once, the car, its driver), says which cars the field may put back when stuck (driven, not held),
  * holds and frees them, says when every car is in (a race's start waits for it), leaves no car behind when the race is
- * left meanwhile, and carries on where the sim lacks a call (told once, never sent again). On a fake V4 session
+ * left meanwhile, and carries on where the sim lacks a call (told once, never sent again). Where the sim has threads it
+ * has the waiting cars settled on them first, and a car put on a spot again goes where it first went. On a fake V4 session
  * and RISE Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import { LINE_MOVE_STEP_M, V4_LINE_MOVES } from "./sim/v4-line-moves";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
+import type { SimBackend } from "./sim/transport/select-transport";
 import { newV4SessionState, type V4SessionState } from "./v4-session-inputs";
 import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, MAX_GRID_CARS, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
 
@@ -32,8 +34,12 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track, backend?: SimBackend) {
   const calls: string[] = [];
+  /** `settle_ahead`'s places, a call each, and what V4 answers (how many are still to settle) */
+  const ahead: number[][] = [];
+  /** Where each spawn put its car */
+  const poses: { slot: number; x: number; z: number; yawRad: number; speedMs: number }[] = [];
   /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
   const limitAsks: number[] = [];
   /** `tyre_radii_m` asks, kept apart too: every sim here has the call, unless `has` names "!tyre_radii_m" */
@@ -41,7 +47,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   /** `set_car_fuel` calls, kept apart to inspect slot, kg, and mode */
   const fuelCalls: [number, number, number][] = [];
   /** What happens in V4 on the way: as a spawn is asked for, once V4 has the new car, as its driver goes on */
-  const during: { asked?: (slot: number) => void; spawned?: (slot: number) => void; driver?: (slot: number) => void } = {};
+  const during: { asked?: (slot: number) => void; spawned?: (slot: number) => void; driver?: (slot: number) => void; ahead?: (places: number[]) => number } = {};
   const warned: string[] = [];
   /** What each driver was told (`enable_ai_driver`, `set_ai_driver_json`): its place and the json */
   const drivers: [number, string][] = [];
@@ -53,6 +59,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   const controller = {
     transport: {
       view,
+      backend,
       writeFieldCommand(write: (c: FieldCommandView) => void) {
         commands++;
         write(new FieldCommandView(view.view));
@@ -73,6 +80,12 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
         fuelCalls.push([args[0] as number, args[1] as number, args[2] as number]);
         return has.has(name) ? { applied: true, result: null } : { applied: false, result: null };
       }
+      if (name === "settle_ahead") {
+        const places = Array.from(args[0] as Float64Array);
+        ahead.push(places);
+        calls.push("settle_ahead");
+        return has.has(name) ? { applied: true, result: during.ahead?.(places) ?? 0 } : { applied: false, result: null };
+      }
       if (name === "enable_ai_driver") during.driver?.(args[0] as number);
       if (name === "enable_ai_driver" || name === "set_ai_driver_json") drivers.push([args[0] as number, args[args.length - 1] as string]);
       // The first number given (a grid place, a line id), else how many arguments
@@ -89,8 +102,9 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
     async registerCarConfigJson(code: number) {
       calls.push(`register(${code})`);
     },
-    async spawnCar(slot: number) {
+    async spawnCar(slot: number, _code: number, pose: { x: number; z: number; yawRad: number; speedMs: number }) {
       calls.push(`spawn(${slot})`);
+      poses.push({ slot, x: pose.x, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
       during.asked?.(slot);
       await Promise.resolve();
       during.spawned?.(slot);
@@ -98,7 +112,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
+  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, ahead, poses, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -107,7 +121,7 @@ const car = (s: number) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car", "ai_plan_limits"]);
+const ALL = new Set(["load_ai_track_json", "load_ai_line", "load_pit_lane_json", "enable_ai_driver", "set_page_racecraft", "set_car_hold", "retire_car", "withdraw_car", "settle_ahead", "ai_plan_limits"]);
 
 async function main(): Promise<void> {
   // 1. A sim with the field calls: AI track and line once, then each car and its driver, in order
@@ -140,7 +154,7 @@ async function main(): Promise<void> {
     // 4. Leaving the race takes the cars out
     link.dispose();
     await settle();
-    check("4. each spawned car retired", calls.filter((c) => c.startsWith("retire_car")).length === 2, calls.join());
+    check("4. each spawned car taken out, by both calls in this order", calls.slice(-4).join() === "withdraw_car(3),retire_car(3),withdraw_car(4),retire_car(4)", calls.join());
   }
 
   // 4b. The field's cars are drawn at the frame's time: their poses' lead is worked out in the field's frame, for the
@@ -1074,6 +1088,68 @@ async function main(): Promise<void> {
     early.link.dispose();
     for (let k = 0; k < 8; k++) await settle();
     check("20. left before its spawn was asked for: never put in", !early.calls.some((c) => c.startsWith("spawn")), early.calls.join());
+  }
+
+  // 21. On a sim with threads the waiting cars are settled on them before the first goes in, one a thread a call
+  {
+    const { calls, ahead, during, link } = rig(ALL, new Set(), {}, {}, track, "wasm-mt");
+    let left = 5;
+    during.ahead = () => (left = Math.max(0, left - 2));
+    for (let s = 1; s <= 5; s++) link.place(s, car(200 - s * 8));
+    for (let k = 0; k < 20; k++) await settle();
+    const own = calls.filter((c) => c === "settle_ahead" || c.startsWith("spawn"));
+    check("21. asked again until none is left, then the cars go in", own.join() === "settle_ahead,settle_ahead,settle_ahead,spawn(1),spawn(2),spawn(3),spawn(4),spawn(5)", own.join());
+    const at = track.getSampleAtDistance(200 - 3 * 8).position;
+    check("21. each asked with all five, six numbers a car", ahead.every((a) => a.length === 30 && [1, 2, 3, 4, 5].every((s, k) => a[k * 6] === s)), JSON.stringify(ahead[0]));
+    check("21. ...its place, code, x, z, heading and speed", ahead[0][12] === 3 && ahead[0][14] === at.x && ahead[0][15] === at.z && ahead[0][16] === 0 && ahead[0][17] === 0, JSON.stringify(ahead[0].slice(12, 18)));
+    link.place(2, car(300));
+    for (let k = 0; k < 6; k++) await settle();
+    check("21. a car put back alone is not settled ahead", ahead.length === 3 && calls.filter((c) => c === "spawn(2)").length === 2, calls.join());
+    link.dispose();
+
+    const single = rig(ALL, new Set(), {}, {}, track, "wasm-st");
+    for (let s = 1; s <= 3; s++) single.link.place(s, car(200 - s * 8));
+    for (let k = 0; k < 12; k++) await settle();
+    check("21. a sim with one thread is not asked", single.ahead.length === 0 && single.link.stats.spawns === 3, single.calls.join());
+    const older = rig(new Set([...ALL].filter((c) => c !== "settle_ahead")), new Set(), {}, {}, track, "native-sidecar");
+    for (let s = 1; s <= 3; s++) older.link.place(s, car(200 - s * 8));
+    for (let k = 0; k < 12; k++) await settle();
+    check("21. a sim without the call is asked once, and every car goes in", older.ahead.length === 1 && older.link.stats.spawns === 3, older.calls.join());
+    const stuck = rig(ALL, new Set(), {}, {}, track, "wasm-mt");
+    stuck.during.ahead = () => 3;
+    for (let s = 1; s <= 3; s++) stuck.link.place(s, car(200 - s * 8));
+    for (let k = 0; k < 20; k++) await settle();
+    check("21. a sim that never says it is done is asked once a car at most", stuck.ahead.length === 3 && stuck.link.stats.spawns === 3, String(stuck.ahead.length));
+    const gone = rig(ALL, new Set(), {}, {}, track, "wasm-mt");
+    gone.during.ahead = () => (gone.link.dispose(), 2);
+    for (let s = 1; s <= 3; s++) gone.link.place(s, car(200 - s * 8));
+    for (let k = 0; k < 12; k++) await settle();
+    check("21. left meanwhile: not asked again, no car goes in", gone.ahead.length === 1 && !gone.calls.some((c) => c.startsWith("spawn")), gone.calls.join());
+  }
+
+  // 22. A car put on the same spot again goes where it first went there: the TS car's own few µm between two starts are
+  // not V4's to settle again. Another spot, or a car that came to rest elsewhere, goes where it is
+  {
+    const { poses, link } = rig(ALL);
+    const on = (spot: number, x: number, z: number, speedMs = 0) => ({ ...car(100), worldPosition: { x, y: 0, z }, placedOn: { x: spot, z: 50, yawRad: 0, speedMs } }) as unknown as V4FieldCar;
+    const put = async (slot: number, c: V4FieldCar) => {
+      link.place(slot, c);
+      for (let k = 0; k < 6; k++) await settle();
+      return poses.at(-1)!;
+    };
+    const first = await put(1, on(10, 10.000012, 50.000003));
+    check("22. first where the TS car settled", first.x === 10.000012 && first.z === 50.000003, JSON.stringify(first));
+    const again = await put(1, on(10, 10.000004, 49.999995));
+    check("22. the same spot again: the same place, bit for bit", again.x === first.x && again.z === first.z && again.yawRad === first.yawRad, JSON.stringify(again));
+    const other = await put(2, on(10, 9.99999, 50.000001));
+    check("22. ...for any car of the field", other.slot === 2 && other.x === first.x && other.z === first.z, JSON.stringify(other));
+    const next = await put(1, on(14, 14.00001, 50.00001));
+    check("22. another spot is its own", next.x === 14.00001 && next.z === 50.00001, JSON.stringify(next));
+    const moved = await put(1, on(10, 10.004, 50));
+    check("22. a car that came to rest millimetres off is put where it is", moved.x === 10.004 && moved.z === 50, JSON.stringify(moved));
+    const plain = await put(3, car(100));
+    check("22. a car that says no spot is put where it is", plain.x === track.getSampleAtDistance(100).position.x, JSON.stringify(plain));
+    link.dispose();
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);

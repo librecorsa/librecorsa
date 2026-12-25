@@ -74,7 +74,11 @@ else). `deny` lists paths the app never fetches, even when a page asks for one.
 
 ## Building on this Mac
 
+The sim is Rust, built to WASM once before the export (`public/wasm/` isn't in git; `scripts/build-wasm.sh` names what
+it needs). `apple:web` stops without it.
+
 ```sh
+bash scripts/build-wasm.sh                      # the sim's WASM, into public/wasm/
 npm run apple:web                               # the App Store build into apple/build/web (a full next build)
 echo 'DEVELOPMENT_TEAM = ABCDE12345' > apple/Config/Local.xcconfig   # your team ID, for signing (gitignored)
 open apple/LibreCorsa.xcodeproj                 # Run on an iPad or iPhone simulator, or on "My Mac"

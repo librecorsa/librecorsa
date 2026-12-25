@@ -81,6 +81,7 @@ import { fetchSupporterCredits } from "@/lib/support-goal";
 import { SupportButton } from "@/components/SupportButton";
 import { SupportCard, type SupportCardOffer } from "@/components/support/SupportCard";
 import { CURSOR_ROW, CURSOR_TILE, cx, MOTION } from "@/components/ui/styles";
+import { HolidayGreeting, HolidayLights } from "@/components/holiday/Holiday";
 import styles from "./TitleMenu.module.css";
 import { withBasePath } from "@/lib/base-path";
 import { InstallAppButton } from "./InstallAppButton";
@@ -1656,7 +1657,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
       <div
         data-state={showroomShown ? "exit" : "open"}
         className={cx("lc-motion-fade absolute inset-0", styles.scrim)}
-      />
+      >
+        <HolidayLights className="top-0" />
+      </div>
       <div
         data-state={panel && !showroomShown ? "open" : "exit"}
         className="lc-motion-fade absolute inset-0 bg-linear-to-r from-transparent via-lc-void/87 via-60% to-lc-void/40 max-lg:from-lc-void/85 max-lg:via-lc-void/50 max-lg:to-transparent"
@@ -1766,6 +1769,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             <LiveLine className={styles.live} />
             {/* The desktop app: its version, where the physics runs, the wheel it drives */}
             <DesktopStatusLine className={cx(styles.live, "short:hidden")} />
+            <HolidayGreeting className={cx(styles.holiday, "short:hidden")} />
             {/* A newer build is out: from the title screen a reload loses nothing, unless it leaves a room or a race */}
             <UpdateReady endsSession={updateEnds} />
             {/* The desktop app's own update (the offline launcher): installed with a restart that keeps this window */}

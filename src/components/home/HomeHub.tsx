@@ -24,6 +24,7 @@ import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_CONTROLS_URL, DOCS_FAQ_UR
 import { CODE_CONTRIBUTORS } from "@/lib/contributors";
 import { useStoreBuild } from "@/lib/use-store-build";
 import { APPLE_APP } from "@/lib/store-mode";
+import { HolidayGreeting, HolidayLights, HolidaySnow } from "@/components/holiday/Holiday";
 import { FeaturedBadges } from "./FeaturedBadges";
 import { SupportButton } from "@/components/SupportButton";
 import { day, GAME_FACTS, whatsNewCommitsUrl, type HomeCar, type HomeData, type HomeLayout, type HomeLivery, type HomeQualityTexts, type HomeVenue } from "./home-data";
@@ -483,6 +484,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
               {tx("drive")}
             </Button>
           )}
+          <HolidayLights className={styles.lights} />
         </header>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -511,6 +513,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   className={cx(TILE, styles.drive)}
                 >
                   <VenueHero venueId={venue.id} hero={hero} />
+                  <HolidaySnow />
                   <span className={styles.driveCopy}>
                     <span className={cx("lc-disp", styles.driveLabel)}>
                       <Icon name="drive" size="lg" />
@@ -522,6 +525,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     </span>
                   </span>
                 </a>
+                {/* On the Drive tile, not in it: the tile is one link, and this holds a button */}
+                <HolidayGreeting className={styles.greeting} />
 
                 <button
                   type="button"
@@ -670,7 +675,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 ) : (
                   <ol className="m-0 flex list-none flex-col p-0">
                     {whatsNewDays.map((entry, index) => (
-                      <li key={entry.date} className="grid gap-x-8 gap-y-2 border-t border-lc-line py-5 last:border-b sm:grid-cols-[150px_minmax(0,1fr)]">
+                      <li key={`${entry.date}-${entry.part ?? 1}`} className="grid gap-x-8 gap-y-2 border-t border-lc-line py-5 last:border-b sm:grid-cols-[150px_minmax(0,1fr)]">
                         <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5">
                           {/* The notes are English in every language: they read left to right under a right-to-left page too */}
                           <span lang="en" dir="ltr" className="lc-data text-lc-ui text-lc-chalk">

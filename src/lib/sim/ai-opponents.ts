@@ -2445,8 +2445,7 @@ export class AiOpponentField implements AiRace {
       car.pitRun = null;
       car.lodTier = 1;
       car.lodDwellS = 0;
-      car.ai?.aiPhysicsLod?.(1);
-      car.sim.resetToStartGrid(!standing, car.gridSlot, standing ? undefined : this.cars.length, true);
+      this.toGridPlace(car, standing);
       if (car.ai) {
         offQualifyingTyres(car.ai);
         car.ai.aiLineBiasM = 0;
@@ -2594,6 +2593,20 @@ export class AiOpponentField implements AiRace {
       }
     }
     this.recordDamageHistory();
+  }
+
+  /**
+   * The grid, and for each car what puts it on its place as {@link startRace} does, and nothing else of a race's start:
+   * for a field made only to have its cars settled there ahead (v4-grid-ahead.ts)
+   */
+  public gridPlacements(standing: boolean): (() => void)[] {
+    this.assignGrid();
+    return this.cars.map((car) => () => this.toGridPlace(car, standing));
+  }
+
+  private toGridPlace(car: FieldCar, standing: boolean): void {
+    car.ai?.aiPhysicsLod?.(1);
+    car.sim.resetToStartGrid(!standing, car.gridSlot, standing ? undefined : this.cars.length, true);
   }
 
   /**
@@ -6087,9 +6100,15 @@ export class AiOpponentField implements AiRace {
     return this.splitTimer.gapS(this.raceTimeS, ahead.car.id, ahead.passedHereAtDistM) ?? ahead.roadGapM / Math.max(5, car.sim.vxMs);
   }
 
+  /** The car this field runs for `sim`: itself, but in a V4 field the session's car is run by a stand-in */
+  protected fieldSimOf(sim: SimulatorCar): SimulatorCar {
+    return sim;
+  }
+
   /** Race control's call at a detection point: within 1 s of the car ahead, and for DRS once the leader has done two laps */
   public detectionEarnedFor(sim: SimulatorCar): boolean {
-    const car = this.cars.find((c) => c.sim === sim);
+    const run = this.fieldSimOf(sim);
+    const car = this.cars.find((c) => c.sim === run);
     const rules = sim.overtakingRules;
     if (!car || !rules) return false;
     if (rules === 'drs-rear' && this.wetDrsLockout.locked) return false;

@@ -14,13 +14,14 @@ import { exitDelay } from "@/components/ui/motion";
 import { usePresence } from "@/components/ui/Presence";
 import { cx } from "@/components/ui/styles";
 import { useUnits } from "@/lib/settings/ui-prefs";
-import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
+import { DISTANCE_LABEL, distanceIn, HEIGHT_LABEL, heightIn } from "@/lib/settings/units";
 import { carById, type CarId } from "@/lib/cars/car-registry";
 import { supportLabel } from "@/lib/modder-support";
 import { carMaker, circuitMaker, GAME_MAKER } from "@/lib/modders";
 import { useStoreBuild } from "@/lib/use-store-build";
 import { sealedContentProblem } from "@/lib/sealed-content";
 import { LIGHTS, LOADING_ROOT, LoadingShell } from "./LoadingShell";
+import { TrackRelief } from "./TrackRelief";
 
 type LoadingTranslator = ReturnType<typeof useTranslations<"menu.loading">>;
 
@@ -113,7 +114,7 @@ const MakersLines: React.FC<{ trackId: string; trackName: string; carId: CarId }
   ].filter((l): l is NonNullable<typeof l> => l !== null);
   const anySupport = !store && lines.some((l) => l.maker.support);
   return (
-    <div className="flex flex-col gap-2 border-t border-lc-line pt-3.5 short:pt-2.5">
+    <div className="flex flex-col gap-2">
       <ul className="m-0 flex list-none flex-col gap-1 p-0 text-lc-ui leading-snug text-lc-slate short:text-lc-caption">
         {lines.map((l) => (
           <li key={l.key}>
@@ -183,10 +184,10 @@ export interface LoadingScreenProps {
 }
 
 /**
- * Full-screen LibreCorsa loading screen (LoadingShell's layout): the circuit draws itself in Corsa Volt as the assets
- * arrive and the five start lights fill; once everything is ready the lights go out and it goes on by itself (no key to
- * press: the sound unlocks on the player's first input instead, first-input-unlock.ts). It leaves by fading over the
- * session, whether it goes on by itself or the game takes it down.
+ * Full-screen LibreCorsa loading screen (LoadingShell's layout): the circuit, a solid with its own heights, lights up in
+ * Corsa Volt as the assets arrive and the five start lights fill; once everything is ready the lights go out and it goes
+ * on by itself (no key to press: the sound unlocks on the player's first input instead, first-input-unlock.ts). It leaves
+ * by fading over the session, whether it goes on by itself or the game takes it down.
  */
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ visible = true, ...props }) => {
   // Up again after it went (a drive asked for before the circuit was ready): a new screen, not the old one turning back
@@ -285,42 +286,18 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
   const physicsLate = lastSaid === "physics" && (lastFor === "long" || physicsWait === "again");
   const trackInfo = getTrackInfo(track.id ?? DEFAULT_TRACK_ID);
 
-  const circuit = useMemo(() => {
-    // A hill climb draws its run, from the start line to the finish, not the loop its data closes
-    const finishS = track.pointToPoint?.finishS;
-    const samples = finishS === undefined ? track.samples : track.samples.filter((s) => s.s <= finishS);
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const s of samples) {
-      minX = Math.min(minX, s.position.x);
-      maxX = Math.max(maxX, s.position.x);
-      minZ = Math.min(minZ, s.position.z);
-      maxZ = Math.max(maxZ, s.position.z);
+  const riseM = useMemo(() => {
+    // A hill climb's run ends at its finish, not where its data closes the loop
+    const finishS = track.pointToPoint?.finishS ?? Infinity;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const { s, position } of track.samples) {
+      if (s > finishS) continue;
+      low = Math.min(low, position.y);
+      high = Math.max(high, position.y);
     }
-    const size = Math.max(maxX - minX, maxZ - minZ);
-    const ox = (size - (maxX - minX)) / 2;
-    const oz = (size - (maxZ - minZ)) / 2;
-    const pts = samples
-      .filter((_, i) => i % 3 === 0)
-      .map((s) => [((s.position.x - minX + ox) / size) * 100, ((s.position.z - minZ + oz) / size) * 100] as const);
-    const d = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
-    return { d: finishS === undefined ? `${d} Z` : d, pts };
+    return high > low ? high - low : 0;
   }, [track]);
-  const outline = circuit.d;
-  // Start / finish marker across the first segment, and the dot at the drawing's leading edge
-  const sf = useMemo(() => {
-    const [a, b] = [circuit.pts[0], circuit.pts[1] ?? circuit.pts[0]];
-    if (!a) return null;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const nx = -(b[1] - a[1]) / len;
-    const ny = (b[0] - a[0]) / len;
-    return { x: a[0], y: a[1], nx, ny };
-  }, [circuit]);
-  const comet = circuit.pts.length
-    ? circuit.pts[Math.min(circuit.pts.length - 1, Math.floor(shown * circuit.pts.length))]
-    : null;
 
   useEffect(() => {
     setTip(Math.floor(Math.random() * tips.length));
@@ -352,6 +329,18 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
 
   const lit = done ? 0 : Math.min(LIGHTS, Math.floor(shown * LIGHTS + 0.001));
   const lengthKm = (track.pointToPoint?.finishS ?? track.totalLengthM) / 1000;
+  const circuitLine = [
+    tx("trackLine", {
+      place: [trackInfo.layout, trackInfo.city].filter(Boolean).join(" · "),
+      length: `${distanceIn(lengthKm, units.speed).toFixed(2)}\u00a0${DISTANCE_LABEL[units.speed]}`,
+      turns: TURN_METADATA.length,
+    }),
+    riseM >= 1 ? tx("trackHeight", { height: `${Math.round(heightIn(riseM, units.speed))}\u00a0${HEIGHT_LABEL[units.speed]}` }) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    // A line that wraps breaks after a dot, never before it
+    .replaceAll(" · ", "\u00a0· ");
   const gone = leaving || exiting;
   const stage = lastSaid ? tx(lastSaid === "physics" ? "startingPhysics" : "preparingGraphics") : stageLine(tx, tasks, waitingFor, ready, done);
 
@@ -384,11 +373,11 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
         lightsLabel={done ? tx("lightsOut") : tx("lights", { lit: String(lit), total: String(LIGHTS) })}
         stage={stage}
         detail={preparing ? shaderDetail(tx, progress.shaderWork) : undefined}
-        tone={done ? "good" : "info"}
+        tone={done ? "good" : "neutral"}
         barKey={fresh ? progress.loadId : "waiting"}
         notes={
           <>
-            <LiveRegion politeness="assertive" className={failed ? undefined : "-mt-2.5"}>
+            <LiveRegion politeness="assertive" className={failed ? undefined : "-mt-3 short:-mt-2"}>
               {failed ? (
                 <p className="m-0 flex items-start gap-2 text-lc-ui-sm leading-snug text-lc-caution">
                   <Icon name="warning" className="mt-px" />
@@ -398,15 +387,15 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
               ) : null}
             </LiveRegion>
             {/* The graphics being prepared for this GPU, past a moment: what the wait is, and that it is shorter next time */}
-            <LiveRegion politeness="polite" className={graphicsNote && preparing ? undefined : "-mt-2.5"}>
+            <LiveRegion politeness="polite" className={graphicsNote && preparing ? undefined : "-mt-3 short:-mt-2"}>
               {graphicsNote && preparing ? <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog">{tx("preparingGraphicsNote")}</p> : null}
             </LiveRegion>
             {/* The shaders step running long without parallel compile (Firefox): said once, quietly */}
-            <LiveRegion politeness="polite" className={slowShaders && !ready ? undefined : "-mt-2.5"}>
+            <LiveRegion politeness="polite" className={slowShaders && !ready ? undefined : "-mt-3 short:-mt-2"}>
               {slowShaders && !ready ? <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog">{tx("slowShaders")}</p> : null}
             </LiveRegion>
             {/* The physics long in starting: it is tried again by itself, and the page can be loaded again */}
-            <LiveRegion politeness="polite" className={physicsLate ? undefined : "-mt-2.5"}>
+            <LiveRegion politeness="polite" className={physicsLate ? undefined : "-mt-3 short:-mt-2"}>
               {physicsLate ? <p className="m-0 text-lc-ui-sm leading-snug text-lc-fog">{tx("startingPhysicsNote")}</p> : null}
             </LiveRegion>
             {physicsLate ? (
@@ -419,72 +408,14 @@ const LoadingScreenBody: React.FC<Omit<LoadingScreenProps, "visible"> & { exitin
           </>
         }
         tip={
-          <p key={tip} className="lc-body m-0 max-w-[60ch] sm:text-base">
+          <p key={tip} className="lc-body m-0 max-w-[60ch] text-lc-chalk sm:text-base">
             {tips[tip % tips.length]}
           </p>
         }
         makers={<MakersLines trackId={trackInfo.id} trackName={trackInfo.name} carId={carId} />}
-        backdrop={
-          // The circuit's own outline echoed in faint contour rings behind the drawing
-          <svg
-            aria-hidden
-            viewBox="-60 -60 220 220"
-            className="pointer-events-none fixed top-1/2 left-1/2 h-[170vmax] w-[170vmax] -translate-x-1/2 -translate-y-1/2 lg:start-[74%] lg:h-[150vmin] lg:w-[150vmin]"
-          >
-            <g fill="none" stroke="var(--color-lc-carbon)" strokeWidth="1">
-              {[
-                { k: 1.05, r: 8 },
-                { k: 1.3, r: 4 },
-                { k: 1.6, r: 0 },
-              ].map(({ k, r }) => (
-                <path
-                  key={k}
-                  d={outline}
-                  vectorEffect="non-scaling-stroke"
-                  transform={`translate(50 50) scale(${k}) rotate(${r}) translate(-50 -50)`}
-                />
-              ))}
-            </g>
-          </svg>
-        }
-        drawingLabel={tx("drawing", { circuit: trackInfo.name })}
-        drawing={
-          // The drawing follows each new value as it comes (no animation of its own: SVG is drawn on the main thread,
-          // and the bar is what moves while that is busy)
-          <g>
-            <path d={outline} fill="none" stroke="var(--color-lc-carbon)" strokeWidth="5.6" strokeLinejoin="round" />
-            <path d={outline} fill="none" stroke="var(--color-lc-titanium)" strokeWidth="1.6" strokeLinejoin="round" />
-            <path
-              d={outline}
-              pathLength={1}
-              fill="none"
-              stroke="var(--color-lc-volt)"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              strokeDasharray="1 1"
-              strokeDashoffset={1 - shown}
-            />
-            {!done && comet ? <circle cx={comet[0]} cy={comet[1]} r="1.6" fill="var(--color-lc-chalk)" /> : null}
-            {sf ? (
-              <line
-                x1={sf.x - sf.nx * 3.4}
-                y1={sf.y - sf.ny * 3.4}
-                x2={sf.x + sf.nx * 3.4}
-                y2={sf.y + sf.ny * 3.4}
-                stroke="var(--color-lc-chalk)"
-                strokeWidth="1.1"
-                strokeLinecap="round"
-              />
-            ) : null}
-          </g>
-        }
+        drawing={<TrackRelief track={track} turns={TURN_METADATA} value={shown} done={done} label={tx("drawing", { circuit: trackInfo.name })} />}
         circuitName={trackInfo.name}
-        circuitLine={tx("trackLine", {
-          place: [trackInfo.layout, trackInfo.city].filter(Boolean).join(" · "),
-          length: `${distanceIn(lengthKm, units.speed).toFixed(2)} ${DISTANCE_LABEL[units.speed]}`,
-          turns: TURN_METADATA.length,
-        })}
+        circuitLine={circuitLine}
       />
     </div>
   );

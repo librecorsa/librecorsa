@@ -18,6 +18,7 @@ import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, ControlInputs } from "@/types/f1";
 import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
 import type { SimulatorCar } from "./simulator-car";
+import { followedCar } from "./f12026-car/settle-memo";
 import type { FollowedPose } from "./f12026-car/VehiclePhysics";
 import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
 import { isRainCompound } from "./wet-tyres";
@@ -96,6 +97,8 @@ export class V4FieldCar extends F12026CarSim {
     private readonly port: V4FieldPort
   ) {
     super(track, root, profile, { aiLite: true });
+    // V4 drives it: put on the grid again, it is given the rest it came to there before
+    followedCar(this.vehicle);
     this.toStartCompound();
   }
 
@@ -232,6 +235,11 @@ export class V4FieldPlayerCar extends V4FieldCar {
     private readonly respawn: () => void
   ) {
     super(track, root, profile, 0, port);
+  }
+
+  /** Whether this is the stand-in for `sim` */
+  standsFor(sim: SimulatorCar): boolean {
+    return sim === this.player;
   }
 
   /** The stand-in for `player` (whose profile `base` has) on the field's port */

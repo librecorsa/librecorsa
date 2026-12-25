@@ -613,27 +613,27 @@ const NISSAN_GTR_GT1_SKINS: readonly CarSkin[] = [
     id: "22_sumo_power_gt",
     name: "#22 Sumo Power GT",
     swatch: ["#888888", "#383838"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
   {
     id: "23_sumo_power_gt",
     name: "#23 Sumo Power GT",
     swatch: ["#888888", "#383838"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
-  { id: "3_swiss_racing_team", name: "#3 Swiss Racing Team", swatch: ["#181818", "#e8d8d8"], files: ["nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"] },
+  { id: "3_swiss_racing_team", name: "#3 Swiss Racing Team", swatch: ["#181818", "#e8d8d8"], files: ["nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"] },
   {
     id: "4_swiss_racing_team",
     name: "#4 Swiss Racing Team",
     swatch: ["#181818", "#484848"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
   { id: "test_car", name: "Test Car", swatch: ["#f8f8f8", "#686868"], files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg"] },
   {
     id: "white_base",
     name: "White Base",
     swatch: ["#f8f8f8", "#686868"],
-    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tire_michelin_gt3_diffuse_00.jpg", "tread.jpg"],
+    files: ["nis_r35_gt1_banner.png", "nis_r35_gt1_paint.jpg", "tyre_atlas.jpg"],
   },
 ];
 
@@ -1137,7 +1137,7 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     },
     // The mod's year [spec ui_car.json]
     year: 2010,
-    modelUrl: "/cars/nissan-gtr-gt1/model/nissan-gtr-gt1.glb",
+    modelUrl: "/cars/nissan-gtr-gt1/model/nissan-gtr-gt1-r2.glb",
     skins: NISSAN_GTR_GT1_SKINS,
     sound: NISSAN_GTR_GT1_SOUND,
   },

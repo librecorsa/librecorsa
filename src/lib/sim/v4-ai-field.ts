@@ -263,6 +263,11 @@ export class V4AiField extends AiOpponentField {
     };
   }
 
+  /** The session's car asks race control about itself (drive-session.ts); the field runs V4's stand-in for it */
+  protected override fieldSimOf(sim: SimulatorCar): SimulatorCar {
+    return this.v4Player.standsFor(sim) ? this.v4Player : sim;
+  }
+
   /** The difficulty changed: each V4 driver's pace follows */
   override setSkill(skill: number): void {
     super.setSkill(skill);

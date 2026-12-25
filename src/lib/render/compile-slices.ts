@@ -75,6 +75,31 @@ function objectKey(obj: Drawable): string {
   return `${obj.type}|${attrs}|${morphs}|${inst}`;
 }
 
+let dryRuns = 0;
+
+/**
+ * Whether `renderer.render` makes programs instead of drawing right now (compileDrawn and compileShown alike). What
+ * draws itself once and then counts as drawn asks this: nothing was drawn (the clouds' noise, physical-sky.ts)
+ */
+export function inDryRun(): boolean {
+  return dryRuns > 0;
+}
+
+/** Runs `draw` with `render` in the place of `renderer.render`. Every dry run goes through here, so none goes unmarked */
+function dryRun(renderer: THREE.WebGLRenderer, render: (scene: THREE.Object3D, camera: THREE.Camera) => void, draw: () => void): void {
+  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
+  const was = renderer.render;
+  renderer.render = render;
+  dryRuns++;
+  try {
+    draw();
+  } finally {
+    dryRuns--;
+    if (own) renderer.render = was;
+    else delete (renderer as { render?: unknown }).render;
+  }
+}
+
 /**
  * Runs `draw` (a frame through the post chain, say) with every `renderer.render` in it turned into a compile: the
  * programs of everything it would draw, each pass's full-screen materials included, are made and their links started,
@@ -83,15 +108,16 @@ function objectKey(obj: Drawable): string {
  */
 let drawnCompiles = 0;
 
-/** Whether a draw is being turned into a compile right now (compileDrawn): the depth pre-pass stays out of it */
+/**
+ * Whether compileDrawn is at it: the depth pre-pass stays out of that one, whose compile takes a scene's objects on
+ * every layer. (compileShown takes those on the camera's layers only: there the pre-pass's own programs are made)
+ */
 export function compilingDrawn(): boolean {
   return drawnCompiles > 0;
 }
 
 export function compileDrawn(renderer: THREE.WebGLRenderer, draw: () => void): void {
-  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
-  const render = renderer.render;
-  renderer.render = (scene: THREE.Object3D, camera: THREE.Camera) => {
+  const compile = (scene: THREE.Object3D, camera: THREE.Camera) => {
     // The hooks a draw runs first: some set a material's defines there (the physical sky's and its clouds' take the
     // camera's settings and the target's outputs), which pick its program
     // A compile only where a material drawn has no program yet or changed since its last (three's compile works out
@@ -116,11 +142,9 @@ export function compileDrawn(renderer: THREE.WebGLRenderer, draw: () => void): v
   };
   drawnCompiles++;
   try {
-    draw();
+    dryRun(renderer, compile, draw);
   } finally {
     drawnCompiles--;
-    if (own) renderer.render = render;
-    else delete (renderer as { render?: unknown }).render;
   }
 }
 
@@ -143,10 +167,8 @@ export interface ShownPrograms {
  */
 export function compileShown(renderer: THREE.WebGLRenderer, draw: () => void): ShownPrograms {
   const found: ShownPrograms = { programs: new Set(), materials: new Set(), units: 0 };
-  const own = Object.prototype.hasOwnProperty.call(renderer, "render");
-  const render = renderer.render;
   const props = renderer.properties as unknown as { get(m: THREE.Material): { currentProgram?: LinkingProgram } };
-  renderer.render = (scene: THREE.Object3D, camera: THREE.Camera) => {
+  const compile = (scene: THREE.Object3D, camera: THREE.Camera) => {
     const sceneArg = scene as THREE.Scene;
     // three's compile notes a material's latest program only: the kinds of object one material is worn by (instanced
     // or not, with vertex colours or not) go in rounds, a kind each
@@ -192,12 +214,7 @@ export function compileShown(renderer: THREE.WebGLRenderer, draw: () => void): S
       found.units += objs.length;
     }
   };
-  try {
-    draw();
-  } finally {
-    if (own) renderer.render = render;
-    else delete (renderer as { render?: unknown }).render;
-  }
+  dryRun(renderer, compile, draw);
   return found;
 }
 
