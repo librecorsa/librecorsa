@@ -25,6 +25,7 @@ import (
 //
 //	page → relay  {"t":"f","f":…,"k":…,"a":…,"s":[…]}   force, kerb, ABS, the 500 Hz samples → `F …` to the helper
 //	              {"t":"test","inv":bool}                  direction test → `T ±1`
+//	              {"t":"z"}                                zero cutoff → `Z`
 //	              {"t":"tel","port":n,"d":{…}}             telemetry → one UDP datagram to 127.0.0.1:n
 //	relay → page  {"type":"status","host":"launcher",ok,device,axes,error,code}   {"type":"replaced"}
 //
@@ -76,13 +77,60 @@ type helperRun struct {
 	cmd  *exec.Cmd
 	tree *procTree
 	// lines go to its stdin from a goroutine of their own: it reads them only once the wheel is open, and a full pipe
-	// must not hold up the page meanwhile (a force line that finds the queue full is dropped; the next one replaces it)
+	// must not hold up the page meanwhile (a force line that finds the queue full is dropped; the next one replaces it).
+	// Priority control commands (Z, Q) bypass the data queue, drain stale lines, and are guaranteed to be delivered.
 	lines chan string
 	done  chan struct{}
+
+	ctrlMu      sync.Mutex
+	pendingZero bool
+	pendingQuit bool
+	ctrlNotify  chan struct{}
 }
 
-// send queues a line for the helper without waiting
+func (h *helperRun) drainForces() {
+	for {
+		select {
+		case <-h.lines:
+		default:
+			return
+		}
+	}
+}
+
+// send queues a line for the helper without waiting; Z and Q use a priority control path that drains stale lines
 func (h *helperRun) send(line string) {
+	if line == "Q" {
+		h.ctrlMu.Lock()
+		h.pendingQuit = true
+		h.pendingZero = false
+		h.ctrlMu.Unlock()
+		h.drainForces()
+		select {
+		case h.ctrlNotify <- struct{}{}:
+		default:
+		}
+		return
+	}
+	if line == "Z" {
+		h.drainForces()
+		h.ctrlMu.Lock()
+		if !h.pendingQuit {
+			h.pendingZero = true
+		}
+		h.ctrlMu.Unlock()
+		select {
+		case h.ctrlNotify <- struct{}{}:
+		default:
+		}
+		return
+	}
+	h.ctrlMu.Lock()
+	quitting := h.pendingQuit
+	h.ctrlMu.Unlock()
+	if quitting {
+		return
+	}
 	select {
 	case h.lines <- line:
 	default:
@@ -254,6 +302,11 @@ func (r *ffbRelay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	old := r.client
 	r.client = c
+	if old != nil {
+		r.testUntil = time.Time{}
+		r.testAfterRelease = ""
+		r.toHelperLocked("Z")
+	}
 	first := statusForPage(r.status)
 	r.mu.Unlock()
 	if old != nil {
@@ -276,6 +329,8 @@ func (r *ffbRelay) readPage(c *wsConn) {
 		gone := r.client == c
 		if gone {
 			r.client = nil
+			r.testUntil = time.Time{}
+			r.testAfterRelease = ""
 			r.toHelperLocked("Z")
 		}
 		r.mu.Unlock()
@@ -290,8 +345,16 @@ func (r *ffbRelay) readPage(c *wsConn) {
 		}
 		switch op {
 		case 0x1:
-			r.onMessage(payload)
+			if !r.onMessage(c, payload) {
+				return
+			}
 		case 0x9:
+			r.mu.Lock()
+			active := r.client == c
+			r.mu.Unlock()
+			if !active {
+				return
+			}
 			c.writeFrame(0xA, payload)
 		case 0x8:
 			c.writeFrame(0x8, nil)
@@ -307,23 +370,40 @@ type pageMessage struct {
 	D    json.RawMessage `json:"d"`
 }
 
-// onMessage turns one message of the page into a line for the helper, or a telemetry datagram
-func (r *ffbRelay) onMessage(text []byte) {
+// onMessage turns one message of the page into a line for the helper, or a telemetry datagram.
+// Returns false if c is no longer the active client.
+func (r *ffbRelay) onMessage(c *wsConn, text []byte) bool {
+	r.mu.Lock()
+	if r.client != c {
+		r.mu.Unlock()
+		return false
+	}
+	r.mu.Unlock()
+
 	var loose any
 	if json.Unmarshal(text, &loose) != nil {
-		return
+		return true
 	}
 	line, forHelper := helperLineOf(loose)
 	if !forHelper {
 		var m pageMessage
 		if json.Unmarshal(text, &m) == nil && m.T == "tel" {
-			r.sendTelemetry(m.Port, m.D)
+			r.sendTelemetry(c, m.Port, m.D)
 		}
-		return
+		return true
 	}
 	test := strings.HasPrefix(line, "T")
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.client != c {
+		return false
+	}
+	if line == "Z" {
+		r.testUntil = time.Time{}
+		r.testAfterRelease = ""
+		r.toHelperLocked("Z")
+		return true
+	}
 	now := r.now()
 	if test {
 		r.testUntil = now.Add(testHold)
@@ -332,10 +412,11 @@ func (r *ffbRelay) onMessage(text []byte) {
 	}
 	if test && r.helper != nil && r.release == r.helper {
 		r.testAfterRelease = line
-		return
+		return true
 	}
 	r.startHelperLocked(test)
 	r.toHelperLocked(line)
+	return true
 }
 
 // setStatusLocked keeps the helper's status and sends it to the page
@@ -380,18 +461,49 @@ func (r *ffbRelay) startHelperLocked(test bool) {
 		r.setStatusLocked(helperStatus{Error: strPtr("The bridge's wheel helper stopped: " + err.Error())})
 		return
 	}
-	h := &helperRun{cmd: cmd, tree: tree, lines: make(chan string, 256), done: make(chan struct{})}
+	h := &helperRun{cmd: cmd, tree: tree, lines: make(chan string, 256), done: make(chan struct{}), ctrlNotify: make(chan struct{}, 1)}
 	r.helper = h
 	r.setStatusLocked(helperStatus{Error: strPtr("Opening the wheel")})
 	go func() {
+		defer stdin.Close()
+		writeLine := func(line string) bool {
+			_, err := io.WriteString(stdin, line+"\n")
+			return err == nil
+		}
 		for {
-			select {
-			case line := <-h.lines:
-				if _, err := io.WriteString(stdin, line+"\n"); err != nil {
+			h.ctrlMu.Lock()
+			if h.pendingQuit {
+				h.pendingQuit = false
+				h.ctrlMu.Unlock()
+				h.drainForces()
+				writeLine("Q")
+				return
+			}
+			if h.pendingZero {
+				h.pendingZero = false
+				h.ctrlMu.Unlock()
+				if !writeLine("Z") {
 					return
 				}
+				continue
+			}
+			h.ctrlMu.Unlock()
+
+			select {
+			case <-h.ctrlNotify:
+				continue
 			case <-h.done:
 				return
+			case line := <-h.lines:
+				h.ctrlMu.Lock()
+				hasCtrl := h.pendingQuit || h.pendingZero
+				h.ctrlMu.Unlock()
+				if hasCtrl && strings.HasPrefix(line, "F ") {
+					continue
+				}
+				if !writeLine(line) {
+					return
+				}
 			}
 		}
 	}()
@@ -549,13 +661,13 @@ func telemetryHost(raw string, logf func(string, ...any)) string {
 	return host
 }
 
-func (r *ffbRelay) sendTelemetry(port any, d json.RawMessage) {
+func (r *ffbRelay) sendTelemetry(c *wsConn, port any, d json.RawMessage) {
 	p, body, ok := telemetryPayloadOf(port, d)
 	if !ok {
 		return
 	}
 	r.mu.Lock()
-	if r.closed {
+	if r.closed || r.client != c {
 		r.mu.Unlock()
 		return
 	}
