@@ -49,7 +49,7 @@ A fork can ship its own cars and circuits: ones its makers built, ones under a l
 
 ## Checking your work
 
-In a new `git worktree`, run `npm run setup-worktree` first. While you work, run `npm run verify:changed` rather than `npm run verify`: it skips the suites whose inputs haven't changed, and CI runs them all anyway. Start a full run or a long build in the background and let your tool tell you when it ends, instead of sleeping in a loop.
+In a new `git worktree`, run `npm run setup-worktree` first. It links `node_modules` to the main checkout's, so delete that link (`rm node_modules`) before any `npm ci` or `npm install` there: `npm ci` would empty the main checkout's folder. While you work, run `npm run verify:changed` rather than `npm run verify`: it skips the suites whose inputs haven't changed, and CI runs them all anyway. Start a full run or a long build in the background and let your tool tell you when it ends, instead of sleeping in a loop.
 
 ## Sending changes back
 
