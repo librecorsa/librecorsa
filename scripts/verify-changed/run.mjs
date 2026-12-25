@@ -285,9 +285,10 @@ const pool = async (list, limit) => {
   await Promise.all(Array.from({ length: Math.min(limit, list.length) }, lane));
 };
 
-// As run-verify: no more suites at once than it takes for the longest one to set the run's length
+// As many at once as run-verify runs: by the recorded times of all the suites, since only a few have one and the ones
+// due here may have none
 const together = due.filter((s) => !ALONE.has(s.suite));
-const known = together.map((s) => recorded(s.suite)).filter(Number.isFinite);
+const known = suites.filter((s) => !ALONE.has(s)).map(recorded).filter(Number.isFinite);
 const runLength = (count) => {
   const lanes = new Array(count).fill(0);
   for (const t of known) lanes[lanes.indexOf(Math.min(...lanes))] += t;
