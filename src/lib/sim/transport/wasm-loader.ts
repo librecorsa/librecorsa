@@ -143,6 +143,11 @@ export interface WasmSimWorldLike extends WasmSessionWorld {
    */
   init_track_evolution?(trackLengthM: number, baseTrackTempC: number): void;
   // (the session's inputs and the V4 coverage readout: `WasmSessionWorld`, session-inputs.ts)
+  /**
+   * Whether each HUD frame carries the start of the state's digest (`state_hash_lo`; on in a new world). The page reads
+   * the digest through `state_sha256_hex` only, so the worker turns it off. Optional: an older build always writes it
+   */
+  set_hash_in_hud?(on: boolean): void;
   step_500hz(sabBytes: Uint8Array, steps: number): number;
   /** SHA-256 of the canonical sim state, 64 lowercase hex digits */
   state_sha256_hex(): string;
