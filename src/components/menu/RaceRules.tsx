@@ -2,17 +2,17 @@
 
 import React, { useState } from "react";
 import { useTranslations } from "use-intl/react";
-import { Button, Card, Disclosure, Segmented, Select, SettingRow, Slider, Stepper } from "@/components/ui";
+import { Button, Card, Disclosure, Segmented, Select, SettingRow, Slider, StatusBanner, Stepper } from "@/components/ui";
 import { AI_SKILL_DEFAULT, aiSkillLabel } from "@/lib/sim/ai-tuning";
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import {
   AI_GRID_LABELS,
   DEFAULT_RACE_SETUP,
-  MAX_RACE_OPPONENTS,
   PLAYER_GRID_LABELS,
   RACE_AGGRESSION_LABELS,
   RACE_MINUTE_OPTIONS,
   RACE_START_LABELS,
+  raceOpponentCap,
   type AiGridOrder,
   type PlayerGridSlot,
   type RaceAggression,
@@ -29,7 +29,12 @@ import {
   type TrackLimitsChoice,
 } from "@/lib/sim/race-rules";
 import { QUALIFYING_MINUTES, type QualifyingMinutes } from "@/lib/sim/qualifying";
+import { shownKg } from "@/lib/sim/race-fuel";
+import { v4RaceFuelShort } from "@/lib/sim/v4-race-fuel";
+import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
+import { mobileClassGpu } from "@/lib/vr/headset";
 import { useUnits } from "@/lib/settings/ui-prefs";
+import type { VehicleModelId } from "@/types/f1";
 
 /** The segmented control's ids are strings: "0" (off), "5", "10", "15" */
 type QualifyingOption = `${QualifyingMinutes}`;
@@ -39,8 +44,12 @@ import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
 /** Above this many AI cars, slower machines lose frame rate: every car runs the full vehicle model */
 const HEAVY_FIELD = 7;
 
+/** The page's AI races are V4's (`?sim=v4&v4field=1`) */
+const v4Races = (): boolean => v4FieldRequested(typeof location === "undefined" ? null : location.search);
 /** The field sizes on offer, the same list on the title's Race panel and in pause */
-const OPPONENT_COUNTS = Array.from({ length: MAX_RACE_OPPONENTS }, (_, i) => i + 1);
+/** 1…11 AI cars, or 1…19 on a V4 race's grid (`?sim=v4&v4field=1`), capped by the device/worker grid cap */
+const currentOpponentCap = (): number => raceOpponentCap(v4Races(), activeGridCap(mobileClassGpu()));
+const opponentCounts = (cap: number): number[] => Array.from({ length: cap }, (_, i) => i + 1);
 /** Pause in practice or an AI race: the same list, with no field at all first */
 const OFF = "off";
 
@@ -58,8 +67,12 @@ export interface RaceRulesProps {
    */
   aiOpponents?: boolean;
   onToggleAiOpponents?: () => void;
+  /** Pause only: Start race, where it does more than switch the AI opponents on (the pause menu closes after it) */
+  onStartRace?: () => void;
   /** Circuit length in metres, for the race distance under Laps */
   trackLengthM?: number;
+  /** The player's car, the whole field's in a V4 race: its vehicle model and name, for whether Fuel use fits its tank */
+  car?: { vehicle: VehicleModelId; title: string };
   /** Automatic gearbox disables manual clutch starts */
   autoGearbox?: boolean;
   /**
@@ -91,7 +104,9 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   onChangeAiSkill,
   aiOpponents,
   onToggleAiOpponents,
+  onStartRace,
   trackLengthM,
+  car,
   autoGearbox = false,
   setUp = false,
   extraFieldRows,
@@ -106,7 +121,12 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
     normal: tx("aggressionNormal"),
     hard: tx("aggressionHard"),
   };
-  const opponentOptions = OPPONENT_COUNTS.map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
+  // A distance longer than a tank runs without Fuel use (no fuel goes in during a race): said here, where it can be
+  // changed. V4's cars only: a TS race says it on its grid
+  const fuelShort = car && v4Races() ? v4RaceFuelShort(setup, car.vehicle, trackLengthM) : null;
+  const opponentCap = currentOpponentCap();
+  const effectiveOpponents = Math.min(setup.opponents, opponentCap);
+  const opponentOptions = opponentCounts(opponentCap).map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
   // Pause with the switch at hand (not online, not on a hill climb): one row says whether there is a field and how big
   const canSwitch = pause && onToggleAiOpponents !== undefined;
   const racing = aiOpponents === true;
@@ -120,7 +140,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   // In practice the race and its rules are for an AI race that is not running: they wait behind a fold, until a field
   // is picked for one
   const folded = fieldOff && !picked;
-  const heavy = !fieldOff && setup.opponents > HEAVY_FIELD;
+  const heavy = !fieldOff && effectiveOpponents > HEAVY_FIELD;
   // Any change of field restarts: the shell rebuilds a running AI race from the lights, and the switch restarts the
   // session either way
   const fieldHint = canSwitch
@@ -154,7 +174,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   /** Start race from practice: the session switches to the AI race with the field and rules set here */
   const startRace = () => {
     setPicked(false);
-    onToggleAiOpponents?.();
+    (onStartRace ?? onToggleAiOpponents)?.();
   };
 
   const raceRows = (
@@ -286,6 +306,36 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           onChange={(v) => onChange({ fuelUse: v === "on" })}
         />
       </SettingRow>
+      <StatusBanner
+        tone="warn"
+        politeness="polite"
+        className="py-1"
+        action={
+          fuelShort ? (
+            <span className="flex flex-wrap gap-2">
+              {fuelShort.shorten ? (
+                <Button size="sm" variant="secondary" onClick={() => onChange(fuelShort.shorten!)}>
+                  {fuelShort.shorten.minutes !== undefined
+                    ? tx("fuelShortenTime", { minutes: String(fuelShort.shorten.minutes) })
+                    : tx("fuelShortenLaps", { laps: fuelShort.shorten.laps ?? 1 })}
+                </Button>
+              ) : null}
+              <Button size="sm" variant="secondary" onClick={() => onChange({ fuelUse: false })}>
+                {tx("fuelRaceWithout")}
+              </Button>
+            </span>
+          ) : undefined
+        }
+      >
+        {fuelShort && car
+          ? tx("fuelTooLong", {
+              need: shownKg(fuelShort.needKg, "up"),
+              tank: shownKg(fuelShort.tankKg, "down"),
+              laps: fuelShort.lapsPossible,
+              car: car.title,
+            })
+          : null}
+      </StatusBanner>
     </>
   );
 
@@ -303,7 +353,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           <SettingRow label={tx("aiOpponents")} hint={fieldHint}>
             <Select
               options={canSwitch && !(setUp && fieldOff) ? [{ id: OFF, label: tx("fieldOff") }, ...opponentOptions] : opponentOptions}
-              value={fieldOff && !picked ? OFF : String(setup.opponents)}
+              value={fieldOff && !picked ? OFF : String(effectiveOpponents)}
               onChange={pickField}
               className="w-32"
             />
@@ -362,7 +412,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           >
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="lc-row-label truncate">{tx("readyToRace")}</span>
-              <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: setup.opponents })}</span>
+              <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: effectiveOpponents })}</span>
             </span>
             <Button variant="primary" size="lg" onClick={startRace} data-sound="start">
               {tx("startRace")}

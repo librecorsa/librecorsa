@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { useTranslations } from "use-intl/react";
 import { shapeStick } from "@/lib/input/stick-shape";
+import type { PedalCurve } from "@/lib/input/pad-brake";
 import { connectedPads, padPedals, type PadPedalTuning } from "@/lib/input/device-input";
 import { PAD_BRAKE_BUTTON, PAD_PEDAL_LABELS, PAD_THROTTLE_BUTTON, pedalSourceText, type PadPedal } from "@/lib/input/bindings";
 
@@ -71,13 +72,13 @@ export const StickCurve: React.FC<{ deadzone: number; outerDeadzone: number; lin
 };
 
 /**
- * One pedal: raw travel bar and the shaped (raw^gamma) bar, live from the standard mapping as the game reads it, named
- * with where it is read ("Throttle trigger", "Brake, right stick down")
+ * One pedal: raw travel bar and the shaped bar (`shape`: the curve the game puts it through), live from the standard
+ * mapping as the game reads it, named with where it is read ("Throttle trigger", "Brake, right stick down")
  */
-export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; gamma: number; color: string }> = ({
+export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; shape: PedalCurve; color: string }> = ({
   pedal,
   tuning,
-  gamma,
+  shape,
   color,
 }) => {
   const tx = useTranslations("setup.tuning");
@@ -86,8 +87,8 @@ export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; gamma
   const label = onTrigger
     ? tx("pedalTrigger", { pedal: PAD_PEDAL_LABELS[pedal] })
     : tx("pedalSource", { pedal: PAD_PEDAL_LABELS[pedal], source: pedalSourceText(source) });
-  const gammaRef = useRef(gamma);
-  gammaRef.current = gamma;
+  const shapeRef = useRef(shape);
+  shapeRef.current = shape;
   const tuningRef = useRef(tuning);
   tuningRef.current = tuning;
   const rawBar = useRef<HTMLSpanElement>(null);
@@ -102,7 +103,7 @@ export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; gamma
       raf = requestAnimationFrame(tick);
       const pad = connectedPads().find((p) => p.mapping === "standard");
       const raw = Math.min(1, Math.max(0, pad ? padPedals(pad, tuningRef.current)[pedal] : 0));
-      const shaped = raw <= 0 ? 0 : Math.pow(raw, gammaRef.current);
+      const shaped = raw <= 0 ? 0 : shapeRef.current(raw);
       if (rawBar.current) rawBar.current.style.transform = `translateX(${((raw - 1) * 100).toFixed(1)}%)`;
       if (shapedBar.current) shapedBar.current.style.transform = `translateX(${((shaped - 1) * 100).toFixed(1)}%)`;
       const rawPct = Math.round(raw * 100);
@@ -138,13 +139,9 @@ export const PedalRow: React.FC<{ pedal: PadPedal; tuning: PadPedalTuning; gamma
  * Live throttle / brake readout with their curves applied (grey = raw travel, colour = shaped), from wherever each
  * pedal is read
  */
-export const PedalCurveBars: React.FC<{ tuning: PadPedalTuning; throttleGamma: number; brakeGamma: number }> = ({
-  tuning,
-  throttleGamma,
-  brakeGamma,
-}) => (
+export const PedalCurveBars: React.FC<{ tuning: PadPedalTuning; throttle: PedalCurve; brake: PedalCurve }> = ({ tuning, throttle, brake }) => (
   <div className="flex flex-col gap-3 rounded-lc-tile border border-lc-line bg-lc-void p-3.5">
-    <PedalRow pedal="throttle" tuning={tuning} gamma={throttleGamma} color="var(--lc-sem-throttle)" />
-    <PedalRow pedal="brake" tuning={tuning} gamma={brakeGamma} color="var(--lc-sem-brake)" />
+    <PedalRow pedal="throttle" tuning={tuning} shape={throttle} color="var(--lc-sem-throttle)" />
+    <PedalRow pedal="brake" tuning={tuning} shape={brake} color="var(--lc-sem-brake)" />
   </div>
 );

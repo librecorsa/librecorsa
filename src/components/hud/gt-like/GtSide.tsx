@@ -10,11 +10,14 @@ import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { getTrackData } from "@/lib/track-data";
+import { streetMapNet } from "@/lib/street-map";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { formatLapTime, formatTemp } from "../hud-format";
 import { formatClock, sessionBestLapMs } from "../third-party-data";
 import { useLapHistory, useSessionClock } from "../styles/third-party-parts";
 import { mapHeading, mapPoint, type HudMap } from "../styles/hud-style-parts";
+import { StreetMap } from "../styles/StreetMap";
+import { STREET_COLOURS, type StreetMapLook } from "../styles/street-map-painter";
 import { DEEP, LBL, LBL_TYPE, PLATE } from "../styles/BladeParts";
 import type { GtWords } from "./words";
 
@@ -92,6 +95,9 @@ const MAP_MAX_H = 200;
 const LOCAL_PX = 200;
 const LOCAL_RADIUS_M = 420;
 
+/** A free-roam map's streets, over the whole of the circuit's plate (the side column's width) */
+const GT_STREETS: StreetMapLook = { ...STREET_COLOURS, w: 280, h: 224, acrossM: 380, carAt: 0.66 };
+
 /** The pit lane on the map (an open path), when the circuit drawn is the active one and has a lane */
 function pitLanePath(map: HudMap): string | null {
   let lane;
@@ -127,6 +133,14 @@ export const GtMap: React.FC<{ map: HudMap; t: CarTelemetry; local: boolean; w: 
     const wPx = MAP_W * aspect > MAP_MAX_H ? MAP_MAX_H / aspect : MAP_W;
     return { vbW, vbH, wPx, hPx: wPx * aspect, start: mapPoint(map, 0), startA: mapHeading(map, 0) + Math.PI / 2, pit: pitLanePath(map) };
   }, [map]);
+  const streets = streetMapNet();
+  if (streets) {
+    return (
+      <section aria-label={w.circuit} className={`w-full ${PLATE}`}>
+        <StreetMap net={streets} look={GT_STREETS} />
+      </section>
+    );
+  }
 
   const [px, py] = mapPoint(map, t.trackProgress);
   const heading = mapHeading(map, t.trackProgress);

@@ -1,0 +1,649 @@
+//! JavaScript's `Math` semantics where they differ from `f64`'s, for the ports
+//! of the TS modules: `Math.max` / `Math.min` answer NaN if either side is NaN
+//! and order `-0 < +0`; `f64::max` / `f64::min` drop a NaN instead.
+
+/// `Math.max(a, b)`.
+#[inline]
+#[must_use]
+pub fn max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a > b {
+        a
+    } else if b > a {
+        b
+    } else if a.is_sign_positive() {
+        a
+    } else {
+        b
+    }
+}
+
+/// `Math.min(a, b)`.
+#[inline]
+#[must_use]
+pub fn min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a < b {
+        a
+    } else if b < a {
+        b
+    } else if a.is_sign_negative() {
+        a
+    } else {
+        b
+    }
+}
+
+/// `Number.isFinite(x)`.
+#[inline]
+#[must_use]
+pub fn finite_or(x: f64, fallback: f64) -> f64 {
+    if x.is_finite() { x } else { fallback }
+}
+
+/// `Math.pow(x, y)`: `lc_math::det64::powf`, but NaN for a NaN exponent and
+/// for a base of ±1 to an infinite power, where IEEE `pow` gives 1.
+#[inline]
+#[must_use]
+pub fn pow(x: f64, y: f64) -> f64 {
+    if y.is_nan() || (y.is_infinite() && x.abs() == 1.0) { f64::NAN } else { lc_math::det64::powf(x, y) }
+}
+
+/// `Math.round(x)`: the nearest integer, halves upward; `-0` for
+/// `-0.5 <= x <= -0`. `x - floor(x)` is exact, so no double rounding.
+#[inline]
+#[must_use]
+pub fn round(x: f64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    let r = x.floor();
+    let out = if x - r >= 0.5 { r + 1.0 } else { r };
+    if out == 0.0 && x < 0.0 { -0.0 } else { out }
+}
+
+/// `Math.sign(x)`: -1, -0, +0, 1 or NaN.
+#[inline]
+#[must_use]
+pub fn sign(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else {
+        x
+    }
+}
+
+/// V8's `Math.hypot(x, y)`: the larger magnitude times the square root of
+/// the Kahan-summed squares of both over it (`src/builtins/math.tq`). Only
+/// IEEE operations, so the same bits on every target; ∞ beats NaN.
+#[must_use]
+pub fn hypot(x: f64, y: f64) -> f64 {
+    hypot_of(&[x, y])
+}
+
+/// V8's `Math.hypot(x, y, z)`, as [`hypot`].
+#[must_use]
+pub fn hypot3(x: f64, y: f64, z: f64) -> f64 {
+    hypot_of(&[x, y, z])
+}
+
+/// V8's `Math.hypot` over `vs`, in their order.
+fn hypot_of(vs: &[f64]) -> f64 {
+    let mut m = 0.0;
+    let mut nan = false;
+    for &v in vs {
+        if v.is_nan() {
+            nan = true;
+        } else if v.abs() > m {
+            m = v.abs();
+        }
+    }
+    if m == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    if nan {
+        return f64::NAN;
+    }
+    if m == 0.0 {
+        return 0.0;
+    }
+    let (mut sum, mut comp) = (0.0_f64, 0.0_f64);
+    for &v in vs {
+        let n = v.abs() / m;
+        let summand = n * n - comp;
+        let pre = sum + summand;
+        comp = (pre - sum) - summand;
+        sum = pre;
+    }
+    sum.sqrt() * m
+}
+
+/// fdlibm's `atanhi`: atan(0.5), atan(1), atan(1.5), atan(∞), high parts.
+const ATAN_HI: [f64; 4] =
+    [f64::from_bits(0x3FDD_AC67_0561_BB4F), f64::from_bits(0x3FE9_21FB_5444_2D18), f64::from_bits(0x3FEF_730B_D281_F69B), f64::from_bits(0x3FF9_21FB_5444_2D18)];
+/// fdlibm's `atanlo`: the low parts of [`ATAN_HI`].
+const ATAN_LO: [f64; 4] =
+    [f64::from_bits(0x3C7A_2B7F_222F_65E2), f64::from_bits(0x3C81_A626_3314_5C07), f64::from_bits(0x3C70_0788_7AF0_CBBD), f64::from_bits(0x3C91_A626_3314_5C07)];
+/// fdlibm's `aT`: the odd polynomial's coefficients.
+const ATAN_T: [f64; 11] = [
+    f64::from_bits(0x3FD5_5555_5555_550D),
+    f64::from_bits(0xBFC9_9999_9998_EBC4),
+    f64::from_bits(0x3FC2_4924_9200_83FF),
+    f64::from_bits(0xBFBC_71C6_FE23_1671),
+    f64::from_bits(0x3FB7_45CD_C54C_206E),
+    f64::from_bits(0xBFB3_B0F2_AF74_9A6D),
+    f64::from_bits(0x3FB1_0D66_A0D0_3D51),
+    f64::from_bits(0xBFAD_DE2D_52DE_FD9A),
+    f64::from_bits(0x3FA9_7B4B_2476_0DEB),
+    f64::from_bits(0xBFA2_B444_2C6A_6C2F),
+    f64::from_bits(0x3F90_AD3A_E322_DA11),
+];
+const PI_O_4: f64 = f64::from_bits(0x3FE9_21FB_5444_2D18);
+const PI_O_2: f64 = f64::from_bits(0x3FF9_21FB_5444_2D18);
+const PI: f64 = f64::from_bits(0x4009_21FB_5444_2D18);
+const PI_LO: f64 = f64::from_bits(0x3CA1_A626_3314_5C07);
+/// fdlibm's `tiny`, added to a result to raise inexact; it never changes a rounded result.
+const TINY: f64 = 1.0e-300;
+
+/// The high and low 32-bit words of `x` (fdlibm's `EXTRACT_WORDS`).
+#[inline]
+#[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+const fn words(x: f64) -> (i32, u32) {
+    let b = x.to_bits();
+    ((b >> 32) as i32, b as u32)
+}
+
+/// fdlibm's `atan` (`s_atan.c`, as V8's `base::ieee754::atan`): plain IEEE
+/// arithmetic, no FMA, so the same bits on every target.
+#[must_use]
+fn atan(x: f64) -> f64 {
+    let (hx, low) = words(x);
+    let ix = hx & 0x7fff_ffff;
+    let mut x = x;
+    let id: i32;
+    if ix >= 0x4410_0000 {
+        // |x| >= 2^66
+        if ix > 0x7ff0_0000 || (ix == 0x7ff0_0000 && low != 0) {
+            return x + x; // NaN
+        }
+        return if hx > 0 { ATAN_HI[3] + ATAN_LO[3] } else { -ATAN_HI[3] - ATAN_LO[3] };
+    }
+    if ix < 0x3fdc_0000 {
+        // |x| < 0.4375; below 2^-27 atan(x) rounds to x
+        if ix < 0x3e40_0000 {
+            return x;
+        }
+        id = -1;
+    } else {
+        x = x.abs();
+        if ix < 0x3ff3_0000 {
+            if ix < 0x3fe6_0000 {
+                // 7/16 <= |x| < 11/16
+                id = 0;
+                x = (2.0 * x - 1.0) / (2.0 + x);
+            } else {
+                // 11/16 <= |x| < 19/16
+                id = 1;
+                x = (x - 1.0) / (x + 1.0);
+            }
+        } else if ix < 0x4003_8000 {
+            // |x| < 2.4375
+            id = 2;
+            x = (x - 1.5) / (1.0 + 1.5 * x);
+        } else {
+            // 2.4375 <= |x| < 2^66
+            id = 3;
+            x = -1.0 / x;
+        }
+    }
+    let z = x * x;
+    let w = z * z;
+    let t = &ATAN_T;
+    let s1 = z * (t[0] + w * (t[2] + w * (t[4] + w * (t[6] + w * (t[8] + w * t[10])))));
+    let s2 = w * (t[1] + w * (t[3] + w * (t[5] + w * (t[7] + w * t[9]))));
+    if id < 0 {
+        return x - x * (s1 + s2);
+    }
+    #[allow(clippy::cast_sign_loss)]
+    let i = id as usize;
+    let z = ATAN_HI[i] - ((x * (s1 + s2) - ATAN_LO[i]) - x);
+    if hx < 0 { -z } else { z }
+}
+
+/// `Math.atan2(y, x)` bit for bit: fdlibm's `e_atan2.c`, as V8's
+/// `base::ieee754::atan2`, in plain IEEE arithmetic (no FMA, no libm), so the
+/// same bits on x86_64, aarch64 and wasm32.
+///
+/// Scoped to the V3 oracle's parity: only `suspension_kinematics::tie_rod_psi`
+/// calls it, where an ulp off V8's `atan2` moves a static toe off exactly zero
+/// and flips the tyres' slip-angle sign. Everything else, and the V4 kernels,
+/// use `lc_math::det64`.
+#[must_use]
+pub fn atan2(y: f64, x: f64) -> f64 {
+    let (hx, lx) = words(x);
+    let ix = hx & 0x7fff_ffff;
+    let (hy, ly) = words(y);
+    let iy = hy & 0x7fff_ffff;
+    if x.is_nan() || y.is_nan() {
+        return x + y;
+    }
+    if hx.wrapping_sub(0x3ff0_0000) as u32 | lx == 0 {
+        // x = 1
+        return atan(y);
+    }
+    // 2 * sign(x) + sign(y)
+    let mut m = ((hy >> 31) & 1) | ((hx >> 30) & 2);
+    if iy as u32 | ly == 0 {
+        // y = ±0
+        return match m {
+            0 | 1 => y,
+            2 => PI + TINY,
+            _ => -PI - TINY,
+        };
+    }
+    if ix as u32 | lx == 0 {
+        // x = ±0
+        return if hy < 0 { -PI_O_2 - TINY } else { PI_O_2 + TINY };
+    }
+    if ix == 0x7ff0_0000 {
+        // x = ±∞
+        return if iy == 0x7ff0_0000 {
+            match m {
+                0 => PI_O_4 + TINY,
+                1 => -PI_O_4 - TINY,
+                2 => 3.0 * PI_O_4 + TINY,
+                _ => -3.0 * PI_O_4 - TINY,
+            }
+        } else {
+            match m {
+                0 => 0.0,
+                1 => -0.0,
+                2 => PI + TINY,
+                _ => -PI - TINY,
+            }
+        };
+    }
+    if iy == 0x7ff0_0000 {
+        // y = ±∞
+        return if hy < 0 { -PI_O_2 - TINY } else { PI_O_2 + TINY };
+    }
+    let k = (iy - ix) >> 20;
+    let z = if k > 60 {
+        // |y / x| > 2^60
+        m &= 1;
+        PI_O_2 + 0.5 * PI_LO
+    } else if hx < 0 && k < -60 {
+        // 0 > |y| / x > -2^-60
+        0.0
+    } else {
+        atan((y / x).abs())
+    };
+    match m {
+        0 => z,
+        1 => -z,
+        2 => PI - (z - PI_LO),
+        _ => (z - PI_LO) - PI,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest, Sha256};
+
+    use super::atan2;
+
+    /// `Math.atan2` in Node 24 (V8), as bits: every octant, signed zeros, infinities, NaN, subnormals, the
+    /// `|y / x| > 2^60` and `< 2^-60` cuts, x = 1, and the kinematics knot that needs it.
+    const NODE_ATAN2: [(f64, f64, u64); 29] = [
+        (0.0, 0.0, 0x0000_0000_0000_0000),
+        (-0.0, 0.0, 0x8000_0000_0000_0000),
+        (0.0, -0.0, 0x4009_21FB_5444_2D18),
+        (-0.0, -0.0, 0xC009_21FB_5444_2D18),
+        (1.0, 0.0, 0x3FF9_21FB_5444_2D18),
+        (-1.0, -0.0, 0xBFF9_21FB_5444_2D18),
+        (f64::INFINITY, f64::INFINITY, 0x3FE9_21FB_5444_2D18),
+        (f64::NEG_INFINITY, f64::INFINITY, 0xBFE9_21FB_5444_2D18),
+        (f64::INFINITY, f64::NEG_INFINITY, 0x4002_D97C_7F33_21D2),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY, 0xC002_D97C_7F33_21D2),
+        (1.0, f64::INFINITY, 0x0000_0000_0000_0000),
+        (-1.0, f64::INFINITY, 0x8000_0000_0000_0000),
+        (1.0, f64::NEG_INFINITY, 0x4009_21FB_5444_2D18),
+        (-1.0, f64::NEG_INFINITY, 0xC009_21FB_5444_2D18),
+        (f64::INFINITY, 1.0, 0x3FF9_21FB_5444_2D18),
+        (f64::NEG_INFINITY, -1.0, 0xBFF9_21FB_5444_2D18),
+        (f64::NAN, 1.0, 0x7FF8_0000_0000_0000),
+        (1.0, f64::NAN, 0x7FF8_0000_0000_0000),
+        (5e-324, 1.0, 0x0000_0000_0000_0001),
+        (5e-324, -1.0, 0x4009_21FB_5444_2D18),
+        (1e300, 1e-300, 0x3FF9_21FB_5444_2D18),
+        (1e-300, -1e300, 0x4009_21FB_5444_2D18),
+        (-1e-300, -1e300, 0xC009_21FB_5444_2D18),
+        (0.5, 1.0, 0x3FDD_AC67_0561_BB4F),
+        (-2.0, 1.0, 0xBFF1_B6E1_92EB_BE44),
+        (0.042_045_987_027_477_26, -0.019_963_092_522_646_237, 0x4000_1CD3_4384_5D7C),
+        (3.0, -4.0, 0x4003_FC17_6B7A_8560),
+        (-3.0, -4.0, 0xC003_FC17_6B7A_8560),
+        (1e-20, 1.0, 0x3BC7_9CA1_0C92_4223),
+    ];
+
+    /// The 260 (q, p) pairs `tie_rod_psi` sends `atan2` building the AMG GT3's bump tables, with Node 24's
+    /// `Math.atan2` of each, as bits.
+    const KINEMATICS_PAIRS: [(u64, u64, u64); 260] = [
+        (0xBFA62A9FEF817CA2, 0xBFA12A4ECBC4746B, 0xC001D67668E1F903),
+        (0xBFA631EB6DA59F5C, 0xBFA13528914D500E, 0xC001D7A252C2FBEC),
+        (0xBFA6391029271C53, 0xBFA13FCDE60CF1B9, 0xC001D8C82E618576),
+        (0xBFA6400EB4980A73, 0xBFA14A3F0CC72218, 0xC001D9E800A4F780),
+        (0xBFA646E79FA06D39, 0xBFA1547C473D35F0, 0xC001DB01CE4CBA59),
+        (0xBFA64D9B77134CF3, 0xBFA15E85D635139E, 0xC001DC159BF0AB02),
+        (0xBFA6542AC5031B02, 0xBFA1685BF980003F, 0xC001DD236E018662),
+        (0xBFA65A9610D56A0A, 0xBFA171FEF0013718, 0xC001DE2B48C95172),
+        (0xBFA660DDDF5601C1, 0xBFA17B6EF7B44DCB, 0xC001DF2D306BBE75),
+        (0xBFA66702B2C955F0, 0xBFA184AC4DB367B9, 0xC001E02928E68F1C),
+        (0xBFA66D050AFE6768, 0xBFA18DB72E3D3AC3, 0xC001E11F3611F3B4),
+        (0xBFA672E5656015B4, 0xBFA1968FD4BAE7D2, 0xC001E20F5BA0E75D),
+        (0xBFA678A43D05E7E9, 0xBFA19F367BC5A8ED, 0xC001E2F99D218946),
+        (0xBFA67E420AC4526D, 0xBFA1A7AB5D2C5714, 0xC001E3DDFDFD7302),
+        (0xBFA683BF453C7FC0, 0xBFA1AFEEB1F8C9A6, 0xC001E4BC817A0BEC),
+        (0xBFA6891C60EBA196, 0xBFA1B800B275112B, 0xC001E5952AB8D9AE),
+        (0xBFA68E59D039CFA3, 0xBFA1BFE196308F4B, 0xC001E667FCB7CDEA),
+        (0xBFA69378038878F9, 0xBFA1C7919404ED76, 0xC001E734FA519115),
+        (0xBFA6987769406CF3, 0xBFA1CF10E21AF40C, 0xC001E7FC263DCA7C),
+        (0xBFA69D586DDF8041, 0xBFA1D65FB5EF4358, 0xC001E8BD8311658D),
+        (0xBFA6A21B7C05D246, 0xBFA1DD7E4456EFFE, 0xC001E979133ED45F),
+        (0xBFA6A6C0FC82B755, 0xBFA1E46CC184042C, 0xC001EA2ED9164F89),
+        (0xBFA6AB4956614B96, 0xBFA1EB2B6109E6F4, 0xC001EADED6C61347),
+        (0xBFA6AFB4EEF4B28E, 0xBFA1F1BA55E1AB2F, 0xC001EB890E5A9A05),
+        (0xBFA6B40429E40702, 0xBFA1F819D26E4705, 0xC001EC2D81BED444),
+        (0xBFA6B8376935FEF1, 0xBFA1FE4A0880B57D, 0xC001ECCC32BC5DF2),
+        (0xBFA6BC4F0D5C469B, 0xBFA2044B295C032C, 0xC001ED6522FBB13C),
+        (0xBFA6C04B753E96A5, 0xBFA20A1D65B94722, 0xC001EDF8540456CC),
+        (0xBFA6C42CFE4587DE, 0xBFA20FC0EDCB894A, 0xC001EE85C73D13A8),
+        (0xBFA6C7F404652816, 0xBFA21535F1439731, 0xC001EF0D7DEC1487),
+        (0xBFA6CBA0E22752E8, 0xBFA21A7C9F53C858, 0xC001EF8F793716CD),
+        (0xBFA6CF33F0B5D153, 0xBFA21F9526B3B2FC, 0xC001F00BBA238F1F),
+        (0xBFA6D2AD87E44306, 0xBFA2247FB5A3D26C, 0xC001F0824196CDA0),
+        (0xBFA6D60DFE39D3CA, 0xBFA2293C79F11FC8, 0xC001F0F310561FDE),
+        (0xBFA6D955A8FABFFC, 0xBFA22DCBA0F89E2D, 0xC001F15E2706F07D),
+        (0xBFA6DC84DC31AA5B, 0xBFA2322D57AADB2B, 0xC001F1C3862EE494),
+        (0xBFA6DF9BEAB8C5BC, 0xBFA23661CA8F6479, 0xC001F2232E33F6E2),
+        (0xBFA6E29B2642D4F6, 0xBFA23A6925C833B0, 0xC001F27D1F5C90CA),
+        (0xBFA6E582DF640374, 0xBFA23E4395151117, 0xC001F2D159CFA12A),
+        (0xBFA6E853659A9881, 0xBFA241F143D6EE15, 0xC001F31FDD94B112),
+        (0xBFA6EB0D075787BB, 0xBFA245725D133876, 0xC001F368AA93F664),
+        (0xBFA6EDB01206E096, 0xBFA248C70B7726FF, 0xC001F3ABC0966464),
+        (0xBFA6F03CD2181F41, 0xBFA24BEF795B0063, 0xC001F3E91F45BA40),
+        (0xBFA6F2B3930660E7, 0xBFA24EEBD0C55D4D, 0xC001F420C62C8F95),
+        (0xBFA6F5149F607D38, 0xBFA251BC3B6E6650, 0xC001F452B4B65F07),
+        (0xBFA6F76040D10779, 0xBFA25460E2C30E8A, 0xC001F47EEA2F8EDA),
+        (0xBFA6F996C02638B6, 0xBFA256D9EFE84BC0, 0xC001F4A565C577AD),
+        (0xBFA6FBB86559C569, 0xBFA259278BBE4CCF, 0xC001F4C626866956),
+        (0xBFA6FDC57798A010, 0xBFA25B49DEE3AF27, 0xC001F4E12B61ADDF),
+        (0xBFA6FFBE3D4AAAFE, 0xBFA25D4111B8B42A, 0xC001F4F673278ABD),
+        (0xBFA701A2FC1A5AED, 0xBFA25F0D4C62773A, 0xC001F505FC894038),
+        (0xBFA70373F8FC4C5E, 0xBFA260AEB6CE252E, 0xC001F50FC619071A),
+        (0xBFA705317836CD77, 0xBFA2622578B4361C, 0xC001F513CE4A0CAC),
+        (0xBFA706DBBD695E75, 0xBFA26371B99BAA36, 0xC001F51213706CF7),
+        (0xBFA708730B942A04, 0xBFA26493A0DD4A7A, 0xC001F50A93C12B78),
+        (0xBFA709F7A51F77EA, 0xBFA2658B55A6EE33, 0xC001F4FD4D522A2A),
+        (0xBFA70B69CBE31B6E, 0xBFA26658FEFEC5F7, 0xC001F4EA3E1A1F02),
+        (0xBFA70CC9C12DDF33, 0xBFA266FCC3C6AD0E, 0xC001F4D163F087EC),
+        (0xBFA70E17C5CCF0EF, 0xBFA26776CABF822B, 0xC001F4B2BC8D9D46),
+        (0xBFA70F541A134E1D, 0xBFA267C73A8C883F, 0xC001F48E458A42E8),
+        (0xBFA7107EFDE133F5, 0xBFA267EE39B6D057, 0xC001F463FC5FF7CF),
+        (0xBFA71198B0AB9470, 0xBFA267EBEEB0AD75, 0xC001F433DE68C464),
+        (0xBFA712A171839223, 0xBFA267C07FD9334B, 0xC001F3FDE8DF2778),
+        (0xBFA713997F1E04D8, 0xBFA2676C137FC0CB, 0xC001F3C218DE0203),
+        (0xBFA7148117DB0906, 0xBFA266EECFE79796, 0xC001F3806B6081A4),
+        (0xBFA7155879CD9BC1, 0xBFA26648DB4B812B, 0xC001F338DD420A02),
+        (0xBFA7161FE2C34582, 0xBFA2657A5BE18313, 0xC001F2EB6B3E1D16),
+        (0xBFA716D7904BD573, 0xBFA2648377DEA2D6, 0xC001F29811F04266),
+        (0xBFA7177FBFC12FA8, 0xBFA26364557ABB24, 0xC001F23ECDD3ED49),
+        (0xBFA71818AE4F2FED, 0xBFA2621D1AF462F7, 0xC001F1DF9B446249),
+        (0xBFA718A298FBA3E2, 0xBFA260ADEE94E82B, 0xC001F17A767C9BA2),
+        (0xBFA7191DBCAE5DFF, 0xBFA25F16F6B45E8B, 0xC001F10F5B972D0E),
+        (0xBFA7198A5639644C, 0xBFA25D5859BDC4AF, 0xC001F09E468E26D5),
+        (0xBFA719E8A2613CA4, 0xBFA25B723E333FEB, 0xC001F027333AF84B),
+        (0xBFA71A38DDE5594E, 0xBFA25964CAB27091, 0xC001EFAA1D5651C6),
+        (0xBFA71A7B4588A808, 0xBFA2573025F8E019, 0xC001EF2700780628),
+        (0xBFA71AB0161A4658, 0xBFA254D476E88A82, 0xC001EE9DD816EC21),
+        (0xBFA71AD78C7E5D6A, 0xBFA25251E48C844C, 0xC001EE0E9F88BF25),
+        (0xBFA71AF1E5B7286D, 0xBFA24FA8961DBEEA, 0xC001ED7952020062),
+        (0xBFA71AFF5EEE2816, 0xBFA24CD8B307ECFD, 0xC001ECDDEA95D79F),
+        (0xBFA71B00357D8626, 0xBFA249E262EE8827, 0xC001EC3C6435F453),
+        (0xBFA71AF4A6F9ABEF, 0xBFA246C5CDB1FA48, 0xC001EB94B9B26EF8),
+        (0xBFA71ADCF13B0EF1, 0xBFA243831B74EBD0, 0xC001EAE6E5B9AAC8),
+        (0xBFA71AB9526836A9, 0xBFA2401A74A1B93D, 0xC001EA32E2D83814),
+        (0xBFA71A8A08FFFEF2, 0xBFA23C8C01F011A2, 0xC001E978AB78B74D),
+        (0xBFA71A4F53E41A69, 0xBFA238D7EC6AC057, 0xC001E8B839E3BCFB),
+        (0xBFA71A097263D855, 0xBFA234FE5D75A40A, 0xC001E7F1883FB6C3),
+        (0xBFA719B8A44731C4, 0xBFA230FF7ED3D564, 0xC001E7249090D1C0),
+        (0xBFA7195D29DA21C8, 0xBFA22CDB7AADFFB4, 0xC001E6514CB8E254),
+        (0xBFA718F743F84CF7, 0xBFA228927B98EE23, 0xC001E577B6774DA8),
+        (0xBFA718873418FBEB, 0xBFA22424AC9C4FED, 0xC001E497C768F538),
+        (0xBFA7180D3C5B6DBE, 0xBFA21F923939B689, 0xC001E3B179082477),
+        (0xBFA717899F938681, 0xBFA21ADB4D73D083, 0xC001E2C4C4AC8106),
+        (0xBFA716FCA156DED1, 0xBFA2160015D5E414, 0xC001E1D1A38AFDA2),
+        (0xBFA71666860A3942, 0xBFA21100BF7B8C98, 0xC001E0D80EB5D028),
+        (0xBFA715C792EF62F8, 0xBFA20BDD7818BE47, 0xC001DFD7FF1C6B00),
+        (0xBFA715200E3384AE, 0xBFA206966E02139B, 0xC001DED16D8B7A54),
+        (0xBFA714703EFDEA0E, 0xBFA2012BD0356820, 0xC001DDC452ACE55D),
+        (0xBFA713B86D7F451E, 0xBFA1FB9DCE62C45F, 0xC001DCB0A707D437),
+        (0xBFA712F8E30173F0, 0xBFA1F5EC98F59F45, 0xC001DB966300BABD),
+        (0xBFA71231E9F7CF5C, 0xBFA1F018611E78EA, 0xC001DA757ED968BE),
+        (0xBFA71163CE100928, 0xBFA1EA2158DCD369, 0xC001D94DF2B12023),
+        (0xBFA7108EDC43A136, 0xBFA1E407B3098E9A, 0xC001D81FB684B186),
+        (0xBFA70FB362E9F8D4, 0xBFA1DDCBA361AB6B, 0xC001D6EAC22E9FC4),
+        (0xBFA70ED1B1CB0C52, 0xBFA1D76D5E917C54, 0xC001D5AF0D674B22),
+        (0xBFA70DEA1A32DB0C, 0xBFA1D0ED1A404854, 0xC001D46C8FC524B2),
+        (0xBFA70CFCEF058666, 0xBFA1CA4B0D1C6650, 0xC001D32340BCEA9F),
+        (0xBFA70C0A84D43124, 0xBFA1C3876EE7D714, 0xC001D1D317A1EE1A),
+        (0xBFA70B1331F2A86E, 0xBFA1BCA278856468, 0xC001D07C0BA663B4),
+        (0xBFA70A174E8DE0AF, 0xBFA1B59C64064C1D, 0xC001CF1E13DBBEF9),
+        (0xBFA7091734C350D2, 0xBFA1AE756CB87E6F, 0xC001CDB927331A30),
+        (0xBFA7081340B93715, 0xBFA1A72DCF357756, 0xC001CC4D3C7DAB36),
+        (0xBFA7070BD0B7D30C, 0xBFA19FC5C971BAF0, 0xC001CADA4A6D4676),
+        (0xBFA706014543A13D, 0xBFA1983D9ACCFDAB, 0xC001C9604794F11C),
+        (0xBFA704F40138A53C, 0xBFA190958423015A, 0xC001C7DF2A6983AE),
+        (0xBFA703E469E6D00A, 0xBFA188CDC7DD30AC, 0xC001C656E9425E45),
+        (0xBFA702D2E72F9107, 0xBFA180E6AA050380, 0xC001C4C77A5A2FC7),
+        (0xBFA701BFE3A4A0D9, 0xBFA178E0705736DD, 0xC001C330D3CFD190),
+        (0xBFA700ABCCA815F5, 0xBFA170BB6257E3E5, 0xC001C192EBA7390F),
+        (0xBFA6FF97128DD417, 0xBFA16877C9678252, 0xC001BFEDB7CA810C),
+        (0xBFA6FE8228BE681E, 0xBFA16015F0D8E323, 0xC001BE412E0B0C51),
+        (0xBFA6FD6D85DB6377, 0xBFA1579626083170, 0xC001BC8D4422C398),
+        (0xBFA6FC59A3E54AA8, 0xBFA14EF8B87307FC, 0xC001BAD1EFB570E0),
+        (0xBFA6FB4700632C25, 0xBFA1463DF9D1AB07, 0xC001B90F26523A3B),
+        (0xBFA6FA361C8BF58C, 0xBFA13D663E317714, 0xC001B744DD753E89),
+        (0xBFA6F9277D719EC0, 0xBFA13471DC109608, 0xC001B5730A89568D),
+        (0xBFA6F81BAC2E43AE, 0xBFA12B612C7B0DAB, 0xC001B399A2E9FD24),
+        (0xBFA6F713361346AF, 0xBFA122348B293B34, 0xC001B1B89BE56186),
+        (0xBFA6F60EACDA97CA, 0xBFA118EC569FD184, 0xC001AFCFEABEA698),
+        (0xBFA703A5857534E7, 0xBFA26154852B56FF, 0xC001F52A914A95B8),
+        (0x3FA3B8341F5861E3, 0xBF9B4058D59520DE, 0x4001674C354CBDA3),
+        (0x3FA3C56783EC60C3, 0xBF9B2A2CDBBF3B7D, 0x400161C0CE082FF7),
+        (0x3FA3D25F99CE37CC, 0xBF9B13D66B4C6B7B, 0x40015C3CD5329828),
+        (0x3FA3DF1D20717F13, 0xBF9AFD559A9185C5, 0x400156C0013F4785),
+        (0x3FA3EBA0D1CF8F79, 0xBF9AE6AA7F59464A, 0x4001514A0AA581AC),
+        (0x3FA3F7EB629C1B6F, 0xBF9ACFD52EE87C55, 0x40014BDAABC9FA5C),
+        (0x3FA403FD82774935, 0xBF9AB8D5BE020576, 0x40014671A0E9707E),
+        (0x3FA40FD7DC1D74C3, 0xBF9AA1AC40EA9990, 0x4001410EA8045506),
+        (0x3FA41B7B1594BC00, 0xBF9A8A58CB6C6A51, 0x40013BB180CB6DAA),
+        (0x3FA426E7D058768D, 0xBF9A72DB70DA989B, 0x40013659EC8D6448),
+        (0x3FA4321EA982B706, 0xBF9A5B344414819A, 0x40013107AE25352C),
+        (0x3FA43D2039F3F300, 0xBF9A43635788E5CB, 0x40012BBA89E96F0E),
+        (0x3FA447ED1678EBD9, 0xBF9A2B68BD38EB88, 0x40012672459C38A8),
+        (0x3FA45285CFEEF1BE, 0xBF9A134486BAFF17, 0x4001212EA85C1088),
+        (0x3FA45CEAF36697ED, 0xBF99FAF6C53D9196, 0x40011BEF7A953C8A),
+        (0x3FA4671D0A44F072, 0xBF99E27F8989B862, 0x400116B485F3DEED),
+        (0x3FA4711C9A636393, 0xBF99C9DEE405AE74, 0x4001117D9556A7E8),
+        (0x3FA47AEA262E367B, 0xBF99B114E4B738DC, 0x40010C4A74C21AD8),
+        (0x3FA484862CC1D2FB, 0xBF9998219B45EFBA, 0x4001071AF1545F06),
+        (0x3FA48DF12A06E1B9, 0xBF997F0516FD6CCA, 0x400101EED939944A),
+        (0x3FA4972B96CD4661, 0xBF9965BF66CF609E, 0x4000FCC5FBA0A45E),
+        (0x3FA4A035E8E60D42, 0xBF994C5099558F93, 0x4000F7A028B08A38),
+        (0x3FA4A910933C5872, 0xBF9932B8BCD3B751, 0x4000F27D317E08F4),
+        (0x3FA4B1BC05ED59BB, 0xBF9918F7DF395DF1, 0x4000ED5CE801CC72),
+        (0x3FA4BA38AE5F660D, 0xBF98FF0E0E238B6E, 0x4000E83F1F0EEE14),
+        (0x3FA4C286F7582E67, 0xBF98E4FB56DE6E27, 0x4000E323AA49D82E),
+        (0x3FA4CAA74912295C, 0xBF98CABFC666EB5D, 0x4000DE0A5E1F8366),
+        (0x3FA4D29A095137FA, 0xBF98B05B696C1C0F, 0x4000D8F30FBD092C),
+        (0x3FA4DA5F9B769010, 0xBF9895CE4C50B718, 0x4000D3DD950786F0),
+        (0x3FA4E1F86093F573, 0xBF987B187B2C68E9, 0x4000CEC9C4944DEA),
+        (0x3FA4E964B77E4B49, 0xBF98603A01CD1996, 0x4000C9B775A15B82),
+        (0x3FA4F0A4FCDF85E4, 0xBF984532EBB8219D, 0x4000C4A6800E16A6),
+        (0x3FA4F7B98B48057D, 0xBF982A03442B6DD7, 0x4000BF96BC544E80),
+        (0x3FA4FEA2BB3F6146, 0xBF980EAB161E9310, 0x4000BA8803817744),
+        (0x3FA50560E354AA96, 0xBF97F32A6C43D18D, 0x4000B57A2F3021E8),
+        (0x3FA50BF4582E2EE9, 0xBF97D7815109090A, 0x4000B06D1981ABCC),
+        (0x3FA5125D6C98BF73, 0xBF97BBAFCE989D28, 0x4000AB609D18238E),
+        (0x3FA5189C719684EC, 0xBF979FB5EEDA4B02, 0x4000A6549510603A),
+        (0x3FA51EB1B66D6534, 0xBF978393BB73EFC2, 0x4000A148DCFC487D),
+        (0x3FA5249D88B5012C, 0xBF9767493DCA40A8, 0x40009C3D50DD473C),
+        (0x3FA52A6034644FEB, 0xBF974AD67F0174A9, 0x40009731CD1EEB75),
+        (0x3FA52FFA03DEDD0E, 0xBF972E3B87FDDFBD, 0x400092262E91B11B),
+        (0x3FA5356B4001AED3, 0xBF97117861648002, 0x40008D1A5265F0EE),
+        (0x3FA53AB4302FD973, 0xBF96F48D139B7CD3, 0x4000880E1626F54A),
+        (0x3FA53FD51A5EC403, 0xBF96D779A6CA97EB, 0x4000830157B63218),
+        (0x3FA544CE432223BF, 0xBF96BA3E22DB9078, 0x40007DF3F5469E1A),
+        (0x3FA5499FEDB7B20C, 0xBF969CDA8F7A7858, 0x400078E5CD582BC2),
+        (0x3FA54E4A5C12A161, 0xBF967F4EF415FB3A, 0x400073D6BEB36028),
+        (0x3FA552CDCEE6D57A, 0xBF96619B57DF97DF, 0x40006EC6A8650658),
+        (0x3FA5572A85B3E276, 0xBF9643BFC1CBCB17, 0x400069B569B9FDA8),
+        (0x3FA55B60BECFD710, 0xBF9625BC38922CB0, 0x400064A2E23B219E),
+        (0x3FA55F70B771D5AC, 0xBF960790C2AD7DDA, 0x40005F8EF1A949FF),
+        (0x3FA5635AABBC7FB2, 0xBF95E93D665BA93A, 0x40005A7977F961D0),
+        (0x3FA5671ED6C8370C, 0xBF95CAC2299DB40E, 0x4000556255509404),
+        (0x3FA56ABD72AD3942, 0xBF95AC1F1237A086, 0x400050496A008C99),
+        (0x3FA56E36B88D9760, 0xBF958D5425B040CD, 0x40004B2E9683CD22),
+        (0x3FA5718AE09F0E74, 0xBF956E616950FA83, 0x40004611BB7A1374),
+        (0x3FA574BA2234C39F, 0xBF954F46E2257A7C, 0x400040F2B9A4D1A7),
+        (0x3FA577C4B3C8E719, 0xBF95300494FB5821, 0x40003BD171E3B628),
+        (0x3FA57AAACB064174, 0xBF95109A8661A83E, 0x400036ADC531431E),
+        (0x3FA57D6C9CD1AE3D, 0xBF94F108BAA87EC4, 0x40003187949F7406),
+        (0x3FA5800A5D53873D, 0xBF94D14F35E05EE5, 0x40002C5EC15470BE),
+        (0x3FA582844001035F, 0xBF94B16DFBD9992A, 0x400027332C874D0E),
+        (0x3FA584DA77A58C86, 0xBF949165102396DB, 0x40002204B77CD3E6),
+        (0x3FA5870D366C0F6A, 0xBF947134760C1215, 0x40001CD343845D7C),
+        (0x3FA5891CADE8489D, 0xBF9450DC309E3A06, 0x4000179EB1F4AF7C),
+        (0x3FA58B090F2011D5, 0xBF94305C42A1C25E, 0x40001266E428E6A0),
+        (0x3FA58CD28A94B2CD, 0xBF940FB4AE99DD80, 0x40000D2BBB7D68D4),
+        (0x3FA58E79504C38CF, 0xBF93EEE576C4204F, 0x400007ED194CDF54),
+        (0x3FA58FFD8FDAD825, 0xBF93CDEE9D174EF2, 0x400002AADEED37F4),
+        (0x3FA5915F786C5AB3, 0xBF93ACD023421180, 0x3FFFFAC9DB595A0D),
+        (0x3FA5929F38CD9F3E, 0xBF938B8A0AA98F9D, 0x3FFFF0364D9DA641),
+        (0x3FA593BCFF762C54, 0xBF936A1C5467F1F0, 0x3FFFE59AD713586B),
+        (0x3FA594B8FA91DAB1, 0xBF934887014AC860, 0x3FFFDAF73A057EB1),
+        (0x3FA59593580A9A60, 0xBF9326CA11D153B2, 0x3FFFD04B3898692D),
+        (0x3FA5964C45925641, 0xBF9304E5862AB178, 0x3FFFC59694C3E8AC),
+        (0x3FA596E3F0ACF98A, 0xBF92E2D95E33E8B8, 0x3FFFBAD9104D9357),
+        (0x3FA5975A86BA9B2B, 0xBF92C0A59975D5F4, 0x3FFFB0126CC30E1E),
+        (0x3FA597B03501D2BD, 0xBF929E4A3722F4E2, 0x3FFFA5426B7459EA),
+        (0x3FA597E528BA3B27, 0xBF927BC73615064B, 0x3FFF9A68CD6E237B),
+        (0x3FA597F98F1726E7, 0xBF92591C94CA9026, 0x3FFF8F85537414EB),
+        (0x3FA597ED95528A51, 0xBF92364A51643610, 0x3FFF8497BDFB27DF),
+        (0x3FA597C168B82015, 0xBF92135069A1E82E, 0x3FFF799FCD23F765),
+        (0x3FA5977536B0CCA2, 0xBF91F02EDADFE63A, 0x3FFF6E9D40B51084),
+        (0x3FA597092CCE44EF, 0xBF91CCE5A2139475, 0x3FFF638FD8154099),
+        (0x3FA5967D78D6FDB8, 0xBF91A974BBC8200E, 0x3FFF58775245E086),
+        (0x3FA595D248D26824, 0xBF9185DC241AF061, 0x3FFF4D536DDD1BC9),
+        (0x3FA59507CB1580E5, 0xBF91621BD6B7E25F, 0x3FFF4223E90032B9),
+        (0x3FA5941E2E4FB7BE, 0xBF913E33CED54ADF, 0x3FFF36E8815DB6BD),
+        (0x3FA59315A198348F, 0xBF911A24072FBD25, 0x3FFF2BA0F427BFFB),
+        (0x3FA591EE547B8064, 0xBF90F5EC7A0591D6, 0x3FFF204CFE0E1B53),
+        (0x3FA590A877099843, 0xBF90D18D21122B0C, 0x3FFF14EC5B387006),
+        (0x3FA58F4439E4708D, 0xBF90AD05F588F18C, 0x3FFF097EC7405C0F),
+        (0x3FA58DC1CE4EEF93, 0xBF908856F0100738, 0x3FFEFE03FD2B8674),
+        (0x3FA58C21663C6666, 0xBF90638008BAAA30, 0x3FFEF27BB765A6AD),
+        (0x3FA58A6334608F88, 0xBF903E8137034439, 0x3FFEE6E5AFBA8065),
+        (0x3FA588876C401B07, 0xBF90195A71C5213F, 0x3FFEDB419F4FD2AF),
+        (0x3FA5868E4241D066, 0xBF8FE8175E6B8FC6, 0x3FFECF8F3E9F39FE),
+        (0x3FA58477EBC04ECA, 0xBF8F9D29C9BBDC76, 0x3FFEC3CE45700407),
+        (0x3FA582449F1C7458, 0xBF8F51EC0F2409B6, 0x3FFEB7FE6AD0F4CB),
+        (0x3FA57FF493D07685, 0xBF8F065E16D4A37A, 0x3FFEAC1F6511FBF9),
+        (0x3FA57D880283B4E3, 0xBF8EBA7FC7752811, 0x3FFEA030E9BDD9F2),
+        (0x3FA57AFF251F5146, 0xBF8E6E51061252EF, 0x3FFE9432AD93B397),
+        (0x3FA5785A36E397F4, 0xBF8E21D1B60B5AA0, 0x3FFE88246480941F),
+        (0x3FA57599747E43AF, 0xBF8DD501B8FE1192, 0x3FFE7C05C198DC3B),
+        (0x3FA572BD1C21A9B8, 0xBF8D87E0EEB1D6F4, 0x3FFE6FD677119DA9),
+        (0x3FA56FC56D9CDAB3, 0xBF8D3A6F350144AE, 0x3FFE63963639E279),
+        (0x3FA56CB2AA74C5D8, 0xBF8CECAC67C285E9, 0x3FFE5744AF73DF47),
+        (0x3FA5698515FE6D28, 0xBF8C9E9860AE3F3E, 0x3FFE4AE1922E0F6F),
+        (0x3FA5663CF57A3929, 0xBF8C5032F744F174, 0x3FFE3E6C8CDC3AA9),
+        (0x3FA562DA90307CC3, 0xBF8C017C00B2BC86, 0x3FFE31E54CF062ED),
+        (0x3FA55F5E2F8F3975, 0xBF8BB2734FB167F8, 0x3FFE254B7ED39A0E),
+        (0x3FA55BC81F49363C, 0xBF8B6318B468927C, 0x3FFE189ECDDEBDE3),
+        (0x3FA55818AD767B75, 0xBF8B136BFC4BE9C0, 0x3FFE0BDEE4531A5B),
+        (0x3FA554502AB64815, 0xBF8AC36CF1F7476C, 0x3FFDFF0B6B52F036),
+        (0x3FA5506EEA5294CC, 0xBF8A731B5D088FA3, 0x3FFDF2240AD9DFC1),
+        (0x3FA54C7542653B96, 0xBF8A227701F72897, 0x3FFDE52869B53637),
+        (0x3FA548638BFEDB27, 0xBF89D17FA1E8E154, 0x3FFDD8182D7C1CE6),
+        (0x3FA5443A234F8F14, 0xBF898034FA841988, 0x3FFDCAF2FA87A8C9),
+        (0x3FA53FF967D1970C, 0xBF892E96C5BEF914, 0x3FFDBDB873EAC96A),
+        (0x3FA53BA1BC760912, 0xBF88DCA4B9AB8234, 0x3FFDB0683B6A15AB),
+        (0x3FA5373387D3AC54, 0xBF888A5E88404464, 0x3FFDA301F17374FB),
+        (0x3FA532AF34581BCC, 0xBF8837C3DF1D72A2, 0x3FFD95853515A370),
+        (0x3FA52E15307B51FA, 0xBF87E4D4674E194C, 0x3FFD87F1A3F78F01),
+        (0x3FA52965EEF5C0E5, 0xBF87918FC5052BC0, 0x3FFD7A46DA4F8BF5),
+        (0x3FA524A1E6F91B74, 0xBF873DF597561AFC, 0x3FFD6C8472DA5E7F),
+        (0x3FA51FC9946BF815, 0xBF86EA0577E8A0CE, 0x3FFD5EAA06D21722),
+        (0x3FA51ADD78287631, 0xBF8695BEFAA76380, 0x3FFD50B72DE4BF59),
+        (0x3FA515DE183E133E, 0xBF864121AD690EE1, 0x3FFD42AB7E2AD398),
+        (0x3FA579260394BBDF, 0xBF9470B0D1997860, 0x40001EC0CABF9453),
+    ];
+
+    /// One result's bits, NaNs as V8's canonical quiet NaN.
+    fn bits(r: f64) -> u64 {
+        if r.is_nan() { 0x7FF8_0000_0000_0000 } else { r.to_bits() }
+    }
+
+    #[test]
+    fn atan2_matches_node_on_the_kinematics_pairs() {
+        for (y, x, want) in KINEMATICS_PAIRS {
+            let (y, x) = (f64::from_bits(y), f64::from_bits(x));
+            assert_eq!(bits(atan2(y, x)), want, "atan2({y:e}, {x:e})");
+        }
+    }
+
+    #[test]
+    fn atan2_matches_node_special_values() {
+        for (y, x, want) in NODE_ATAN2 {
+            assert_eq!(bits(atan2(y, x)), want, "atan2({y:e}, {x:e})");
+        }
+    }
+
+    /// 200,000 pairs from a splitmix64 stream (raw bit patterns of every class, values in [-10, 10), x = 1, and
+    /// special x), their results' bits hashed, to lock the same bits on every target. Node 24 on arm64 gives the
+    /// same bits for all but 94 of them, each one ulp apart, where its build fuses fdlibm's multiply-adds; with
+    /// those fused, this port matches it on all 200,000.
+    #[test]
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    fn atan2_sweep_digest_is_locked() {
+        const SPECIAL: [f64; 11] = [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 1.0, -1.0, 5e-324, -5e-324, 1e-300, -1e300];
+        let mut s: u64 = 0x4C43_5634_6174_616E;
+        let mut next = || {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        let moderate = |r: u64| ((r >> 11) as f64 / 9_007_199_254_740_992.0) * 20.0 - 10.0;
+        let mut h = Sha256::new();
+        for i in 0..200_000u32 {
+            let (a, b) = (next(), next());
+            let (y, x) = match i % 4 {
+                0 => (f64::from_bits(a), f64::from_bits(b)),
+                1 => (moderate(a), moderate(b)),
+                2 => (f64::from_bits(a), if b & 1 == 1 { 1.0 } else { moderate(b) }),
+                _ => (moderate(a), SPECIAL[(b % 11) as usize]),
+            };
+            h.update(bits(atan2(y, x)).to_le_bytes());
+        }
+        let hex: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "6290b3582390914bb3ddffbb5bb41bb064e3e2d05af33ece7d4140c32dc1b3f4");
+    }
+}

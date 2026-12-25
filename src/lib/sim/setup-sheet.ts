@@ -42,6 +42,7 @@ import { AMG_GT3_CONFIG } from "./gt3/AmgGt3Config";
 import { LC_GT3_CONFIG } from "./gt3/LcGt3Config";
 import { BMW_M6_GT3_CONFIG } from "./gt3/BmwM6Gt3Config";
 import { MX5_GT4_CONFIG } from "./gt3/Mx5Gt4Config";
+import { MX5_CUP_CONFIG } from "./gt3/Mx5CupConfig";
 import { ASTON_VANTAGE_GTE_CONFIG } from "./gt3/AstonVantageGteConfig";
 import { PORSCHE_911_RSR_CONFIG } from "./gt3/Porsche911RsrConfig";
 import { FERRARI_488_GTE_CONFIG } from "./gt3/Ferrari488GteConfig";
@@ -60,10 +61,16 @@ import { BMW_M1_PROCAR_CONFIG } from "./classic/BmwM1ProcarConfig";
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG, CHAPARRAL_ENGINE_BRAKING } from "./classic/Chaparral2dConfig";
 import { PORSCHE_934_RSR_CONFIG } from "./classic/Porsche934RsrConfig";
 import { COPA_MONTANA_CONFIG } from "./stock/CopaMontanaConfig";
+import { EURO_NASCAR_CONFIG } from "./stock/EuroNascarConfig";
+import { LEGENDS_CAR_CONFIG } from "./stock/LegendsCarConfig";
 import { F12007_CONFIG } from "./f1-2007/F12007Config";
+import { MCLAREN_MP4_13_CONFIG } from "./formula/McLarenMp413Config";
+import { FR35_CONFIG } from "./formula/Fr35Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
+import { DIABLO_SE30_JOTA_CONFIG } from "./road/DiabloSe30JotaConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
+import { type OwnBias, ownBias, savedBias, V4_BRAKE_FRONT_SHARE } from "./v4-brake-bias";
 
 export type SetupClassId = "f1" | "gt3" | "classic" | "road" | "kart";
 
@@ -72,10 +79,13 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   lc25: "f1",
   "f12026-car": "f1",
   "f1-2007": "f1",
+  "mclaren-mp4-13": "f1",
+  "fr35-2014": "f1",
   "amg-gt3": "gt3",
   "lc-gt3": "gt3",
   "bmw-m6-gt3": "gt3",
   "mx5-gt4": "gt3",
+  "mx5-cup": "gt3",
   "aston-vantage-gte": "gt3",
   "porsche-911-rsr": "gt3",
   "ferrari-488-gte": "gt3",
@@ -89,6 +99,9 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "vanwall-680": "gt3",
   // A closed-wheel car on a rear wing: the GT3 sheet
   "copa-montana": "gt3",
+  // A closed-wheel car with no wings: the GT3 sheet
+  euronascar: "gt3",
+  "legends-car": "gt3",
   // No wings, no ERS: the GT3 sheet
   cat04: "gt3",
   "nissan-r33-jgtc": "classic",
@@ -99,6 +112,7 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   "porsche-934-rsr": "classic",
   liana: "road",
   "vw-scirocco-gtx": "road",
+  "lamborghini-diablo-se30-jota": "road",
   ka100: "kart",
 };
 
@@ -196,6 +210,8 @@ interface CarBaseline {
   brakeBiasPct?: number;
   /** The brake-bias adjuster's range (%); absent: the class's default */
   brakeBiasRangePct?: readonly [number, number];
+  /** The sheet of the car as V4 drives it (`v4Baseline`) */
+  onV4?: true;
   /** The default tune's engine braking (% of the engine's overrun); present: shown on non-F1 sheets */
   engineBrakingPct?: number;
   /** Per-car wing adjusters matching each car's actual aero range */
@@ -250,6 +266,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "lc-gt3": LC_GT3_CONFIG as unknown as CarPhysicsConfig,
   "bmw-m6-gt3": BMW_M6_GT3_CONFIG as unknown as CarPhysicsConfig,
   "mx5-gt4": MX5_GT4_CONFIG as unknown as CarPhysicsConfig,
+  "mx5-cup": MX5_CUP_CONFIG as unknown as CarPhysicsConfig,
   "aston-vantage-gte": ASTON_VANTAGE_GTE_CONFIG as unknown as CarPhysicsConfig,
   "porsche-911-rsr": PORSCHE_911_RSR_CONFIG as unknown as CarPhysicsConfig,
   "ferrari-488-gte": FERRARI_488_GTE_CONFIG as unknown as CarPhysicsConfig,
@@ -266,11 +283,16 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "nissan-r32-jtcc": NISSAN_R32_CONFIG as unknown as CarPhysicsConfig,
   "bmw-m1-procar": BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
   "vw-scirocco-gtx": VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
+  "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d": CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
   "copa-montana": COPA_MONTANA_CONFIG as unknown as CarPhysicsConfig,
+  euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
+  "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
   "f1-2007": F12007_CONFIG as unknown as CarPhysicsConfig,
+  "mclaren-mp4-13": MCLAREN_MP4_13_CONFIG as unknown as CarPhysicsConfig,
+  "fr35-2014": FR35_CONFIG as unknown as CarPhysicsConfig,
   cat04: CAT04_CONFIG as unknown as CarPhysicsConfig,
   ka100: KA100_KART_CONFIG as unknown as CarPhysicsConfig,
 };
@@ -287,6 +309,22 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
     brakeBiasRangePct: [53, 62],
     frontWing: { base: 45, min: 0, max: 100, step: 5, perClick: 5, unit: "click" },
     rearWing: { base: 60, min: 0, max: 100, step: 10, perClick: 10, unit: "click" },
+  },
+  // McLaren MP4-13: its adjuster [spec setup.ini FRONT_BIAS]; both wings 0–30° in 1° steps (base 18) [spec setup.ini
+  // WING_0/1]
+  "mclaren-mp4-13": {
+    ...rigidBaseline(CONFIGS["mclaren-mp4-13"], "mclaren-mp4-13"),
+    brakeBiasRangePct: [47, 66],
+    frontWing: { base: 18, min: 0, max: 30, step: 1, unit: "deg" },
+    rearWing: { base: 18, min: 0, max: 30, step: 1, unit: "deg" },
+  },
+  // Formula Renault 3.5: its adjuster [spec setup.ini FRONT_BIAS]; the front flap 1–32° (base 14), the rear 29–33° in
+  // 2° steps (base 31), the packages' presets shifting both [spec setup.ini WING_0/1]
+  "fr35-2014": {
+    ...rigidBaseline(CONFIGS["fr35-2014"], "fr35-2014"),
+    brakeBiasRangePct: [45, 70],
+    frontWing: { base: 14, min: 1, max: 32, step: 1, unit: "deg" },
+    rearWing: { base: 31, min: 29, max: 33, step: 2, unit: "deg" },
   },
   // AMG GT3 Evo (shared by M4 GT3 Evo): 0–10 wing clicks (base 5, 0.6° per click)
   "amg-gt3": {
@@ -308,6 +346,8 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   },
   // Mazda MX-5 NE GT4: bias 40–80 % [spec setup.ini FRONT_BIAS]; the rear wing in 0–10 clicks (base 5)
   "mx5-gt4": { ...rigidBaseline(CONFIGS["mx5-gt4"], "mx5-gt4"), brakeBiasRangePct: [40, 80], rearWing: { base: 5, min: 0, max: 10, step: 1, unit: "click" } },
+  // No wing and no bias adjuster in its data [spec setup.ini]: the class's bias range
+  "mx5-cup": rigidBaseline(CONFIGS["mx5-cup"], "mx5-cup"),
   // Aston Martin V8 Vantage GTE: bias 52–80 % [spec setup.ini FRONT_BIAS]; front splitter 0–4° (base 2°), rear wing 0–10°
   // (base 6°) [spec setup.ini WING_1, WING_2]
   "aston-vantage-gte": {
@@ -385,6 +425,8 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // the bigger front pistons 61.6-90.6 % of the torque, here on the 0.2 % clicks through the default 79.0; the rear
   // wing in 0–10 clicks (base 5)
   "copa-montana": { ...rigidBaseline(CONFIGS["copa-montana"], "copa-montana"), brakeBiasRangePct: [61.6, 90.6], rearWing: { base: 5, min: 0, max: 10, step: 1, unit: "click" } },
+  // Euro NASCAR: its adjuster [spec setup.ini FRONT_BIAS] 52–80 % in 1 % steps; no wings
+  euronascar: { ...rigidBaseline(CONFIGS.euronascar, "euronascar"), brakeBiasRangePct: [52, 80] },
   // ETSEIB CAT04: its adjuster [spec setup.ini FRONT_BIAS]; no wings
   cat04: { ...rigidBaseline(CONFIGS.cat04, "cat04"), brakeBiasRangePct: [55, 71] },
   // Nissan Skyline R33 JGTC GT500: front splitter 0–6° (base 2°), rear wing 0–10° (base 4°) [spec setup.ini WING_0/1]
@@ -418,9 +460,31 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   // Production road cars: no cockpit brake bias, no wings
   liana: rigidBaseline(CONFIGS.liana, "liana"),
   "vw-scirocco-gtx": rigidBaseline(CONFIGS["vw-scirocco-gtx"], "vw-scirocco-gtx"),
+  "lamborghini-diablo-se30-jota": rigidBaseline(CONFIGS["lamborghini-diablo-se30-jota"], "lamborghini-diablo-se30-jota"),
+  // Legends Car: no wing and no anti-roll bars, bias 60-70 % [spec setup.ini FRONT_BIAS]
+  "legends-car": { ...rigidBaseline(CONFIGS["legends-car"], "legends-car"), brakeBiasRangePct: [60, 70] },
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle
   ka100: rigidBaseline(CONFIGS.ka100, "ka100"),
 };
+
+/** Each car's own brake bias in the game's physics and on V4 (v4-brake-bias.ts) */
+const ownBiasOf = (vehicle: VehicleModelId): OwnBias =>
+  ownBias(CONFIGS[vehicle], V4_BRAKE_FRONT_SHARE[vehicle] ?? CONFIGS[vehicle].brakes.front_bias);
+
+/** The car's baseline as V4 drives it: V4's own brake bias; the rest is the game's */
+const v4Baseline = (vehicle: VehicleModelId): CarBaseline => {
+  const own = ownBiasOf(vehicle).v4[0];
+  return { ...BASELINES[vehicle], ...(own === undefined ? {} : { brakeBiasPct: own }), onV4: true };
+};
+
+/**
+ * A saved setup's dials for the physics driving now (`savedBias`): the very same ones when they were saved on it.
+ * `savedOnV4`: the setup carries V4's mark (`v4Bias`)
+ */
+export function savedTuner<T extends Partial<GarageTuner>>(vehicle: VehicleModelId, tuner: T, savedOnV4: boolean, onV4: boolean): T {
+  if (tuner.brakeBiasPct === undefined || savedOnV4 === onV4) return tuner;
+  return { ...tuner, brakeBiasPct: savedBias(tuner.brakeBiasPct, ownBiasOf(vehicle), savedOnV4, onV4) };
+}
 
 const clampTo = (v: number, r: { min: number; max: number }) => Math.max(r.min, Math.min(r.max, v));
 
@@ -445,6 +509,7 @@ const ENGINE_MAP_CARS: ReadonlySet<VehicleModelId> = new Set([
   "lc-gt3",
   "bmw-m6-gt3",
   "mx5-gt4",
+  "mx5-cup",
   "ferrari-488-gte",
   "nissan-gtr-gt1",
   "lc-lmdh",
@@ -460,12 +525,16 @@ const ENGINE_MAP_CARS: ReadonlySet<VehicleModelId> = new Set([
 /** Homologated FIA GT3 cars whose differential ramps are fixed by regulations (only preload is adjusted in the garage) */
 const HOMOLOGATED_PRELOAD_ONLY_DIFF: ReadonlySet<VehicleModelId> = new Set(["amg-gt3", "lc-gt3", "bmw-m6-gt3"]);
 
+/** Cars on a locked live rear axle with no anti-roll bars: no differential, rear toe or bars to set */
+const LOCKED_AXLE_CARS: ReadonlySet<VehicleModelId> = new Set(["legends-car"]);
+
 /** Modern race cars that use damper-shaft corner packers in the garage */
 const CORNER_PACKER_CARS: ReadonlySet<VehicleModelId> = new Set([
   "amg-gt3",
   "lc-gt3",
   "bmw-m6-gt3",
   "mx5-gt4",
+  "mx5-cup",
   "aston-vantage-gte",
   "porsche-911-rsr",
   "ferrari-488-gte",
@@ -587,6 +656,7 @@ const toe = (v: number) =>
   Math.abs(v) < 0.005 ? "0.00°" : tx(v > 0 ? "game.setupSheet.toeIn" : "game.setupSheet.toeOut", { angle: `${Math.abs(v).toFixed(2)}°` });
 const pct = (v: number) => `${Math.round(v)}%`;
 const signedPct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+const signedDeg = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v)}°`;
 const mm = (v: number) => `${Math.round(v)} mm`;
 const int = (v: number) => String(Math.round(v));
 /** Diff levels 1–12 on F1's 10–100 % scale */
@@ -650,6 +720,10 @@ const FX = {
   rearTrackWidth: effect("rearTrackWidth"),
   heaveSpring: effect("heaveSpring"),
   heavePacker: effect("heavePacker"),
+  heaveInerter: effect("heaveInerter"),
+  damperKnee: effect("damperKnee"),
+  diffRampPower: effect("diffRampPower"),
+  diffRampCoast: effect("diffRampCoast"),
   cornerPacker: effect("cornerPacker"),
   tcSlipAngle: effect("tcSlipAngle"),
   motorDeploy: effect("motorDeploy"),
@@ -715,6 +789,9 @@ function lsdRampParams(b: CarBaseline): SetupParam[] {
       format: pct,
       fx: FX.diffCoast,
     }),
+    // The Salisbury ramp angles (V4 physics), from the car's own: a steeper ramp locks less
+    chassisParam("diffRampPowerDeg", { label: "diffPowerRamp", base: 0, min: -20, max: 20, step: CHASSIS_LIMITS.diffRampPowerDeg.step, format: signedDeg, fx: FX.diffRampPower }),
+    chassisParam("diffRampCoastDeg", { label: "diffCoastRamp", base: 0, min: -20, max: 20, step: CHASSIS_LIMITS.diffRampCoastDeg.step, format: signedDeg, fx: FX.diffRampCoast }),
   ];
 }
 
@@ -762,6 +839,9 @@ const dampers = (): SetupParam[] => {
     damper("reboundRearPct", "rearRebound", FX.rebound),
     damper("fastReboundFrontPct", "frontFastRebound", FX.fastRebound),
     damper("fastReboundRearPct", "rearFastRebound", FX.fastRebound),
+    // The digressive knee (V4 physics): where slow damping hands over to fast, % from the car's own knee speed
+    pctOf("damperKneeFrontPct", "frontDamperKnee", FX.damperKnee),
+    pctOf("damperKneeRearPct", "rearDamperKnee", FX.damperKnee),
   ];
 };
 
@@ -776,6 +856,12 @@ function packerParam(key: "heavePackerFrontMm" | "heavePackerRearMm", label: Set
 
 const pctOf = (key: keyof ChassisSetup, label: SetupLabel, fx: SetupEffect) =>
   chassisParam(key, { label, base: 0, min: -100, max: 100, step: CHASSIS_LIMITS[key].step, format: signedPct, fx });
+
+/** The third elements' inerters (V4 physics), % of the car's own inertance: −100 takes them out */
+const heaveInerters = (): SetupParam[] => [
+  pctOf("heaveInerterFrontPct", "frontThirdInerter", FX.heaveInerter),
+  pctOf("heaveInerterRearPct", "rearThirdInerter", FX.heaveInerter),
+];
 
 const rateParam = (key: keyof ChassisSetup, label: SetupLabel, baseNmm: number, fx: SetupEffect) =>
   chassisParam(key, { label, base: 0, min: -100, max: 100, step: CHASSIS_LIMITS[key].step, format: (v) => `${Math.round(baseNmm * (1 + v / 100))} N/mm`, fx });
@@ -913,11 +999,15 @@ const fuelGroup = (vehicle: VehicleModelId): SetupGroup => {
 function brakeBiasParam(vehicle: VehicleModelId, b: CarBaseline, defaultRange: readonly [number, number]): SetupParam {
   const cfg = CONFIGS[vehicle];
   const step = cfg.brakes.ebbStep && cfg.brakes.ebbStep < 0.005 ? Number((cfg.brakes.ebbStep * 100).toFixed(2)) : 0.5;
+  const base = b.brakeBiasPct ?? 60;
+  const [lo, hi] = b.brakeBiasRangePct ?? defaultRange;
+  // V4's own bias may sit between the clicks of the range: there the clicks run from it
+  const click = (end: number) => (b.onV4 ? Number((base + Math.trunc((end - base) / step + Math.sign(end - base) * 1e-6) * step).toFixed(2)) : end);
   return tunerParam("brakeBiasPct", {
     label: SETUP_CLASS[vehicle] === "f1" ? "frontBrakeBias" : "brakeBias",
-    base: b.brakeBiasPct ?? 60,
-    min: b.brakeBiasRangePct?.[0] ?? defaultRange[0],
-    max: b.brakeBiasRangePct?.[1] ?? defaultRange[1],
+    base,
+    min: click(lo),
+    max: click(hi),
     step,
     format: (v) => `${v.toFixed(1)}%`,
     fx: FX.bias,
@@ -1004,6 +1094,7 @@ function f1Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyre
               pctOf("heaveSpringRearPct", "rearThirdSpring", FX.heaveSpring),
               packerParam("heavePackerFrontMm", "frontThirdPacker", susp.front.heave.packerGap),
               packerParam("heavePackerRearMm", "rearThirdPacker", susp.rear.heave.packerGap),
+              ...heaveInerters(),
             ]
           : []),
       ],
@@ -1060,9 +1151,10 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
   const cfg = CONFIGS[vehicle];
   const susp = cfg.suspensions;
   const hasThird = susp.front.heave.rate > 0 || susp.rear.heave.rate > 0;
-  const rearBrakesOnly = cfg.brakes.front_bias < 0.05;
+  const rearBrakesOnly = (b.brakeBiasPct ?? 60) < 5;
   const hasCornerPackers = CORNER_PACKER_CARS.has(vehicle);
   const preloadOnlyDiff = HOMOLOGATED_PRELOAD_ONLY_DIFF.has(vehicle);
+  const lockedAxle = LOCKED_AXLE_CARS.has(vehicle);
   const frontPackerBase = Math.round(1000 * (susp.front.bumpStop.packerGap ?? 0));
   const rearPackerBase = Math.round(1000 * (susp.rear.bumpStop.packerGap ?? 0));
   return [
@@ -1075,7 +1167,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
         blanketParam(vehicle),
         ...tyrePressures(r, d),
         chassisParam("toeFrontDeg", { label: "frontToe", base: b.toeFrontDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeFront }),
-        chassisParam("toeRearDeg", { label: "rearToe", base: b.toeRearDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeRear }),
+        ...(lockedAxle ? [] : [chassisParam("toeRearDeg", { label: "rearToe", base: b.toeRearDeg, min: -0.4, max: 0.4, step: 0.01, format: toe, fx: FX.toeRear })]),
         ...cambers(r, d),
         casterParam(b, 0.2, 3, 4),
       ],
@@ -1086,8 +1178,12 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
       get label() { return tx("game.setupGroups.mechanicalGrip"); },
       get short() { return tx("game.setupGroups.mechanicalGripShort"); },
       params: [
-        arbParam("arbFrontPct", "frontAntiRollBar", susp.front.allowNoArb === true, FX.arbFront),
-        arbParam("arbRearPct", "rearAntiRollBar", susp.rear.allowNoArb === true, FX.arbRear),
+        ...(lockedAxle
+          ? []
+          : [
+              arbParam("arbFrontPct", "frontAntiRollBar", susp.front.allowNoArb === true, FX.arbFront),
+              arbParam("arbRearPct", "rearAntiRollBar", susp.rear.allowNoArb === true, FX.arbRear),
+            ]),
         chassisParam("brakePowerPct", { label: "brakePower", base: 100, min: 80, max: 100, step: 1, format: pct, fx: FX.brakePressure }),
         ...(rearBrakesOnly ? [] : [brakeBiasParam(vehicle, b, [56, 78])]),
         ...(cfg.brakes.brakeByWire !== false && cfg.brakes.migration
@@ -1100,9 +1196,13 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
         rateParam("bumpStopRateRearPct", "rearBumpStopRate", b.bumpStopRateRearNmm, FX.bumpStopRate),
         chassisParam("bumpStopRangeFrontMm", { label: "frontBumpStopRange", base: Math.round(b.bumpStopRangeFrontMm), min: 5, max: Math.max(70, Math.round(b.bumpStopRangeFrontMm) + 10), step: 1, format: mm, fx: FX.bumpStopRange }),
         chassisParam("bumpStopRangeRearMm", { label: "rearBumpStopRange", base: Math.round(b.bumpStopRangeRearMm), min: 5, max: Math.max(70, Math.round(b.bumpStopRangeRearMm) + 10), step: 1, format: mm, fx: FX.bumpStopRange }),
-        chassisParam("diffPreloadNm", { label: "diffPreload", base: b.diffPreloadNm, min: Math.min(20, b.diffPreloadNm), max: 300, step: 10, format: (v) => `${Math.round(v)} Nm`, fx: FX.preload }),
         // Prototypes tune LSD power/coast ramps; FIA GT3 homologates ramp angles and only adjusts preload
-        ...(preloadOnlyDiff ? [] : lsdRampParams(b)),
+        ...(lockedAxle
+          ? []
+          : [
+              chassisParam("diffPreloadNm", { label: "diffPreload", base: b.diffPreloadNm, min: Math.min(20, b.diffPreloadNm), max: 300, step: 10, format: (v) => `${Math.round(v)} Nm`, fx: FX.preload }),
+              ...(preloadOnlyDiff ? [] : lsdRampParams(b)),
+            ]),
         ...(hasCornerPackers
           ? [
               cornerPackerParam("cornerPackerFrontMm", "frontCornerPackers", frontPackerBase, b.bumpStopRangeFrontMm),
@@ -1137,6 +1237,7 @@ function gt3Sheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Tyr
               pctOf("heaveSpringRearPct", "rearThirdSpring", FX.heaveSpring),
               packerParam("heavePackerFrontMm", "frontThirdPacker", susp.front.heave.packerGap),
               packerParam("heavePackerRearMm", "rearThirdPacker", susp.rear.heave.packerGap),
+              ...heaveInerters(),
               pctOf("heaveBumpFrontPct", "frontThirdBump", FX.bump),
               pctOf("heaveBumpRearPct", "rearThirdBump", FX.bump),
               pctOf("heaveFastBumpFrontPct", "frontThirdFastBump", FX.fastBump),
@@ -1330,14 +1431,15 @@ function kartSheet(vehicle: VehicleModelId, b: CarBaseline, r: TyreRanges, d: Ty
   ];
 }
 
-/** The setup sheet of a car: its authentic class parameters on that car's baseline */
+/** The setup sheet of a car: its authentic class parameters on that car's baseline (`onV4`: as V4 drives it) */
 export function setupSheet(
   vehicle: VehicleModelId,
   tyreRanges: TyreRanges,
   tyreDefaults: TyreSetup,
-  assistPreset?: AssistPreset
+  assistPreset?: AssistPreset,
+  onV4 = false
 ): SetupGroup[] {
-  const b = BASELINES[vehicle];
+  const b = onV4 ? v4Baseline(vehicle) : BASELINES[vehicle];
   switch (SETUP_CLASS[vehicle]) {
     case "f1":
       return f1Sheet(vehicle, b, tyreRanges, tyreDefaults, assistPreset);
@@ -1372,8 +1474,9 @@ export function clampSetupToSheet(
   state: SetupState,
   tyreRanges: TyreRanges,
   tyreDefaults: TyreSetup,
+  onV4 = false,
 ): SetupState {
-  const sheet = setupSheet(vehicle, tyreRanges, tyreDefaults);
+  const sheet = setupSheet(vehicle, tyreRanges, tyreDefaults, undefined, onV4);
   const input: SetupState = {
     chassis: { ...DEFAULT_CHASSIS_SETUP, ...state.chassis },
     tyre: state.tyre,
@@ -1433,11 +1536,12 @@ export function clampChassisToCarSheet(vehicle: VehicleModelId, chassis: Partial
 }
 
 /** Clamps a partial tuner object to the exact ranges (and available dials) of `vehicle`'s setup sheet */
-export function clampTunerToCarSheet(vehicle: VehicleModelId, tuner: Partial<GarageTuner>): GarageTuner {
+export function clampTunerToCarSheet(vehicle: VehicleModelId, tuner: Partial<GarageTuner>, onV4 = false): GarageTuner {
   return clampSetupToSheet(
     vehicle,
     { chassis: DEFAULT_CHASSIS_SETUP, tyre: DUMMY_TYRE_SETUP, tuner },
     DUMMY_TYRE_RANGES,
     DUMMY_TYRE_SETUP,
+    onV4,
   ).tuner;
 }

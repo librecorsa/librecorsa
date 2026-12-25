@@ -20,9 +20,11 @@
 import * as THREE from 'three';
 import { text as tx } from '@/lib/text';
 import { DEFAULT_TRACK_ID } from '@/lib/track-data';
+import { onFreeRoamMap } from '@/lib/free-roam';
 import type { CustomLiveryColors, VehicleModelId } from '@/types/f1';
 import type { WeatherSyncState } from './weather';
 import type { TyreVisualState } from './simulator-car';
+import { roomSimRevision, v4PhysicsRequested } from './v4-realism';
 import type { GroundQuery } from './f12026-car/TrackColliderQuery';
 import { getOnlineConfig, onlineApiBase, onlineSocketUrl, readOnlineConfig } from '@/lib/net/online-config';
 import { EntryList, entryFields, numberHolder, type Entry } from '@/lib/net/entry-list';
@@ -92,6 +94,8 @@ import type { FinishMessage, ResultMessage } from '@/lib/net/official-result';
 import { RACE_SCHEDULE_VERSION, START_GRID_MS } from '@/lib/net/race-schedule';
 import { parseScheduledRace, type ScheduledRaceInfo } from '@/lib/net/race-results';
 import { StateRelay } from '@/lib/net/state-relay';
+import { type CityHit, isTrafficPacket } from '@/lib/net/traffic-codec';
+import type { TrafficPeer } from '@/lib/traffic/room-traffic';
 import { CUSTOM_ROOM_CODE_RE, normalizeRoomCode, roomKeyFor } from '@/lib/net/room-key';
 import { maxCarsOn } from '@/lib/net/grid-slots';
 import { loadRoomConfig, saveRoomConfig } from '@/lib/net/room-config';
@@ -185,7 +189,12 @@ export interface InterpolatedPeerState {
    * pose as it does the player's, so the body keeps its heave (a replayed AI car, without tyres, rests its wheels on
    * the road). Absent (remote players, the ghost): the wheels stay on the car frame's origin plane.
    */
-  wheels?: { tyres?: readonly TyreVisualState[]; ground: GroundQuery | null };
+  wheels?: {
+    tyres?: readonly TyreVisualState[];
+    ground: GroundQuery | null;
+    /** The car's drawn hubs are held under its model's arches (`SimulatorCar.drawnArchClamp`: a V4 car) */
+    archClamp?: boolean;
+  };
   /**
    * From the AI field, per wheel (FR, FL, RR, RL), for the track's state map (render/track-state-map.ts): the skid
    * mark the tyre lays (0..1, `tyreMarkLevel`) and what it stands on (`wheelSurfaceCode`, -1 off the ground). Visual
@@ -437,6 +446,8 @@ const RELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['hello', '
 const DELAYED_CONTROL: ReadonlySet<ControlMessage['type']> = new Set(['lobby', 'start', 'abort', 'result', 'steward']);
 /** A spectator's late queue never holds more than this (a minute of 60 Hz bundles and the race's messages) */
 const WATCH_QUEUE_MAX = 6000;
+/** A guest whose link holds more than this unsent is not handed more free-roam traffic (bytes) */
+const TRAFFIC_BACKLOG_MAX = 32 * 1024;
 /** A guest follows a different host only after its own has sent no lobby for this long (ms) */
 const HOST_SILENT_MS = 8000;
 /** How long a WebRTC connection may sit in `disconnected` (often a brief ICE blip) before the peer is dropped */
@@ -596,6 +607,16 @@ const PREDICT_SNAP_M = 3;
 const PREDICT_HARD_SNAP_M = 15;
 const PREDICT_GRACE_MS = 400;
 /**
+ * Between two of its packets the car went further than it can have driven: it was put somewhere else. Asked in free roam
+ * alone, where a car goes back on the road from a few metres off it (back-on-road.ts): gliding there, it would be drawn
+ * sliding sideways through a wall
+ */
+const wasPutElsewhere = (from: NetworkVehiclePacket, to: NetworkVehiclePacket): boolean => {
+  const speedMs = Math.max(Math.hypot(...from.linVel), Math.hypot(...to.linVel));
+  const movedM = Math.hypot(to.pos[0] - from.pos[0], to.pos[1] - from.pos[1], to.pos[2] - from.pos[2]);
+  return movedM > (speedMs * Math.max(0, to.timestampMs - from.timestampMs)) / 1000 + PREDICT_SNAP_M;
+};
+/**
  * A room's standing start: everyone is put on their grid slot and held there this long before the lights (ms), the
  * scheduled races' grid phase (issue #222)
  */
@@ -754,6 +775,8 @@ export class MultiplayerSyncManager {
   private aiLimits = new Map<string, number>();
   /** Host: members whose game knows timed races (their hello said so): a timed race takes no other */
   private timedAware = new Set<string>();
+  /** Host: members whose game shows the host's free-roam traffic (their hello said so) */
+  private trafficAware = new Set<string>();
   /** Host: each AI car's state stream (its own packet counter and slow-field schedule) */
   private botSends = new Map<string, { seq: number; infoJson: string; infoMs: number; repeats: number }>();
   /** Host: when the AI cars' next state packets are due (ms, the clock `publishBots` is given) */
@@ -919,7 +942,10 @@ export class MultiplayerSyncManager {
           const data = ev.data as Partial<ControlEnvelope> & Partial<NetworkVehiclePacket>;
           // In a scheduled race only its server counts: another tab's lobby or cars would read as a second host
           if (!data || typeof data !== 'object' || this.inScheduledRace) return;
-          if (data.ctl) {
+          const traffic = ev.data as { traffic?: unknown; to?: unknown };
+          if (traffic.traffic instanceof Uint8Array) {
+            if (!this.isHost && this.rtcPeers.size === 0 && traffic.to === this.localPeerId) this.onTraffic?.(traffic.traffic);
+          } else if (data.ctl) {
             this.handleEnvelope(data as ControlEnvelope, null);
           } else {
             const pkt = sanitizePacket(data);
@@ -1865,6 +1891,11 @@ export class MultiplayerSyncManager {
     dc.onmessage = (ev) => {
       // Binary only: text is an older version's state, and its sender was refused at its hello
       if (!(ev.data instanceof ArrayBuffer) || ev.data.byteLength > MAX_BUNDLE_BYTES) return;
+      // The host's free-roam traffic, for a guest
+      if (isTrafficPacket(ev.data)) {
+        if (!this.isHost) this.onTraffic?.(new Uint8Array(ev.data));
+        return;
+      }
       // A guest sends its own car, one packet at a time: a bundle is a relay's, which a guest never is
       if (this.isHost && isBundle(ev.data)) return;
       for (const bytes of statePacketsOf(ev.data)) this.takePeerState(remoteId, bytes);
@@ -2093,7 +2124,8 @@ export class MultiplayerSyncManager {
 
   /** This game's physics revision: players on another one can't race together */
   private simVersion(): number {
-    return carPhysicsVersion('lc26');
+    // (V4's revision on a V4 page, which is every page: a room or an open race never mixes two revisions)
+    return roomSimRevision(carPhysicsVersion('lc26'), typeof window !== 'undefined' && v4PhysicsRequested(window.location?.search));
   }
 
   private helloMessage(): ControlMessage {
@@ -2107,6 +2139,7 @@ export class MultiplayerSyncManager {
       ai: true,
       aiMax: MAX_ROOM_AI,
       timed: true,
+      traffic: true,
       ...(this.localWatch ? { watch: true as const } : {}),
     };
   }
@@ -2883,6 +2916,83 @@ export class MultiplayerSyncManager {
     return localNowMs + this.clockOffsetMs;
   }
 
+  // ---- A free-roam room's traffic (traffic/room-traffic.ts is the other side of these)
+
+  /** Guest: a packet of the host's traffic */
+  public onTraffic: ((bytes: Uint8Array) => void) | null = null;
+  /** Host: a guest's car met one of the traffic's */
+  public onCityHit: ((peerId: string, hit: CityHit) => void) | null = null;
+
+  /** A guest whose link to its host is gone */
+  public get hostGone(): boolean {
+    return !this.isHost && this.status.left?.why === 'lost_host';
+  }
+
+  /** Host: the guests who can show its traffic, connected now */
+  public trafficGuests(): { peerId: string; viaTurn: boolean }[] {
+    const out: { peerId: string; viaTurn: boolean }[] = [];
+    if (!this.isHost) return out;
+    for (const e of this.rtcPeers.values()) {
+      if (!e.refused && e.dc?.readyState === 'open' && e.gamePeerId && this.trafficAware.has(e.gamePeerId)) out.push({ peerId: e.gamePeerId, viaTurn: e.viaTurn === true });
+    }
+    // Other tabs of this browser (a room hosted without a server)
+    if (this.rtcPeers.size === 0 && this.status.mode === 'local') {
+      for (const peerId of this.members.keys()) if (peerId !== this.localPeerId && this.trafficAware.has(peerId)) out.push({ peerId, viaTurn: false });
+    }
+    return out;
+  }
+
+  public sendTraffic(peerId: string, bytes: Uint8Array<ArrayBuffer>): void {
+    for (const e of this.rtcPeers.values()) {
+      if (e.gamePeerId !== peerId || e.refused) continue;
+      // A spectator who sees the room late gets the streets as late
+      if (this.watchDelayOf(e) > 0) this.queueWatch(e, { atMs: this.clock(), dc: bytes.buffer });
+      else if (e.dc?.readyState === 'open' && e.dc.bufferedAmount < TRAFFIC_BACKLOG_MAX) {
+        try {
+          e.dc.send(bytes);
+        } catch {
+          // Ignore send failure
+        }
+      }
+      return;
+    }
+    if (this.rtcPeers.size === 0) this.channel?.postMessage({ traffic: bytes, to: peerId });
+  }
+
+  /** Guest: tells the host of a hit */
+  public sendCityHit(hit: CityHit): void {
+    if (!this.isHost && this.hostId !== null) this.sendControl({ type: 'city_hit', ...hit }, this.hostId);
+  }
+
+  /** Every other player's car, where the newest word of it has it now */
+  public trafficPeers(): TrafficPeer[] {
+    const out: TrafficPeer[] = [];
+    const now = this.clock();
+    for (const buffer of this.peers.values()) {
+      const pkt = buffer.snapshots[buffer.snapshots.length - 1];
+      if (!pkt) continue;
+      const [x, y, z, w] = pkt.quat;
+      const fx = 2 * (x * z + w * y);
+      const fz = 1 - 2 * (x * x + y * y);
+      const long = Math.hypot(fx, fz) || 1;
+      const age = Math.min(Math.max(now - pkt.timestampMs, 0), 300) / 1000;
+      out.push({
+        peerId: buffer.peerId,
+        trackId: pkt.trackId,
+        x: pkt.pos[0] + pkt.linVel[0] * age,
+        z: pkt.pos[2] + pkt.linVel[2] * age,
+        dirX: fx / long,
+        dirZ: fz / long,
+        vx: pkt.linVel[0],
+        vz: pkt.linVel[2],
+        yawRate: pkt.angVel[1],
+        vehicle: pkt.vehicle,
+        flash: pkt.fl === true,
+      });
+    }
+    return out;
+  }
+
   /**
    * A spectator who sees the room late (LobbySettings.watchDelayS, not a race director): the host sends it the cars and
    * the race's messages this late (ms), so its race runs this far behind the host's clock. 0 for everyone else
@@ -3073,6 +3183,7 @@ export class MultiplayerSyncManager {
           // Another version of the game (an older one says none): told so, and nothing more taken from it. So is a
           // build from before a room's AI drivers while this room runs them (it would race them as players gone), and one
           // that takes fewer than the room runs (a build from before #328 drops all but two of them from its grid)
+          // (the physics revision is part of the version: a page on another one reloads, `version`)
           if (msg.proto !== PROTOCOL_VERSION || msg.sim !== this.simVersion()) {
             this.refuseVersion(from, via);
             break;
@@ -3086,6 +3197,8 @@ export class MultiplayerSyncManager {
           // (and a build from before timed races while this room runs one: it would race to the estimate's laps)
           if (msg.timed) this.timedAware.add(from);
           else this.timedAware.delete(from);
+          if (msg.traffic) this.trafficAware.add(from);
+          else this.trafficAware.delete(from);
           if (!msg.timed && this.lobbySettings.raceMinutes !== undefined) {
             this.refuseVersion(from, via);
             break;
@@ -3289,6 +3402,10 @@ export class MultiplayerSyncManager {
         this.pendingRejoin = null;
         this.onRaceResume?.(msg);
         break;
+      case 'city_hit':
+        // A guest's own car against the traffic this host runs: only a driver of the room's
+        if (this.isHost && this.members.get(from)?.spectator !== true && this.members.has(from)) this.onCityHit?.(from, msg);
+        break;
       case 'quali_lap':
         if (this.isHost && this.activeQualifying && msg.id === this.activeQualifying.id) {
           if (this.recordHostQualifyingLap(from, msg.bestLapMs)) {
@@ -3485,7 +3602,7 @@ export class MultiplayerSyncManager {
       }
       const url = config.races
         ? // (`timed=1`, `pits=1`: this build runs timed races, with its pit crew, so the hourly long race takes it)
-          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1`)
+          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`)
         : null;
       if (!url) {
         this.failRace(tx('game.connection.racesOff'));
@@ -4424,7 +4541,7 @@ export class MultiplayerSyncManager {
       const shown = this.tempVec1.copy(out.position).addScaledVector(out.linearVelocity, frameS);
       p.corrPos.copy(shown).sub(rawPos);
       const corrLen = p.corrPos.length();
-      if (corrLen > PREDICT_HARD_SNAP_M) {
+      if (corrLen > PREDICT_HARD_SNAP_M || (s0 && onFreeRoamMap() && wasPutElsewhere(s0, s1))) {
         p.corrPos.set(0, 0, 0);
         p.corrQuat.identity();
         p.graceUntilMs = nowMs + PREDICT_GRACE_MS;

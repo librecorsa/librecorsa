@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { afterCompiles } from "@/lib/render/compile-queue";
 import type { CarTelemetry, LiveryConfig, LiveryFinish, TireCompound } from "@/types/f1";
+import type { PaintMapLivery } from "@/lib/render/paint-map-livery";
 import { paintMaterial, SATIN_PAINT } from "@/lib/render/paint-finish";
 import {
   applyLiveryFinishToMaterial,
@@ -11,6 +12,7 @@ import { LC25_MODEL_URL, LC26_MODEL_URL, attachLc26Model, loadLc26Template, type
 import { disableCarCastShadow } from "@/lib/render/car-shadow-proxy";
 import type { WheelSeating } from "@/lib/render/corner-rig";
 import { moveToDriverHeadLayer } from "@/lib/render/layers";
+import { governDriverBody } from "@/lib/render/driver-figure";
 import { PIRELLI_COMPOUND_COLORS } from "@/lib/render/pirelli-sidewall";
 import { ersButtons } from "@/components/hud/ers-buttons";
 import { brakeGlowIntensity, BRAKE_GLOW_COLOR } from "@/lib/render/brake-glow";
@@ -32,6 +34,10 @@ export interface PortedSkin {
   atlas?: string;
   /** Paint finish profile for an atlas livery (absent: "gloss") */
   finish?: LiveryFinish;
+  /** The atlas draws the rear wing's top in a panel of its own (`CarSkin.wingPanel`) */
+  wingPanel?: boolean;
+  /** A livery on the car's own paint map (`CarSkin.paint`) */
+  paint?: PaintMapLivery;
   /** The body it comes on (`CarSkin.modelUrl`): absent, the car's own GLB */
   modelUrl?: string;
 }
@@ -1004,7 +1010,7 @@ export function createF1Car2026(
         lc26.setLivery(currentLivery);
       } else {
         // GLB failed to load: fall back to the procedural F1 build so opponents never stay invisible
-        fallbackRig = createF1Car2026(currentLivery, currentCompound, "", { ...options, opponent: false });
+        fallbackRig = createF1Car2026(currentLivery, currentCompound, "", { ...options, opponent: true });
         root.add(fallbackRig.root);
       }
     });
@@ -2154,6 +2160,11 @@ export function createF1Car2026(
 
   const wristAnchors: THREE.Object3D[] = [];
   const dynamicForearms: THREE.Mesh[] = [];
+  const releasedDriverBody: (() => void)[] = [];
+  const releaseDriverBody = () => {
+    for (const release of releasedDriverBody) release();
+    releasedDriverBody.length = 0;
+  };
 
   for (const side of [-1, 1]) {
     // Contoured Black Suede Grip Molded to Outer Rim
@@ -2250,6 +2261,7 @@ export function createF1Car2026(
     wristAnchors.push(wristAnchor);
 
     steeringWheelGroup.add(handGroup);
+    if (!options.opponent) releasedDriverBody.push(governDriverBody(handGroup));
 
     // Dynamic Forearm Mesh in chassisGroup connecting fixed cockpit elbow to moving wristAnchor
     const forearmMesh = new THREE.Mesh(
@@ -2257,6 +2269,7 @@ export function createF1Car2026(
       primaryPaintMat
     );
     chassisGroup.add(forearmMesh);
+    if (!options.opponent) releasedDriverBody.push(governDriverBody(forearmMesh));
     dynamicForearms.push(forearmMesh);
   }
 
@@ -2946,6 +2959,7 @@ export function createF1Car2026(
     lc26.setLivery(currentLivery);
     // Never shown again, so freed rather than hidden: this runs for the player's car and every F1 opponent and ghost
     // rig, each with its own 25 canvas textures (13 of them the steering wheel's button caps)
+    releaseDriverBody();
     freeProceduralParts(proceduralParts, root);
   });
 
@@ -2975,6 +2989,7 @@ export function createF1Car2026(
     updateFromTelemetry,
     dispose: () => {
       rigDisposed = true;
+      releaseDriverBody();
       lc26?.dispose();
       root.removeFromParent();
     },

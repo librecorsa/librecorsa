@@ -210,6 +210,26 @@ function fromSliders(value: (s: AssistSliderSpec) => number): DeviceAssistTuning
 
 export const DEFAULT_DEVICE_ASSIST_TUNING: DeviceAssistTuning = fromSliders((s) => s.default);
 
+/**
+ * The keyboard's self-steer on V4 while the player hasn't set one (V4's own, crates/lc-ai driver_aids.rs
+ * `V4_KEYBOARD_SELF_STEER_STRENGTH`): once a key is let go the self-steer is the car's only countersteer, and on V4's
+ * tyres a car past its peak at its real weight needs 0.7 to come back straight. V3 keeps the slider's default.
+ */
+export const V4_KEYBOARD_SELF_STEER = 0.7;
+
+/** The keyboard's self-steer while the player hasn't set one: V4's (`v4`) or the slider's default */
+export function keyboardSelfSteerDefault(v4: boolean): number {
+  return v4 ? V4_KEYBOARD_SELF_STEER : SLIDERS.selfSteerStrength.default;
+}
+
+/** A keyboard tuning whose self-steer may be unset (undefined: PlayerSettings.keyboardTuning) */
+export type KeyboardAssistTuning = Omit<DeviceAssistTuning, "selfSteerStrength"> & { selfSteerStrength?: number };
+
+/** `tuning` with its self-steer the player's, or while unset the physics' default (`keyboardSelfSteerDefault`) */
+export function resolveKeyboardSelfSteer<T extends KeyboardAssistTuning>(tuning: T, v4: boolean): T & DeviceAssistTuning {
+  return { ...tuning, selfSteerStrength: tuning.selfSteerStrength ?? keyboardSelfSteerDefault(v4) };
+}
+
 /** Each slider of a saved tuning in its range; a missing or broken one takes its default */
 export function sanitizeAssistTuning(v: Partial<Record<keyof DeviceAssistTuning, unknown>>): DeviceAssistTuning {
   return fromSliders((s) => {
@@ -249,9 +269,20 @@ export const ASSIST_PRESETS: readonly AssistPresetInfo[] = [
   },
 ];
 
-/** The preset `tuning` is (every slider within half a step of it), if any */
-export function matchingAssistPreset(tuning: DeviceAssistTuning): AssistPresetInfo | undefined {
-  return ASSIST_PRESETS.find((p) => ASSIST_SLIDERS.every((s) => Math.abs(tuning[s.key] - p.tuning[s.key]) < s.step / 2));
+/**
+ * The presets for a device whose Balanced self-steer is `selfSteer`: the keyboard's on V4 is V4's own
+ * (`keyboardSelfSteerDefault`), every other's the slider's default
+ */
+export function assistPresets(selfSteer: number = SLIDERS.selfSteerStrength.default): readonly AssistPresetInfo[] {
+  if (selfSteer === SLIDERS.selfSteerStrength.default) return ASSIST_PRESETS;
+  return ASSIST_PRESETS.map((p) =>
+    p.id === "balanced" ? Object.defineProperties({ id: p.id, tuning: { ...p.tuning, selfSteerStrength: selfSteer } }, { label: Object.getOwnPropertyDescriptor(p, "label")! }) as AssistPresetInfo : p
+  );
+}
+
+/** The preset `tuning` is (every slider within half a step of it) among `presets`, if any */
+export function matchingAssistPreset(tuning: DeviceAssistTuning, presets: readonly AssistPresetInfo[] = ASSIST_PRESETS): AssistPresetInfo | undefined {
+  return presets.find((p) => ASSIST_SLIDERS.every((s) => Math.abs(tuning[s.key] - p.tuning[s.key]) < s.step / 2));
 }
 
 /** What a tuning does, in a line: its sliders and the grip target they make (countersteer: "full lock" at `lockDeg`) */
@@ -271,8 +302,8 @@ export function assistPresetDetail(tuning: DeviceAssistTuning, lockDeg?: number)
   });
 }
 
-/** A device's assist sliders as the assist's coefficients */
-export function deviceAssistTuning(tuning: DeviceAssistTuning, device: SteeringDevice): DeviceAssistResolved {
+/** A device's assist sliders as the assist's coefficients (a slider left unset: its default, as `sanitizeAssistTuning`) */
+export function deviceAssistTuning(tuning: KeyboardAssistTuning, device: SteeringDevice): DeviceAssistResolved {
   const { selfSteerStrength: s, dampingStrength: d, speedSensitivity: spd, slipLimitMargin, maxSelfSteerAngleDeg } =
     sanitizeAssistTuning(tuning);
   return {
@@ -293,15 +324,20 @@ export function deviceAssistTuning(tuning: DeviceAssistTuning, device: SteeringD
 
 /**
  * The assist's settings for the player's controller and keyboard tuning (PlayerSettings.padTuning / keyboardTuning).
- * The game and the tests build them here, so both drive the same assist.
+ * The game and the tests build them here, so both drive the same assist. A keyboard self-steer the player hasn't set
+ * is the physics' default: V4's own on V4 (`v4`), else the slider's.
  */
 export function steeringAssistSettings(
   controller: DeviceAssistTuning & { steeringRate: number },
-  keyboard: DeviceAssistTuning & { steerRiseS: number; steerReturnS: number; steerSensitivity?: number }
+  keyboard: KeyboardAssistTuning & { steerRiseS: number; steerReturnS: number; steerSensitivity?: number },
+  v4 = false
 ): SteeringAssistSettings {
   return {
     controller: { ...deviceAssistTuning(controller, "controller"), steeringRate: controller.steeringRate },
-    keyboard: { ...deviceAssistTuning(keyboard, "keyboard"), ...keyboardRampScales(keyboard.steerRiseS, keyboard.steerReturnS, keyboard.steerSensitivity) },
+    keyboard: {
+      ...deviceAssistTuning(resolveKeyboardSelfSteer(keyboard, v4), "keyboard"),
+      ...keyboardRampScales(keyboard.steerRiseS, keyboard.steerReturnS, keyboard.steerSensitivity),
+    },
   };
 }
 

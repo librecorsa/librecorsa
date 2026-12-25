@@ -1,0 +1,232 @@
+/* Keep navigation and actions still while the current group of controls scrolls. */
+.screen {
+  --space: clamp(12px, 1.85vh, 22px);
+  --edge: clamp(20px, 3vw, 54px);
+  padding: max(var(--space), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-right))
+    max(var(--space), env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left));
+  overflow: hidden;
+}
+
+.frame, .content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--space);
+}
+
+.frame {
+  margin-inline: auto;
+  height: 100%;
+  max-width: 1320px;
+}
+
+.header, .actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--color-lc-line);
+  padding-bottom: var(--space);
+}
+
+.header h2 {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: clamp(242px, 23%, 300px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  gap: clamp(18px, 2.2vw, 36px);
+}
+
+.categories, .pane, .directory, .matches {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-lc-keyline) transparent;
+  scroll-padding: 10px;
+  padding: 3px;
+}
+
+.categories [role="tab"] {
+  padding-block: 10px;
+}
+
+.categories [role="tab"]:focus :global(.lc-hint) {
+  color: inherit;
+}
+
+.pane, .directory {
+  flex: 1;
+  padding-bottom: 16px;
+}
+
+.pane [data-settings-card] {
+  border-color: transparent;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--color-lc-carbon) 89%, transparent);
+}
+
+.pane [data-settings-card] > :first-child:has(h3) {
+  border-bottom: 1px solid var(--color-lc-line);
+  padding-bottom: 10px;
+  min-height: 36px;
+}
+
+.pane [data-settings-card] > :first-child:has(h3) h3 {
+  overflow-wrap: anywhere;
+}
+
+.pane [data-setting-row] {
+  scroll-margin-block: 8px;
+}
+
+.directory, .matches {
+  display: flex;
+  flex-direction: column;
+}
+
+.matches {
+  height: min(410px, 48dvh);
+}
+
+.link {
+  min-height: 58px;
+  flex: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: start;
+  padding: 12px;
+  border-bottom: 1px solid var(--color-lc-line);
+  color: var(--color-lc-chalk);
+}
+
+.link > svg {
+  flex: none;
+  color: var(--color-lc-fog);
+}
+
+.link > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.link:focus-visible, .link:active {
+  border-radius: var(--radius-lc-row);
+  background: var(--color-lc-titanium);
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background: var(--color-lc-titanium);
+  }
+}
+
+.prompt {
+  flex-shrink: 0;
+}
+
+.screen:not([data-layout="wide"]) {
+  --space: 8px;
+  --edge: 11px;
+}
+
+.screen:not([data-layout="wide"]) .header {
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.screen:not([data-layout="wide"]) .header h2 {
+  font-size: clamp(20px, 5.5vw, 27px);
+  line-height: 1.1;
+}
+
+.screen:not([data-layout="wide"]) .actions {
+  gap: 6px;
+}
+
+.screen[data-layout="landscape"] .body {
+  grid-template-columns: clamp(134px, 21vw, 184px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.screen[data-layout="landscape"] .categories [role="tab"] {
+  padding: 7px 9px;
+  min-height: 44px;
+  gap: 8px;
+}
+
+.screen[data-layout="landscape"] .categories :global(.lc-title) {
+  font-size: var(--text-lc-ui);
+}
+
+.screen[data-layout="landscape"] .categories :global(.lc-hint) {
+  display: none;
+}
+
+.screen[data-layout="portrait"] .body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.screen[data-layout="portrait"] .link {
+  min-height: clamp(64px, 9vh, 84px);
+  padding-inline: 8px;
+}
+
+.screen[data-layout="portrait"] .link > svg:first-child {
+  width: 22px;
+  height: 22px;
+}
+
+@media (height <= 40rem) {
+  .categories :global(.lc-hint) {
+    display: none;
+  }
+}
+
+@media (height <= 32rem), (width < 40rem) {
+  .screen {
+    --space: 5px;
+  }
+
+  .content {
+    gap: 4px;
+  }
+
+  .pane [data-settings-card] {
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .pane [data-settings-card] > :first-child:has(h3) {
+    min-height: 29px;
+    padding-bottom: 7px;
+  }
+
+  .prompt {
+    gap: 12px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding-block: 4px;
+    scrollbar-width: none;
+  }
+}

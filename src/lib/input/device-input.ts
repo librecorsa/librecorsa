@@ -51,6 +51,7 @@ import {
   padUsbIds,
   registerPadSourceEnricher,
   registerWheelIdPredicate,
+  registerWheelMenuProfile,
   resetObservedHatAxesForTests,
   setSplitHatsForTests,
   splitHatAxisOf,
@@ -249,10 +250,14 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "f12026-car": 360,
   // 12.6 : 1 to its 21.4° at the road wheels, as the simulation's rack (AmgGt3Config.ts)
   "amg-gt3": 540,
+  // 270° each way, the turn its model's wheel and rack are drawn for
+  "lc-gt3": 540,
   // 283° each way [spec car.ini STEER_LOCK]
   "bmw-m6-gt3": 566,
   // 450° each way [spec car.ini STEER_LOCK]
   "mx5-gt4": 900,
+  // 486° each way [spec car.ini STEER_LOCK]
+  "mx5-cup": 972,
   // 240° of rim lock each way [spec car.ini STEER_LOCK]
   "aston-vantage-gte": 480,
   // 240° each way [spec car.ini STEER_LOCK]
@@ -280,13 +285,21 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "nissan-r32-jtcc": 720,
   "bmw-m1-procar": 720,
   "vw-scirocco-gtx": 900,
+  "lamborghini-diablo-se30-jota": 1152,
   "chaparral-2d": 720,
   "chaparral-2d-67": 720,
   "porsche-934-rsr": 1080,
   // 230° each way [spec car.ini STEER_LOCK]
   "copa-montana": 460,
+  // 270° each way [spec car.ini STEER_LOCK]
+  euronascar: 540,
+  // 315° of lock each way [spec car.ini STEER_LOCK]
+  "legends-car": 630,
   // 225° of rim lock each way [spec car.ini STEER_LOCK]
   "f1-2007": 450,
+  // 200° of rim lock each way [spec car.ini STEER_LOCK]
+  "mclaren-mp4-13": 400,
+  "fr35-2014": 540,
   // 100° of rim lock each way [spec car.ini STEER_LOCK]
   cat04: 200,
   // 70° of rim lock each way on a kart's direct steering [spec car.ini STEER_LOCK]
@@ -381,9 +394,10 @@ export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
   brake: null,
   clutch: null,
   handbrake: null,
-  // Pedal^2.4, the brake curve of Assetto Corsa's stock wheel profile: 45 % of the braking at 72 % of the travel, so the
-  // lock-up point sits deep in the pedal (load-cell pedals, which measure force, may want 1.0)
-  brakeGamma: 2.4,
+  // Pedal^1.5, matching the settings hint (1.0 for load cell · 1.3 to 1.6 for potentiometers) and giving a wide,
+  // progressive threshold-braking travel window instead of compressing threshold modulation into the top ~4% of pedal
+  // travel (load-cell pedals, which measure force, may still prefer 1.0)
+  brakeGamma: 1.5,
   ffbEnabled: false,
   ffbGain: 1,
   ffbMinForce: 0,
@@ -545,6 +559,7 @@ export const isWheelId = (id: string) => {
 };
 
 registerWheelIdPredicate(isWheelId);
+registerWheelMenuProfile(knownPad);
 
 /** Sim wheels rarely report the standard mapping; names (or a listed Logitech's USB ids) give the rest away */
 export function isLikelyWheel(pad: Pick<PadLike, "id" | "mapping">): boolean {

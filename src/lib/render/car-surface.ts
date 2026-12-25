@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { markDraw, newDrawMark, sameMaterialBound } from "./draw-mark";
-import { applyNodePatch, nodePatchesActive } from "./node-patches";
+import { applyNodePatch, nodeSessionActive } from "./node-patches";
 import { leverOn, leverOptIn } from "./shader-levers";
 import type { ShaderPatch } from "./shader-patch";
 import { looseSurfaceCode } from "@/lib/sim/tyre-slide-fx";
@@ -91,6 +91,10 @@ interface MaterialUniforms {
 const materialUniforms = new WeakMap<THREE.Material, MaterialUniforms>();
 /** Patched materials, for the quality switch (dropped when disposed) */
 const patched = new Set<THREE.Material>();
+/** (one listener for all: a car's materials are kept in the page and would collect one more with every session) */
+const forgetPatched = (event: { target: THREE.Material }) => {
+  patched.delete(event.target);
+};
 const PATCHED_FN = Symbol("lcCarSurface");
 
 const ZERO4 = new THREE.Vector4(0, 0, 0, 0);
@@ -360,6 +364,11 @@ vec3 lcSurfPerturb( vec3 eyePos, vec3 surfNorm, vec2 dHdxy, float faceDir ) {
 }
 `;
 
+/** A pixel's size on the paint (m) from which the flake fades out, and by which it is gone */
+const FLAKE_FOOT_M: readonly [number, number] = [0.0004, 0.0013];
+/** One flake's glint against the light that strikes it */
+const FLAKE_GLINT = 2.2;
+
 /** Orange peel (~3.5 mm cells, ~12 um relief) on the coat's normal, and the flake under it */
 const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
 	{
@@ -372,13 +381,15 @@ const PAINT_GLSL = /* glsl */ `#include <clearcoat_normal_fragment_maps>
 			}
 		#endif
 		// Flakes in cells about a pixel across (never under 0.25 mm), fixed to the body; about two cells in five hold
-		// a flake that catches the light, each tilted its own way off the surface
-		// (past 45 m, or with no flake in the paint, the amount is 0 and the glint reads none of it)
-		${LEVER_CARPBR ? "if ( uLcPaint.x > 0.0 && length( vViewPosition ) < 45.0 ) {" : "{"}
+		// a flake that catches the light, each tilted its own way off the surface. Real flake is a tenth of a millimetre:
+		// it shows only where a pixel covers little more than that. From the driving views a pixel is several
+		// millimetres of paint, and a cell that size glinting whole was a grain of salt on the bodywork
+		float lcFlakeNear = 1.0 - smoothstep( ${FLAKE_FOOT_M[0]}, ${FLAKE_FOOT_M[1]}, lcFoot );
+		${LEVER_CARPBR ? "if ( uLcPaint.x * lcFlakeNear > 0.0 ) {" : "{"}
 		float lcCell = 0.00025 * exp2( ceil( log2( max( lcFoot * 1.5, 0.00025 ) / 0.00025 ) ) );
 		vec3 lcR = lcHash33( floor( vLcSurfObj / lcCell ) + 0.5 );
 		lcFlakeN = normalize( normal + ( lcHash33( lcR * 91.7 ) - 0.5 ) * 0.5 );
-		lcFlakeAmt = uLcPaint.x * ( 0.25 + 0.75 * metalnessFactor ) * step( 0.6, lcR.x ) * ( 1.0 - smoothstep( 12.0, 45.0, length( vViewPosition ) ) ) * ( 1.0 - lcDirt );
+		lcFlakeAmt = uLcPaint.x * ( 0.25 + 0.75 * metalnessFactor ) * step( 0.6, lcR.x ) * lcFlakeNear * ( 1.0 - lcDirt );
 		lcFlakeTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 1e-3 ), 0.5 );
 		}
 	}`;
@@ -388,7 +399,7 @@ const FLAKE_DIRECT_ANCHOR = "reflectedLight.directSpecular += irradiance * specu
 const FLAKE_DIRECT_GLSL = /* glsl */ `${FLAKE_DIRECT_ANCHOR}
 	if ( lcFlakeAmt > 0.0 ) {
 		vec3 lcHalf = normalize( directLight.direction + geometryViewDir );
-		float lcGlint = pow( saturate( dot( lcFlakeN, lcHalf ) ), 900.0 ) * 5.0 * lcFlakeAmt;
+		float lcGlint = pow( saturate( dot( lcFlakeN, lcHalf ) ), 900.0 ) * ${FLAKE_GLINT.toFixed(1)} * lcFlakeAmt;
 		reflectedLight.directSpecular += directLight.color * saturate( dot( geometryNormal, directLight.direction ) ) * lcGlint * lcFlakeTint;
 	}`;
 
@@ -477,7 +488,7 @@ function patchMaterial(mat: THREE.Material, kind: Kind): void {
   }
   if (!patched.has(mat)) {
     patched.add(mat);
-    mat.addEventListener("dispose", () => patched.delete(mat));
+    mat.addEventListener("dispose", forgetPatched);
   }
   mat.needsUpdate = true;
 }
@@ -507,7 +518,7 @@ const lastDraw = newDrawMark();
 
 function hook(mesh: THREE.Mesh, state: CarSurfaceState, clean = false): void {
   meshCars.set(mesh, state);
-  if (nodePatchesActive()) return; // WebGPU reads the values per draw itself
+  if (nodeSessionActive()) return; // WebGPU reads the values per draw itself
   const before = mesh.onBeforeRender;
   const after = mesh.onAfterRender;
   if (leverOptIn("uniforms")) {
@@ -731,14 +742,20 @@ export function carDirtOf(root: THREE.Object3D): number {
 
 // --- Lobes three draws itself ---------------------------------------------------------------------------------------
 
-const lobes = new Map<THREE.Material, (on: boolean) => void>();
+/**
+ * Each material's lobe, for as long as the material lives. A session that ends disposes its cars' materials, but the
+ * page keeps the models (their templates) and the next session draws the same materials again: forgotten on dispose,
+ * a car would keep the finish of the first quality it was ever drawn in.
+ */
+const lobes = new WeakMap<THREE.Material, (on: boolean) => void>();
+const lobed = new Set<WeakRef<THREE.Material>>();
 
 /**
  * A finish lobe three compiles in only when its value is above 0 (anisotropy, sheen, iridescence): `apply(on)` sets it
  * on or to 0. Applied now for the current quality, and again whenever the quality switches.
  */
 export function registerFinishLobe(mat: THREE.Material, apply: (on: boolean) => void): void {
-  if (!lobes.has(mat)) mat.addEventListener("dispose", () => lobes.delete(mat));
+  if (!lobes.has(mat)) lobed.add(new WeakRef(mat));
   lobes.set(mat, apply);
   apply(detailOn);
   mat.needsUpdate = true;
@@ -754,8 +771,13 @@ export function setCarSurfaceQuality(quality: CarSurfaceQuality): void {
   if (on === detailOn) return;
   detailOn = on;
   for (const m of patched) m.needsUpdate = true;
-  for (const [m, apply] of lobes) {
-    apply(on);
+  for (const ref of lobed) {
+    const m = ref.deref();
+    if (!m) {
+      lobed.delete(ref);
+      continue;
+    }
+    lobes.get(m)?.(on);
     m.needsUpdate = true;
   }
 }

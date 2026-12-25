@@ -50,6 +50,7 @@
   "padButtons.leftStick": "Choice: the pedals are on the left stick (shown when the right stick steers).",
   "padButtons.pressFor": "Screen-reader label while waiting for a button. {action}: the action's name, already translated.",
   "padButtons.boundAria": "Screen-reader label of a binding button. {action}: the action, already translated. {button}: a button name such as RB.",
+  "padButtons.automatic": "On a binding button nobody has set, where the game picks one by itself. {button}: a button name such as Y.",
   "padButtons.unboundAria": "Screen-reader label of a binding button with no button set. {action}: the action, already translated.",
   "padButtons.unbind": "Screen-reader label of the small × button next to a controller button binding. {button}: button name. {action}: already translated.",
   "padButtons.pressButton": "On the binding button while it waits for a controller button.",

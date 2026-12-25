@@ -17,7 +17,7 @@ const turbopackRoot = process.env.NEXT_TURBOPACK_ROOT;
 // `npm run dev` lists RISE Motordrome, the LC26 and the LC25 (src/lib/hosted-content.ts), which a clone doesn't carry:
 // a file of theirs that isn't in public/ is fetched from librecorsa.org, where they are hosted. Only the dev server: a
 // static export has no rewrites, and the deployed site serves these from the R2 bucket itself.
-const DEV_FETCHED_FOLDERS = ["/tracks/rwanda_official", "/tracks/rwanda_official_short", "/cars/f12026", "/lc26", "/cars/lc25"];
+const DEV_FETCHED_FOLDERS = ["/tracks/rwanda_official", "/tracks/rwanda_official_short", "/cars/f12026", "/lc26", "/cars/lc25", "/cars/shared"];
 const devFetched: NextConfig["rewrites"] = async () => ({
   beforeFiles: [],
   afterFiles: [],
@@ -28,8 +28,20 @@ const devFetched: NextConfig["rewrites"] = async () => ({
   ],
 });
 
-// Matches public/_headers so `npm run dev` runs /play with crossOriginIsolated === true
+// Matches public/_headers so `npm run dev` runs every page with crossOriginIsolated === true
+const COI_RESOURCE = [
+  { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+];
 const devHeaders: NextConfig["headers"] = async () => [
+  {
+    source: "/:path*",
+    headers: [
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+    ],
+  },
+  // The game: isolated like every page, and like / it carries no CORP, so a foreign frame still renders OfficialSiteGate
   {
     source: "/play",
     headers: [
@@ -37,13 +49,9 @@ const devHeaders: NextConfig["headers"] = async () => [
       { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
     ],
   },
-  {
-    source: "/_next/static/:path*",
-    headers: [
-      { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
-      { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
-    ],
-  },
+  { source: "/_next/static/:path*", headers: COI_RESOURCE },
+  { source: "/wasm/:path*", headers: COI_RESOURCE },
+  { source: "/basis/:path*", headers: COI_RESOURCE },
 ];
 
 // The key the hosted models are sealed with (docs/HOSTED-CONTENT.md; CI's secret, or .env.local): the bundle gets it
@@ -71,7 +79,8 @@ const nextConfig = (phase: string): NextConfig => ({
   turbopack: turbopackRoot ? { root: turbopackRoot } : {},
   ...(devOrigins.length ? { allowedDevOrigins: devOrigins } : {}),
   output: "export",
-  env: { LC_CONTENT_SEAL: contentSeal },
+  // (LC_LOCAL_TRACKS=1: a build for this machine that lists the local-only circuits too, to measure them in; never one that is deployed)
+  env: { LC_CONTENT_SEAL: contentSeal, LC_LOCAL_TRACKS: process.env.LC_LOCAL_TRACKS === "1" ? "1" : "" },
   webpack: (config: { resolve: { alias: Record<string, unknown> } }) => {
     config.resolve.alias = { ...config.resolve.alias, ...oneThree };
     return config;

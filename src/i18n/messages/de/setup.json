@@ -74,6 +74,7 @@
     "leftStick": "Linker Stick",
     "pressFor": "Drücke eine Taste für {action}",
     "boundAria": "{action}: {button}. Ändern",
+    "automatic": "{button} (automatisch)",
     "unboundAria": "{action}: nicht belegt. Ändern",
     "unbind": "{button} von {action} lösen",
     "pressButton": "Taste drücken",

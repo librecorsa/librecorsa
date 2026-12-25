@@ -12,8 +12,8 @@ import { listBestLaps } from "@/lib/sim/ghost-store";
 import { lapPlausibilityProblem } from "@/lib/sim/lap-plausibility";
 import { isPointToPointTrack } from "@/lib/track-kinds";
 import { validateLapRecording } from "@/lib/sim/lap-recorder";
-import { isCurrentLapPhysics, lapBoardClass, lapGoesOnBoards, lapHasModContent, lapModCar, lapPhysicsVersion, type LapConditions, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
-import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
+import { isCurrentLapPhysics, lapBoardClass, lapGoesOnBoards, lapHasModContent, lapModCar, lapOffPhysics, isLapOfCurrentPhysics, lapPhysicsVersion, type LapConditions, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { SLOW_SIM_OFF_BOARDS, WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { getOrCreateDriverKey, loadDriverKey, type ImportedDriverIdentity } from "./driver-key";
 import { getOnlineConfig, markOnlineAnswered, markOnlineUnreachable, onlineUrl, readOnlineConfig } from "./online-config";
 import { isBoardSentence } from "./board-words";
@@ -77,6 +77,9 @@ export const BOARD_UNREACHABLE_GAVE_UP = "Couldn't reach the online board";
 export const OLDER_PHYSICS_LAP = "This lap is from an older version of the physics or the circuit, and that board is read only";
 /** A lap with a mod package's car or circuit in it */
 export const MOD_LAP = "Laps with mod cars or mod circuits stay off the online boards";
+/** Why `lapGoesOnBoards` turned a lap down */
+export const offBoardsReason = (lap: Pick<LapRecording, "trackId" | "vehicle" | "wallHit" | "slowSim" | "conditions">): string =>
+  lap.wallHit ? WALL_HIT_OFF_BOARDS : lap.slowSim ? SLOW_SIM_OFF_BOARDS : lapOffPhysics(lap) ? OLDER_PHYSICS_LAP : MOD_LAP;
 /** Any refusal of a lap the game has no words for (a check its own should have caught, an answer with no reason) */
 export const LAP_REFUSED = "The online board refused this lap";
 
@@ -308,11 +311,12 @@ export function clearBoardMiss(key: string, lapTimeMs: number): void {
  * that can't go on a current board (no conditions, an older physics revision, or one with a mod circuit or car)
  */
 export function boardStatusOf(
-  lap: Pick<LeaderboardEntry, "trackId" | "vehicle" | "conditions" | "lapTimeMs" | "recordedAt" | "wallHit" | "mod">,
+  lap: Pick<LeaderboardEntry, "trackId" | "vehicle" | "conditions" | "lapTimeMs" | "recordedAt" | "wallHit" | "slowSim" | "mod">,
 ): { posted: true } | { posted: false; error: string | null; offBoards?: true } | null {
   if (!lap.conditions || lap.conditions.physicsVersion !== lapPhysicsVersion(lap.vehicle, lap.trackId)) return null;
   // A best with a hard barrier hit never goes up: the list says why, with nothing to press
   if (lap.wallHit && !lapHasModContent(lap)) return { posted: false, error: WALL_HIT_OFF_BOARDS, offBoards: true };
+  if (lap.slowSim && !lapHasModContent(lap)) return { posted: false, error: SLOW_SIM_OFF_BOARDS, offBoards: true };
   // A mod circuit's or mod car's best is the player's own: no board to be on
   if (!lapGoesOnBoards(lap)) return null;
   const key = boardKeyOf(lap);
@@ -352,6 +356,7 @@ export function lapToEntry(rec: LapRecording, source: "local" | "remote", id?: s
     entry.setup = rec.setup;
   }
   if (rec.wallHit) entry.wallHit = true;
+  if (rec.slowSim) entry.slowSim = true;
   // A local best with mod content stays off the boards, and a mod car's is listed as that car
   if (rec.mod) entry.mod = true;
   if (rec.modCar) entry.modCar = rec.modCar;
@@ -361,12 +366,13 @@ export function lapToEntry(rec: LapRecording, source: "local" | "remote", id?: s
 
 /**
  * Local personal bests for this circuit (all cars, or one car: `vehicle`'s own, or the mod car `modCar` on it, never
- * another car's lap), every class, fastest first
+ * another car's lap), every class, fastest first. The physics driven now only: an older version's laps are kept, but
+ * never listed beside these
  */
 export async function localLeaderboard(trackId: string, vehicle?: VehicleModelId, modCar: string | null = null): Promise<LeaderboardEntry[]> {
   const laps = await listBestLaps();
   return laps
-    .filter((lap) => lap.trackId === trackId && (vehicle === undefined || (lap.vehicle === vehicle && lapModCar(lap) === modCar)))
+    .filter((lap) => lap.trackId === trackId && isLapOfCurrentPhysics(lap) && (vehicle === undefined || (lap.vehicle === vehicle && lapModCar(lap) === modCar)))
     .map((lap) => lapToEntry(lap, "local"))
     .sort((a, b) => a.lapTimeMs - b.lapTimeMs);
 }
@@ -420,6 +426,8 @@ function toWirePayload(rec: LapRecording & { conditions: LapConditions }): LapRe
  * of reach (no answer to the switches, tried again now, or none to the upload) is `unreachable`, never "off"
  */
 export async function submitLap(rec: LapRecording, opts: { event?: string } = {}): Promise<SubmitResult> {
+  // Turned down before anything is asked of the network (and again once validated, below)
+  if (!lapGoesOnBoards(rec)) return { ok: false, error: offBoardsReason(rec) };
   const url = onlineUrl("/laps");
   if (!url) return { ok: false, error: "The online board is not available right now" };
   const online = await readOnlineConfig({ fresh: true });
@@ -428,7 +436,7 @@ export async function submitLap(rec: LapRecording, opts: { event?: string } = {}
   const valid = validateLapRecording(rec);
   if (!valid) return { ok: false, error: "The lap recording is invalid" };
   // A mod package's car or circuit, or a hard barrier hit: the lap is the player's own, never the board's
-  if (!lapGoesOnBoards(valid)) return { ok: false, error: valid.wallHit ? WALL_HIT_OFF_BOARDS : MOD_LAP };
+  if (!lapGoesOnBoards(valid)) return { ok: false, error: offBoardsReason(valid) };
   // Without its assists, realism, surface and physics revision a lap can't be shown fairly
   if (!valid.conditions) return { ok: false, error: "This lap was recorded by an older version of the game" };
   // Only the physics and the circuit as they are now take laps (a lap queued from before an update stays off)

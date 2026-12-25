@@ -103,7 +103,7 @@ export function installPortedDriver(
       moveToDriverHeadLayer(hidden);
       hidden.traverse((o) => head.add(o));
     }
-    // The rest (the suit and gloves) is the driver's body: the Display setting "Driver body" decides whether the
+    // The rest (the suit and gloves) is the driver's body: the Display setting "Driver hands" decides whether the
     // onboard views draw it, as it does the 2026 car's figure (#16: on the F1 2007 the arms hid the view into a turn)
     for (const mesh of fullDetail) if (!head.has(mesh)) released.push(governDriverBody(mesh));
   }

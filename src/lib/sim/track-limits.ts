@@ -235,6 +235,11 @@ export interface TrackLimitsFrame {
   deltaS: number | null;
   /** Current race position (1 = leader) when in a race; used to detect illegal off-track overtakes */
   racePosition?: number;
+  /**
+   * Other cars in the race with live eligibility flags (pitting, retired, DQ, off-track, hazard/spun, speed).
+   * When provided, illegal-overtake checks only count active racing cars passed while off-track.
+   */
+  competitors?: readonly TrackLimitsCompetitor[];
   /** Racing (judging on) or not (lights, finished, autopilot, paused) */
   active: boolean;
   /** Speed (m/s), world position (m) and the road's half width here (m), for the points ladders' measures of a cut */
@@ -264,6 +269,36 @@ export interface TrackLimitsFrame {
   freezeGrace?: boolean;
 }
 
+/** Cars moving slower than this (m/s, ~29 km/h) are treated as hazards/crawling, not racing cars to give a place back to */
+export const ILLEGAL_OVERTAKE_MIN_SPEED_MS = 8;
+
+/** Live eligibility snapshot of another car in the race, used to ignore pitting/retired/spun cars in illegal-overtake checks */
+export interface TrackLimitsCompetitor {
+  /** Stable identifier for this car (e.g. peerId or driverCode) */
+  id: string;
+  /** Current race position (1 = leader) */
+  position: number;
+  /** In the pit lane or stopped in its pit box */
+  inPit?: boolean;
+  /** Retired / DNF */
+  retired?: boolean;
+  /** Disqualified */
+  dq?: boolean;
+  /** Off the racing surface */
+  offTrack?: boolean;
+  /** Spun, crashed, stalled, or otherwise flagged as a hazard */
+  hazard?: boolean;
+  /** Current speed (m/s), if known */
+  speedMs?: number;
+}
+
+/** True when a competitor is actively racing and eligible for illegal-overtake "give position back" checks */
+export function isRacingCompetitor(c: TrackLimitsCompetitor): boolean {
+  if (c.inPit || c.retired || c.dq || c.offTrack || c.hazard) return false;
+  if (c.speedMs !== undefined && Number.isFinite(c.speedMs) && c.speedMs < ILLEGAL_OVERTAKE_MIN_SPEED_MS) return false;
+  return true;
+}
+
 export interface TrackLimitsEvent {
   kind: "warning" | "penalty" | "cleared" | "lap_invalid" | "no_advantage" | "disqualified";
   reason?: TrackLimitsReason;
@@ -280,6 +315,10 @@ interface Excursion {
   onS: number;
   deltaAtEntry: number | null;
   entryPosition: number | null;
+  /** Competitor ids that were ahead of the player before leaving the track (null when competitors unavailable) */
+  entryAheadIds: Set<string> | null;
+  /** Competitor ids that must be let back past before the give-back window expires (null for legacy position-only mode) */
+  owedOvertakeIds: string[] | null;
   minThrottle: number;
   maxBrake: number;
   insideCut: boolean;
@@ -333,6 +372,7 @@ export class TrackLimitsMonitor {
   private limitPenalties = 0;
   private penaltyS = 0;
   private lastOnTrackPosition: number | null = null;
+  private lastOnTrackAheadIds: Set<string> | null = null;
   private exc: Excursion | null = null;
   /**
    * Strict limits: the car was off the track last frame. The next lap is to be deleted too (strict limits' excursions,
@@ -395,6 +435,7 @@ export class TrackLimitsMonitor {
     this.limitPenalties = 0;
     this.penaltyS = 0;
     this.lastOnTrackPosition = null;
+    this.lastOnTrackAheadIds = null;
     this.exc = null;
     this.wasOff = false;
     this.nextLapDeleted = false;
@@ -478,6 +519,11 @@ export class TrackLimitsMonitor {
       detail: forfeitNext ? t("game.trackLimits.currentAndNextInvalid") : t("game.trackLimits.currentInvalid"),
       atMs: nowMs,
     };
+  }
+
+  /** A hill climb's car backed up behind its start spot: a run from there does not count (run-start.ts) */
+  noteBackedUp(nowMs: number): void {
+    this.message = { kind: "lap_invalid", text: t("game.trackLimits.startBackedUp"), detail: t("game.trackLimits.startFromSpot"), atMs: nowMs };
   }
 
   get mode(): TrackLimitsSession {
@@ -581,6 +627,9 @@ export class TrackLimitsMonitor {
         this.exc = this.startExcursion(f);
       } else if (f.racePosition !== undefined) {
         this.lastOnTrackPosition = f.racePosition;
+        this.lastOnTrackAheadIds = f.competitors
+          ? new Set(f.competitors.filter((c) => c.position < f.racePosition!).map((c) => c.id))
+          : null;
       }
       return null;
     }
@@ -850,6 +899,12 @@ export class TrackLimitsMonitor {
       onS: 0,
       deltaAtEntry: f.deltaS,
       entryPosition: this.lastOnTrackPosition ?? f.racePosition ?? null,
+      entryAheadIds: this.lastOnTrackAheadIds
+        ? new Set(this.lastOnTrackAheadIds)
+        : f.competitors && f.racePosition !== undefined
+          ? new Set(f.competitors.filter((c) => c.position < f.racePosition!).map((c) => c.id))
+          : null,
+      owedOvertakeIds: null,
       minThrottle: f.throttle,
       maxBrake: f.brake,
       insideCut: false,
@@ -931,18 +986,39 @@ export class TrackLimitsMonitor {
     return null;
   }
 
+  private illegalOvertakesOf(e: Excursion, f: TrackLimitsFrame): { count: number; ids: string[] | null } {
+    if (e.entryPosition === null || f.racePosition === undefined) return { count: 0, ids: null };
+    if (f.competitors && e.entryAheadIds) {
+      const ids: string[] = [];
+      for (const c of f.competitors) {
+        if (e.entryAheadIds.has(c.id) && c.position > f.racePosition && isRacingCompetitor(c)) {
+          ids.push(c.id);
+        }
+      }
+      return { count: ids.length, ids };
+    }
+    if (f.racePosition < e.entryPosition) {
+      return { count: e.entryPosition - f.racePosition, ids: null };
+    }
+    return { count: 0, ids: null };
+  }
+
   private whileJudging(e: Excursion, f: TrackLimitsFrame): TrackLimitsEvent | null {
     e.settleS += f.dtS;
     if (e.settleS < SETTLE_S) return null;
     if (e.afterFreeze) return this.forgive(e, f);
     // Judged afresh: an earlier verdict on this excursion (it went off again while giving back) no longer applies
     e.giveBackPosition = null;
+    e.owedOvertakeIds = null;
 
-    // Off-track overtake check: if the player gained a race position during the excursion, require handing the position back
-    if (e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition) {
+    // Off-track overtake check: if the player gained a position against an active racing car during the excursion,
+    // require handing it back. Pitting, retired/DNF, DQ, off-track, and crawling/spun hazard cars are ignored.
+    const overtakes = this.illegalOvertakesOf(e, f);
+    if (overtakes.count > 0 && f.racePosition !== undefined) {
       e.reason = "illegal_overtake";
-      e.giveBackPosition = e.entryPosition;
-      e.placesGained = e.entryPosition - f.racePosition;
+      e.placesGained = overtakes.count;
+      e.giveBackPosition = overtakes.ids ? f.racePosition + overtakes.count : e.entryPosition;
+      e.owedOvertakeIds = overtakes.ids;
       e.giveBackTarget = null;
       e.stage = "give_back";
       // The points ladders watch the pass first, then start the hand-back clock
@@ -997,6 +1073,15 @@ export class TrackLimitsMonitor {
   private whileGivingBack(e: Excursion, f: TrackLimitsFrame): TrackLimitsEvent | null {
     e.windowS -= f.dtS;
     if (e.giveBackPosition !== null) {
+      if (e.owedOvertakeIds && f.competitors) {
+        const byId = new Map<string, TrackLimitsCompetitor>();
+        for (const c of f.competitors) byId.set(c.id, c);
+        e.owedOvertakeIds = e.owedOvertakeIds.filter((id) => {
+          const c = byId.get(id);
+          return c !== undefined && f.racePosition !== undefined && c.position > f.racePosition && isRacingCompetitor(c);
+        });
+        if (e.owedOvertakeIds.length === 0) return this.close("cleared", f);
+      }
       if (f.racePosition !== undefined && f.racePosition >= e.giveBackPosition) {
         return this.close("cleared", f);
       }
@@ -1025,7 +1110,7 @@ export class TrackLimitsMonitor {
     const hasRef = e.deltaAtEntry !== null && f.deltaS !== null && f.lapCount === e.startLap;
     const gain = hasRef ? (e.deltaAtEntry as number) - (f.deltaS as number) : null;
     const lifted = e.minThrottle < NO_LIFT_THROTTLE || e.maxBrake > NO_LIFT_BRAKE;
-    const placeGained = e.entryPosition !== null && f.racePosition !== undefined && f.racePosition < e.entryPosition;
+    const placeGained = this.illegalOvertakesOf(e, f).count > 0;
     const advantage =
       placeGained ||
       e.shortcutM >= 1.5 ||

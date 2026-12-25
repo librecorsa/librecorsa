@@ -266,8 +266,8 @@ export interface GpuLayer {
   /** Around each animation frame (no-ops without a timer) */
   beginFrame(): void;
   endFrame(drawn: boolean): void;
-  /** Each frame's GPU time as it comes in */
-  onGpuFrame(listener: (frame: GpuFrameTime, nowMs: number) => void): void;
+  /** Each frame's GPU time as it comes in; returns a remover */
+  onGpuFrame(listener: (frame: GpuFrameTime, nowMs: number) => void): () => void;
   /** The median GPU ms per drawn frame over the last `windowMs`, or null without a timer or enough frames */
   recentGpuMs(nowMs: number, windowMs?: number): number | null;
   dispose(): void;
@@ -322,6 +322,10 @@ export function createGpuLayer(renderer: THREE.WebGLRenderer, prepared: Prepared
     },
     onGpuFrame(listener) {
       frameListeners.push(listener);
+      return () => {
+        const i = frameListeners.indexOf(listener);
+        if (i >= 0) frameListeners.splice(i, 1);
+      };
     },
     recentGpuMs: (nowMs, windowMs) => (timer ? recent.median(nowMs, windowMs) : null),
     dispose() {

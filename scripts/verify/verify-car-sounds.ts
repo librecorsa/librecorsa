@@ -17,6 +17,7 @@ import {
 import { AMG_GT3_SOUND } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { BMW_M6_GT3_SOUND } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { MX5_GT4_SOUND } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { MX5_CUP_SOUND } from "../../src/lib/sim/gt3/Mx5CupSim";
 import { ASTON_VANTAGE_GTE_SOUND } from "../../src/lib/sim/gt3/AstonVantageGteSim";
 import { PORSCHE_911_RSR_SOUND } from "../../src/lib/sim/gt3/Porsche911RsrSim";
 import { FERRARI_488_GTE_SOUND } from "../../src/lib/sim/gt3/Ferrari488GteSim";
@@ -37,9 +38,14 @@ import { BMW_M1_PROCAR_SOUND } from "../../src/lib/sim/classic/BmwM1ProcarSim";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "../../src/lib/sim/classic/Chaparral2dSim";
 import { PORSCHE_934_RSR_SOUND } from "../../src/lib/sim/classic/Porsche934RsrSim";
 import { COPA_MONTANA_SOUND } from "../../src/lib/sim/stock/CopaMontanaSim";
+import { EURO_NASCAR_SOUND } from "../../src/lib/sim/stock/EuroNascarSim";
+import { LEGENDS_CAR_SOUND } from "../../src/lib/sim/stock/LegendsCarSim";
 import { F12007_SOUND } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { CAT04_SOUND } from "../../src/lib/sim/fs/Cat04Sim";
+import { MCLAREN_MP4_13_SOUND } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { FR35_SOUND } from "../../src/lib/sim/formula/Fr35Sim";
 import { VW_SCIROCCO_SOUND } from "../../src/lib/sim/road/VwSciroccoSim";
+import { DIABLO_SE30_JOTA_SOUND } from "../../src/lib/sim/road/DiabloSe30JotaSim";
 import { KA100_KART_SOUND } from "../../src/lib/sim/kart/Ka100Sim";
 import { lerpTable, type Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
 import { noteSkip, REPO_CAR_IDS } from "../lib/hosted-files";
@@ -72,6 +78,12 @@ interface ExpectedSound {
    * overrun layer is checked from there to the limiter
    */
   quietShutIntToRpm?: number;
+  /**
+   * A bank with no overrun recordings, whose outside overrun layer is one loop: the Euro NASCAR's (its source bank's
+   * outside shut-throttle track plays a single recording across the revs). The layer still has to sound from idle to the
+   * limiter with no rpm where nothing sounds; only the two-loop minimum is waived, for that layer of this car alone
+   */
+  oneLoopExtOff?: true;
 }
 
 const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
@@ -83,6 +95,8 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "bmw-m6-gt3": { sound: BMW_M6_GT3_SOUND, maxIdleRpm: 2200 },
   // Its idle at 1210 rpm [spec engine.ini MINIMUM]
   "mx5-gt4": { sound: MX5_GT4_SOUND, maxIdleRpm: 1300 },
+  // Its idle at 780 rpm [spec engine.ini MINIMUM]
+  "mx5-cup": { sound: MX5_CUP_SOUND, maxIdleRpm: 900 },
   "aston-vantage-gte": { sound: ASTON_VANTAGE_GTE_SOUND, maxIdleRpm: 1300 },
   "porsche-911-rsr": { sound: PORSCHE_911_RSR_SOUND, maxIdleRpm: 1000 },
   // Its idle at 2300 rpm [spec engine.ini MINIMUM]. On a shut throttle its cockpit idle fades out as its first overrun
@@ -108,13 +122,21 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "nissan-r32-jtcc": { sound: NISSAN_R32_SOUND, maxIdleRpm: 2200 },
   "bmw-m1-procar": { sound: BMW_M1_PROCAR_SOUND, maxIdleRpm: 1400 },
   "vw-scirocco-gtx": { sound: VW_SCIROCCO_SOUND, maxIdleRpm: 1000 },
+  "lamborghini-diablo-se30-jota": { sound: DIABLO_SE30_JOTA_SOUND, maxIdleRpm: 1200 },
   "chaparral-2d": { sound: CHAPARRAL_2D_SOUND, maxIdleRpm: 1400 },
   "chaparral-2d-67": { sound: CHAPARRAL_2D_67_SOUND, maxIdleRpm: 1400 },
   "porsche-934-rsr": { sound: PORSCHE_934_RSR_SOUND, maxIdleRpm: 1400 },
   // Its idle at 1730 rpm [spec engine.ini MINIMUM]
   "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
+  // Its idle at 1200 rpm [spec engine.ini MINIMUM]
+  euronascar: { sound: EURO_NASCAR_SOUND, maxIdleRpm: 1400, oneLoopExtOff: true },
+  // Its idle at 2000 rpm [spec engine.ini MINIMUM]
+  "legends-car": { sound: LEGENDS_CAR_SOUND, maxIdleRpm: 2200 },
   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
+  // Its idle at 3200 rpm [spec engine.ini MINIMUM]
+  "mclaren-mp4-13": { sound: MCLAREN_MP4_13_SOUND, maxIdleRpm: 3400 },
+  "fr35-2014": { sound: FR35_SOUND, maxIdleRpm: 2600 },
   // Its idle at 3400 rpm [spec engine.ini MINIMUM]
   cat04: { sound: CAT04_SOUND, maxIdleRpm: 3600 },
   // Alpadev's Sodi RT10 bank, its stand-in; the engine idles at 1600 rpm [spec THROTTLE_LUA IDLE_RPM]
@@ -161,7 +183,7 @@ const repoBanks = new Set(
   [...REPO_CAR_IDS].flatMap((id) => [carById(id as CarId).sound.id, ...(carById(id as CarId).skins ?? []).flatMap((s) => (s.sound ? [s.sound.id] : []))])
 );
 const gitIgnored = (path: string): boolean => spawnSync("git", ["check-ignore", "-q", path]).status === 0;
-for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of seenBanks) {
+for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm, oneLoopExtOff }] of seenBanks) {
   const relDir = join("public", sound.assetDir.replace(/^\/+|\/+$/g, ""));
   const manifestPath = join(relDir, "manifest.json");
   if (!existsSync(manifestPath) && (!repoBanks.has(bankId) || gitIgnored(manifestPath))) {
@@ -228,7 +250,8 @@ for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of s
         );
         check(
           `${bankId} engine.${view}.${layer}: loops with their own gains sound from idle (${maxIdleRpm}) to the limiter (${sound.limiterRpm}), no recording twice at one pitch`,
-          layerEntries.length >= 2 && strictlyIncreasing && valid && holes.length === 0 && !unison,
+          (layerEntries.length >= 2 || (!!oneLoopExtOff && view === "ext" && layer === "off" && layerEntries.length === 1)) &&
+            strictlyIncreasing && valid && holes.length === 0 && !unison,
           `roots=[${rpms.join(", ")}]${holes.length ? `, silent at ${holes.slice(0, 5).join(", ")}` : ""}`
         );
       } else {

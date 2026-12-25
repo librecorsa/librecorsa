@@ -42,6 +42,7 @@ import { parseDriverRecord, parseRaceWaiting, parseScheduledRace, parseWeekRaceR
 import { FakeSocket, fakeD1, fakeState } from '../lib/fake-cloudflare';
 import { gridSlotsOf, raceSeatsOn } from '../../src/lib/net/grid-slots';
 import { MAX_BUNDLE_BYTES } from '../../src/lib/net/state-codec';
+import { roomSimRevision } from '../../src/lib/sim/v4-realism';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -88,6 +89,8 @@ const packet = (peerId: string, over: Record<string, unknown> = {}) => ({
 /** A car state as the game sends it: binary, with its slow fields */
 const carState = (p: Record<string, unknown>) => encodeState(p as unknown as StatePacketFields, stateInfoJson(p as unknown as StatePacketFields));
 const V = String(PROTOCOL_VERSION);
+/** The physics a page says on its race socket (`&sim=`): the race server takes only its own */
+const SIM = String(roomSimRevision(0, true));
 const lobbyOf = (ws: FakeSocket): LobbyState | undefined =>
   [...ws.sent].reverse().map((m) => sanitizeControl(m.ctl)).find((c) => c?.type === 'lobby')?.lobby as LobbyState | undefined;
 const startOf = (ws: FakeSocket): RaceStartInfo | undefined =>
@@ -559,7 +562,7 @@ async function main() {
       const saved = (globalThis as { WebSocketPair?: unknown }).WebSocketPair;
       Object.assign(globalThis, { WebSocketPair: class { 0 = new FakeSocket(); 1 = new FakeSocket(); constructor() { accepted = this[1]; } } });
       const url = (flags: string, peer: string) =>
-        `https://librecorsa.test/api/races/${longSlot.index}?peer=${peer}&token=${token(peer.slice(-1))}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&slot=${longSlot.index}&slotS=${SLOT_S}${flags}`;
+        `https://librecorsa.test/api/races/${longSlot.index}?peer=${peer}&token=${token(peer.slice(-1))}&v=${V}&sched=${RACE_SCHEDULE_VERSION}&sim=${SIM}&slot=${longSlot.index}&slotS=${SLOT_S}${flags}`;
       const probe = new RaceServer(fakeState(), {} as Env, () => t, 'inline');
       await probe.fetch(new Request(url('', 'peer_p'), { headers: { Upgrade: 'websocket' } })).catch(() => null);
       const without = accepted as FakeSocket | null;
@@ -567,6 +570,16 @@ async function main() {
       const timedOnly = accepted as FakeSocket | null;
       await probe.fetch(new Request(url('&timed=1&pits=1', 'peer_q'), { headers: { Upgrade: 'websocket' } })).catch(() => null);
       const withTimed = accepted as FakeSocket | null;
+      // The socket's physics revision (`&sim=`): none (a page from before) or another one is told to reload
+      await probe.fetch(new Request(url('&timed=1&pits=1', 'peer_s').replace(`&sim=${SIM}`, ''), { headers: { Upgrade: 'websocket' } })).catch(() => null);
+      const noSim = accepted as FakeSocket | null;
+      await probe.fetch(new Request(url('&timed=1&pits=1', 'peer_t').replace(`&sim=${SIM}`, `&sim=${Number(SIM) + 1}`), { headers: { Upgrade: 'websocket' } })).catch(() => null);
+      const otherSim = accepted as FakeSocket | null;
+      check(
+        'a socket without the physics revision, or with another one, hears "update"',
+        noSim !== withTimed && noSim?.last()?.t === 'update' && otherSim !== noSim && otherSim?.last()?.t === 'update',
+        `${JSON.stringify(noSim?.sent)} | ${JSON.stringify(otherSim?.sent)}`,
+      );
       Object.assign(globalThis, { WebSocketPair: saved });
       check(
         'long race: a socket without timed=1 and pits=1 hears "update", one with both the welcome',

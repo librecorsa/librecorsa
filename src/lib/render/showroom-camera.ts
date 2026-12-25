@@ -32,6 +32,8 @@ export interface ShowroomState {
    * -0.5 the left edge, 0.5 the right) and its width (0..1 of the screen's)
    */
   frameX: number;
+  /** Vertical centre of the clear area. Phones leave space above their controls (−0.5 is the top edge). */
+  frameY?: number;
   space: number;
 }
 
@@ -131,6 +133,7 @@ export class ShowroomDirector {
   private clock = 0;
   /** Where the car sits across the screen, eased as the menus open and close */
   private frameX = 0;
+  private frameY = 0;
   private framed = false;
   /** Since the player last turned the camera (s) */
   private idleS = 99;
@@ -227,10 +230,13 @@ export class ShowroomDirector {
     // Length from the wheelbase (bodies run about 1.6 wheelbases nose to tail)
     const length = clamp(car.wheelbaseM * 1.62, 3.2, 6.2);
     const aspect = view.width / Math.max(1, view.height);
-    const k = 1 - Math.exp(-BACKDROP_EASE * dt);
+    const k = view.still ? 1 : 1 - Math.exp(-BACKDROP_EASE * dt);
     // The clear part of the screen, eased so the car slides over as a panel opens; jumps the first time
-    const wantX = view.width >= 1024 || state.frameX < 0 ? state.frameX : 0;
-    this.frameX = this.framed ? this.frameX + (wantX - this.frameX) * k : wantX;
+    const wantX = state.preset === "title" || view.width >= 1024 || state.frameX < 0 ? state.frameX : 0;
+    const wantY = state.frameY ?? 0;
+    const ease = this.framed ? k : 1;
+    this.frameX += (wantX - this.frameX) * ease;
+    this.frameY += (wantY - this.frameY) * ease;
     this.framed = true;
     const space = clamp(state.space, 0.15, 1);
 
@@ -243,8 +249,9 @@ export class ShowroomDirector {
     camera.lookAt(this.look);
     camera.fov = this.fov;
     camera.layers.disable(OVERLAY_LAYER);
-    if (Math.abs(this.frameX) > 0.002) camera.setViewOffset(view.width, view.height, -this.frameX * view.width, 0, view.width, view.height);
-    else camera.clearViewOffset();
+    if (Math.abs(this.frameX) > 0.002 || Math.abs(this.frameY) > 0.002) {
+      camera.setViewOffset(view.width, view.height, -this.frameX * view.width, -this.frameY * view.height, view.width, view.height);
+    } else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     return true;
   }
@@ -273,7 +280,13 @@ export class ShowroomDirector {
     const p = BACKDROP[preset];
     const L = length;
     const c = car.position;
-    this.fov += (p.fov - this.fov) * k;
+    // A portrait screen can require a longer shot than fits inside the hall. Widen the title lens
+    // just enough to contain a side-on car as it rotates, leaving the close-up panel shots alone.
+    const minFov = preset === "title" && aspect < 1
+      ? THREE.MathUtils.radToDeg(2 * Math.atan((length * 0.5 + 0.25) / (HALL_REACH_M * aspect * 0.9)))
+      : 0;
+    const lens = clamp(minFov, p.fov, 80);
+    this.fov += (lens - this.fov) * k;
     if (!still && p.spin) this.spin += p.spin * dt;
     const sway = still || !p.sway ? 0 : Math.sin(this.clock * 0.28) * p.sway;
     const wantYaw = p.yaw + (p.spin ? this.spin : 0) + sway;
@@ -299,7 +312,7 @@ export class ShowroomDirector {
       this.radius = wantR;
       this.aim.copy(target);
       this.aimSet = true;
-      this.fov = p.fov;
+      this.fov = lens;
     } else {
       this.yaw += angleTo(this.yaw, wantYaw) * k;
       this.pitch += (wantPitch - this.pitch) * k;

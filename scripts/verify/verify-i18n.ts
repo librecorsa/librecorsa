@@ -3,7 +3,7 @@
  * folder has the English areas, only English keys, messages that parse and keep their English placeholders,
  * plurals and tags, and its line in catalogs.ts. Also the pseudo-language, how a browser's languages resolve, and
  * that the browser's own page translation is kept off the game.
- * A message a language hasn't translated yet is fine: it shows in English.
+ * Every language also has every English message (a missing one would show in English): the count is printed per language.
  *
  *   npx tsx scripts/verify/verify-i18n.ts
  */
@@ -69,6 +69,8 @@ for (const locale of translatedLocales()) {
   const msgs = flatten(trees);
   const extra = [...msgs.keys()].filter((k) => !english.has(k));
   check(`${locale}: only keys English has`, extra.length === 0, extra.slice(0, 5).join(', '));
+  const missing = [...english.keys()].filter((k) => !msgs.has(k));
+  check(`${locale}: every English message translated`, missing.length === 0, `${missing.length} missing ${missing.slice(0, 5).join(', ')}`);
   const bad: string[] = [];
   for (const [key, msg] of msgs) {
     if (!english.has(key) || !msg.trim()) continue;

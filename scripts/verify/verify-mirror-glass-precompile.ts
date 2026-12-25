@@ -99,6 +99,17 @@ for (const parallel of [true, false]) {
     parallel ? rearView.length === 1 && rearView[0].boundTarget !== null && rearView[0].boundTarget !== mainView : rearView.length === 0
   );
   mirrors.dispose();
+
+  // While the session's loading still has the whole scene to compile (after its material patches), the rear view's
+  // programs are left to it: the glass is compiled all the same, as the main view draws it
+  const during = fakeRenderer(parallel);
+  const loading = new WingMirrors(during.renderer, scene, lc26LikeBody(), { screenTarget: () => mainView, sceneCompileToCome: true });
+  check(`${label}, the loading's compile to come: the rear view's programs are left to it`, !during.calls.some((c) => c.root === scene), `${during.calls.length} compile(s)`);
+  check(
+    `${label}, the loading's compile to come: the glass is still compiled for the main view`,
+    during.calls.length === 1 && during.calls[0].targetScene === scene && during.calls[0].boundTarget === mainView
+  );
+  loading.dispose();
 }
 
 // WebGPU: VirtualMirror.prewarm covers the identical half-float off-screen target format once lights/patches/sky are

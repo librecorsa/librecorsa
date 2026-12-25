@@ -48,6 +48,8 @@ export type KeyAction =
   | "headlightFlash"
   | "pitLimiter"
   | "towToPit"
+  | "backOnRoad"
+  | "quickMenu"
   | "tearOff"
   | "extraA"
   | "extraB"
@@ -86,6 +88,8 @@ export type PadAction =
   | "headlightFlash"
   | "pitLimiter"
   | "towToPit"
+  | "backOnRoad"
+  | "quickMenu"
   | "tearOff"
   | "extraA"
   | "extraB"
@@ -145,6 +149,10 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: "pitLimiter", get label() { return t("game.keyActions.pitLimiter"); } },
   // Held for a second, and only once the car cannot move (car-recovery.ts): never a tap by accident
   { id: "towToPit", get label() { return t("game.keyActions.towToPit"); } },
+  // On a free-roam map only (back-on-road.ts): the car on the nearest street, standing
+  { id: "backOnRoad", get label() { return t("game.keyActions.backOnRoad"); } },
+  // On a free-roam map only (quick-menu/): the menu over the drive
+  { id: "quickMenu", get label() { return t("game.keyActions.quickMenu"); } },
   { id: "tearOff", get label() { return t("game.keyActions.tearOff"); } },
   // The car's own extras (extra-switches.ts): the LC-GT3's doors and bonnet, another car's lamps
   { id: "extraA", get label() { return t("game.keyActions.extraA"); } },
@@ -187,6 +195,8 @@ export const PAD_ACTIONS: readonly { id: PadAction; label: string }[] = [
   { id: "headlightFlash", get label() { return t("game.padActions.headlightFlash"); } },
   { id: "pitLimiter", get label() { return t("game.padActions.pitLimiter"); } },
   { id: "towToPit", get label() { return t("game.padActions.towToPit"); } },
+  { id: "backOnRoad", get label() { return t("game.padActions.backOnRoad"); } },
+  { id: "quickMenu", get label() { return t("game.padActions.quickMenu"); } },
   { id: "tearOff", get label() { return t("game.padActions.tearOff"); } },
   { id: "extraA", get label() { return t("game.padActions.extraA"); } },
   { id: "extraB", get label() { return t("game.padActions.extraB"); } },
@@ -258,6 +268,10 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   // A tow to the pits for a car that cannot move, held for a second: T is the replay and every letter has a job, so
   // Home, off the letter block where no driving hand rests
   towToPit: ["Home"],
+  // Free roam's back on the road: every letter has a job, so the first of the number row neither layout uses, by W A S D
+  backOnRoad: ["Digit4"],
+  // Free roam's quick menu: beside it
+  quickMenu: ["Digit5"],
   // A visor tear-off (open cars, from the driver's eye): the dot, free while driving
   tearOff: ["Period"],
   // The car's extra switches (a door, the bonnet, lamps): every letter has a job, so the number row's first two
@@ -397,6 +411,10 @@ export const BUMPER_SHIFT_BUTTONS: PadButtonBindings = {
   // No button is free on any layout: unbound, the Restart button held for a second tows the car while the recovery
   // prompt offers it (drive-session.ts), and a player can give the tow a button of its own
   towToPit: null,
+  // The same for free roam's back on the road: the Restart button held for half a second, until it has its own
+  backOnRoad: null,
+  // Unbound on every layout: in a city the button with nothing to do there opens it (quick-menu/pad.ts)
+  quickMenu: null,
   tearOff: null,
   extraA: null,
   extraB: null,
@@ -442,6 +460,8 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   headlightFlash: null,
   pitLimiter: null,
   towToPit: null,
+  backOnRoad: null,
+  quickMenu: null,
   tearOff: null,
   extraA: null,
   extraB: null,
@@ -766,6 +786,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       towToPit: null,
+      backOnRoad: null,
+      quickMenu: null,
       tearOff: null,
       extraA: null,
       extraB: null,
@@ -810,6 +832,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       towToPit: null,
+      backOnRoad: null,
+      quickMenu: null,
       tearOff: null,
       extraA: null,
       extraB: null,
@@ -853,6 +877,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       headlightFlash: null,
       pitLimiter: null,
       towToPit: null,
+      backOnRoad: null,
+      quickMenu: null,
       tearOff: null,
       extraA: null,
       extraB: null,

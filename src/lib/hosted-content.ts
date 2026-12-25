@@ -1,3 +1,6 @@
+import { CARS_ON_HOLD } from "./cars/cars-on-hold";
+import { CIRCUITS_ON_HOLD } from "./circuits-on-hold";
+
 /**
  * What a copy of the game can list. The repository carries no car and no circuit: every one, RISE Motordrome and the
  * LC26 and LC25 Prototypes among them, lives on librecorsa.org only, in the librecorsa-assets R2 bucket, which
@@ -43,8 +46,8 @@ const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
   process.env.NODE_ENV === "development" ? ["rwanda_official_short", "rwanda_official", "lc26", "lc25"] : []
 );
 
-/** Whether this copy lists a car */
-export const carListed = (id: string): boolean => REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id);
+/** Whether this copy lists a car: never one still on hold (cars/cars-on-hold.ts) */
+export const carListed = (id: string): boolean => !CARS_ON_HOLD.has(id) && (REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
 
 /** Whether this copy lists a circuit */
-export const trackListed = (id: string): boolean => REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id);
+export const trackListed = (id: string): boolean => !CIRCUITS_ON_HOLD.has(id) && (REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));

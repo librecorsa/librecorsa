@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { whenNodePatchesStart } from "./node-patches";
 
 /**
  * The one material of every car's placeholder box (the ported and GT3 rigs' stand-in while their model loads).
@@ -12,6 +13,10 @@ import * as THREE from "three";
  * it and the next placeholder would build it again.
  */
 let shared: THREE.MeshStandardMaterial | null = null;
+// One made before a WebGPU session carries none of its patches (lamps, dirt, covered places): made again for it
+whenNodePatchesStart(() => {
+  shared = null;
+});
 
 export function placeholderMaterial(): THREE.MeshStandardMaterial {
   if (!shared) {

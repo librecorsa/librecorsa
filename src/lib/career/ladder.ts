@@ -6,11 +6,11 @@
  *
  * Four ladders:
  * - Road: Club Cup (Suzuki Liana) or Coupé Cup (VW Scirocco GTX) → Touring Cup (Nissan R32) or Stock Cup (Chevrolet Copa
- *   Montana) → Classic GT (Nissan R33) or Prototype Cup (MTRacing 496R) → GT3 (BMW M4 / Mercedes-AMG / BMW M6) →
+ *   Montana or Euro NASCAR) → Classic GT (Nissan R33) or Prototype Cup (MTRacing 496R) → GT3 (BMW M4 / Mercedes-AMG / BMW M6) →
  *   Endurance Prototypes (LC-LMDH / Vanwall 680) → Grand Prix (2026 Prototype).
  * - Historic: Procar Series (BMW M1 Procar) → Group 4 Classic (Porsche 934 RSR) → Can-Am Legends (Chaparral 2D).
  * - Formula: Formula Student (ETSEIB CAT04) → Formula Classic (2007 F1) → Formula 25 (LC25) → Formula 26 (LC26).
- * - Sports Car: GT4 Cup (Mazda MX-5 GT4) or Prototype Sprint (Ligier JS P4) → GT Challenge (GT3 cars, by region) →
+ * - Sports Car: GT4 Cup (Mazda MX-5 GT4 or MX-5 Cup) or Prototype Sprint (Ligier JS P4) → GT Challenge (GT3 cars, by region) →
  *   GTE (Porsche 911 RSR / Ferrari 488 GTE / Aston Martin Vantage GTE), LMP2 (Oreca 07) or GT1 Legends (Pagani Zonda
  *   C12R / Nissan GT-R GT1) → Hypercar (LC-LMDH / Vanwall 680).
  *
@@ -178,7 +178,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
         ? ["vir_north", "watkins_glen_short", "riverside", "bridgehampton", "speedvegas", "vir_patriot_reverse", "vir_south"]
         : region === "europe"
           ? ["sachsenring", "spielberg_south", "oschersleben", "norisring", "grobnik", "sachsenring_short"]
-          : ["okayama", "barbagallo", "rwanda_official_short", "chang", "okayama_piper"],
+          : ["okayama", "barbagallo", "rwanda_official_short", "chang", "okayama_piper", "hokkaido_east"],
     raceKm: 60,
     grid: 8,
     skill: 80,
@@ -191,10 +191,10 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     family: "stockCup",
     discipline: "road",
     tier: 1,
-    cars: ["copa-montana"],
+    cars: ["copa-montana", "euronascar"],
     // Raced headless to the Coupé Cup's standard (9 Dec 2026); Bridgehampton left out (3 spins in 14). Daytona's oval
     // (still to be ported) is not raced yet
-    calendar: ["riverside_nascar", "watkins_glen_short", "willow_springs", "sebring", "road_america", "vir", "riverside", "daytona_oval"],
+    calendar: ["riverside_nascar", "watkins_glen_short", "willow_springs", "sebring", "road_america", "vir", "riverside", "daytona_oval", "korea_national"],
     raceKm: 70,
     grid: 10,
     skill: 80,
@@ -242,7 +242,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
         ? ["vir", "watkins_glen", "riverside", "vir_grand_east", "bridgehampton", "vir_grand_west", "sebring", "road_america", "daytona"]
         : region === "europe"
           ? ["spielberg", "sachsenring", "istanbul_park", "norisring", "grobnik", "le_mans_82", "oschersleben", "valencia"]
-          : ["chang", "okayama", "rwanda_official", "barbagallo", "qiddiya"],
+          : ["chang", "okayama", "rwanda_official", "barbagallo", "qiddiya", "lusail", "korea"],
     raceKm: 120,
     grid: 10,
     // Above the ladder's step of 4: at 82 the leader planned on 0.95-0.97 of the grip the AMG drives cleanly, 2-4 % off
@@ -259,7 +259,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     discipline: "road",
     tier: 4,
     cars: ["lc-lmdh", "vanwall-680"],
-    calendar: ["le_mans_82", "spielberg", "watkins_glen", "chang", "istanbul_park", "vir_grand_west", "rwanda_official", "qiddiya", "sebring", "road_america", "daytona"],
+    calendar: ["le_mans_82", "spielberg", "watkins_glen", "chang", "istanbul_park", "vir_grand_west", "rwanda_official", "qiddiya", "sebring", "road_america", "daytona", "lusail"],
     raceKm: 240,
     grid: 10,
     // Not below the GT3 series it follows (88). 90 against 86 over 69 headless races (Spielberg, Chang, Istanbul): fewer
@@ -276,7 +276,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     discipline: "road",
     tier: 5,
     cars: ["lc26"],
-    calendar: ["rwanda_official", "spielberg", "istanbul_park", "monaco", "chang", "qiddiya", "watkins_glen", "sachsenring", "vir_grand_east", "okayama"],
+    calendar: ["rwanda_official", "spielberg", "istanbul_park", "monaco", "chang", "qiddiya", "watkins_glen", "sachsenring", "vir_grand_east", "okayama", "lusail", "korea"],
     raceKm: 305,
     grid: 12,
     skill: 90,
@@ -355,7 +355,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     discipline: "formula",
     tier: 1,
     cars: ["f1-2007"],
-    calendar: ["istanbul_park", "spielberg", "valencia", "monaco", "okayama", "chang", "watkins_glen", "road_america"],
+    calendar: ["istanbul_park", "spielberg", "valencia", "monaco", "okayama", "chang", "watkins_glen", "road_america", "korea"],
     raceKm: 200,
     grid: 10,
     skill: 84,
@@ -383,7 +383,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     discipline: "formula",
     tier: 3,
     cars: ["lc26"],
-    calendar: ["rwanda_official", "monaco", "qiddiya", "spielberg", "istanbul_park", "chang", "watkins_glen"],
+    calendar: ["rwanda_official", "monaco", "qiddiya", "spielberg", "istanbul_park", "chang", "watkins_glen", "lusail", "korea"],
     raceKm: 305,
     grid: 12,
     skill: 90,
@@ -393,20 +393,21 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     final: true,
   },
   // ---- Sports Car: GT4 or an entry prototype, GT3 by region, then GTE, LMP2 or GT1, to the hypercars
-  // Daytona (the 24 Hours' road course, here and in the Road and Historic ladders) and the cars added on 10 Dec 2026
-  // (the GTEs, the Oreca, the Vanwall, the GT-R GT1) are listed ahead of their headless AI races: a pair of theirs stays
-  // only if it passes them, as above
+  // Daytona (the 24 Hours' road course, here and in the Road and Historic ladders), the cars added on 10 Dec 2026 (the
+  // GTEs, the Oreca, the Vanwall, the GT-R GT1) and Lusail, Korea and Hokkaido (22 Dec 2026, at the ends of calendars
+  // here and in the Road ladder, so a shorter season races what it did) are listed ahead of their headless AI races: a
+  // pair of theirs stays only if it passes them, as above
   ...(
     [
-      ["gt4Cup", "mx5-gt4", ["okayama", "oschersleben", "watkins_glen_short", "grobnik", "chang", "vir_north", "barbagallo"]],
-      ["protoSprint", "ligier-jsp4", ["okayama", "grobnik", "vir_north", "barbagallo", "rwanda_official_short", "sachsenring"]],
+      ["gt4Cup", ["mx5-gt4", "mx5-cup"], ["okayama", "oschersleben", "watkins_glen_short", "grobnik", "chang", "vir_north", "barbagallo", "hokkaido_west"]],
+      ["protoSprint", ["ligier-jsp4"], ["okayama", "grobnik", "vir_north", "barbagallo", "rwanda_official_short", "sachsenring", "korea_short"]],
     ] as const
-  ).map<CareerSeries>(([id, car, calendar]) => ({
+  ).map<CareerSeries>(([id, cars, calendar]) => ({
     id,
     family: id,
     discipline: "sportsCar",
     tier: 0,
-    cars: [car],
+    cars,
     calendar,
     raceKm: 60,
     grid: 10,
@@ -426,7 +427,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
         ? ["sebring", "road_america", "watkins_glen", "vir_grand_west", "riverside", "vir", "daytona"]
         : region === "europe"
           ? ["spielberg", "istanbul_park", "le_mans_82", "sachsenring", "grobnik", "oschersleben", "valencia"]
-          : ["chang", "okayama", "qiddiya", "rwanda_official", "barbagallo"],
+          : ["chang", "okayama", "qiddiya", "rwanda_official", "barbagallo", "lusail", "korea", "hokkaido"],
     raceKm: 100,
     grid: 10,
     skill: 88,
@@ -486,7 +487,7 @@ export const CAREER_SERIES: readonly CareerSeries[] = [
     tier: 3,
     cars: ["lc-lmdh", "vanwall-680"],
     // Daytona opens the season, as it opens IMSA's
-    calendar: ["daytona", "le_mans_82", "sebring", "road_america", "watkins_glen", "spielberg", "istanbul_park", "qiddiya", "chang", "rwanda_official"],
+    calendar: ["daytona", "le_mans_82", "sebring", "road_america", "watkins_glen", "spielberg", "istanbul_park", "qiddiya", "chang", "rwanda_official", "lusail"],
     raceKm: 300,
     grid: 10,
     skill: 90,

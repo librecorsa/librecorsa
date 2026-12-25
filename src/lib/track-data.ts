@@ -144,6 +144,8 @@ export interface BuiltTrackData {
   noShadowMeshes?: string[];
   /** Material names whose meshes do not cast shadows (scene-builder.ts) */
   noShadowMaterials?: string[];
+  /** Ground paint the scan stacks on itself, by material: one copy is kept (scenery-cuts.ts dropPaintCopies) */
+  doubledPaint?: readonly string[];
   /** Floodlight masts and tunnels of a circuit raced at night (track data `nightLighting`; venue-night-lighting.ts) */
   nightLighting?: NightLightingDef;
   /** Start grid slots for this layout (behind the S/F line) */
@@ -1221,6 +1223,7 @@ export interface TrackMetaExtras {
    * (TrackColliderQuery.ts), for converted circuits whose surfaces don't meet the road edge as exported, and the bands
    * are taken off the road where they lie on it; `scanRunoff`: the run-off, gravel and grass bands lie on the mod's
    * own heights from the road's edge and are left as they are (only the road collider is fitted);
+   * `ownGround`: they are the model's own faces, meeting the road at its edge, and nothing is cut off the road;
    * `scenery`: scenery files drawn with the circuit (instanced trees: scenery-instances.ts);
    * `barrierMeshes`: drawn barriers the converted circuit gives no collider (Monaco's Armco ends and orange blocks),
    * by mesh name: the cars hit them and the racing line keeps clear of them as of the `Track_Collider_Wall_*` walls;
@@ -1234,6 +1237,7 @@ export interface TrackMetaExtras {
     cutMaterials?: string[];
     conformSurfaces?: boolean;
     scanRunoff?: boolean;
+    ownGround?: boolean;
     scenery?: string[];
     barrierMeshes?: string[];
     barrierAreas?: DrawnBarrierArea[];
@@ -1265,6 +1269,18 @@ export interface TrackMetaExtras {
    * plan-tracking.ts), on any line. A road car drives the road line where its check on it passed (`racingLineFor`)
    */
   aiPlansByLine?: Partial<Record<RacingLineId, Partial<Record<string, AiPlanCheck>>>>;
+  /**
+   * The field takes its drive plans from the grid here, also the cars that race lap 1 on their own driver elsewhere
+   * (`planLap1Own`): on a 21 km lap that is seven minutes. In one-lap races of eight on the Nordschleife the
+   * two Chaparrals, the MTR and the R33 hit the barriers 15-34 times a race on their own driver and never on their
+   * plans, the LMDh about 50 times and 14-21 (23 Dec 2026)
+   */
+  aiPlansFromGrid?: boolean;
+  /**
+   * The centreline curvature (1/m) from which the field takes a bend for a corner here and keeps passing and defending
+   * cars near their line (`FIELD_CORNER_K`, 0.006, elsewhere)
+   */
+  aiCornerK?: number;
 }
 
 /**
@@ -1596,6 +1612,15 @@ export function trackNoShadowMaterials(trackId: string | undefined, extra?: read
   if (!builtIn?.length && !extra?.length) return [];
   return [...new Set([...(builtIn ?? []), ...(extra ?? [])])];
 }
+
+/**
+ * Ground paint a circuit's scan stacks on itself, by material: copies on the same corners, some facing into the ground
+ * (scenery-cuts.ts dropPaintCopies). Named here, as a tent or a roof drawn once for each side looks the same
+ */
+const TRACK_DOUBLED_PAINT: Readonly<Record<string, readonly string[]>> = {
+  // The start's grid boxes, and the outlined boxes on the ground
+  las_vegas: ["decal3", "decal5"],
+};
 
 /** The game's samples of a circuit: 1200, or one every `MAX_SAMPLE_SPACING_M` on a longer circuit */
 export const GAME_TRACK_SAMPLES = 1200;
@@ -2416,6 +2441,7 @@ export function getActiveTrackData(numSamples = GAME_TRACK_SAMPLES): BuiltTrackD
     sceneryUrls: meshMeta?.scenery,
     noShadowMeshes,
     noShadowMaterials,
+    doubledPaint: TRACK_DOUBLED_PAINT[ACTIVE_TRACK_ID],
     otherLayoutRoads: getActiveTrackMetadata().otherLayoutRoads,
     nightLighting: getActiveTrackMetadata().nightLighting,
     spawnGrid: [...RWANDA_SPAWN_GRID],

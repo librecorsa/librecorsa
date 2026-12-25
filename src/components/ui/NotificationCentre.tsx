@@ -39,7 +39,7 @@ import { KeysFromString } from "./prompts/KeyCap";
 import { PadGlyph } from "./prompts/PadGlyph";
 import { InputHint, NOTIFICATION_ICON, NOTIFICATION_TONE, PromptPill } from "./PromptPill";
 import { queueUiSound } from "./sound/useUiSound";
-import { cx, TONE_HAIRLINE, TONE_TEXT, uiZoomOf, Z, type ZTier } from "./styles";
+import { cx, TONE_TEXT, uiZoomOf, Z, type ZTier } from "./styles";
 
 /** The store's state, re-rendering when it changes (the server and the first render see an empty store) */
 export function useNotifications(store: NotificationStore = defaultStore): NotificationSnapshot {
@@ -174,7 +174,7 @@ export interface NotificationCardProps {
 }
 
 /**
- * A status message: the tone's icon (colour is never alone) and hairline on a carbon pill, one line. With a second
+ * A status message: a coloured stripe and matching icon on a dark surface, one line. With a second
  * line, progress or two actions it opens into a card with the tile's corners. A countdown hairline drains along its
  * foot while it runs.
  */
@@ -238,11 +238,11 @@ export function NotificationCard({ item, quiet = false, extra, onAction, onClose
     return (
       <div
         className={cx(
-          "lc-n-surface relative flex min-h-9 max-w-full items-center gap-2 bg-lc-void/88 ps-3 pe-4 shadow-lc-pop inset-ring inset-ring-white/10",
+          "lc-n-surface relative flex min-h-9 max-w-full items-center gap-2 lc-n-quiet ps-2 pe-3 shadow-lc-pop",
           tall ? "rounded-lc-tile py-1.5" : "rounded-lc-action py-1",
         )}
       >
-        <span aria-hidden className={cx("inline-flex shrink-0 [&_svg]:size-4", TONE_TEXT[tone])}>
+        <span aria-hidden className={cx("lc-n-signal [&_svg]:size-4", TONE_TEXT[tone])}>
           {icon}
         </span>
         {item.detail === null ? (
@@ -263,12 +263,11 @@ export function NotificationCard({ item, quiet = false, extra, onAction, onClose
     return (
       <div
         className={cx(
-          "lc-n-surface relative flex min-h-11 max-w-full items-center gap-2.5 rounded-lc-action bg-lc-carbon/95 py-1.5 ps-3.5 shadow-lc-pop inset-shadow-lc-edge",
+          "lc-n-surface relative flex min-h-11 max-w-full items-center gap-2.5 rounded-lc-action py-1.5 ps-2.5 shadow-lc-pop",
           buttons ? "pe-1.5" : "pe-5",
-          TONE_HAIRLINE[tone],
         )}
       >
-        <span aria-hidden className={cx("inline-flex shrink-0", TONE_TEXT[tone])}>
+        <span aria-hidden className={cx("lc-n-signal", TONE_TEXT[tone])}>
           {icon}
         </span>
         <span className="lc-n-body flex min-w-0 items-center gap-2">
@@ -285,13 +284,8 @@ export function NotificationCard({ item, quiet = false, extra, onAction, onClose
   }
 
   return (
-    <div
-      className={cx(
-        "lc-n-surface relative flex w-96 max-w-full items-start gap-3 rounded-lc-tile bg-lc-carbon/95 py-3 ps-3.5 pe-3 shadow-lc-pop inset-shadow-lc-edge",
-        TONE_HAIRLINE[tone],
-      )}
-    >
-      <span aria-hidden className={cx("mt-px inline-flex shrink-0", TONE_TEXT[tone])}>
+    <div className="lc-n-surface relative flex w-96 max-w-full items-start gap-3 rounded-lc-tile py-3 ps-2.5 pe-3 shadow-lc-pop">
+      <span aria-hidden className={cx("lc-n-signal", TONE_TEXT[tone])}>
         {icon}
       </span>
       <div className="lc-n-body flex min-w-0 flex-1 flex-col gap-1">

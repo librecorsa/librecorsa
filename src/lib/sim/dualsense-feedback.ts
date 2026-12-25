@@ -78,6 +78,10 @@ export interface DualSenseFrameInput {
   settings: DualSenseSettings;
   /** Trigger limit buzz even with ABS / traction control on */
   triggerSlipAlwaysOn: boolean;
+  /** The tyres' own braking peaks on a car V4 drives (`TriggerCueOptions.brakePeaks`) */
+  brakePeaks?: readonly [number, number];
+  /** The warning's strength where it starts, on such a car (`TriggerCueOptions.brakeWarnFrom`) */
+  brakeWarnFrom?: number;
   /** False when the pedals are on the right stick: L2 / R2 shift gears then, so they get no resistance or buzz */
   triggerPedals?: boolean;
   /** The driver colour (#RRGGBB) */
@@ -156,7 +160,7 @@ export function brakeTriggerEffect(
     return { mode: "vibration", position: 1, amplitude, frequencyHz: cues.absActive ? ABS_TRIGGER_HZ : LOCK_TRIGGER_HZ };
   }
   if (cues.brakeLimit > 0) {
-    return { mode: "vibration", position: 1, amplitude: level8(1 + 3 * s * (cues.brakeLimit / 0.4)), frequencyHz: LIMIT_TRIGGER_HZ };
+    return { mode: "vibration", position: 1, amplitude: level8(1 + 3 * s * Math.min(1, cues.brakeLimit / 0.4)), frequencyHz: LIMIT_TRIGGER_HZ };
   }
   if (options?.thresholdWall) {
     // Progressive ramp up to zone 6, then a distinct firm threshold step from 70% travel onward for ABS-off modulation
@@ -301,7 +305,7 @@ export class DualSenseFeedback {
 
     const range = revRangeFor(t.f12026?.carId ?? input.vehicle);
     const { weak, strong } = hapticMagnitudes(t, this.timeS, this.mix, this.cues);
-    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn });
+    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn, brakePeaks: input.brakePeaks, brakeWarnFrom: input.brakeWarnFrom });
 
     // Directional kerb climb / drop lip impulses: even a brief 1-wheel apex clip kicks the grip on that side
     let kerbEdgeL = 0;

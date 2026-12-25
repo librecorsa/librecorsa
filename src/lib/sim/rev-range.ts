@@ -43,6 +43,8 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "bmw-m1-procar") return [7500, 8400];
   // The Scirocco has no shift light: up to its 7000 rpm shift point [derived]
   if (carId === "vw-scirocco-gtx") return [5800, 7000];
+  // The Diablo has no shift light: up to its 7600 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
+  if (carId === "lamborghini-diablo-se30-jota") return [6400, 7600];
   // The Chaparrals have no shift light: up to their 6700 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "chaparral-2d" || carId === "chaparral-2d-67") return [5600, 6700];
   // The 934 has no shift light: up to its 7200 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
@@ -50,9 +52,18 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   // The Copa Montana's five dash LEDs: four green from 4900 rpm, amber at 5800, blinking from 5950 [spec
   // digital_instruments.ini LED_0–4]
   if (carId === "copa-montana") return [4900, 5800];
+  // The Euro NASCAR's five dash LEDs: 5000, 5300, 5500, 5700 and 5800 rpm [spec digital_instruments.ini LED_0–4]
+  if (carId === "euronascar") return [5000, 5800];
+  // The dash's five LEDs, the first at 10 000 rpm and all lit at 12 200; the shift lamp from 11 300 [spec
+  // digital_instruments / lights]
+  if (carId === "legends-car") return [10_000, 12_200];
   // The F2007's four wheel LEDs: 17,500, 18,000, 18,500 and 18,700 rpm, under its 18,800 rpm up-shift and 19,000 rpm
   // limiter [spec digital_instruments.ini LED_0–3, drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "f1-2007") return [17_500, 18_700];
+  // The MP4-13's data has no shift lights: up to its 16 800 rpm up-shift, from 1500 below [est]
+  if (carId === "mclaren-mp4-13") return [15_300, 16_800];
+  // The data's shift lights: the first from 8600 rpm, the last pair from 9300 [spec digital_instruments.ini]
+  if (carId === "fr35-2014") return [8600, 9300];
   // The LC-GT3's lights from 6400 rpm, where its regulated power plateau starts, all lit at its 7800 rpm up-shift
   // under the 8000 rpm limiter [design]
   if (carId === "lc-gt3") return [6400, 7800];
@@ -60,6 +71,8 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "bmw-m6-gt3") return [4900, 6500];
   // The MX-5's data has no shift lights: up to its 7250 rpm up-shift [spec drivetrain.ini AUTO_SHIFTER UP], from 1000 below [est]
   if (carId === "mx5-gt4") return [6250, 7250];
+  // The MX-5 Cup's five dash LEDs, the first at 4400 rpm, all lit at 7050 [spec digital_instruments.ini]
+  if (carId === "mx5-cup") return [4400, 7050];
   // The Vantage GTE's wheel LEDs, the first at 6700 rpm, all eight lit at 7450, flashing from 7500 [spec digital_instruments.ini]
   if (carId === "aston-vantage-gte") return [6700, 7450];
   // The RSR's shift lights run from 6500 rpm to its limiter light at 8600 [spec digital_instruments.ini]

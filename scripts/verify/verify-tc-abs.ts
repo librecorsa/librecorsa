@@ -41,16 +41,22 @@ import { createBmwM1ProcarSim } from "../../src/lib/sim/classic/BmwM1ProcarSim";
 import { createChaparral2d67Sim, createChaparral2dSim } from "../../src/lib/sim/classic/Chaparral2dSim";
 import { createPorsche934RsrSim } from "../../src/lib/sim/classic/Porsche934RsrSim";
 import { createCopaMontanaSim } from "../../src/lib/sim/stock/CopaMontanaSim";
+import { createEuroNascarSim } from "../../src/lib/sim/stock/EuroNascarSim";
+import { createLegendsCarSim } from "../../src/lib/sim/stock/LegendsCarSim";
 import { createF12007Sim } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { createCat04Sim } from "../../src/lib/sim/fs/Cat04Sim";
+import { createMcLarenMp413Sim } from "../../src/lib/sim/formula/McLarenMp413Sim";
+import { createFr35Sim } from "../../src/lib/sim/formula/Fr35Sim";
 import { createBmwM6Gt3Sim } from "../../src/lib/sim/gt3/BmwM6Gt3Sim";
 import { createMx5Gt4Sim } from "../../src/lib/sim/gt3/Mx5Gt4Sim";
+import { createMx5CupSim } from "../../src/lib/sim/gt3/Mx5CupSim";
 import { createAstonVantageGteSim } from "../../src/lib/sim/gt3/AstonVantageGteSim";
 import { createPorsche911RsrSim } from "../../src/lib/sim/gt3/Porsche911RsrSim";
 import { createFerrari488GteSim } from "../../src/lib/sim/gt3/Ferrari488GteSim";
 import { createNissanGtrGt1Sim } from "../../src/lib/sim/gt3/NissanGtrGt1Sim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
+import { createDiabloSe30JotaSim } from "../../src/lib/sim/road/DiabloSe30JotaSim";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail: string) => {
@@ -80,14 +86,20 @@ const MAKERS: Record<VehicleModelId, (t: BuiltTrackData) => F12026CarSim> = {
   "nissan-r32-jtcc": (t) => createNissanR32Sim(t),
   "bmw-m1-procar": (t) => createBmwM1ProcarSim(t),
   "vw-scirocco-gtx": (t) => createVwSciroccoSim(t),
+  "lamborghini-diablo-se30-jota": (t) => createDiabloSe30JotaSim(t),
   "chaparral-2d": (t) => createChaparral2dSim(t),
   "chaparral-2d-67": (t) => createChaparral2d67Sim(t),
   "porsche-934-rsr": (t) => createPorsche934RsrSim(t),
   "copa-montana": (t) => createCopaMontanaSim(t),
+  euronascar: (t) => createEuroNascarSim(t),
+  "legends-car": (t) => createLegendsCarSim(t),
   "f1-2007": (t) => createF12007Sim(t),
+  "mclaren-mp4-13": (t) => createMcLarenMp413Sim(t),
+  "fr35-2014": (t) => createFr35Sim(t),
   cat04: (t) => createCat04Sim(t),
   "bmw-m6-gt3": (t) => createBmwM6Gt3Sim(t),
   "mx5-gt4": (t) => createMx5Gt4Sim(t),
+  "mx5-cup": (t) => createMx5CupSim(t),
   "aston-vantage-gte": (t) => createAstonVantageGteSim(t),
   "porsche-911-rsr": (t) => createPorsche911RsrSim(t),
   "ferrari-488-gte": (t) => createFerrari488GteSim(t),
@@ -193,13 +205,19 @@ const BASELINE: Record<VehicleModelId, { t100: number }> = {
   "nissan-r32-jtcc": { t100: 5.73 },
   "bmw-m1-procar": { t100: 4.875000000000032 },
   "vw-scirocco-gtx": { t100: 7.541666666666831 },
+  "lamborghini-diablo-se30-jota": { t100: 4.225 },
   "chaparral-2d": { t100: 4.733333333333358 },
   "chaparral-2d-67": { t100: NaN },
   "porsche-934-rsr": { t100: 5.083333333333376 },
   "copa-montana": { t100: NaN },
+  euronascar: { t100: NaN },
+  "legends-car": { t100: 4.933333333333 },
   "f1-2007": { t100: 2.774999999999993 },
+  "mclaren-mp4-13": { t100: 3.108333333333325 },
+  "fr35-2014": { t100: 2.9333333333333256 },
   "bmw-m6-gt3": { t100: 3.4999999999999902 },
   "mx5-gt4": { t100: 4.516666666666681 },
+  "mx5-cup": { t100: 7.508333333333496 },
   "aston-vantage-gte": { t100: 4.074999999999992 },
   "porsche-911-rsr": { t100: 4.250000000000001 },
   "ferrari-488-gte": { t100: 3.033333333333325 },
@@ -308,10 +326,13 @@ for (const id of ["amg-gt3", "f12026-car", "lc-lmdh"] as const) {
 }
 
 console.log("\n== Differential dials");
+/** The cars with diff dials on their MFD. Being a single-seater doesn't give a car one: the MP4-13's and the Formula
+ * Renault 3.5's data have no dial, and they keep their own differential */
+const DIFF_DIALS: VehicleModelId[] = ["lc26", "lc25", "f12026-car", "f1-2007"];
 for (const id of MODELS) {
   const sim = MAKERS[id](flat);
   const tuner = sim.getLiveTunerState();
-  const f1 = VEHICLE_CLASS_OF[id] === "f1";
+  const dials = DIFF_DIALS.includes(id);
   const ids = carDials(tuner).map((d) => d.id);
   const shown = ids.includes("diffEntry") && ids.includes("diffMid") && ids.includes("diffExit");
   const any = ids.some((d) => d.startsWith("diff"));
@@ -320,8 +341,8 @@ for (const id of MODELS) {
   const after = sim.getLiveTunerState();
   const moved = after.diffEntry !== before[0] || after.diffMid !== before[1] || after.diffExit !== before[2];
   check(
-    `${id}: ${f1 ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
-    tuner.hasCockpitDiff === f1 && (f1 ? shown && moved : !any && !moved),
+    `${id}: ${dials ? "diff dials on the MFD and they turn" : "no diff dials, the car keeps its own"}`,
+    tuner.hasCockpitDiff === dials && (dials ? shown && moved : !any && !moved),
     `${ids.filter((d) => d.startsWith("diff")).join(", ") || "none"}; ${before.join("/")} → ${after.diffEntry}/${after.diffMid}/${after.diffExit}`
   );
 }

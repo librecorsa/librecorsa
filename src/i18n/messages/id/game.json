@@ -44,14 +44,6 @@
     "assistedHint": "Ditahan di grid sampai lampu padam",
     "manualHint": "Tahan kopling dan RPM, lepas saat lampu padam (penalti jump start +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Kasual",
-    "casualDetail": "Tanpa keausan ban, suhu ban lebih toleran, hujan lebih ringan",
-    "standard": "Standar",
-    "standardDetail": "Keausan ban aktif, suhu ban lebih ringan, sebagian besar efek hujan aktif",
-    "full": "Penuh",
-    "fullDetail": "Model ban dan cuaca basah lengkap, ban dan rem dingin saat keluar garasi"
-  },
   "raceRules": {
     "auto": "Otomatis",
     "openWheel": "Open-wheel",
@@ -181,6 +173,7 @@
       "trialLimits": "Lap ini melanggar batas trek",
       "trialWall": "Lap ini dihapus karena menyentuh pembatas",
       "wallHit": "Lap ini menabrak dinding dengan keras, jadi tidak masuk ke papan waktu daring",
+      "slowSim": "Di perangkat ini, lap ini berjalan lebih lambat dari waktu nyata, jadi tidak masuk papan online",
       "trialAutopilot": "Autopilot mengemudikan sebagian lap ini"
     }
   },
@@ -285,7 +278,7 @@
     "proto": "Prototipe",
     "protoDetail": "Roda tertutup · downforce tinggi · TC",
     "stock": "Stock Car",
-    "stockDetail": "Rangka pipa · V8 · ban slick",
+    "stockDetail": "Rangka pipa · penggerak roda belakang",
     "classic": "GT & Touring Klasik",
     "classicDetail": "Prototipe sport, Group 4, Group A, dan JGTC · 1966–1998",
     "road": "Mobil jalan raya",
@@ -311,7 +304,8 @@
     "permanent": "Permanen",
     "street": "Jalan raya",
     "oval": "Oval",
-    "hillclimb": "Hill climb"
+    "hillclimb": "Hill climb",
+    "freeroam": "Jelajah bebas"
   },
   "livery": {
     "grid2026": "Grid 2026",
@@ -369,6 +363,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "towToPit": "Derek ke pit (tahan)",
+    "backOnRoad": "Kembali ke jalan (jelajah bebas)",
+    "quickMenu": "Menu cepat (jelajah bebas)",
     "tearOff": "Lepas lapisan visor",
     "extraA": "Sakelar ekstra A",
     "extraB": "Sakelar ekstra B",
@@ -406,6 +402,8 @@
     "headlightFlash": "Kedipkan lampu depan (tahan)",
     "pitLimiter": "Pit limiter",
     "towToPit": "Derek ke pit (tahan)",
+    "backOnRoad": "Kembali ke jalan (jelajah bebas)",
+    "quickMenu": "Menu cepat (jelajah bebas)",
     "tearOff": "Lepas lapisan visor",
     "extraA": "Sakelar ekstra A",
     "extraB": "Sakelar ekstra B",
@@ -472,6 +470,8 @@
     "formulaDetail": "Menara balapan, pil waktu, dial energi, status mobil",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Panel waktu, relatif, radar, instrumen, ban",
+    "simTelemetry": "Telemetri",
+    "simTelemetryDetail": "Data fisika di tepi layar: ban, mobil, hibrida, bantuan, lap",
     "tinypedalDetail": "Batang telemetri, grafik jejak, relatif, dan bahan bakar",
     "irdashiesDetail": "Klasemen, penghitung lap, input, dan lampu gigi",
     "racevisionDetail": "Klasemen, relatif, kapsul input, dan grafik",
@@ -551,6 +551,8 @@
     "gearSet": "Set rasio gigi",
     "frontThirdPacker": "Packer pegas ketiga depan",
     "rearThirdPacker": "Packer pegas ketiga belakang",
+    "frontThirdInerter": "Inerter pegas ketiga depan",
+    "rearThirdInerter": "Inerter pegas ketiga belakang",
     "frontBrakeDucts": "Saluran rem depan",
     "rearBrakeDucts": "Saluran rem belakang",
     "radiatorOpening": "Bukaan radiator",
@@ -562,6 +564,8 @@
     "rearRebound": "Rebound belakang",
     "frontFastRebound": "Rebound cepat depan",
     "rearFastRebound": "Rebound cepat belakang",
+    "frontDamperKnee": "Titik tekuk peredam depan",
+    "rearDamperKnee": "Titik tekuk peredam belakang",
     "frontThirdSpring": "Pegas ketiga depan",
     "rearThirdSpring": "Pegas ketiga belakang",
     "frontThirdBump": "Bump ketiga depan",
@@ -601,6 +605,8 @@
     "diffMidCorner": "Diff tengah tikungan",
     "diffPower": "Diff akselerasi",
     "diffCoast": "Diff deselerasi",
+    "diffPowerRamp": "Ramp diff akselerasi",
+    "diffCoastRamp": "Ramp diff deselerasi",
     "finalDrive": "Final gear",
     "rearSprocket": "Gir belakang",
     "turboBoost": "Tekanan turbo",
@@ -778,6 +784,10 @@
       "more": "Roda turun lebih lambat setelah kerb",
       "less": "Roda cepat kembali menapak"
     },
+    "damperKnee": {
+      "more": "Lebih kaku di gundukan dan kerb, bodi lebih tertopang",
+      "less": "Melunak lebih awal di kerb, bodi kurang tertopang"
+    },
     "ductFront": {
       "more": "Rem depan lebih dingin, hambatan udara bertambah",
       "less": "Rem depan lebih panas, hambatan udara berkurang"
@@ -801,6 +811,10 @@
     "heavePacker": {
       "more": "Jarak main lebih panjang sebelum packer",
       "less": "Packer menahan lantai mobil lebih cepat"
+    },
+    "heaveInerter": {
+      "more": "Platform lebih tenang di gundukan dan kerb, reaksi lebih lambat",
+      "less": "Respons platform lebih cepat, lantai lebih banyak bergerak"
     },
     "cornerPacker": {
       "more": "Bump stop bekerja lebih cepat, lebih rata di tikungan",
@@ -837,6 +851,14 @@
     "diffCoast": {
       "more": "Stabil saat mengerem, agak berat masuk tikungan",
       "less": "Masuk tikungan lebih tajam, belakang lebih bebas"
+    },
+    "diffRampPower": {
+      "more": "Kunci lebih lemah saat gas, keluar tikungan lebih bebas, roda dalam bisa selip",
+      "less": "Kunci lebih kuat saat gas, dorongan lebih kuat, bisa understeer"
+    },
+    "diffRampCoast": {
+      "more": "Kunci lebih lemah saat lepas gas, belok lebih tajam, buritan lebih liar",
+      "less": "Kunci lebih kuat saat lepas gas, masuk tikungan stabil, sulit berbelok"
     },
     "finalDrive": {
       "more": "Gigi pendek: akselerasi cepat, top speed turun",
@@ -906,6 +928,8 @@
     "lapDeleted": "Lap dibatalkan",
     "wallDeleted": "Menyentuh dinding · lap dibatalkan",
     "touchedBarrierBeforeLine": "Menyentuh pembatas sebelum garis finis",
+    "startBackedUp": "Mundur · run tidak dihitung",
+    "startFromSpot": "Berhenti lagi di titik start atau mulai ulang",
     "limitsDeleted": "Batas trek · lap dibatalkan",
     "offBeforeLine": "Keluar trek sebelum garis finis",
     "nextLapToo": "Lap berikutnya juga",
@@ -1142,6 +1166,7 @@
     "launchTouch": "Tahan gas untuk meluncur",
     "launchKey": "Tahan {key} untuk meluncur · Esc Menu",
     "noRacesOnHillClimb": "Tidak ada balapan di lintasan hill climb",
+    "noRacesInFreeRoam": "Tidak ada balapan di jelajah bebas",
     "backToRaces": "Kembali ke daftar balapan",
     "backToCareer": "Kembali ke karier",
     "restartMulligan": "{count, plural, other {Memakai satu mulligan: sisa #}}",
@@ -1151,6 +1176,8 @@
     "racingLineHeld": "Host telah mengatur racing line untuk ruang ini",
     "webgpuFallback": "Ultra tidak bisa menjalankan WebGPU di sini, jadi Tinggi dipakai untuk sementara",
     "webgpuFirefox": "WebGPU untuk Ultra belum berjalan di Firefox, jadi Tinggi dipakai",
+    "slowDevice": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Menurunkan grafis bisa membantu.",
+    "slowDeviceCustom": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Balapan dengan mobil lebih sedikit.",
     "preparingLights": "Menyiapkan pencahayaan untuk kondisi baru…",
     "preparingCar": "Menyiapkan mobil…",
     "preparingGraphics": "Menyiapkan grafis baru…",
@@ -1187,6 +1214,7 @@
     "weakGpu": "Grafis diatur ke Rendah dengan Kualitas otomatis untuk kartu grafis ini. Kamu bisa mengubahnya di Pengaturan.",
     "loadFailedStaying": "Gagal memuat sirkuit. Tetap di {circuit}.",
     "loadFailedDefault": "Gagal memuat sirkuit. Memuat {circuit}.",
+    "freeRoamDevice": "Jelajah bebas memerlukan komputer. Kota ini memakai memori lebih banyak daripada yang tersedia di ponsel, tablet, dan headset.",
     "loadCrashedDefault": "{failed} gagal selesai dimuat. Membuka {circuit} sebagai gantinya.",
     "loadCrashedLow": "Grafis diatur ke Rendah setelah pemuatan terakhir berhenti mendadak.",
     "noCircuitsTitle": "Tidak ada sirkuit di salinan ini",

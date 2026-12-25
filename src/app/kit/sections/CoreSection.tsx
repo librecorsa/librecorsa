@@ -881,7 +881,7 @@ const CATEGORIES: readonly CategoryDef[] = [
             title: "View",
             rows: [
               { kind: "slider", id: "fov", label: "Field of view", hint: "For every car; each car keeps its own offset", def: 75, min: 40, max: 110, step: 1, format: deg },
-              { kind: "toggle", id: "driverBody", label: "Driver body", hint: "Arms on the wheel and a body in the seat, in cars that have them", def: true },
+              { kind: "toggle", id: "driverBody", label: "Driver hands", hint: "Hands and arms on the wheel in in-car views", def: true },
               {
                 kind: "segmented",
                 id: "headMove",

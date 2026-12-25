@@ -53,6 +53,11 @@
     "timeOfDay": "{time, select, midday {Erken öğleden sonra, 14:00} night {Gece, 21:30} other {Sabit saat}}",
     "grip": "{grip, select, natural {Doğal yol tutuşu} other {Sabit pist tutuşu}}"
   },
+  "raceFuel": {
+    "on": "Yakıt tüketimi açık",
+    "offTank": "Bu yarışta yakıt tüketimi yok: {need, number} kg yakıt gerekiyor, depo ise {tank, number} kg alıyor ({car}). Bu, {laps, plural, one {# tur} other {# tur}} için yeterli.",
+    "offUnmeasured": "Bu yarışta yakıt tüketimi yok: bu aracın ne kadar yakıt yaktığı henüz bilinmiyor."
+  },
   "seatPanel": {
     "dialog": "Koltuk ve kamera, {car}",
     "title": "Koltuk ve kamera",
@@ -215,6 +220,8 @@
       "setByQualifying": "Sıralama turlarıyla belirlenir",
       "aiDrivers": "Yapay zeka pilotları",
       "aiDriversNone": "Yok",
+      "aiDriversOff": "Şimdilik kapalı",
+      "aiDriversOffHint": "Çevrim içi odalarda şimdilik yapay zeka aracı yok: orada yeni fizikle henüz çalışmıyorlar.",
       "aiDriversHintMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: en fazla {max}.",
       "aiDriversHintPhoneMax": "Yalnızca yarışta; antrenmanda veya sıralamada asla. Senin cihazında çalışırlar: telefon veya tablette en fazla {max}.",
       "start": "Kalkış",
@@ -297,6 +304,7 @@
       "raceRunning": "Yarış devam ediyor.",
       "qualifyingRunning": "Sıralama turları devam ediyor.",
       "waitingForHost": "Oda kurucusunun başlatması bekleniyor.",
+      "freeRoamHint": "Burada yarış yok: herkes istediği zaman sürebilir.",
       "confirmEndQualifying": "Sıralama turları bitirilsin mi?",
       "confirmEndRace": "Yarış herkes için bitirilsin mi?",
       "confirmEndQualifyingButton": "Sıralamayı bitir",
@@ -514,6 +522,7 @@
       "conditions": "Koşullar",
       "garage": "Garaj",
       "corners": "Virajlar",
+      "map": "Harita",
       "multiplayer": "Çok Oyunculu",
       "lapTimes": "Tur zamanları",
       "feedback": "Geri Bildirim"
@@ -526,6 +535,8 @@
       "applyAndRestartDetail": "{start} · değişikliklerinle",
       "pending": "Bekliyor",
       "gridStart": "Grid kalkışı",
+      "backToStart": "Başlangıca dön",
+      "backOnRoad": "Yola dön",
       "rollingStart": "Hareketli kalkış",
       "standingStart": "Duran kalkış",
       "flyingLap": "Uçan tur",
@@ -588,7 +599,33 @@
       "skipTrack": "Parçayı atla",
       "graphicsSettings": "Grafik ayarları",
       "fullScreen": "Tam ekran",
-      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut"
+      "fullScreenEsc": "Esc yine duraklatır; tam ekrandan çıkmak için Esc’yi basılı tut",
+      "traffic": {
+        "label": "Trafik",
+        "off": "Kapalı",
+        "light": "Az",
+        "normal": "Normal",
+        "heavy": "Yoğun",
+        "time": "Günün saatine göre",
+        "timeDetail": "Sabah ve akşam yoğun, gece az",
+        "room": "Odanın trafiğini kurucu seçer",
+        "autopilot": "Otopilot sürerken trafik olmaz"
+      },
+      "damage": {
+        "label": "Araç hasarı",
+        "off": "Çarpmalar aracına zarar vermez",
+        "reduced": "Çarpmalar aracına yarı güçte hasar verir. “Yola dön” onu onarır",
+        "full": "Çarpmalar aracına yarıştaki gibi hasar verir. “Yola dön” onu onarır"
+      }
+    },
+    "map": {
+      "title": "Harita",
+      "mapLabel": "Şehrin sokak haritası, kuzey yukarıda",
+      "you": "Sen",
+      "others": "Diğer arabalar",
+      "sprint": "Sprint başlangıcı",
+      "trap": "Hız tuzağı",
+      "finish": "Bitiş"
     },
     "corners": {
       "title": "Virajlar",
@@ -628,6 +665,7 @@
     "pb": "PB",
     "invalidWall": "Geçersiz: bariyere temas edildi",
     "invalidLimits": "Geçersiz: pist sınırları",
+    "invalidStart": "Geçersiz: durarak kalkış yapılmadı",
     "autopilot": "Otopilot: sıralamaya girmez",
     "personalBest": "Kişisel en iyi",
     "online": "Çevrimiçi",
@@ -717,6 +755,7 @@
       "wall_impact": "Bariyere çarpma",
       "suspension": "Süspansiyon arızası",
       "damage": "Ağır hasar",
+      "fuel": "Yakıt bitti",
       "disconnected": "Bağlantı koptu",
       "time_limit": "Süre doldu",
       "race_control": "Yarış yönetimi"
@@ -800,6 +839,7 @@
     "body": "Bağışlar çevrimiçi yarışları ve tur tablolarını ayakta tutar; araçlar ve pistler ise mod yapımcılarının eseri.",
     "monthly": "Aylık destek ol",
     "donate": "Bağış yap",
+    "renewalNote": "Aylık destek, iptal edilene kadar Buy Me a Coffee’de her ay otomatik olarak yenilenir.",
     "notNow": "Şimdi değil"
   },
   "podiumOverlay": {
@@ -945,8 +985,12 @@
     "exit": "Çık",
     "lastRace": "Son yarış",
     "lastMinutes": "Son {minutes} dk",
+    "flashbackReach": "Flashback: son {minutes} dk",
     "showHud": "Tekrar HUD’unu göster",
     "hideHud": "Tekrar HUD’unu gizle",
+    "musicReplay": "Müzikli tekrar",
+    "musicReplayTitle": "Müzikli tekrar: kameralar müziğin ritmiyle değişir",
+    "musicReplaySilentTitle": "Müzikli tekrar: kullanmak için tekrar müziğini aç",
     "highlights": "Öne çıkanlar",
     "highlightsTitle": "{count, plural, one {# öne çıkan anı} other {# öne çıkan anı}} art arda oynat",
     "skipHighlight": "Atla",
@@ -968,10 +1012,13 @@
       "buttonTitle": "Tekrarı buraya kadar video olarak kaydet",
       "title": "Klip dışa aktar",
       "intro": "İzlediğin kameradan, tekrarın durdurduğun yere kadarki kısmının videosu.",
+      "introCuts": "Tekrarın durdurduğun yere kadarki kısmının videosu, Müzikli tekrarın kamera geçişleriyle.",
       "length": "Klip uzunluğu",
       "sound": "Ses",
-      "soundNote": "Arabalar tekrarda duyduğun gibi, müzik olmadan.",
+      "soundNote": "Arabalar tekrarda duyduğun gibi.",
       "soundUnavailable": "Bu tarayıcı videoya ses ekleyemiyor.",
+      "music": "Müzik",
+      "musicNote": "Tekrarın müziği, duyduğun gibi karıştırılmış.",
       "seconds": "{seconds} sn",
       "minutes": "{minutes} dk",
       "whole": "Tekrarın tamamı ({duration})",
@@ -1130,6 +1177,7 @@
       "causingCollisionWith": "{driver} ile çarpışmaya sebep olma",
       "trackLimits": "Pist sınırları",
       "damage": "Hasar",
+      "outOfFuel": "Yakıt bitti",
       "givePlaceBackTo": "Sırayı {driver}’a geri ver",
       "overtakingUnderVsc": "VSC altında geçiş · {driver}",
       "overtakingUnderDoubleYellow": "Çift sarı altında geçiş · {driver}",
@@ -1166,6 +1214,22 @@
     "low": "Yakıt az",
     "critical": "Yakıt kritik",
     "lapsLeft": "{laps} tur kaldı"
+  },
+  "streetEvents": {
+    "startedFirst": "{length} · henüz en iyi yok",
+    "startedBest": "{length} · en iyi {time}",
+    "best": "En iyi {value}",
+    "newBest": "Yeni en iyi",
+    "newBestBy": "Yeni en iyi {delta}",
+    "nameBest": "{name} · en iyi {value}",
+    "autopilot": "Otopilot: en iyi olarak sayılmaz",
+    "ended": {
+      "route": "Sprint bitti: rotadan çıktın",
+      "moved": "Sprint bitti: araba taşındı",
+      "car": "Sprint bitti: araba değiştirdin",
+      "standing": "Sprint bitti: çok uzun süre durdun",
+      "quit": "Sprint bırakıldı"
+    }
   },
   "inputOffNotice": {
     "freeCamera": "Serbest kamera",
@@ -1510,7 +1574,8 @@
       "center": "Radar",
       "bottom-left": "Sol alt",
       "bottom-center": "Orta alt",
-      "bottom-right": "Sağ alt"
+      "bottom-right": "Sağ alt",
+      "performance": "Performans göstergesi"
     },
     "touchParts": {
       "steer": "Direksiyon",
@@ -1931,9 +1996,46 @@
       "laps": "{count, plural, one {# tur} other {# tur}}"
     }
   },
-  "fps": {
-    "value": "{fps} FPS",
-    "label": "Kare hızı"
+  "perf": {
+    "label": "Performans",
+    "waiting": "Ölçülüyor…",
+    "rows": {
+      "avg": "Ortalama",
+      "low": "%1 düşük",
+      "worst": "En yavaş",
+      "quality": "Grafik",
+      "picture": "Görüntü",
+      "renderer": "İşleyici",
+      "script": "Betikler",
+      "scene": "Sahne",
+      "hud": "HUD",
+      "other": "Diğer",
+      "card": "Ekran kartı",
+      "step": "Fizik adımı",
+      "load": "Fizik yükü",
+      "delay": "Fizik gecikme",
+      "draws": "Çizim çağrısı",
+      "triangles": "Üçgen",
+      "textures": "Doku",
+      "meshes": "Model",
+      "memory": "Bellek",
+      "screen": "Ekran hızı",
+      "limit": "Kare sınırı",
+      "auto": "Oto kalite",
+      "ping": "Ping",
+      "loss": "Paket kaybı"
+    },
+    "values": {
+      "fps": "{n} FPS",
+      "ms": "{n} ms",
+      "percent": "%{n}",
+      "mb": "{n} MB",
+      "hz": "{n} Hz",
+      "none": "Yok",
+      "off": "Kapalı",
+      "full": "Tam",
+      "steps": "{level}/{floor}"
+    }
   },
   "seatPrompt": {
     "text": "Koltuk çok mu yüksek, çok mu uzak, ya da görüş çok mu geniş? Koltuğu kaydırmak ve görüş açısını ayarlamak için <b>{key}</b> tuşunu basılı tut.",
@@ -1964,7 +2066,8 @@
     "retireAsk": "Yarıştan çekilmek istiyor musun? Onaylamak için tekrarla",
     "towTitle": "Çekici",
     "towing": "Pitte, ekip çalışıyor · {seconds} s",
-    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s"
+    "recovering": "Pist görevlileri aracı kurtarıyor · {seconds} s",
+    "road": "Yola dön"
   },
   "stallPrompt": {
     "text": "Motor stop mu ediyor? <b>Otomatik debriyaj</b> debriyajı senin yerine kullanır, böylece motor asla stop etmez.",
@@ -2112,5 +2215,37 @@
       "almost": "Neredeyse kalibre",
       "ready": "Kalibre edildi"
     }
+  },
+  "quickMenu": {
+    "title": "Hızlı menü",
+    "map": "Sokak haritası",
+    "sprintStart": "Sprinti başlat",
+    "sprintGiveUp": "Sprinti bırak",
+    "sprintAway": "{name} · {distance}",
+    "camera": "Görünüm",
+    "conditions": "Saat ve hava",
+    "timeOfDay": "Günün saati",
+    "weather": "Hava",
+    "music": "Müzik",
+    "musicNext": "Sıradaki parça",
+    "musicOn": "Sürerken çalsın",
+    "musicVolume": "Ses düzeyi",
+    "car": "Araba değiştir",
+    "carClass": "Sınıf",
+    "carModel": "Araba",
+    "carDrive": "Bu arabayı sür",
+    "carFromStart": "Yeni araba haritanın başladığı yerden başlar.",
+    "settings": "Ayarlar",
+    "on": "Açık",
+    "off": "Kapalı",
+    "back": "Geri",
+    "close": "Kapat",
+    "select": "Seç",
+    "change": "Değiştir",
+    "move": "Gez",
+    "zoom": "Yakınlaştır",
+    "zoomIn": "Yakınlaştır",
+    "zoomOut": "Uzaklaştır",
+    "mapMove": "Seçmek için bir işaretin üstüne gel"
   }
 }

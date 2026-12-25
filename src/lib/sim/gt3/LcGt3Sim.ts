@@ -10,10 +10,10 @@ import type { CarSoundSource } from '../CarAudio';
 import { AMG_GT3_POP_TUNING, AMG_GT3_SIM_PROFILE } from './AmgGt3Sim';
 import type { SpeedProfileCarModel } from '../speed-profile';
 
-/** Its own synthesized flat-plane V8 bank (`public/cars/lc-gt3/audio/`) */
+/** Its own voice: recorded engines timed to its flat-plane V8 (`public/cars/lc-gt3-r3/audio/`, docs/cars/lc-gt3.md) */
 export const LC_GT3_SOUND: CarSoundSource = {
   id: 'lc-gt3',
-  assetDir: '/cars/lc-gt3/audio/',
+  assetDir: '/cars/lc-gt3-r3/audio/',
   limiterRpm: LC_GT3_CONFIG.gearbox.gears.redline_rpm,
   popTuning: AMG_GT3_POP_TUNING,
 };

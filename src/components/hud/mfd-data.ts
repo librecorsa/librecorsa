@@ -243,7 +243,9 @@ export function useLapHistory(t: CarTelemetry): LapRecord[] {
       start.current = now;
     }
     prev.current = { lapCount: t.lapCount, runId, completed };
-  }, [t]);
+    // Every render, not on `t`: V4's HUD store is one object updated in place (sab-hud-source.ts), so an effect keyed
+    // on it ran once and no lap was ever recorded. What it does is decided by the lap count and run above
+  });
 
   return laps;
 }

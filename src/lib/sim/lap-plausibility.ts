@@ -60,6 +60,10 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   lc25: 1.9,
   "f12026-car": 1.9,
   "f1-2007": 1.9,
+  // No board laps yet: an F1 car, the LC26's limit
+  "mclaren-mp4-13": 1.9,
+  // No board laps yet: a single-seater, the LC26's limit
+  "fr35-2014": 1.9,
   // No board laps yet: a light car on slicks, ≈ 1 g off the line [est]
   cat04: 1.4,
   "lc-lmdh": 1.9,
@@ -69,6 +73,8 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "bmw-m6-gt3": 1.2,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv)
   "mx5-gt4": 0.9,
+  // No board laps yet: about 30 % over the 0.43 g it pulls at 54 km/h (measure-ggv)
+  "mx5-cup": 0.6,
   // No board laps yet: about 30 % over the 0.76 g it pulls at 54 km/h (measure-ggv)
   "aston-vantage-gte": 1.0,
   // No board laps yet: about 30 % over the 0.88 g it pulls at 54 km/h (measure-ggv)
@@ -94,10 +100,16 @@ export const MAX_SUSTAINED_ACCEL_G: Readonly<Record<VehicleModelId, number>> = {
   "porsche-934-rsr": 1.0,
   // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Zonda's
   "copa-montana": 0.9,
+  // No board laps yet: about 30 % over the 0.68 g it pulls at 54 km/h (measure-ggv), as the Copa Montana's
+  euronascar: 0.9,
+  // No board laps yet: about 30 % over the 0.66 g it pulls at 54 km/h (measure-ggv)
+  "legends-car": 0.9,
   "chaparral-2d": 0.9,
   "chaparral-2d-67": 1.1,
   liana: 0.6,
   "vw-scirocco-gtx": 0.7,
+  // No board laps yet: about 30 % over the 0.83 g it pulls at 54 and 90 km/h (measure-ggv)
+  "lamborghini-diablo-se30-jota": 1.1,
   // No board laps (a preview kart posts none): about 0.3 g off the clutch, 0–60 km/h in 6.6 s, so the Liana's limit
   ka100: 0.6,
 };

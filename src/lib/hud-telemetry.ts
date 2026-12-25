@@ -136,6 +136,15 @@ export interface HudTelemetryExtra {
   steerLockDeg: number;
 }
 
+/**
+ * A car's telemetry as one plain object. V4's (v4-visual-bridge.ts) holds V4's own readings and leaves the rest to its
+ * prototype, the page's telemetry, which a spread alone would drop
+ */
+export function flatTelemetry(t: CarTelemetry): CarTelemetry {
+  const under = Object.getPrototypeOf(t) as object | null;
+  return under === null || under === Object.prototype ? { ...t } : { ...(under as CarTelemetry), ...t };
+}
+
 /** A commit function: the car's telemetry as the HUD gets it, its arrays the HUD's own until the commit after next */
 export function createHudTelemetryCommit(): (src: CarTelemetry, extra: HudTelemetryExtra) => CarTelemetry {
   const sets = [makeArrays(), makeArrays()];
@@ -143,13 +152,19 @@ export function createHudTelemetryCommit(): (src: CarTelemetry, extra: HudTeleme
   return (src, extra) => {
     const set = sets[turn];
     turn ^= 1;
-    const out: CarTelemetry = { ...src, steerInput: extra.steerInput, steerLockDeg: extra.steerLockDeg };
+    const out = flatTelemetry(src);
+    out.steerInput = extra.steerInput;
+    out.steerLockDeg = extra.steerLockDeg;
     for (const f of QUAD_FIELDS) {
+      // (V4's mirror starts from the page's car, or from almost nothing when there is none: sab-hud-source.ts)
+      if (!src[f]) continue;
       copyInto(set.quads[f], src[f]);
       out[f] = set.quads[f];
     }
-    copyInto(set.surfaces as unknown as unknown[], src.wheelSurfaces);
-    out.wheelSurfaces = set.surfaces;
+    if (src.wheelSurfaces) {
+      copyInto(set.surfaces as unknown as unknown[], src.wheelSurfaces);
+      out.wheelSurfaces = set.surfaces;
+    }
     for (const f of OPTIONAL_QUAD_FIELDS) {
       const from = src[f];
       if (!from) continue;

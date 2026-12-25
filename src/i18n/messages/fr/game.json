@@ -44,14 +44,6 @@
     "assistedHint": "Maintenu sur la grille jusqu’à l’extinction des feux",
     "manualHint": "Maintenez l’embrayage et le régime, relâchez à l’extinction des feux (pénalité de faux départ +5 s / +10 s)"
   },
-  "realism": {
-    "casual": "Décontracté",
-    "casualDetail": "Pas d’usure des pneus, températures des pneus indulgentes, pluie plus douce",
-    "standard": "Standard",
-    "standardDetail": "Usure des pneus activée, températures des pneus adoucies, pluie quasi complète",
-    "full": "Complet",
-    "fullDetail": "Modèle complet des pneus et de la pluie, pneus et freins froids à la sortie du garage"
-  },
   "raceRules": {
     "auto": "Auto",
     "openWheel": "Monoplace",
@@ -181,6 +173,7 @@
       "trialLimits": "Ce tour a dépassé les limites de piste",
       "trialWall": "Ce tour a été supprimé après un contact avec la barrière",
       "wallHit": "Ce tour a heurté un mur violemment, il ne figure donc pas dans les classements en ligne",
+      "slowSim": "Sur cet appareil, ce tour a tourné plus lentement que le temps réel : il reste hors des classements en ligne",
       "trialAutopilot": "Le pilote automatique a conduit une partie de ce tour"
     }
   },
@@ -285,7 +278,7 @@
     "proto": "Prototypes",
     "protoDetail": "Roues carénées · fort appui · TC",
     "stock": "Stock-car",
-    "stockDetail": "Châssis tubulaire · V8 · slicks",
+    "stockDetail": "Châssis tubulaire · propulsion",
     "classic": "GT et tourisme classiques",
     "classicDetail": "Prototypes sport, Groupe 4, Groupe A et JGTC · 1966–1998",
     "road": "Voitures de route",
@@ -311,7 +304,8 @@
     "permanent": "Permanent",
     "street": "Urbain",
     "oval": "Ovale",
-    "hillclimb": "Course de côte"
+    "hillclimb": "Course de côte",
+    "freeroam": "Conduite libre"
   },
   "livery": {
     "grid2026": "Grille 2026",
@@ -369,6 +363,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "towToPit": "Remorquer aux stands (maintenir)",
+    "backOnRoad": "Retour sur la route (conduite libre)",
+    "quickMenu": "Menu rapide (conduite libre)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -406,6 +402,8 @@
     "headlightFlash": "Appels de phares (maintenir)",
     "pitLimiter": "Limiteur de vitesse",
     "towToPit": "Remorquer aux stands (maintenir)",
+    "backOnRoad": "Retour sur la route (conduite libre)",
+    "quickMenu": "Menu rapide (conduite libre)",
     "tearOff": "Film détachable de la visière",
     "extraA": "Commande auxiliaire A",
     "extraB": "Commande auxiliaire B",
@@ -472,6 +470,8 @@
     "formulaDetail": "Tableau de course, bulles de chrono, cadran d’énergie, état de la voiture",
     "gtSim": "ACC-Like",
     "gtSimDetail": "Chrono, relatif, radar, instruments et pneus",
+    "simTelemetry": "Télémétrie",
+    "simTelemetryDetail": "Mesures physiques sur les bords : pneus, voiture, hybride, aides, tour",
     "tinypedalDetail": "Barres télémétriques, courbe, relatif et carburant",
     "irdashiesDetail": "Classement, chrono, commandes et témoins de changement de rapport",
     "racevisionDetail": "Classement, voitures proches, jauge de commandes et graphique",
@@ -551,6 +551,8 @@
     "gearSet": "Jeu de rapports",
     "frontThirdPacker": "Cale du 3e ressort avant",
     "rearThirdPacker": "Cale du 3e ressort arrière",
+    "frontThirdInerter": "Inerteur du 3e élément avant",
+    "rearThirdInerter": "Inerteur du 3e élément arrière",
     "frontBrakeDucts": "Conduits de frein avant",
     "rearBrakeDucts": "Conduits de frein arrière",
     "radiatorOpening": "Ouverture du radiateur",
@@ -562,6 +564,8 @@
     "rearRebound": "Détente arrière",
     "frontFastRebound": "Détente rapide avant",
     "rearFastRebound": "Détente rapide arrière",
+    "frontDamperKnee": "Coude d'amortisseur avant",
+    "rearDamperKnee": "Coude d'amortisseur arrière",
     "frontThirdSpring": "3e ressort avant",
     "rearThirdSpring": "3e ressort arrière",
     "frontThirdBump": "Compression 3e élément avant",
@@ -601,6 +605,8 @@
     "diffMidCorner": "Diff. mi-virage",
     "diffPower": "Diff. accélération",
     "diffCoast": "Diff. décélération",
+    "diffPowerRamp": "Rampe diff. accélération",
+    "diffCoastRamp": "Rampe diff. décélération",
     "finalDrive": "Rapport final",
     "rearSprocket": "Couronne arrière",
     "turboBoost": "Pression turbo",
@@ -778,6 +784,10 @@
       "more": "La roue revient plus lentement au sol après les vibreurs",
       "less": "La roue retombe vite"
     },
+    "damperKnee": {
+      "more": "Plus ferme sur bosses et vibreurs, plus de maintien",
+      "less": "S'assouplit plus tôt sur les vibreurs, moins de maintien"
+    },
     "ductFront": {
       "more": "Freins avant plus froids, plus de traînée",
       "less": "Freins avant plus chauds, moins de traînée"
@@ -801,6 +811,10 @@
     "heavePacker": {
       "more": "Plus de course avant la cale",
       "less": "La cale soutient le fond plat plus tôt"
+    },
+    "heaveInerter": {
+      "more": "Plateforme plus calme sur bosses et vibreurs, réagit plus lentement",
+      "less": "Plateforme plus réactive, le fond bouge davantage"
     },
     "cornerPacker": {
       "more": "Les butées arrivent plus tôt, plus plat en virage",
@@ -837,6 +851,14 @@
     "diffCoast": {
       "more": "Stable au freinage et lever, moins incisif",
       "less": "Inscrit plus vite, arrière plus mobile"
+    },
+    "diffRampPower": {
+      "more": "Moins de blocage en charge, sorties plus libres, la roue intérieure peut patiner",
+      "less": "Plus de blocage en charge, motricité plus forte, peut sous-virer"
+    },
+    "diffRampCoast": {
+      "more": "Moins de blocage au lever de pied, inscription plus vive, arrière plus libre",
+      "less": "Plus de blocage au lever de pied, entrée stable, résiste à l'inscription"
     },
     "finalDrive": {
       "more": "Rapports courts : meilleures relances, pointe réduite",
@@ -906,6 +928,8 @@
     "lapDeleted": "Tour annulé",
     "wallDeleted": "Contact avec le mur · tour annulé",
     "touchedBarrierBeforeLine": "A touché la barrière avant la ligne",
+    "startBackedUp": "Marche arrière · montée non comptée",
+    "startFromSpot": "Arrêtez-vous de nouveau au point de départ ou recommencez",
     "limitsDeleted": "Limites de piste · tour annulé",
     "offBeforeLine": "Sorti avant la ligne",
     "nextLapToo": "Tour suivant aussi",
@@ -1142,6 +1166,7 @@
     "launchTouch": "Maintenez l’accélérateur pour partir",
     "launchKey": "Maintenez {key} pour partir · Esc Menu",
     "noRacesOnHillClimb": "Pas de courses en course de côte",
+    "noRacesInFreeRoam": "Pas de courses en conduite libre",
     "backToRaces": "Retour aux courses",
     "backToCareer": "Retour à la carrière",
     "restartMulligan": "{count, plural, one {Coûte un mulligan : # restant} other {Coûte un mulligan : # restants}}",
@@ -1151,6 +1176,8 @@
     "racingLineHeld": "L’hôte a fixé la trajectoire idéale pour ce salon",
     "webgpuFallback": "Ultra n'a pas pu démarrer WebGPU ici : Élevée est utilisé pour l'instant",
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
+    "slowDevice": "Cet appareil ne suit pas avec autant de voitures. Baisser les graphismes peut aider.",
+    "slowDeviceCustom": "Cet appareil ne suit pas avec autant de voitures. Courez avec moins de voitures.",
     "preparingLights": "Préparation de l'éclairage pour les nouvelles conditions…",
     "preparingCar": "Préparation de la voiture…",
     "preparingGraphics": "Préparation des nouveaux graphismes…",
@@ -1187,6 +1214,7 @@
     "weakGpu": "Qualité graphique réglée sur Basse avec la Qualité automatique pour cette carte graphique. Vous pouvez la changer dans les Paramètres.",
     "loadFailedStaying": "Échec du chargement du circuit. Reste sur {circuit}.",
     "loadFailedDefault": "Échec du chargement du circuit. {circuit} chargé.",
+    "freeRoamDevice": "La conduite libre demande un ordinateur. La ville utilise plus de mémoire que n’en ont pour elle les téléphones, les tablettes et les casques.",
     "loadCrashedDefault": "{failed} n’a pas pu finir de charger. {circuit} a été ouvert à la place.",
     "loadCrashedLow": "Qualité graphique réglée sur Basse après l’arrêt inattendu du dernier chargement.",
     "noCircuitsTitle": "Aucun circuit dans cette copie",

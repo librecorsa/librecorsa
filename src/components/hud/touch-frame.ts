@@ -45,9 +45,10 @@ const sameFrame = (a: TouchFrame, b: TouchFrame) =>
   a.safe.left === b.safe.left;
 
 /** The frame, read again as the window turns or resizes and as the safe area changes with it */
-export function useTouchFrame(ref: RefObject<HTMLElement | null>): TouchFrame {
+export function useTouchFrame(ref: RefObject<HTMLElement | null>, active = true): TouchFrame {
   const [frame, setFrame] = useState<TouchFrame>(() => readFrame(null));
   useLayoutEffect(() => {
+    if (!active) return;
     let rafId = 0;
     const update = () => setFrame((prev) => {
       const next = readFrame(ref.current);
@@ -82,7 +83,7 @@ export function useTouchFrame(ref: RefObject<HTMLElement | null>): TouchFrame {
       vv?.removeEventListener("resize", update);
       vv?.removeEventListener("scroll", update);
     };
-  }, [ref]);
+  }, [ref, active]);
   return frame;
 }
 

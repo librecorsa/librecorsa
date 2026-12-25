@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ShadowHold } from "./shadow-hold";
 import { precompile } from "./compile-queue";
 import { darkenForOffscreen } from "./offscreen-lights";
+import { CITY_AROUND_LAYER } from "./layers";
 
 /**
  * Virtual rear-view mirror: a top-centre strip on screen showing the road behind, for the views where the car's own
@@ -121,6 +122,7 @@ export class VirtualMirror {
     const rtOptions = { type: THREE.HalfFloatType, samples: 0, depthBuffer: true };
     this.rt = gpu ? new THREE.RenderTarget(RT_W, RT_H, rtOptions) : new THREE.WebGLRenderTarget(RT_W, RT_H, rtOptions);
     this.cam = new THREE.PerspectiveCamera(V_FOV_DEG, ASPECT, 0.3, 300);
+    this.cam.layers.enable(CITY_AROUND_LAYER);
     this.material = gpu
       ? gpu.createComposite(this.rt.texture, this.uniforms)
       : new THREE.ShaderMaterial({

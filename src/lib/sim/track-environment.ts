@@ -44,6 +44,20 @@ interface AiTyreCall {
   slick: TireCompound;
 }
 
+/**
+ * Where a car really is when another sim drives it (the player's car under V4, where the TS car steps beside it as a
+ * shadow that soon leaves its line): the road is read and marked there, and the samples are still handed to the car
+ */
+export interface CarPlace {
+  sMeters: number;
+  lateralOffsetM: number;
+  /** Forward speed (m/s) */
+  vxMs: number;
+  worldPosition: { readonly x: number; readonly z: number };
+  /** Its wheels in `SimulatorWheel` order (FR, FL, RR, RL); empty: placed about the car's centre */
+  wheels: readonly { readonly worldPos: { readonly x: number; readonly z: number }; readonly fzN: number; readonly combinedSlipNorm: number }[];
+}
+
 export class TrackEnvironment {
   public readonly trackEvolution: TrackEvolutionState;
   /** Sky, temperatures and the water on the road */
@@ -54,6 +68,8 @@ export class TrackEnvironment {
   private readonly weatherSamples = new WeakMap<SimulatorCar, WeatherContactSample>();
   private readonly evoSamples = new WeakMap<SimulatorCar, TrackEvolutionSample>();
   private readonly tyreCalls = new WeakMap<SimulatorCar, AiTyreCall>();
+  /** Cars read somewhere other than their own place (`placeAt`) */
+  private readonly places = new WeakMap<SimulatorCar, CarPlace>();
   private readonly wheelS: [number, number, number, number] = [0, 0, 0, 0];
   private readonly wheelLat: [number, number, number, number] = [0, 0, 0, 0];
   private readonly wheelEvoTmp: TrackEvolutionSample = { ...DEFAULT_TRACK_EVOLUTION_SAMPLE };
@@ -181,6 +197,12 @@ export class TrackEnvironment {
     }
   }
 
+  /** `sim` read at `place` from the next update on (its water, wake, rubber and samples); null: at its own place again */
+  public placeAt(sim: SimulatorCar, place: CarPlace | null): void {
+    if (place) this.places.set(sim, place);
+    else this.places.delete(sim);
+  }
+
   /** What the last update found under `sim` (its water, wetness and spray), or null before its first update */
   public weatherSampleFor(sim: SimulatorCar): Readonly<WeatherContactSample> | null {
     return this.weatherSamples.get(sim) ?? null;
@@ -239,9 +261,10 @@ export class TrackEnvironment {
     while (emitters.length < n) emitters.push({ sMeters: 0, lateralOffsetM: 0, speedMs: 0 });
     emitters.length = n;
     for (let i = 0; i < cars.length; i++) {
-      emitters[i].sMeters = cars[i].sMeters;
-      emitters[i].lateralOffsetM = cars[i].lateralOffsetM;
-      emitters[i].speedMs = cars[i].vxMs;
+      const at = this.places.get(cars[i]) ?? cars[i];
+      emitters[i].sMeters = at.sMeters;
+      emitters[i].lateralOffsetM = at.lateralOffsetM;
+      emitters[i].speedMs = at.vxMs;
     }
     for (let i = 0; i < others.length; i++) {
       const e = emitters[cars.length + i];
@@ -269,21 +292,23 @@ export class TrackEnvironment {
 
     for (let i = 0; i < cars.length; i++) {
       const sim = cars[i];
+      // (where it is read: its own place, or the one it was given)
+      const at = this.places.get(sim) ?? sim;
       const sample = this.track.getSampleAtDistanceInto
-        ? this.track.getSampleAtDistanceInto(sim.sMeters, this.sampleBuf)
-        : this.track.getSampleAtDistance(sim.sMeters);
+        ? this.track.getSampleAtDistanceInto(at.sMeters, this.sampleBuf)
+        : this.track.getSampleAtDistance(at.sMeters);
       const racingLineLatM = aiLineOffsetM(sample, sim.racingLineId);
 
       // Water under the car (the cars sweep the racing line dry), the air temperature, and the AI's tyre call
-      if (Math.abs(sim.vxMs) > MIN_ROLLING_MS) {
-        weather.depositCarPass(sim.sMeters, sim.lateralOffsetM - racingLineLatM, Math.abs(sim.vxMs), dt);
+      if (Math.abs(at.vxMs) > MIN_ROLLING_MS) {
+        weather.depositCarPass(at.sMeters, at.lateralOffsetM - racingLineLatM, Math.abs(at.vxMs), dt);
       }
       let ws = this.weatherSamples.get(sim);
       if (!ws) {
         ws = { waterMm: 0, lineWaterMm: 0, wheelWaterMm: [0, 0, 0, 0], wetness: 0, ambientC: weather.ambientC, rain: 0, sprayIntensity: 0 };
         this.weatherSamples.set(sim, ws);
       }
-      ws.waterMm = weather.waterAt(sim.sMeters, sim.lateralOffsetM, racingLineLatM);
+      ws.waterMm = weather.waterAt(at.sMeters, at.lateralOffsetM, racingLineLatM);
       ws.lineWaterMm = weather.lineWaterMm;
       ws.wetness = wetnessFromWater(ws.waterMm);
       ws.ambientC = weather.ambientC;
@@ -296,13 +321,13 @@ export class TrackEnvironment {
       // Actual per-wheel (s, lat) positions in SimulatorWheel order [FR, FL, RR, RL]
       const fallbackHalfTrackM = sim.contactBox ? sim.contactBox.halfWidthM * 0.85 : 0.78;
       projectWheelsToTrackSLat(
-        sim.sMeters,
-        sim.lateralOffsetM,
+        at.sMeters,
+        at.lateralOffsetM,
         L,
-        sim.worldPosition,
+        at.worldPosition,
         sample.tangent,
         sample.binormal,
-        sim.wheels,
+        at.wheels,
         sim.wheelbaseM,
         fallbackHalfTrackM,
         this.wheelS,
@@ -326,9 +351,9 @@ export class TrackEnvironment {
       }
 
       const wake = evaluateAeroWakeDeficit(
-        sim.sMeters,
-        sim.lateralOffsetM,
-        sim.vxMs,
+        at.sMeters,
+        at.lateralOffsetM,
+        at.vxMs,
         emitters,
         L,
         sample.curvature,
@@ -345,10 +370,10 @@ export class TrackEnvironment {
       if (sim.aiAutoTyres && sim.aiAutopilot) this.aiTyreCall(sim, calledFor, fresh, dt);
 
       // Per-wheel rubber deposition & marble shedding (only while rolling)
-      const absVx = Math.abs(sim.vxMs);
+      const absVx = Math.abs(at.vxMs);
       if (absVx > MIN_ROLLING_MS) {
         for (let w = 0; w < 4; w++) {
-          const wh = sim.wheels[w];
+          const wh = at.wheels[w];
           const wSlipPowerW = wh ? wh.fzN * wh.combinedSlipNorm * absVx * 0.12 : 0;
           this.trackEvolution.depositWheelPass(this.wheelS[w], this.wheelLat[w], racingLineLatM, wSlipPowerW, dt);
         }
@@ -365,8 +390,8 @@ export class TrackEnvironment {
         this.evoSamples.set(sim, evo);
       }
       this.trackEvolution.sampleInto(
-        sim.sMeters,
-        sim.lateralOffsetM,
+        at.sMeters,
+        at.lateralOffsetM,
         racingLineLatM,
         ws.wetness,
         this.realism.wetSeverity,
