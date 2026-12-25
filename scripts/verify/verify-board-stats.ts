@@ -921,6 +921,22 @@ async function main(): Promise<void> {
     check('an hour on, it is worked out again', lapsIn(firstPlace) === 2 && lapsIn(hourOn) === 3, `${lapsIn(firstPlace)} then ${lapsIn(hourOn)} laps`);
     const boardsOff = await handleApi(new Request('https://librecorsa.org/api/stats/public'), { ...pubEnv, ONLINE_BOARD: 'off' } as Env, new URL('https://librecorsa.org/api/stats/public'), { statsCache: edge() });
     check('with the boards off, the kept answer that has them is not given', parsePublicStats(await boardsOff.json())?.boards === null);
+    // A section whose read failed: this place gets the answer without it, and nothing is kept for the others
+    const keptRows = async () => (await pub.prepare("SELECT COUNT(*) AS n FROM shared_answers WHERE key LIKE 'stats-public:%'").first<{ n: number }>())?.n;
+    await pub.prepare("DELETE FROM shared_answers WHERE key LIKE 'stats-public:%'").run();
+    const busy: D1Database = {
+      prepare: (sqlText: string) => {
+        if (sqlText.includes('FROM races WHERE finished_ms')) throw new Error('D1_ERROR: D1 DB is overloaded');
+        return pub.prepare(sqlText);
+      },
+      batch: (stmts) => pub.batch(stmts),
+    };
+    const url = new URL('https://librecorsa.org/api/stats/public');
+    const partial = parsePublicStats(await (await handleApi(new Request(url), { ...pubEnv, BOARD_DB: busy } as Env, url, { statsCache: edge() })).json());
+    check('a failed read leaves that section out', partial !== null && partial.races === null && partial.boards !== null);
+    check('... and the answer is not kept', (await keptRows()) === 0);
+    const after = parsePublicStats(await (await callGuarded('10.0.2.4', {}, edge())).json());
+    check('... so the next place works it out whole and keeps it', after !== null && after.races !== null && (await keptRows()) === 1);
     // Before migration 0015 it is worked out each time
     const unmigrated = await api('/api/stats/public', { ...pubEnv, BOARD_DB: fakeD1(FULL) } as Env);
     check('without the shared_answers table it still answers', unmigrated.status === 200 && parsePublicStats(await unmigrated.json()) !== null);
