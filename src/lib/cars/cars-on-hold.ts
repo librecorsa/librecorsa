@@ -14,4 +14,6 @@ export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
   "ka100",
   // Off hold only once both bounds verify-lamborghini-diablo-se30-jota.ts prints as HELD pass (spin, body slip)
   "lamborghini-diablo-se30-jota",
+  // Off hold once its brake map is within verify-v4-brake-map's bound at every speed (one was 22 % off on 25 December)
+  "legends-car",
 ]);
