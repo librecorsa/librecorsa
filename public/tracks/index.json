@@ -1145,5 +1145,26 @@
     "type": "freeroam",
     "downloadMb": 150,
     "quality": "sim"
+  },
+  {
+    "id": "mugello",
+    "name": "Mugello",
+    "layout": "Grand Prix",
+    "country": "Italy",
+    "city": "Scarperia e San Piero",
+    "lengthM": 5247.88,
+    "turns": 15,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/mugello/track_data.json",
+    "credit": {
+      "title": "Mugello",
+      "author": "AHZA (Pasquale Grieco)",
+      "authorUrl": "https://github.com/ahza-code",
+      "url": null,
+      "short": null,
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    "quality": "sim"
   }
 ]

@@ -38,6 +38,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Chang, Okayama, Spielberg (Red Bull Ring), Automotodrom Grobnik, Oschersleben and Monaco circuits | By **Mitja Bonca** (Used with permission) |
   | Barbagallo Raceway and Virginia International Raceway circuits | By **dazzyb2k3** (Used with permission) |
   | Sachsenring, Norisring and Circuit de la Sarthe (1982) circuits, and the Goodwood and Borgloh hill climbs | By **gunnar333** (Used with permission) |
+  | Mugello circuit (`public/tracks/mugello/`) | By **[AHZA (Pasquale Grieco)](https://github.com/ahza-code)**, CC BY 4.0; its map data, terrain and textures as listed under *Mugello*; the logos on its signs are their owners' trademarks and not part of the licence |
   | Istanbul Park circuit (`public/tracks/istanbul_park/`) | Intercity İstanbul Park by **[Enver Bozkaya](https://www.enverbozkaya.com/) (SRTR)** (Used with the author's permission; the mod's other contributors are listed under *Istanbul Park*) |
   | Valencia Street Circuit (`public/tracks/valencia/`) | Valencia Street Circuit Revival by **gonzaluigi** (Used with permission) |
   | Sebring International Raceway (`public/tracks/sebring/`) | Sebring 2021 v1.2 by **MadBrain** ([PayPal](https://www.paypal.com/donate?hosted_button_id=8GVWVWLED9UUL)) (Used with permission) |
@@ -421,6 +422,17 @@ Each circuit below is created by **Nukedrop** ([https://www.patreon.com/cw/nuked
 #### Qiddiya Speed Park (`public/tracks/qiddiya/`)
 
 * `"Qiddiya Speed Park"` (`qiddiya`): circuit by **[Maxim555](https://www.overtake.gg/members/maxim555king.1524527/)** (originally made for Assetto Corsa), scenery by **Zhenix (Quaresma)** from his F1 25 version. Both used with permission. Extracted from the Ego ERPK archive (`scripts/tracks/extract_erp_track.py`) and built with `scripts/tracks/build_blender_track.py` with third-party sponsor billboards stripped and custom night lighting added.
+
+#### Mugello (`public/tracks/mugello/`)
+
+* `"Mugello"` (`mugello`): modelled from scratch for LibreCorsa by **[AHZA (Pasquale Grieco)](https://github.com/ahza-code)**, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No assets from Assetto Corsa or any other game. Built with `scripts/tracks/build_blender_track.py`. Made from:
+  * **Layout, pit lane, corner names and building footprints:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+  * **Track edges, kerbs, run-off, gravel, barriers, tree positions and the ground's texture:** [Regione Toscana](https://www.regione.toscana.it/-/geoscopio), Ortofoto 2023 (20 cm), CC BY 4.0. Changes: traced into the circuit's geometry; resampled, colours corrected, parked vehicles painted out, watermark strip cropped.
+  * **Elevation:** Regione Toscana, LiDAR 2006/07 "Mugello - Sieve" (1 m terrain and surface models), CC BY 4.0. Changes: reprojected, smoothed, road surfaces fitted to it.
+  * **Distant hills:** TINITALY/01 DEM, Tarquini S., Isola I., Favalli M., Battistini A., Dotta G. (2023), version 1.1, INGV, [doi:10.13127/tinitaly/1.1](https://doi.org/10.13127/tinitaly/1.1), CC BY 4.0. Changes: resampled, smoothed, drawn closer than they are.
+  * **Trees:** [Poly Haven](https://polyhaven.com), Island Tree 01 and Island Tree 02 by Rob Tuytel and Rico Cilliers, CC0 1.0. Changes: drawn as flat pictures; the cypresses are put together from their foliage.
+  * **Grass and gravel textures:** [ambientCG](https://ambientcg.com), Grass004 and Gravel023, CC0 1.0. Changes: evened out and recoloured. All other surface textures are the author's own.
+  * **Logos:** the signs show the logos of Mugello Circuit, Brembo and Visit Tuscany, trademarks of their owners, as they stand at the real circuit. They are not covered by the licence above, and no permission from their owners is on record.
 
 #### Istanbul Park (`public/tracks/istanbul_park/`)
 
