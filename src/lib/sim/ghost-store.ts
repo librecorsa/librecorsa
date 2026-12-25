@@ -224,19 +224,23 @@ export async function loadBestLapByKey(key: string): Promise<LapRecording | null
 }
 
 /**
- * Every stored personal best (for the local leaderboard and Lap times), fastest first; each names its car by its
- * vehicle model and mod car (lap-types.ts `lapModCar`). A mod car's lap found under its vehicle model's key is moved to
- * its own (`moveStray`), in a transaction after this read, so a read that follows already finds it there
+ * Every stored personal best (for Lap times), or with `trackId` that circuit's alone (the local leaderboard, read while
+ * driving: a recording is big), fastest first; each names its car by its vehicle model and mod car (lap-types.ts
+ * `lapModCar`). A mod car's lap found under its vehicle model's key is moved to its own (`moveStray`), in a transaction
+ * after this read, so a read that follows already finds it there
  */
-export async function listBestLaps(): Promise<LapRecording[]> {
+export async function listBestLaps(trackId?: string): Promise<LapRecording[]> {
   const db = await openDb();
   if (!db) return [];
   return new Promise<LapRecording[]>((resolve) => {
     try {
+      // Every key starts with its lap's circuit and a "|" (`lapKey`), so a circuit's laps are one range of keys. The
+      // "|" keeps out a circuit whose id only begins the same way
+      const range = trackId === undefined ? undefined : IDBKeyRange.bound(`${trackId}|`, `${trackId}|\uffff`);
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
-      const keysReq = store.getAllKeys();
-      const valsReq = store.getAll();
+      const keysReq = store.getAllKeys(range);
+      const valsReq = store.getAll(range);
       tx.oncomplete = () => {
         const keys = keysReq.result ?? [];
         const vals = valsReq.result ?? [];
