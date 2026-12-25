@@ -14,13 +14,14 @@ use std::fs::Metadata;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::archives::{Archive, ArchiveError, ArchiveFormat, ArchiveMember, ConfinedDir, Limits, MAX_IMPORT_ENTRIES, UnpackWriter, is_archive_name, is_link, is_other_archive_name, sniff_archive};
+use crate::guard::guarded;
 
 /// The README written into a new import folder (and a release's, by `build.mjs`).
 pub const IMPORT_README: &str = include_str!("../../../launcher/import-readme.txt");
@@ -344,7 +345,12 @@ pub fn detect_import(root: &ConfinedDir, name: &str, importers: &[String], sc: &
         }
         // Nothing to convert: what it holds instead, when that tells
         if entry.items.is_empty() && entry.problem.is_empty() && !entry.scanning {
-            entry.problem = describe_unknown(&RootTree(&sub)).to_string();
+            entry.problem = describe_unknown(&RootTree(&sub));
+        }
+        // A version of another car that keeps no model of its own, whose parent is another entry of the import folder
+        if entry.items.is_empty() && parent_car(&RootTree(&sub), "").is_some_and(|p| is_car_with_model(&RootTree(root), "", &p)) {
+            entry.items = vec![ImportItem { name: name.to_string(), kind: KIND_AC_CAR.to_string(), ..ImportItem::default() }];
+            entry.problem.clear();
         }
     } else {
         return entry;
@@ -364,8 +370,8 @@ pub fn detect_import(root: &ConfinedDir, name: &str, importers: &[String], sc: &
     entry
 }
 
-/// The circuits and cars listed for one entry (a pack of a hundred cars lists its first ones).
-pub const MAX_ITEMS: usize = 100;
+/// The circuits and cars listed for one entry (a pack of thousands lists its first ones).
+pub const MAX_ITEMS: usize = 500;
 
 /// Joins an item's path to the folder or archive it is in.
 #[must_use]
@@ -565,7 +571,7 @@ pub fn find_items(t: &dyn ImportTree, top: &str) -> (Vec<ImportItem>, Vec<String
 }
 
 /// Unicode-insensitive name comparison (Go's `strings.EqualFold`, near enough for file names).
-fn eq_fold(a: &str, b: &str) -> bool {
+pub(crate) fn eq_fold(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
 }
 
@@ -588,8 +594,10 @@ pub fn detect_folder(t: &dyn ImportTree, dir: &str) -> (&'static str, String) {
     let regular_in = |sub: &str, name: &str| t.list(sub).iter().any(|e| e.regular && eq_fold(&e.name, name));
     let kn5 = !with_ext(".kn5").is_empty();
 
-    // The original game's car: its data (packed or not) and its model
-    if kn5 && (has("data.acd") || find_dir("data").is_some_and(|d| regular_in(&join_item_path(dir, &d), "car.ini"))) {
+    // The original game's car: its data (packed or not) and its model, or, for a version of another car that keeps none of
+    // its own, that car's folder beside it
+    let in_data = |name: &str| find_dir("data").is_some_and(|d| regular_in(&join_item_path(dir, &d), name));
+    if (has("data.acd") || in_data("car.ini")) && (kn5 || (!dir.is_empty() && parent_car(t, dir).is_some_and(|p| is_car_with_model(t, dir_name(dir), &p)))) {
         return (KIND_AC_CAR, String::new());
     }
     // Its circuit: its model (or the list of its models) and its page in the game's menu, in ui/ or in a layout's
@@ -603,6 +611,11 @@ pub fn detect_folder(t: &dyn ImportTree, dir: &str) -> (&'static str, String) {
         if regular_in(&ui_dir, "ui_track.json") || t.list(&ui_dir).iter().any(|e| e.dir && regular_in(&join_item_path(&ui_dir, &e.name), "ui_track.json")) {
             return (KIND_AC_TRACK, String::new());
         }
+    }
+    // ... or, its page missing, its model beside the lane its AI drives or its surfaces
+    let lane = || find_dir("ai").map(|d| join_item_path(dir, &d)).is_some_and(|ai| regular_in(&ai, "fast_lane.ai") || regular_in(&ai, "fast_lane.aip"));
+    if kn5 && (lane() || in_data("surfaces.ini")) {
+        return (KIND_AC_TRACK, String::new());
     }
     // Speed Dreams: a track definition, or a car's settings with a Car section beside its model
     for x in with_ext(".xml") {
@@ -673,49 +686,166 @@ fn tag_has_attr(text: &[u8], tag: &[u8], attr: &[u8], value: &[u8]) -> bool {
     false
 }
 
-/// The six things [`describe_unknown`] says, in its order, taken from `launcher/imports.go` (where they are written
-/// with the original game's name).
-fn unknown_texts() -> [&'static str; 6] {
-    const GO: &str = include_str!("../../../launcher/imports.go");
-    fn after(src: &'static str, anchor: &str) -> &'static str {
-        let start = src.find(anchor).map_or(src.len(), |i| i + anchor.len());
-        let rest = &src[start..];
-        let Some(q) = rest.find("return \"") else { return "" };
-        let s = &rest[q + 8..];
-        s.find('"').map_or("", |e| &s[..e])
-    }
-    let body = GO.find("func describeUnknown(").map_or("", |i| &GO[i..]);
-    let body = body.find("\twalk(\"\", 0)\n\tswitch {").map_or("", |i| &body[i..]);
-    ["case carData && !kn5:", "case kn5:", "case skins:", "case apps:", "case extension:", "case cmPresets:"].map(|a| after(body, a))
+/// `launcher/imports.go`, where what [`describe_unknown`] says is written with the original game's name.
+const GO_IMPORTS: &str = include_str!("../../../launcher/imports.go");
+
+/// The strings a line of Go quotes, in order (none of those read here holds an escape).
+fn quoted(line: &'static str) -> Vec<&'static str> {
+    line.split('"').skip(1).step_by(2).collect()
 }
 
-/// Says what a download with no circuit or car in it holds instead, from what downloads pass around beside cars and
-/// circuits: an update for a car (its data without its model), liveries, an app, an extension's add-on, the original
-/// game's manager's presets, or a model without the files that make it a car or a circuit. `""` when nothing tells.
+/// What Go's `describeUnknown` answers in the case `case` of its last switch: the pieces around the word it puts in,
+/// one piece when it puts in none.
+fn unknown_text(case: &str) -> Vec<&'static str> {
+    let body = GO_IMPORTS.split_once("func describeUnknown(").map_or("", |(_, b)| b);
+    let body = body.split_once("walk(\"\", 0)").map_or("", |(_, b)| b);
+    let mut lines = body.lines().map(str::trim);
+    if lines.any(|l| l == case) { lines.next().map(quoted).unwrap_or_default() } else { Vec::new() }
+}
+
+/// What a package already made for the game is told (Go's `alreadyAPackage`).
+fn already_a_package() -> &'static str {
+    GO_IMPORTS.lines().find(|l| l.starts_with("const alreadyAPackage = ")).and_then(|l| quoted(l).first().copied()).unwrap_or_default()
+}
+
+/// The game a file of the extension `ext` (lowercase, with its dot) is made for, when that tells (Go's `otherGame`).
+fn other_game(ext: &str) -> Option<&'static str> {
+    static GAMES: LazyLock<BTreeMap<&'static str, &'static str>> = LazyLock::new(|| {
+        let mut games = BTreeMap::new();
+        let mut exts = Vec::new();
+        let body = GO_IMPORTS.split_once("func otherGame(").map_or("", |(_, b)| b);
+        for l in body.lines().map(str::trim).take_while(|l| *l != "}") {
+            if l.starts_with("case ") {
+                exts = quoted(l);
+            } else if l.starts_with("return ") {
+                games.extend(exts.drain(..).zip(std::iter::repeat(quoted(l).first().copied().unwrap_or_default())));
+            }
+        }
+        games
+    });
+    GAMES.get(ext).copied()
+}
+
+/// What follows each `"key": "` in `text` (the key's letters in either case with `fold`): its value and all after it.
+fn json_value<'a>(text: &'a [u8], key: &str, fold: bool) -> impl Iterator<Item = &'a [u8]> {
+    let key = format!("\"{key}\"").into_bytes();
+    (0..text.len()).filter_map(move |i| {
+        let at = text.get(i..i + key.len())?;
+        if !(at == key.as_slice() || fold && at.eq_ignore_ascii_case(&key)) {
+            return None;
+        }
+        let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+        let skip = |t: &'a [u8]| &t[t.iter().position(|b| !space(b)).unwrap_or(t.len())..];
+        let rest = skip(&text[i + key.len()..]).strip_prefix(b":")?;
+        skip(rest).strip_prefix(b"\"")
+    })
+}
+
+/// The car a car's page names as its parent (`"parent": "stock_car"`): the car this one is a version of. Read by its
+/// text, since many mods' pages aren't quite JSON: Go's `(?i)"parent"\s*:\s*"([^"\r\n]{1,120})"`.
+fn page_parent(page: &[u8]) -> Option<String> {
+    json_value(page, "parent", true).find_map(|v| {
+        let end = v.iter().position(|b| matches!(b, b'"' | b'\r' | b'\n'))?;
+        let name = String::from_utf8_lossy(&v[..end]).into_owned();
+        (v[end] == b'"' && (1..=120).contains(&name.chars().count())).then_some(name)
+    })
+}
+
+/// Whether a `mod.json` is a package's made for the game, by its text: Go's
+/// `(?s)^\s*\{.*"id"\s*:\s*"[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*"`.
+fn is_package_manifest(text: &[u8]) -> bool {
+    let word = |p: &[u8]| {
+        let first = p.first().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+        first && p.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+    };
+    text.iter().find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)) == Some(&b'{')
+        && json_value(text, "id", false).any(|v| {
+            let id = v.iter().position(|&b| b == b'"').map_or(&[][..], |n| &v[..n]);
+            id.iter().position(|&b| b == b'.').is_some_and(|dot| word(&id[..dot]) && word(&id[dot + 1..]))
+        })
+}
+
+/// The car the car folder `dir` of `t` is a version of, when it has car data and no model of its own (`None` when it
+/// has a model, no data, or names no parent).
+fn parent_car(t: &dyn ImportTree, dir: &str) -> Option<String> {
+    let (mut ui, mut data, mut packed) = (None, None, false);
+    for e in t.list(dir) {
+        let l = e.name.to_lowercase();
+        if e.regular && l.ends_with(".kn5") {
+            return None;
+        } else if e.regular && l == "data.acd" {
+            packed = true;
+        } else if e.dir && l == "ui" {
+            ui = Some(join_item_path(dir, &e.name));
+        } else if e.dir && l == "data" {
+            data = Some(join_item_path(dir, &e.name));
+        }
+    }
+    let named = |sub: Option<String>, name: &str| {
+        let sub = sub?;
+        t.list(&sub).into_iter().find(|e| e.regular && eq_fold(&e.name, name)).map(|e| join_item_path(&sub, &e.name))
+    };
+    let page = named(ui, "ui_car.json")?;
+    if !packed && named(data, "car.ini").is_none() {
+        return None;
+    }
+    page_parent(&t.head(&page, 256 * 1024)?).filter(|p| valid_import_name(p))
+}
+
+/// Whether the folder `dir` of `t` holds a car folder named `name` (whatever its case) with a model.
+fn is_car_with_model(t: &dyn ImportTree, dir: &str, name: &str) -> bool {
+    let car = t.list(dir).into_iter().find(|e| e.dir && eq_fold(&e.name, name));
+    car.is_some_and(|c| t.list(&join_item_path(dir, &c.name)).iter().any(|f| f.regular && eq_fold(ext_of(&f.name), ".kn5")))
+}
+
+/// Says what a download with no circuit or car in it holds instead, from what players pass around beside cars and
+/// circuits: a package that needs no converting, an update for a car or a circuit (its data without its model), a model
+/// without the files that make it a car or a circuit, liveries, sounds, a mod for another game, an app, an extension's
+/// add-on, the original game's manager's presets, or an installer. Empty when nothing tells.
 #[must_use]
-pub fn describe_unknown(t: &dyn ImportTree) -> &'static str {
+pub fn describe_unknown(t: &dyn ImportTree) -> String {
     #[derive(Default)]
     struct Seen {
+        package: bool,
         kn5: bool,
         car_data: bool,
+        track_data: bool,
         skins: bool,
+        sounds: bool,
         apps: bool,
         extension: bool,
         presets: bool,
+        files: bool,
+        game: Option<&'static str>,
+        installer: Option<String>,
         budget: isize,
     }
     fn walk(t: &dyn ImportTree, s: &mut Seen, dir: &str, depth: usize) {
         let entries = t.list(dir);
         s.budget -= isize::try_from(entries.len()).unwrap_or(isize::MAX);
+        let within = base_name(dir).to_lowercase();
         for e in entries {
             let l = e.name.to_lowercase();
             let p = join_item_path(dir, &e.name);
+            s.files |= e.regular;
             if e.regular && l.ends_with(".kn5") {
                 s.kn5 = true;
-            } else if e.regular && (l == "data.acd" || (l == "car.ini" && eq_fold(base_name(dir), "data"))) {
+            } else if e.regular && (l == "data.acd" || (l == "car.ini" && within == "data")) {
                 s.car_data = true;
+            } else if e.regular && (l == "ui_track.json" || l == "surfaces.ini" || l.starts_with("fast_lane.ai") || (within == "ai" && l.ends_with(".ai"))) {
+                s.track_data = true;
+            } else if e.regular && matches!(l.as_str(), "skin.ini" | "ui_skin.json" | "livery.png") {
+                s.skins = true;
+            } else if e.regular && l.ends_with(".bank") {
+                s.sounds = true;
             } else if e.regular && l.ends_with(".cmpreset") {
                 s.presets = true;
+            } else if e.regular && l == "mod.json" && t.head(&p, 64 * 1024).is_some_and(|b| is_package_manifest(&b)) {
+                s.package = true;
+            } else if e.regular && (l.ends_with(".exe") || l.ends_with(".msi")) && s.installer.is_none() {
+                s.installer = Some(e.name.clone());
+            } else if e.regular && s.game.is_none() {
+                s.game = other_game(ext_of(&l));
             } else if e.dir && l == "skins" {
                 s.skins = true;
             } else if e.dir && l == "apps" && t.list(&p).iter().any(|x| x.dir && (eq_fold(&x.name, "lua") || eq_fold(&x.name, "python"))) {
@@ -732,21 +862,33 @@ pub fn describe_unknown(t: &dyn ImportTree) -> &'static str {
     }
     let mut s = Seen { budget: MAX_FIND_ENTRIES as isize, ..Seen::default() };
     walk(t, &mut s, "", 0);
-    let texts = unknown_texts();
-    if s.car_data && !s.kn5 {
-        texts[0]
+    let says = |case: &str| unknown_text(case).concat();
+    if s.package {
+        already_a_package().to_string()
+    } else if s.car_data && !s.kn5 {
+        says("case carData && !kn5:")
     } else if s.kn5 {
-        texts[1]
+        says("case kn5:")
+    } else if s.track_data {
+        says("case trackData:")
     } else if s.skins {
-        texts[2]
+        says("case skins:")
+    } else if s.sounds {
+        says("case sounds:")
+    } else if let Some(game) = s.game {
+        unknown_text("case game != \"\":").join(game)
     } else if s.apps {
-        texts[3]
+        says("case apps:")
     } else if s.extension {
-        texts[4]
+        says("case extension:")
     } else if s.presets {
-        texts[5]
+        says("case cmPresets:")
+    } else if let Some(installer) = s.installer {
+        unknown_text("case installer != \"\":").join(installer.as_str())
+    } else if !s.files {
+        says("case !files:")
     } else {
-        ""
+        String::new()
     }
 }
 
@@ -909,6 +1051,34 @@ impl Drop for ScanGuard<'_> {
     }
 }
 
+/// Why an archive gave nothing, or not all of it.
+enum Trouble {
+    /// It, or an archive inside it, can't be read.
+    Unread(String),
+    /// It holds no circuit or car: what it holds instead ([`describe_unknown`]).
+    Instead(String),
+}
+
+impl Trouble {
+    fn into_text(self) -> String {
+        match self {
+            Self::Unread(s) | Self::Instead(s) => s,
+        }
+    }
+}
+
+impl From<ArchiveError> for Trouble {
+    fn from(e: ArchiveError) -> Self {
+        Self::Unread(e.to_string())
+    }
+}
+
+impl From<io::Error> for Trouble {
+    fn from(e: io::Error) -> Self {
+        Self::Unread(e.to_string())
+    }
+}
+
 impl ScannerInner {
     fn run(&self, scan: &Scan, rel: &str, format: ArchiveFormat) {
         let mut guard = ScanGuard { inner: self, scan, slot: false };
@@ -927,71 +1097,71 @@ impl ScannerInner {
         }
         let r = match ConfinedDir::open(&self.import_dir) {
             Err(e) => ScanResult { items: Vec::new(), problem: e.to_string() },
-            Ok(root) => {
-                let (items, problem) = self.look(&root, rel, format, 0);
-                ScanResult { items, problem: problem.unwrap_or_default() }
-            }
+            // A library reading a damaged archive can panic: that archive's problem, never the launcher's end
+            Ok(root) => match guarded(|| self.look(&root, rel, format, 0)) {
+                Ok((items, problem)) => ScanResult { items, problem: problem.map(Trouble::into_text).unwrap_or_default() },
+                Err(_) => ScanResult { items: Vec::new(), problem: ArchiveError::damaged("its files can't be made out", false).to_string() },
+            },
         };
         finish(scan, r);
     }
 
     /// Reads the archive `name` in dir, and those inside it, for circuits and cars.
-    fn look(&self, dir: &ConfinedDir, name: &str, format: ArchiveFormat, depth: usize) -> (Vec<ImportItem>, Option<String>) {
+    fn look(&self, dir: &ConfinedDir, name: &str, format: ArchiveFormat, depth: usize) -> (Vec<ImportItem>, Option<Trouble>) {
         let a = match Archive::open(dir, name, format, &self.limits) {
             Ok(a) => a,
-            Err(e) => return (Vec::new(), Some(e.to_string())),
+            Err(e) => return (Vec::new(), Some(e.into())),
         };
         if a.encrypted {
-            return (Vec::new(), Some(ArchiveError::Encrypted.to_string()));
+            return (Vec::new(), Some(ArchiveError::Encrypted.into()));
         }
         if let Some(u) = &a.unsafe_name {
-            return (Vec::new(), Some(ArchiveError::Unsafe(u.clone()).to_string()));
+            return (Vec::new(), Some(ArchiveError::Unsafe(u.clone()).into()));
         }
         let tree = ArchiveTree::new(&a);
         let (mut items, inner) = find_items(&tree, &archive_base(name));
-        // The download itself (not one inside it) with nothing to convert in it: what it holds instead, when that
-        // tells
-        let describe = |items: Vec<ImportItem>, problem: Option<String>| {
-            if depth == 0 && items.is_empty() && problem.is_none() {
-                let what = describe_unknown(&tree);
-                if !what.is_empty() {
-                    return (items, Some(what.to_string()));
+        // What an archive inside it holds instead of a circuit or a car
+        let mut within: Option<String> = None;
+        let mut problem = None;
+        if depth + 1 < MAX_ARCHIVE_DEPTH && self.tmp_dir.is_some() {
+            for rel in &inner {
+                if self.closed.load(Ordering::SeqCst) {
+                    return (items, None);
+                }
+                let Some(e) = tree.files.get(rel) else { continue };
+                let (found, trouble) = self.look_inside(&a, e, depth);
+                for mut it in found {
+                    it.path = join_item_path(rel, &it.path);
+                    items.push(it);
+                }
+                match trouble {
+                    // No fault of the download's: told only when there is nothing to convert in the rest of it either
+                    Some(Trouble::Instead(what)) if within.is_none() || what == already_a_package() => within = Some(what),
+                    Some(Trouble::Unread(err)) if problem.is_none() => problem = Some(Trouble::Unread(format!("{err} (in {})", base_name(rel)))),
+                    _ => {}
                 }
             }
-            (items, problem)
-        };
-        if depth + 1 >= MAX_ARCHIVE_DEPTH || inner.is_empty() || self.tmp_dir.is_none() {
-            return describe(items, None);
         }
-        let mut problem = None;
-        for rel in &inner {
-            if self.closed.load(Ordering::SeqCst) {
-                return (items, None);
-            }
-            let Some(e) = tree.files.get(rel) else { continue };
-            let (found, err) = self.look_inside(&a, e, depth);
-            for mut it in found {
-                it.path = join_item_path(rel, &it.path);
-                items.push(it);
-            }
-            if let (Some(err), None) = (err, &problem) {
-                problem = Some(format!("{err} (in {})", base_name(rel)));
-            }
+        // Nothing to convert in it: what it holds instead, when that tells, else what an archive inside it does
+        if items.is_empty() && problem.is_none() {
+            let what = describe_unknown(&tree);
+            let says = if what.is_empty() { within } else { Some(what) };
+            problem = says.map(Trouble::Instead);
         }
-        describe(items, problem)
+        (items, problem)
     }
 
     /// Unpacks one archive found inside `a` (into a private folder, removed afterwards) and reads it.
-    fn look_inside(&self, a: &Archive, e: &ArchiveMember, depth: usize) -> (Vec<ImportItem>, Option<String>) {
+    fn look_inside(&self, a: &Archive, e: &ArchiveMember, depth: usize) -> (Vec<ImportItem>, Option<Trouble>) {
         if e.size > self.limits.max_nested_archive {
-            return (Vec::new(), Some(ArchiveError::TooBig(None).to_string()));
+            return (Vec::new(), Some(ArchiveError::TooBig(None).into()));
         }
         let Some(make) = &self.tmp_dir else {
             return (Vec::new(), None);
         };
         let dir = match make() {
             Ok(d) => d,
-            Err(err) => return (Vec::new(), Some(err.to_string())),
+            Err(err) => return (Vec::new(), Some(err.into())),
         };
         struct Remove(PathBuf);
         impl Drop for Remove {
@@ -1002,13 +1172,13 @@ impl ScannerInner {
         let _remove = Remove(dir.clone());
         let tmp = match ConfinedDir::open(&dir) {
             Ok(t) => t,
-            Err(err) => return (Vec::new(), Some(err.to_string())),
+            Err(err) => return (Vec::new(), Some(err.into())),
         };
         let inner = base_name(&e.path).to_string();
         let mut w = UnpackWriter::new(self.limits.max_nested_archive.min(a.unpack_limit()));
         let index = e.index;
         if let Err(err) = a.unpack(&self.closed, &tmp, &mut |x| (x.index == index).then(|| inner.clone()), &mut w) {
-            return (Vec::new(), Some(err.to_string()));
+            return (Vec::new(), Some(err.into()));
         }
         let Some(format) = tmp.read_head(&inner, 8).and_then(|h| sniff_archive(&h)) else {
             return (Vec::new(), None);
@@ -1104,7 +1274,7 @@ pub struct ConverterPython {
 }
 
 /// A JSON `null` read as the default, as Go reads it.
-fn null_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+pub(crate) fn null_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
@@ -1256,14 +1426,125 @@ mod tests {
 
     #[test]
     fn unknown_texts_come_from_go() {
-        let t = unknown_texts();
-        for s in t {
-            assert!(s.starts_with("It ") && s.ends_with('.'), "{s:?}");
-            assert!(!s.contains('\\'));
+        for (case, says) in [
+            ("case carData && !kn5:", "a car's data but not its model"),
+            ("case kn5:", "without what makes it a car"),
+            ("case trackData:", "none of its models"),
+            ("case skins:", "liveries"),
+            ("case sounds:", "a car's sounds"),
+            ("case apps:", "app (apps/)"),
+            ("case extension:", "extension (extension/)"),
+            ("case cmPresets:", "presets"),
+            ("case !files:", "It is empty"),
+        ] {
+            let t = unknown_text(case);
+            assert_eq!(t.len(), 1, "{case}");
+            assert!(t[0].starts_with("It ") && t[0].ends_with('.') && t[0].contains(says) && !t[0].contains('\\'), "{case} {t:?}");
         }
-        assert!(t[0].contains("a car's data but not its model"));
-        assert!(t[2].contains("liveries"));
-        assert!(t[5].contains("presets"));
+        assert!(unknown_text("case game != \"\":").join("X").starts_with("It is a mod for X, whose files"));
+        assert!(unknown_text("case installer != \"\":").join("Setup.exe").starts_with("It holds a program (Setup.exe) rather than"));
+        assert!(unknown_text("case nothing:").is_empty());
+        assert!(already_a_package().starts_with("It is a LibreCorsa mod already"));
+        assert_eq!(other_game(".mas"), other_game(".scn"));
+        assert_eq!(other_game(".jbeam"), Some("BeamNG.drive"));
+        assert!(other_game(".pak").is_some_and(|g| g.contains("Unreal")));
+        assert_eq!((other_game(""), other_game(".txt")), (None, None));
+    }
+
+    #[test]
+    fn parents_and_manifests_read_by_their_text() {
+        assert_eq!(page_parent(br#"{"name": "Evo",, "Parent" : "Stock Car", }"#).as_deref(), Some("Stock Car"));
+        assert_eq!(page_parent(b"{\"parent\": \"\", \"parent\":\n\"other\"}").as_deref(), Some("other"));
+        for bad in [&b"{\"parent\": null}"[..], b"{\"parent\": \"cut", b"{\"parent\": \"two\nlines\"}", b"{\"parents\": \"x\"}", b""] {
+            assert_eq!(page_parent(bad), None, "{:?}", String::from_utf8_lossy(bad));
+        }
+        assert!(is_package_manifest(br#" {"format": 1, "id": "author.car", "name": "Car"}"#));
+        for bad in [r#"{"id": "Author.car"}"#, r#"{"id": "author"}"#, r#"{"id": "author.car.more"}"#, r#"["id": "author.car"]"#, r#"{"ID": "author.car"}"#, r#"{"id": "author."}"#, ""] {
+            assert!(!is_package_manifest(bad.as_bytes()), "{bad}");
+        }
+    }
+
+    // Go's TestDetectOddDownloads: downloads players put here that hold no car or circuit the converter reads say what
+    // they are; a version of a car that keeps no model is one when that car is beside it
+    #[test]
+    fn odd_downloads_say_what_they_are() {
+        let d = Tmp::new();
+        let parent = r#"{"name": "Evo", "parent": "Stock"}"#;
+        write_files(&d.0, &[
+            ("rfactor/GameData/Vehicles/F4/F4.mas", "mas"),
+            ("rfactor/rFm/F4.rfm", "rfm"),
+            ("beam/vehicles/car/car.jbeam", "{}"),
+            ("already/author.car/mod.json", r#"{"format": 1, "id": "author.car", "name": "Car"}"#),
+            ("npm/mod.json", r#"{"name": "something else"}"#),
+            ("sounds/car/sfx/car.bank", "bank"),
+            ("livery/redbull/ui_skin.json", "{}"),
+            ("lanes/ai/fast_lane.ai", "ai"),
+            ("installer/Setup.exe", "MZ"),
+            ("versions/cars/evo/data.acd", "acd"),
+            ("versions/cars/evo/ui/ui_car.json", parent),
+            ("versions/cars/stock/data.acd", "acd"),
+            ("versions/cars/stock/stock.kn5", "kn5"),
+            ("evo/data.acd", "acd"),
+            ("evo/ui/ui_car.json", parent),
+            ("no_page/circuit/circuit.kn5", "kn5"),
+            ("no_page/circuit/ai/fast_lane.ai", "ai"),
+            ("no_page/circuit/data/surfaces.ini", "[SURFACE_0]"),
+            ("a/b/c/d/e/f/g/deep_car/data.acd", "acd"),
+            ("a/b/c/d/e/f/g/deep_car/deep_car.kn5", "kn5"),
+        ]);
+        std::fs::create_dir_all(d.0.join("empty/folder")).unwrap();
+        let root = ConfinedDir::open(&d.0).unwrap();
+        let importers = [KIND_AC_CAR.to_string(), KIND_AC_TRACK.to_string()];
+        let list = list_imports(&root, &importers, &ArchiveScanner::new(&d.0, None), soon()).unwrap();
+        assert_eq!(list.len(), 13);
+        let entry = |name: &str| list.iter().find(|e| e.name == name).unwrap_or_else(|| panic!("{name} not listed"));
+        for (name, says) in [
+            ("rfactor", "a mod for rFactor"),
+            ("beam", "BeamNG.drive"),
+            ("already", "LibreCorsa mod already"),
+            ("npm", ""),
+            ("sounds", "car's sounds"),
+            ("livery", "liveries"),
+            ("lanes", "none of its models"),
+            ("installer", "never runs one"),
+            ("empty", "It is empty"),
+            ("evo", "a car's data but not its model"),
+        ] {
+            let e = entry(name);
+            assert!(e.items.is_empty() && e.problem.is_empty() == says.is_empty() && e.problem.contains(says), "{name} says {:?}, want {says:?}", e.problem);
+        }
+        for (name, want) in [("versions", vec!["cars/evo", "cars/stock"]), ("no_page", vec!["circuit"]), ("a", vec!["b/c/d/e/f/g/deep_car"])] {
+            assert_eq!(entry(name).items.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(), want, "{name}");
+        }
+        // An archive inside a download says what it is only when there is nothing to convert beside it
+        let pack = |files: &[(&str, &[u8])]| {
+            let mut w = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, body) in files {
+                w.start_file(*name, opts).unwrap();
+                w.write_all(body).unwrap();
+            }
+            w.finish().unwrap().into_inner()
+        };
+        let pkg = pack(&[("mod.json", br#"{"format": 1, "id": "author.car", "name": "Car"}"#)]);
+        let skins = pack(&[("red/ui_skin.json", b"{}")]);
+        std::fs::write(d.0.join("bundle.zip"), pack(&[("a skins.zip", &skins), ("b mod.zip", &pkg), ("car.blend", b"BLENDER")])).unwrap();
+        std::fs::write(d.0.join("with_skins.zip"), pack(&[("gt_car/data.acd", b"acd"), ("gt_car/gt_car.kn5", b"kn5 model"), ("skins.zip", &skins)])).unwrap();
+        let peek = Tmp::new();
+        for (name, want, items) in [("bundle.zip", already_a_package(), 0), ("with_skins.zip", "", 1)] {
+            let (at, n) = (peek.0.clone(), AtomicU64::new(0));
+            let make: Box<TmpDirFn> = Box::new(move || {
+                let p = at.join(format!("{name}-{}", n.fetch_add(1, Ordering::SeqCst)));
+                std::fs::create_dir(&p)?;
+                Ok(p)
+            });
+            let e = detect_import(&root, name, &importers, &ArchiveScanner::new(&d.0, Some(make)), soon());
+            assert_eq!((e.problem.as_str(), e.items.len()), (want, items), "{name}");
+        }
+        // Once its parent is an entry of the import folder too, the version is a car
+        write_files(&d.0, &[("stock/data.acd", "acd"), ("stock/stock.kn5", "kn5")]);
+        let e = detect_import(&root, "evo", &importers, &ArchiveScanner::new(&d.0, None), soon());
+        assert!(e.kind == KIND_AC_CAR && e.available && e.problem.is_empty(), "evo beside stock: {e:?}");
     }
 
     #[test]
