@@ -143,7 +143,9 @@
         "faq": "FAQ",
         "privacy": "Datenschutz",
         "terms": "Nutzungsbedingungen",
-        "support": "Spenden"
+        "support": "Spenden",
+        "f1Style": "Browserspiel im F1-Stil",
+        "browserGame": "Browser-Rennspiel"
       }
     },
     "facts": {

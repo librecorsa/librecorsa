@@ -238,6 +238,37 @@
   display: none;
 }
 
+/* The site's pages as quiet links where there is no prompt bar: under 64rem, and on touch screens without a pad */
+.pageLinks {
+  display: none;
+  justify-content: center;
+  column-gap: 24px;
+  padding-top: 8px;
+}
+
+@media (pointer: coarse) {
+  .pageLinksTouch {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+@media (width < 64rem) {
+  .pageLinks {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+/* Two by two on a phone: one row leaves the last link on its own */
+@media (width < 40rem) {
+  .pageLinks {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-items: center;
+  }
+}
+
 @container (width < 460px) {
   .pace > :last-child {
     display: none;

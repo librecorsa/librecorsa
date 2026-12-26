@@ -198,6 +198,16 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
   const td = useTranslations("home.downloads");
   const tm = useTranslations("menu.title");
   const tc = useTranslations("common");
+  // The site's own pages, as quiet links for players and search engines: under the prompt bar's row, and after the home
+  // tiles where there is no bar. The App Store build has none (store-mode.ts)
+  const pageLinks = APPLE_APP
+    ? []
+    : [
+        [tx("about.links.f1Style"), withBasePath("/f1-browser-game")],
+        [tx("about.links.browserGame"), withBasePath("/browser-racing-simulator")],
+        [tx("tabs.download"), withBasePath("/download")],
+        [tx("tabs.about"), withBasePath("/about")],
+      ];
   const [tab, setTab] = useState<Tab>("home");
   const [layoutId, setLayoutId] = useState(data.defaultTrackId);
   const [carId, setCarId] = useState(data.defaultCarId);
@@ -642,6 +652,16 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     </a>
                   )}
                 </div>
+              </div>
+            ) : null}
+            {/* Below the tiles' own screenful, so they stay as they were; scrolled to, like any page's foot */}
+            {tab === "home" ? (
+              <div data-nav-skip="" className={cx(styles.pageLinks, !pad && styles.pageLinksTouch, "text-lc-caption font-medium")}>
+                {pageLinks.map(([label, href]) => (
+                  <a key={href} href={href} className={cx(BAR_LINK, "inline-flex min-h-11 items-center")}>
+                    {label}
+                  </a>
+                ))}
               </div>
             ) : null}
 
@@ -1136,38 +1156,48 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
           {/* SignPath Foundation's terms want the words "Code signing policy" on the home page. The arrows and the pad
               pass over these; Tab reaches them. GitHub, the docs and the policy open in a new tab. This bar is in the
               page's HTML whatever section is open, so the docs pages players search for (FAQ, controls) are linked here */}
-          <div data-nav-skip="" className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-lc-caption font-medium max-lg:hidden">
-            {(
-              [
-                ["GitHub", data.repoUrl, true, ""],
-                // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
-                [DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"],
-                [tx("about.links.docs"), DOCS_URL, true, ""],
-                // On screen only where they fit: narrower, they fold the key prompts beside them onto two rows (in French,
-                // Spanish, Portuguese). They stay in the page for search engines
-                [tx("about.links.faq"), DOCS_FAQ_URL, true, "max-[1366px]:hidden"],
-                [tx("about.links.controls"), DOCS_CONTROLS_URL, true, "max-[1366px]:hidden"],
-                [tx("tabs.circuits"), withBasePath("/circuits"), false, "max-[1600px]:hidden"],
-                [tx("tabs.cars"), withBasePath("/cars"), false, "max-[1600px]:hidden"],
-                [td("signingPolicy"), RELEASE_LINKS.codeSigningPolicyUrl, true, ""],
-                [tm("stats"), withBasePath("/stats"), false, ""],
-                [tm("privacy"), withBasePath("/privacy"), false, ""],
-                [tm("terms"), withBasePath("/terms"), false, ""],
-                [tm("press"), withBasePath("/press"), false, ""],
-                ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
-              ] as const
-            ).map(([label, href, external, hideBelow]) => (
-              <a
-                key={href}
-                href={href}
-                onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
-                {...(external ? { target: "_blank", rel: "noopener" } : {})}
-                className={cx(BAR_LINK, hideBelow)}
-              >
-                {label}
-                {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
-              </a>
-            ))}
+          {/* Two rows in the height of little more than one (-my-1.5), so the tiles above keep theirs */}
+          <div data-nav-skip="" className="-my-1.5 flex min-w-0 flex-col items-end gap-y-1 text-lc-caption font-medium max-lg:hidden">
+            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+              {(
+                [
+                  ["GitHub", data.repoUrl, true, ""],
+                  // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
+                  [DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"],
+                  [tx("about.links.docs"), DOCS_URL, true, ""],
+                  // On screen only where they fit: narrower, they fold the key prompts beside them onto two rows (in French,
+                  // Spanish, Portuguese). They stay in the page for search engines
+                  [tx("about.links.faq"), DOCS_FAQ_URL, true, "max-[1366px]:hidden"],
+                  [tx("about.links.controls"), DOCS_CONTROLS_URL, true, "max-[1366px]:hidden"],
+                  [tx("tabs.circuits"), withBasePath("/circuits"), false, "max-[1600px]:hidden"],
+                  [tx("tabs.cars"), withBasePath("/cars"), false, "max-[1600px]:hidden"],
+                  [td("signingPolicy"), RELEASE_LINKS.codeSigningPolicyUrl, true, ""],
+                  [tm("stats"), withBasePath("/stats"), false, ""],
+                  [tm("privacy"), withBasePath("/privacy"), false, ""],
+                  [tm("terms"), withBasePath("/terms"), false, ""],
+                  [tm("press"), withBasePath("/press"), false, ""],
+                  ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
+                ] as const
+              ).map(([label, href, external, hideBelow]) => (
+                <a
+                  key={href}
+                  href={href}
+                  onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
+                  {...(external ? { target: "_blank", rel: "noopener" } : {})}
+                  className={cx(BAR_LINK, hideBelow)}
+                >
+                  {label}
+                  {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
+                </a>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-x-4 gap-y-2">
+              {pageLinks.map(([label, href]) => (
+                <a key={href} href={href} className={BAR_LINK}>
+                  {label}
+                </a>
+              ))}
+            </div>
           </div>
         </footer>
       </div>

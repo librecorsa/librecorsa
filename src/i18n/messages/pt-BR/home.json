@@ -143,7 +143,9 @@
         "faq": "FAQ",
         "privacy": "Privacidade",
         "terms": "Termos",
-        "support": "Doar"
+        "support": "Doar",
+        "f1Style": "Jogo de navegador estilo F1",
+        "browserGame": "Jogo de corrida no navegador"
       }
     },
     "facts": {

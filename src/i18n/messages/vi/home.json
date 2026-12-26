@@ -143,7 +143,9 @@
         "faq": "Hỏi đáp",
         "privacy": "Quyền riêng tư",
         "terms": "Điều khoản",
-        "support": "Ủng hộ"
+        "support": "Ủng hộ",
+        "f1Style": "Game trình duyệt kiểu F1",
+        "browserGame": "Game đua xe trên trình duyệt"
       }
     },
     "facts": {

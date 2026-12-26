@@ -93,6 +93,8 @@
   "hub.about.links.stats": "Link to the public driving and leaderboard stats page.",
   "hub.about.links.privacy": "Link to the privacy page.",
   "hub.about.links.terms": "Link to the terms of service page.",
+  "hub.about.links.f1Style": "Link to an English page about the open-wheel cars. Keep 'F1-style': the game is unofficial and not affiliated with Formula 1. Short, it sits in a row of small links.",
+  "hub.about.links.browserGame": "Link to an English page about playing in a browser. Short, it sits in a row of small links.",
   "downloads.platforms": "Heading of the list of operating systems the apps are made for.",
   "hub.facts.physics.label": "Label in the list of game facts: the physics simulation.",
   "hub.facts.racing.label": "Label in the list of game facts: the kinds of racing.",

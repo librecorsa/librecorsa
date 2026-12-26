@@ -143,7 +143,9 @@
         "faq": "SSS",
         "privacy": "Gizlilik",
         "terms": "Koşullar",
-        "support": "Bağış yap"
+        "support": "Bağış yap",
+        "f1Style": "F1 tarzı tarayıcı oyunu",
+        "browserGame": "Tarayıcı yarış oyunu"
       }
     },
     "facts": {

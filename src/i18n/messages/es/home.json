@@ -143,7 +143,9 @@
         "faq": "FAQ",
         "privacy": "Privacidad",
         "terms": "Términos",
-        "support": "Donar"
+        "support": "Donar",
+        "f1Style": "Juego de navegador estilo F1",
+        "browserGame": "Juego de carreras en el navegador"
       }
     },
     "facts": {

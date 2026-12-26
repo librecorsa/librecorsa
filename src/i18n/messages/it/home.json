@@ -143,7 +143,9 @@
         "faq": "FAQ",
         "privacy": "Privacy",
         "terms": "Termini",
-        "support": "Dona"
+        "support": "Dona",
+        "f1Style": "Gioco da browser in stile F1",
+        "browserGame": "Gioco di corse da browser"
       }
     },
     "facts": {

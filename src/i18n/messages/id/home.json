@@ -143,7 +143,9 @@
         "faq": "FAQ",
         "privacy": "Privasi",
         "terms": "Ketentuan",
-        "support": "Donasi"
+        "support": "Donasi",
+        "f1Style": "Game browser bergaya F1",
+        "browserGame": "Game balap di browser"
       }
     },
     "facts": {
