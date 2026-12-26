@@ -9,14 +9,17 @@ import { CONTACT_EMAIL, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME
 // What LibreCorsa is and what signing in is for, as a page that reads the same without running any script: the home
 // page's About tab says the same only once the page runs. It is also the home page link on Google's sign-in consent
 // screen, which Google's review reads this way.
-const DESCRIPTION = "About LibreCorsa: features, optional accounts, and the open-source project behind it.";
+const TITLE = "About LibreCorsa: Who Makes It and Why It's Free";
+const DESCRIPTION =
+  "What LibreCorsa is, who makes it and why it's free: an independent, open-source racing simulator by one developer, with no ads and no account needed.";
 
 export const metadata: Metadata = {
-  title: "About",
+  // The title has the site's name already, so the root layout's template must not add it
+  title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: "/about" },
-  openGraph: { type: "website", url: "/about", siteName: SITE_NAME, title: `About | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
-  twitter: { card: "summary", title: `About | ${SITE_NAME}`, description: DESCRIPTION },
+  openGraph: { type: "website", url: "/about", siteName: SITE_NAME, title: TITLE, description: DESCRIPTION, locale: "en_US" },
+  twitter: { card: "summary", title: TITLE, description: DESCRIPTION },
 };
 
 export default function AboutPage() {
@@ -99,7 +102,7 @@ export default function AboutPage() {
           </Link>
           {" · "}
           <Link href="/f1-browser-game" className={TEXT_LINK}>
-            F1 browser game
+            F1-style browser game
           </Link>
           {" · "}
           <Link href="/browser-racing-simulator" className={TEXT_LINK}>

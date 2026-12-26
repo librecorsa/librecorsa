@@ -5,6 +5,7 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { withBasePath } from "@/lib/base-path";
 import { homeQualityText } from "@/lib/home/quality";
 import { trackModelSource } from "@/lib/model-source";
+import { circuitsCopy } from "@/lib/seo/catalogue-copy";
 import { DOCS_FAQ_URL, SITE_NAME } from "@/lib/site";
 import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
 
@@ -16,14 +17,18 @@ const isHillClimb = (v: CircuitVenue) => v.layouts.every((t) => circuitType(t) =
 const CIRCUITS = CIRCUIT_VENUES.filter((v) => !isHillClimb(v));
 const HILL_CLIMBS = CIRCUIT_VENUES.filter(isHillClimb);
 const LAYOUTS = CIRCUITS.reduce((n, v) => n + v.layouts.length, 0);
-const DESCRIPTION = `All ${CIRCUITS.length} circuits (${LAYOUTS} layouts) and ${HILL_CLIMBS.length} hill climbs in ${SITE_NAME}, the free browser racing sim, with lengths, turns, and creator credits.`;
+const COPY = circuitsCopy(
+  CIRCUITS.map((v) => v.id),
+  HILL_CLIMBS.length,
+);
+const FULL_TITLE = `${COPY.title} | ${SITE_NAME}`;
 
 export const metadata: Metadata = {
-  title: "Circuits",
-  description: DESCRIPTION,
+  title: COPY.title,
+  description: COPY.description,
   alternates: { canonical: "/circuits" },
-  openGraph: { type: "website", url: "/circuits", siteName: SITE_NAME, title: `Circuits | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
-  twitter: { card: "summary_large_image", title: `Circuits | ${SITE_NAME}`, description: DESCRIPTION },
+  openGraph: { type: "website", url: "/circuits", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US" },
+  twitter: { card: "summary_large_image", title: FULL_TITLE, description: COPY.description },
 };
 
 const km = (m: number) => `${(m / 1000).toFixed(2)} km`;
@@ -99,7 +104,7 @@ function Venue({ v }: { v: CircuitVenue }) {
 export default function CircuitsPage() {
   return (
     <SitePage>
-      <SiteIntro title={`Circuits in ${SITE_NAME}`}>
+      <SiteIntro title={COPY.heading}>
         <p className={LEAD}>
           {CIRCUITS.length} circuits ({LAYOUTS} layouts) and {HILL_CLIMBS.length} hill climbs, free to drive in your
           browser. Every listing includes layout details and creator credits.

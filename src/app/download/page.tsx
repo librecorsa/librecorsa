@@ -4,8 +4,9 @@ import { HomeDownloads } from "@/components/home/HomeDownloads";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { DOCS_URL, SITE_NAME } from "@/lib/site";
 
+const TITLE = "Download for Windows, Mac, Linux & Android";
 const DESCRIPTION =
-  "Download LibreCorsa for Windows, macOS, Linux, and Android. Play the free, open-source 500 Hz racing simulator offline with mod support on desktop, or full screen on Android.";
+  "Free apps for Windows, macOS, Linux and Android. The desktop app adds offline play and mods, and on Windows force feedback for wheels the browser can't drive.";
 
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",
@@ -72,21 +73,21 @@ const MOBILE_SPECS = [
 ] as const;
 
 export const metadata: Metadata = {
-  title: "Download",
+  title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/download" },
   openGraph: {
     type: "website",
     url: "/download",
     siteName: SITE_NAME,
-    title: `Download | ${SITE_NAME}`,
+    title: `${TITLE} | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
-    title: `Download | ${SITE_NAME}`,
+    title: `${TITLE} | ${SITE_NAME}`,
     description: DESCRIPTION,
     images: [SHARE_IMAGE],
   },
@@ -97,8 +98,8 @@ export default function DownloadPage() {
     <SitePage>
       <SiteIntro title="Download LibreCorsa">
         <p className={LEAD}>
-          Get the desktop app for offline play and mod support, install the full-screen Android app, or play straight in
-          your browser.
+          Get the desktop app for offline play, mods and, on Windows, force feedback for wheels the browser can&rsquo;t
+          drive. There&rsquo;s a full-screen Android app too, or play straight in your browser.
         </p>
       </SiteIntro>
 

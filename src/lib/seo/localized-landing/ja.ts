@@ -5,7 +5,7 @@ const landing: LocalizedLanding = {
   hreflang: "ja",
   appLocale: "ja",
   nativeName: "日本語",
-  metaTitle: "LibreCorsa — 無料のブラウザ レーシングシミュレーター・F1 ブラウザゲーム",
+  metaTitle: "LibreCorsa — 無料のブラウザ レーシングシミュレーター・F1 風ブラウザゲーム",
   metaDescription:
     "インストール不要・広告ゼロの無料オープンソース（GNU AGPL v3.0）ブラウザ レーシングシミュレーター。500 Hz 物理演算、F1 風シングルシーター、フォースフィードバック、オンライン対戦に対応。",
   h1: "無料で遊べる本格ブラウザ レーシングシミュレーター",

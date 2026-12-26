@@ -5,7 +5,7 @@ const landing: LocalizedLanding = {
   hreflang: "tr",
   appLocale: "tr",
   nativeName: "Türkçe",
-  metaTitle: "LibreCorsa — Ücretsiz Tarayıcı Yarış Simülatörü ve F1 Oyunu",
+  metaTitle: "LibreCorsa — Ücretsiz Tarayıcı Yarış Simülatörü ve F1 Tarzı Oyun",
   metaDescription:
     "Kurulumsuz, reklamsız, açık kaynak (GNU AGPL v3.0) tarayıcı yarış simülatörü. 500 Hz fizik, force feedback direksiyon desteği, ücretsiz F1 tarzı araçlar ve çevrimiçi yarışlar.",
   h1: "Ücretsiz ve açık kaynak tarayıcı yarış simülatörü",

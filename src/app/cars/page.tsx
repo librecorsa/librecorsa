@@ -10,6 +10,7 @@ import { CAR_CLASSES, CARS, carThumbUrl, type CarDefinition } from "@/lib/cars/c
 import { REPO_CAR_IDS } from "@/lib/hosted-content";
 import { homeQualityText } from "@/lib/home/quality";
 import { carModelSource } from "@/lib/model-source";
+import { carsCopy } from "@/lib/seo/catalogue-copy";
 import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
 
 // Every listed car as a page that reads without any script, for search engines and anyone without the game running:
@@ -19,14 +20,15 @@ import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
 const GROUPS = CAR_CLASSES.map((k) => ({ k, cars: CARS.filter((c) => c.classId === k.id).sort((a, b) => b.year - a.year) })).filter(
   (g) => g.cars.length > 0,
 );
-const DESCRIPTION = `All ${CARS.length} cars in ${SITE_NAME}, the free browser racing sim: ${GROUPS.map((g) => g.k.title).join(", ")}, with creator credits.`;
+const COPY = carsCopy(CARS.length);
+const FULL_TITLE = `${COPY.title} | ${SITE_NAME}`;
 
 export const metadata: Metadata = {
-  title: "Cars",
-  description: DESCRIPTION,
+  title: COPY.title,
+  description: COPY.description,
   alternates: { canonical: "/cars" },
-  openGraph: { type: "website", url: "/cars", siteName: SITE_NAME, title: `Cars | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
-  twitter: { card: "summary_large_image", title: `Cars | ${SITE_NAME}`, description: DESCRIPTION },
+  openGraph: { type: "website", url: "/cars", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US" },
+  twitter: { card: "summary_large_image", title: FULL_TITLE, description: COPY.description },
 };
 
 /** The car's picture, or null when this copy has none (a repository car would keep its own in git, and there are none now; hosted cars' come from the asset bucket) */
@@ -42,7 +44,7 @@ export default function CarsPage() {
   const grade = homeQualityText().cars;
   return (
     <SitePage>
-      <SiteIntro title={`Cars in ${SITE_NAME}`}>
+      <SiteIntro title={COPY.heading}>
         <p className={LEAD}>
           {CARS.length} cars across {GROUPS.length} classes, free to drive in your browser on keyboard, controller,
           touch, or wheel. Every entry credits its 3D model creator and notes its physics model.
