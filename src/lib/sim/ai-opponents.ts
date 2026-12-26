@@ -1852,7 +1852,7 @@ export class AiOpponentField implements AiRace {
     if (!sim.raceFuelLap || !sim.setRaceFuel) return null;
     const lineId = sim.racingLineId ?? 'f1';
     const grip = raceFuelPlanGrip(sim.vehicleId, lineId);
-    const key = `${sim.vehicleId ?? ''}|${lineId}|${grip}`;
+    const key = `${sim.ownPhysics?.id ?? sim.vehicleId ?? ''}|${lineId}|${grip}`;
     if (!this.fuelLaps.has(key)) {
       const line = this.driveLineFor(lineId);
       const plan = makeDrivePlan(this.aiTrack as AiTrack, line, carLimitsFor(sim.vehicleId, grip));

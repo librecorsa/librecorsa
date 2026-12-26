@@ -8,7 +8,7 @@ import { CURSOR_ROW, MOTION, cx } from "@/components/ui/styles";
 import { PadGlyph } from "@/components/ui/prompts";
 import { useInputMode } from "./input-mode";
 import { focusables, focusOnHover, useMoveHandler } from "./useFocusNav";
-import type { CarDefinition } from "@/lib/cars/car-registry";
+import { carById, type CarDefinition } from "@/lib/cars/car-registry";
 import type { TrackInfo } from "@/lib/track-registry";
 import { aiRaceCodes, raceDriversFor } from "@/lib/sim/ai-opponents";
 import { AI_SKILL_DEFAULT, aiSkillLabel } from "@/lib/sim/ai-tuning";
@@ -183,7 +183,7 @@ export const RaceSetupPanel: React.FC<RaceSetupPanelProps> = ({
         )}
       </Card>
 
-      <RaceRules context="title" setup={setup} onChange={onChange} aiSkill={aiSkill} onChangeAiSkill={onChangeAiSkill} trackLengthM={track.lengthM} car={{ vehicle: car.physics, title: car.title }} autoGearbox={autoGearbox} />
+      <RaceRules context="title" setup={setup} onChange={onChange} aiSkill={aiSkill} onChangeAiSkill={onChangeAiSkill} trackLengthM={track.lengthM} car={{ vehicle: car.physics, title: car.title, own: carById(car.id).simProfile !== undefined }} autoGearbox={autoGearbox} />
 
       {/* Pinned to the bottom of the screen while the setup scrolls under it: the start is never below the fold. The
           scrim hides the rows passing behind and below the bar, so nothing shows in the gap under it */}

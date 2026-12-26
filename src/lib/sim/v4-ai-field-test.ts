@@ -12,6 +12,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { localizeRaceControlDetail } from "@/components/hud/race-control-i18n";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
+import { createVehicleSim, VEHICLE_MODELS } from "../cars/vehicle-models";
+import { MOD_PHYSICS_FORMAT, modSimProfile } from "../mods/mod-physics";
 import { AiOpponentField, aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
@@ -482,6 +484,21 @@ function raceFuel(): void {
     r.f.fuelUse = false;
     r.field.startRace(true);
     check("12. the next start without Fuel use: the last race's loads are out, nothing said", [1, 2, 3].every((s) => Number.isNaN(r.fuel.get(s)!)) && r.playerNeedKg() === null && r.f.status().raceFuel === undefined, `${[...r.fuel.values()].join()} ${JSON.stringify(r.f.status().raceFuel)}`);
+  }
+  {
+    // Cars on physics of their own (mods') beside their model's: each on its own file's burn, the model on its row
+    const r = fuelRig(10);
+    const own = (fuelFlowKgS: number) => {
+      const m = modSimProfile(VEHICLE_MODELS["amg-gt3"].simProfile!, { format: MOD_PHYSICS_FORMAT, profile: { fuelFlowKgS } }, `mod:tester.made-up/burns-${fuelFlowKgS}@1`);
+      if (!m.ok) throw new Error(m.errors.join());
+      return createVehicleSim("amg-gt3", track, null, undefined, m.profile) as typeof r.base;
+    };
+    const sims = [own(0.03), own(0.015), r.base];
+    const field = new V4AiField(r.link, track, r.player, aiDriversFor(3), r.env, sims.map((s, i) => V4FieldCar.of(s, i + 1, r.link)), 80, { info: () => undefined });
+    Object.assign(field, { fuelUse: true, raceLaps: 10 });
+    field.startRace(true);
+    const [one, half, model] = [1, 2, 3].map((s) => r.fuel.get(s)!);
+    check("12. a mod's car takes the fuel its own file burns, its model beside it the table's", Math.abs(half / one - 0.5) < 0.02 && one > model && covers([model / TABLE_KG], 10), `${one} ${half} ${model}`);
   }
   {
     // A car the table doesn't have
