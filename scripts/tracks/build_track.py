@@ -1361,16 +1361,31 @@ def subdivide_twisted_road(P, F, ncol, max_twist_m, k_lat=2):
     return np.concatenate(V), Fo
 
 
+# `vergeStepM`: how far out from its inner edge a surface off the road takes its fine points (m)
+VERGE_FINE_M = 14.0
+# ... and how far its rows may leave the ground (m) where points are dropped, over stretches of this many rows
+VERGE_FLAT_M = 0.015
+VERGE_STRETCH = 8
+
+
 def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerbL, kerbR, run, grav, wall, off, scan_kerbs=False,
                     surface_mats=None, edge_blend_m=None, wall_open=None, valid_runoff=None, closure=None, skip=None,
-                    road_twist_m=None, pit_lane_xz=None, blend_surfaces=True):
+                    road_twist_m=None, pit_lane_xz=None, blend_surfaces=True, grass_window=2.0,
+                    verge_step=None):
     """Hidden physics meshes in final world space (source world minus `off`). `scan_kerbs` (`scanKerbs`): the physics
     kerb is the scan's own kerb paint (scan_kerb_mesh) and no generated kerb is drawn over it. `skip`: samples with
     no surfaces (a point-to-point course's dead stretch; pass `wall_open` there too). `road_twist_m` (`roadTwistM`):
     the road surface is cut finer where its quads twist more than this (subdivide_twisted_road). `blend_surfaces`
     off (`scanRunoff`): the run-off, gravel and grass take the scan's heights from the road's edge out instead of
     easing off the road's plane (edge_blend), for a road that is the scan's own at its edge (an oval's banking above
-    its flat apron, whose plane carried a metre past the edge dug a ditch 0.4 m deep along it)"""
+    its flat apron, whose plane carried a metre past the edge dug a ditch 0.4 m deep along it). `grass_window`
+    (`grassWindowM`): how far (m) the ground may fall or rise from one column of the grass to the next (about 2 m on
+    behind a barrier) and still be followed: past it the grass runs on level, in the air over a steep bank. `verge_step`
+    (`vergeStepM`): the run-off, gravel and grass follow the ground every this many metres across over the first
+    VERGE_FINE_M and up to the barrier's foot, one that drops or climbs checked against two beside it, so one that falls through
+    a hairline crack between two of the scan's meshes does not land on the ground under them; the points
+    a stretch's shape does not need are dropped (VERGE_FLAT_M). Without it their 7 (3)
+    points are spread evenly over up to 47 m, and a ditch or a bank between two of them is cut straight across"""
     n = len(xz)
 
     def prof_y(i, lat):
@@ -1389,6 +1404,81 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
         pl = plane_out(i, lat) if d > 0 else prof_y(i, lat)
         w = min(1.0, max(0.0, (d - edge_blend_m[0]) / edge_blend_m[1]))
         return pl + w * (y - pl)
+
+    def fine_strip(a, bnd, foot, window):
+        """`verge_step`: a surface off the road between a < bnd (m, + right), its points on the ground itself; `foot`
+        the barrier's distance on that side"""
+        m = max(2, int(math.ceil(VERGE_FINE_M / verge_step)))
+        ncol = m + 7
+        side = 1.0 if float(np.mean(a + bnd)) > 0 else -1.0
+        near, far = (a, bnd) if side > 0 else (-bnd, -a)
+        V = np.zeros((n, ncol, 3))
+        across = np.zeros((n, ncol))
+        kind = np.zeros((n, ncol), np.int8)     # what lies there: 1 paving, 2 grass, 0 neither
+        for i in range(n):
+            w = far[i] - near[i]
+            d = near[i] + (np.linspace(0.0, w, ncol) if w <= VERGE_FINE_M else
+                           np.r_[np.linspace(0.0, VERGE_FINE_M, m + 1), np.linspace(VERGE_FINE_M, w, 7)[1:]])
+            c = int(np.argmin(np.abs(d - (foot[i] - 0.1))))
+            if 0 < c < ncol - 1 and d[c - 1] + 0.05 < foot[i] - 0.1 < d[c + 1] - 0.05:
+                d[c] = foot[i] - 0.1
+            along = np.array([rgt[i][1], -rgt[i][0]])
+            prev = prof_y(i, side * d[0])
+            across[i] = d
+            for c in range(ncol):
+                q = xz[i] + rgt[i] * side * d[c]
+                h = soup.height_near(q[0], q[1], prev, window)
+                if h is None or abs(h[0] - prev) > 0.1:
+                    hs = [h] + [soup.height_near(*(q + along * s + rgt[i] * side * 0.02), prev, window) for s in (0.05, -0.05)]
+                    hs = sorted((h for h in hs if h is not None), key=lambda h: h[0])
+                    h = hs[len(hs) // 2] if hs else None
+                if h is not None:
+                    prev = h[0]
+                    if surface_mats is not None:
+                        kind[i, c] = 1 if h[1] in surface_mats[0] else 2 if h[1] in surface_mats[1] else 0
+                V[i, c] = (q[0], prev, q[1])
+        # a surface that starts or ends between two rows runs to a point there: left out, it was a hole in the ground
+        ok = (far - near) > 0.05
+        ok = ok | np.roll(ok, -1)
+        if skip is not None:
+            ok = ok & ~skip & ~np.roll(skip, -1)
+        # of a stretch's points across only the ones its shape needs: where its rows, drawn straight between the points
+        # kept, would leave the ground by more than VERGE_FLAT_M, and either side of a change of paving and grass
+        F = []
+        for i0 in range(0, n, VERGE_STRETCH):
+            quads = [i for i in range(i0, min(i0 + VERGE_STRETCH, n)) if ok[i]]
+            if not quads:
+                continue
+            rows = np.unique(np.r_[quads, (np.array(quads) + 1) % n])
+            Y, D, K = V[rows, :, 1], across[rows], kind[rows]
+            keep = {0, ncol - 1}
+            for c in np.flatnonzero((K[:, 1:] != K[:, :-1]).any(0)):
+                keep |= {int(c), int(c) + 1}
+            while len(keep) < ncol:
+                ks = np.array(sorted(keep))
+                off_ = np.array([np.abs(np.interp(D[r], D[r, ks], Y[r, ks]) - Y[r]) for r in range(len(rows))]).max(0)
+                c = int(off_.argmax())
+                if off_[c] <= VERGE_FLAT_M or c in keep:
+                    break
+                keep.add(c)
+            ks = sorted(keep)
+            for i in quads:
+                j = (i + 1) % n
+                for c0, c1 in zip(ks[:-1], ks[1:]):
+                    if side < 0:
+                        c0, c1 = c1, c0
+                    F += [i * ncol + c0, j * ncol + c0, i * ncol + c1, i * ncol + c1, j * ncol + c0, j * ncol + c1]
+        V = V.reshape(-1, 3)
+        F = np.array(F, np.int64).reshape(-1, 3)
+        e1, e2 = V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]
+        F = F[np.abs(e1[:, 0] * e2[:, 2] - e1[:, 2] * e2[:, 0]) > 1e-3]
+        used, F = np.unique(F, return_inverse=True)
+        return V[used] - off, F.reshape(-1).astype(np.uint32)
+
+    def verge(a, bnd, ncol, window):
+        if not verge_step:
+            return strip(a, bnd, ncol, None, window, False, blend=blend_surfaces)
+        return fine_strip(a, bnd, wall[:, 1] if float(np.mean(a + bnd)) > 0 else wall[:, 0], window)
 
     def strip(a, bnd, ncol, prefer, window, from_prof, clamp=None, prof=None, blend=False):
         """Quad strip between per-sample lateral bounds a < bnd (m, + right); heights from the visual mesh,
@@ -1607,10 +1697,10 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     flushL, flushR = wall[:, 0] - hw < 1.6, wall[:, 1] - hw < 1.6
     rL, rR = np.where(flushL, r0L, rL), np.where(flushR, r0R, rR)
     # 7 columns (like Grass below) so wide banked runoff (25+ m) steps every ~4 m instead of >13 m and stays inside the height window
-    out.append(('Track_Surface_Runoff', *merge([strip(-rL, -r0L, 7, None, 2.0, False, blend=blend_surfaces), strip(r0R, rR, 7, None, 2.0, False, blend=blend_surfaces)]),
+    out.append(('Track_Surface_Runoff', *merge([verge(-rL, -r0L, 7, 2.0), verge(r0R, rR, 7, 2.0)]),
                 {'surface': 'runoff'}))
     gL, gR = np.where(flushL, rL, rL + grav[:, 0]), np.where(flushR, rR, rR + grav[:, 1])
-    out.append(('Track_Surface_Gravel', *merge([strip(-gL, -rL, 3, None, 1.5, False, blend=blend_surfaces), strip(rR, gR, 3, None, 1.5, False, blend=blend_surfaces)]),
+    out.append(('Track_Surface_Gravel', *merge([verge(-gL, -rL, 3, 1.5), verge(rR, gR, 3, 1.5)]),
                 {'surface': 'gravel'}))
     # (1 m behind it: ground starting on the wall line, at the scan's wall-foot height, was a 10-17 cm invisible bump
     # under wheels running against the wall)
@@ -1623,7 +1713,7 @@ def collider_meshes(soup, road_set, kerb_mats, xz, rgt, yprof, width, bank, kerb
     for wv, sgn in ((wL, -1.0), (wR, 1.0)):
         k_in = ndimage.maximum_filter1d(np.clip(sgn * ks, 0, None), 17, mode='wrap')
         reach.append(np.minimum(wv + 12.0, np.maximum(wv + 2.0, 0.85 / np.maximum(k_in, 1e-6))))
-    out.append(('Track_Surface_Grass', *merge([strip(-reach[0], -gL, 7, None, 2.0, False, blend=blend_surfaces), strip(gR, reach[1], 7, None, 2.0, False, blend=blend_surfaces)]),
+    out.append(('Track_Surface_Grass', *merge([verge(-reach[0], -gL, 7, grass_window), verge(gR, reach[1], 7, grass_window)]),
                 {'surface': 'grass'}))
     if surface_mats is not None:
         out = reclassify_offroad(out, soup, off, *surface_mats)

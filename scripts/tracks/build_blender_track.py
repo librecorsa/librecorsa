@@ -21,7 +21,9 @@ Two more are for a circuit raced at night: "defaultTimeOfDay" ("night": sessions
 a time) and "nightLighting" (floodlight masts and tunnel light, see night_lighting.py). "gridBoxes" (the corner points
 of each painted grid box, in the model's coordinates) stands the start grid on the paint (painted_grid.py), and
 "pitBoxes" (where a car stops in each pit box, in garage order, in the model's coordinates) are the real pit boxes,
-facing down the pit lane (else the game lays boxes out along the lane).
+facing down the pit lane (else the game lays boxes out along the lane). "barrierMeshes" (names of Wall meshes) are
+barriers the cars hit besides the nearest wall on each side of the lap, such as the far side of the pit lane; their
+faces must point to the road.
 Closed circuits only. scripts/tracks/example_circuit.py builds a small circuit this way; see docs/PORTING-TRACKS.md.
 """
 import argparse

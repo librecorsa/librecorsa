@@ -50,6 +50,7 @@ export const PLAIN_MODELS = [
   "tracks/rwanda_official/scenery/foliage.glb", // RISE Motordrome's trees: evolveduk and Natural_Disbuster, CC BY 4.0
   "tracks/speedvegas_kart/", // SpeedVegas Kart: Gogol's circuit holds nine Sketchfab props under CC BY 4.0 (CREDITS.md)
   "tracks/carla_town13_slice/", // Town13 Downtown: the CARLA team's city, cars and people, CC BY 4.0
+  "tracks/interlagos/", // Interlagos: pigjao, CC BY-SA 4.0
 ];
 
 /** Whether a hosted model (its path under public/, with forward slashes) goes up plain: see PLAIN_MODELS */

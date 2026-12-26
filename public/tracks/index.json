@@ -1145,5 +1145,26 @@
     "type": "freeroam",
     "downloadMb": 150,
     "quality": "sim"
+  },
+  {
+    "id": "interlagos",
+    "name": "Interlagos",
+    "layout": "Grand Prix",
+    "country": "Brazil",
+    "city": "São Paulo",
+    "lengthM": 4290.95,
+    "turns": 14,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/interlagos/track_data.json",
+    "credit": {
+      "title": "Interlagos",
+      "author": "pigjao",
+      "url": null,
+      "short": null,
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "note": "Layout (c) OpenStreetMap contributors (ODbL). Heights and ground colour: Prefeitura de São Paulo, Mapa 3D Digital da Cidade (LiDAR 2017), GeoSampa."
+    },
+    "quality": "sim"
   }
 ]
