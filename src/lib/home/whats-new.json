@@ -1,27 +1,29 @@
 [
   {
     "date": "2026-12-26",
-    "title": "26 December: brighter headlights and controller steering",
+    "title": "26 December: pit stops on phones, brighter headlights and mod cars fixed",
     "items": [
+      "With touch controls on a phone or tablet, tap the tyre panel to plan your pit stop: box this lap, the next tyre and repairs. Its Car tab has brake bias, TC and ABS, in the cars that have them.",
+      "New on phones and touch tablets: a small track map between the speed and the lap clock, in landscape. It's off until you turn it on under Settings → HUD → Instruments → Circuit map.",
       "Mod cars drive on their own physics again. Since the new physics came out they had all driven like the car they're built on.",
       "At night your headlights light the road fully again, and barriers show up much better in them.",
+      "Online: your car is no longer a ghost for so long after a low safety rating. You're back to normal at 30 the first time and at 40 after that. Until then clean races count in full, track limits cost no rating, and the lobby says about how many clean races you still need.",
+      "In AI races your car's damage shows again, the pit crew repairs it, and a wrecked car is out of the race.",
       "On a controller, the GT3s, GTEs and most other cars steer as they did when the new physics came out: full stick under braking can slide the rear again. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
-      "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
-      "The career's LC26 targets were too easy at nine circuits and are right now, and the AI qualifies the LC26, LC25 and Formula Renault 3.5 at the pace it really has.",
       "At Monaco, AI races with the Oreca, Ligier, Vanwall, Audi R8 or GT-R no longer jam at the hairpin. AI cars that need it get more steering lock there, as real teams fit for Monaco. Your car is unchanged.",
+      "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
+      "Manual launch works again with no clutch bound: hold Gear up on the grid and let go when the lights go out. The gear buttons no longer change gear before then.",
+      "The career's LC26 targets were too easy at nine circuits and are right now, and the AI qualifies the LC26, LC25 and Formula Renault 3.5 at the pace it really has.",
       "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
       "Laps faster than 324 km/h on average count now, so the Daytona oval's board is open again below 44.5 seconds.",
-      "On Low, the glow round a setting sun now fades with the sky.",
+      "In a replay, the first lap has its running clock and its lap time.",
       "Gyro steering works past 90 degrees, with up to 180 for full lock, and keeps full lock with the steering assist off.",
       "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
-      "Manual launch works again with no clutch bound: hold Gear up on the grid and let go when the lights go out. The gear buttons no longer change gear before then.",
-      "In a replay, the first lap has its running clock and its lap time.",
-      "In AI races your car's damage shows again, the pit crew repairs it, and a wrecked car is out of the race.",
-      "The safety rating is easier to win back: a car on the ghost comes off it at 30 the first time and 40 after that, clean races count in full, and the lobby says about how many you still need.",
+      "On Low, the glow round a setting sun now fades with the sky.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 85,
-    "lastSha": "1e61d7857772a8a407e5a6680977a2b091f4f774"
+    "commits": 104,
+    "lastSha": "2c788d387ccf44894d3ee176d39aff184dd0858d"
   },
   {
     "date": "2026-12-25",
