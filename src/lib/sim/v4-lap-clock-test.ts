@@ -3,6 +3,7 @@
  * steady speed, read once a frame (1/60 s), against the times worked out by hand; and a reading allocates nothing
  */
 import { readFileSync } from "node:fs";
+import { MAX_LAP_AVERAGE_KMH } from "./lap-plausibility";
 import { LapRecorder } from "./lap-recorder";
 import { RunStartWatch, runStartBoxM } from "./run-start";
 import { V4LapClock, sectorStartsOf } from "./v4-lap-clock";
@@ -120,9 +121,11 @@ function drive(c: V4LapClock, t0: number, s0: number, v: number, seconds: number
 }
 
 // 6. Too quick to be a lap: a short course's lap below minLapMs leaves the last lap alone
+/** A lap of `lengthM` at the server's fastest average (ms): a lap it would take is never dropped by the clock */
+const msAtLimit = (lengthM: number): number => (lengthM / (MAX_LAP_AVERAGE_KMH / 3.6)) * 1000;
 {
   const c = new V4LapClock({ lapLengthM: 900, sectorStartsM: [300, 600] });
-  check("6. minLapMs: 10 s for 900 m (90 m/s), never above 45 s", near(c.minLapMs, 10_000) && near(new V4LapClock(track).minLapMs, 3000 / 90 * 1000) && near(new V4LapClock({ lapLengthM: 9000, sectorStartsM: [1, 2] }).minLapMs, 45_000));
+  check("6. minLapMs: the server's fastest average (MAX_LAP_AVERAGE_KMH), never above 45 s", near(c.minLapMs, msAtLimit(900)) && near(new V4LapClock(track).minLapMs, msAtLimit(3000)) && near(new V4LapClock({ lapLengthM: 9000, sectorStartsM: [1, 2] }).minLapMs, 45_000));
   let t = 0;
   for (let i = 0; i < 450; i++) {
     // 150 m/s: a 6 s lap
@@ -130,6 +133,31 @@ function drive(c: V4LapClock, t0: number, s0: number, v: number, seconds: number
     c.update(t, (850 + 150 * t) % 900);
   }
   check("6. a 6 s lap of 900 m counted, not timed", c.lapCount === 2 && c.lastLapTimeMs === null, `${c.lapCount} ${c.lastLapTimeMs}`);
+}
+{
+  /** Crosses the line 1 s in and again `lapS` later, on a course of `lengthM` */
+  const twice = (course: ConstructorParameters<typeof V4LapClock>[0], lapS: number, lengthM = course.lapLengthM) => {
+    const c = new V4LapClock(course);
+    const v = lengthM / lapS;
+    for (let i = 0; i * FRAME <= lapS + 2; i++) c.update(i * FRAME, (lengthM - v + v * i * FRAME) % lengthM, v);
+    return c;
+  };
+  // The Daytona oval (4,001 m), where the LC25 laps in 44.02 s, 327 km/h on average
+  const oval = { lapLengthM: 4001, sectorStartsM: [1334, 2667] as const };
+  const limitS = msAtLimit(4001) / 1000;
+  const lc25 = twice(oval, 44.02);
+  check("6. the LC25's 44.02 s of the Daytona oval counts", near(lc25.lastLapTimeMs, 44_020, 1e-3) && near(lc25.bestLapTimeMs, 44_020, 1e-3), `${lc25.lastLapTimeMs}`);
+  const under = twice(oval, limitS - 0.02);
+  const over = twice(oval, limitS + 0.02);
+  check("6. 0.02 s quicker than the server takes: counted, not timed; 0.02 s slower: timed", under.lapCount === 2 && under.lastLapTimeMs === null && near(over.lastLapTimeMs, (limitS + 0.02) * 1000, 1e-3), `${under.lastLapTimeMs} ${over.lastLapTimeMs}`);
+  // A second crossing no car could make: the shortest circuit (the SpeedVegas kart track, 467 m) and a hill climb
+  const kart = twice({ lapLengthM: 467, sectorStartsM: [156, 311] }, 3);
+  check("6. a 3 s lap of 467 m: not timed", kart.lapCount === 2 && kart.lastLapTimeMs === null && kart.bestLapTimeMs === null, `${kart.lapCount} ${kart.lastLapTimeMs}`);
+  const hill = new V4LapClock({ lapLengthM: 2000, sectorStartsM: [500, 1000], pointToPoint: { finishS: 1500, startBoxM: 6.25 } });
+  for (let i = 0; i < 60; i++) hill.update(i * FRAME, 1995, 0);
+  // (150 m/s from the start spot: at the finish 10 s later)
+  for (let i = 0; i <= 11 * 60; i++) hill.update(1 + i * FRAME, (1995 + 150 * i * FRAME) % 2000, 150);
+  check("6. a 10 s run of 1,500 m up a hill: not timed", hill.lapCount === 2 && hill.lastLapTimeMs === null && hill.bestLapTimeMs === null, `${hill.lapCount} ${hill.lastLapTimeMs}`);
 }
 
 // 7. restart(): an out lap again, the lap count and bests kept

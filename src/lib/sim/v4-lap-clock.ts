@@ -23,6 +23,7 @@
  * No DOM, no three.js.
  */
 import { COURSE_HOP_M, CourseCutWatch } from "./course-limits";
+import { MAX_LAP_AVERAGE_KMH } from "./lap-plausibility";
 import { RUN_START_REST_MS } from "./run-start";
 
 /** The circuit the clock times laps on */
@@ -148,11 +149,11 @@ export class V4LapClock implements V4LapTimes {
   }
 
   /**
-   * A lap (no faster than 90 m/s on average, never more than 45 s) quicker than this is no lap (ms); a hill climb's
-   * run is the length to its finish
+   * A lap quicker than this is no lap (ms): faster on average than the server takes from any car
+   * (`MAX_LAP_AVERAGE_KMH`), and never more than 45 s; a hill climb's run is the length to its finish
    */
   get minLapMs(): number {
-    return Math.min(45_000, ((this.pointToPoint ? this.finishS : this.lapLengthM) / 90) * 1000);
+    return Math.min(45_000, ((this.pointToPoint ? this.finishS : this.lapLengthM) / MAX_LAP_AVERAGE_KMH) * 3600);
   }
 
   /**
