@@ -27,6 +27,9 @@
 //          [-- --program <file>]     carry this program instead of building the Go launcher: the Rust one for the one
 //                                    target (crates/lc-desktop, release-desktop-v4.yml), which has its update key and
 //                                    wheel support in it; LibreCorsa.exe gets its icon and version here
+//          [-- --test-build]     a build to try beside the LibreCorsa installed (launcher/testbuild.go): its own folder
+//                                    ("LibreCorsa Test") and archive name, no updates. The export it carries must be
+//                                    built with NEXT_PUBLIC_TEST_BUILD=1 (src/lib/test-build.ts)
 //          [-- --update-key <file>]  build in another key than update-key.pub (a test's throwaway one)
 //          [-- --sign <identity>]    sign the macOS app and .dmg with this identity (or LAUNCHER_SIGN_IDENTITY): a
 //                                    Developer ID Application certificate's name or SHA-1 in the keychain, or `-` for
@@ -87,6 +90,11 @@ if (!versionMatch) {
 /** The version as Windows and macOS take it: numbers only */
 const numericVersion = versionMatch.slice(1, 4).join(".");
 
+/** A test build: the launcher keeps apart from the one installed (testbuild.go), and so do the names it is packed under */
+const testBuild = args.includes("--test-build");
+const appName = testBuild ? "LibreCorsa Test" : "LibreCorsa";
+const archiveName = testBuild ? "LibreCorsa-Test" : "LibreCorsa";
+
 /** The macOS signing identity (signApp), or "" to sign the app ad hoc as a whole */
 const signIdentity = flagValue("--sign") ?? process.env.LAUNCHER_SIGN_IDENTITY ?? "";
 if (args.some((a) => a === "--sign" || a.startsWith("--sign=")) && !signIdentity) {
@@ -112,6 +120,17 @@ if (bundle && !archiveOnly && !existsSync(join(outDir, "index.html"))) {
   process.exit(1);
 }
 if (bundle && !archiveOnly) requireSimWasm(outDir, "out/");
+if (testBuild && program) {
+  console.error("--test-build is the Go launcher's: a --program is built as one, or not, before it comes here");
+  process.exit(1);
+}
+// The page and the launcher around it must agree: the page's words, its force feedback port, its accounts
+if (bundle && !archiveOnly && testBuild !== readFileSync(join(outDir, "index.html"), "utf8").includes("data-test-build")) {
+  console.error(testBuild
+    ? "out/ isn't a test build's export: run npm run build with NEXT_PUBLIC_TEST_BUILD=1 first"
+    : "out/ is a test build's export (NEXT_PUBLIC_TEST_BUILD=1), and this isn't --test-build");
+  process.exit(1);
+}
 
 /** The art files a release carries: the regular files directly in public/press/launcher (not thumbs/) */
 const artFiles = () => {
@@ -156,17 +175,17 @@ const infoPlist = () => `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>LibreCorsa</string>
+  <string>${appName}</string>
   <key>CFBundleExecutable</key>
   <string>librecorsa</string>
   <key>CFBundleIconFile</key>
   <string>icon</string>
   <key>CFBundleIdentifier</key>
-  <string>org.librecorsa.launcher</string>
+  <string>org.librecorsa.launcher${testBuild ? ".test" : ""}</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>LibreCorsa</string>
+  <string>${appName}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -206,10 +225,10 @@ const layout = ({ os, arch }) => {
   const dir = join(distDir, `${os}-${arch}`);
   if (!bundle) return { dir, binary: join(dir, os === "windows" ? "librecorsa.exe" : "librecorsa") };
   if (os === "darwin") {
-    const root = join(dir, "LibreCorsa.app");
+    const root = join(dir, `${appName}.app`);
     return { dir, root, binary: join(root, "Contents", "MacOS", "librecorsa"), resources: join(root, "Contents", "Resources") };
   }
-  const root = join(dir, "LibreCorsa");
+  const root = join(dir, appName);
   return { dir, root, binary: join(root, os === "windows" ? "LibreCorsa.exe" : "librecorsa"), resources: root };
 };
 
@@ -220,7 +239,7 @@ const windowsResources = () => {
   const argv = [
     "run", GO_WINRES, "simply", "--arch", "amd64", "--out", out, "--manifest", "gui",
     "--icon", join(iconsDir, "icon.ico"),
-    "--product-name", "LibreCorsa", "--file-description", "LibreCorsa",
+    "--product-name", appName, "--file-description", appName,
     "--product-version", four, "--file-version", four,
     "--copyright", "LibreCorsa contributors, AGPL-3.0", "--original-filename", "LibreCorsa.exe",
   ];
@@ -332,7 +351,7 @@ const converterDir = join(distDir, "converter");
 if (bundle && !archiveOnly) run(process.execPath, [join(launcherDir, "converter", "build.mjs"), "--out", converterDir]);
 
 const pack = (t, l) => {
-  const archive = join(distDir, `LibreCorsa-${version}-${t.label}.${t.format}`);
+  const archive = join(distDir, `${archiveName}-${version}-${t.label}.${t.format}`);
   rmSync(archive, { force: true });
   goTool(["pack", "--out", archive, l.root], { stdio: "inherit" });
   const made = [archive];
@@ -361,6 +380,7 @@ const buildLauncher = (t, binary) => {
   // Windows: a window app, with no console of its own (it attaches to a command prompt's; dialog_windows.go)
   const ldflags = [`-s -w -X main.version=${version}`];
   if (keys) ldflags.push(`-X main.updatePublicKeys=${keys}`);
+  if (testBuild) ldflags.push("-X main.testBuild=1");
   if (t.os === "windows") ldflags.push("-H=windowsgui");
   const syso = t.os === "windows" ? windowsResources() : null;
   try {

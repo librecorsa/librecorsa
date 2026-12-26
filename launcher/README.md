@@ -621,6 +621,25 @@ the toolchain folder on first use rather than ship one per platform. The build r
 In a clone: `npm run build`, `node launcher/converter/build.mjs`, then `cd launcher && go run . --no-browser` uses
 `dist/converter` and `launcher/import/`.
 
+### A test build
+
+A test build is a Windows copy to try beside the LibreCorsa installed, before a release. A manual run of the workflow
+makes one with `test_build` (`gh workflow run release-launcher.yml --ref <branch> -f test_build=true -f version=0.6.0`):
+the Windows zip alone, unsigned, as an artifact of the run. The launcher's Go tests run on Windows in it; a failing one
+is said in the run's summary and doesn't hold up the zip. By hand: `NEXT_PUBLIC_TEST_BUILD=1 npm run build`, then
+`launcher:build -- --bundle --test-build` (which refuses an export built without the first, and the other way round).
+Nothing is set at run time, so a double click is enough (`testbuild.go`, `src/lib/test-build.ts`). It differs from a
+release in this:
+
+- **Its own game.** The export in it answers first, online too, where a release shows the live site's pages. The site is
+  asked only for hosted files the export lacks (cars, circuits, music) and for `/api`. Laps go to the online boards.
+- **Its own place.** `LibreCorsa Test` in Documents and in the config folder (saves, site files, toolchain, log), port
+  47926, and 18600 for the force feedback bridge, so the installed one can run meanwhile. It refuses to start with, or to
+  move its data into, a folder of the installed one (its config folder, `Documents/LibreCorsa`, the data folder picked in
+  it). It never signs in to an account, which would sync its settings into the player's saves.
+- **Nothing on the computer.** No update, no Start menu or app menu entry, no Steam shortcut.
+- **It says so.** "Test build" at the foot of every screen and in the window's title, and in the log and `--version`.
+
 ## Signing and notarising the macOS app
 
 With `--sign <identity>` (or `LAUNCHER_SIGN_IDENTITY`), a Developer ID Application certificate's name or SHA-1 in the
