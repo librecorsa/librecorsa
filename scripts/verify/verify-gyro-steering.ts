@@ -437,6 +437,136 @@ check('the stick and the gyro add up, held to full lock', () => {
   assert.equal(combineStickAndGyro(0.3, undefined), 0.3);
 });
 
+console.log('Past its side (#685)');
+/** The roll (deg) through `points` of [time (s), roll], turned at an even rate between them */
+const through = (points: [number, number][]) => (t: number) => {
+  const i = points.findIndex(([at]) => at >= t);
+  if (i <= 0) return i === 0 ? points[0]![1] : points[points.length - 1]![1];
+  const [a, b] = [points[i - 1]!, points[i]!];
+  return a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]);
+};
+/** Runs `roll` over time and returns the worst error of the steering angle and its biggest step between two reports */
+function follows(tilt: PadTilt, roll: (t: number) => number, o: Omit<RunOptions, 'pose'> & { pitch: (t: number) => number; centre?: number }) {
+  let worst = 0;
+  let step = 0;
+  let last: number | null = null;
+  simulate(tilt, { ...o, pose: (t) => ({ roll: roll(t), pitch: o.pitch(t) }) }, (t, truth) => {
+    const now = tilt.steerDeg()!;
+    if (t > 0.3) worst = Math.max(worst, Math.abs(now - (truth - (o.centre ?? 0))));
+    if (last !== null) step = Math.max(step, Math.abs(now - last));
+    last = now;
+  });
+  return { worst, step };
+}
+check('turned past its side the lean goes on, past 180° both ways, at every tip and without a jump', () => {
+  const roll = through([[0, 0], [0.5, 0], [2.5, 200], [6.5, -200], [8.5, 0]]);
+  for (const pitch of [-40, 0, 25, 40, 90, 130]) {
+    for (const hz of [66, 250]) {
+      const { worst, step } = follows(new PadTilt(), roll, { hz, seconds: 9, pitch: () => pitch, gyroBiasDps: 1, gyroNoiseDps: 0.3, accelNoiseG: 0.01 });
+      assert.ok(worst < 2.5 && step < 100 / hz + 2.5, `pitch ${pitch} at ${hz} Hz: worst ${worst.toFixed(1)}°, step ${step.toFixed(1)}°`);
+    }
+  }
+});
+check("the report's own set-up (tipped 40° back, centre 6° off, lock 90°, sensitivity 0.5) reaches full lock and keeps it", () => {
+  for (const side of [1, -1]) {
+    const tilt = new PadTilt();
+    let last = 0;
+    let turned = 0;
+    simulate(tilt, { hz: 250, seconds: 3, pose: (t) => ({ roll: 6 + side * 140 * Math.min(1, Math.max(0, t - 0.5) / 2), pitch: 40 }) }, (_t, truth) => {
+      const steer = gyroSteerValue(tilt.steerDeg()!, 90, 0.5) * side;
+      turned = (truth - 6) * side;
+      assert.ok(steer >= last - 1e-3, `${side}: turned ${turned.toFixed(0)}°, steering fell from ${last.toFixed(3)} to ${steer.toFixed(3)}`);
+      if (turned > 92) assert.ok(steer > 0.999, `${side}: turned ${turned.toFixed(0)}°, only ${steer.toFixed(3)}`);
+      last = steer;
+    });
+    assert.equal(last, 1);
+  }
+});
+check('held on its side or past it while the hands tip it, the lean stays put', () => {
+  for (const held of [88, 90, 95, 120, -90, -120]) {
+    const tilt = new PadTilt();
+    const roll = through([[0, 0], [0.5, 0], [1.5, held]]);
+    const { worst, step } = follows(tilt, roll, {
+      hz: 250,
+      seconds: 8,
+      pitch: (t) => 40 + 30 * Math.sin(1.7 * t),
+      gyroBiasDps: 1,
+      gyroNoiseDps: 0.5,
+      accelNoiseG: 0.02,
+    });
+    assert.ok(worst < 3 && step < 4, `${held}°: worst ${worst.toFixed(1)}°, step ${step.toFixed(1)}°`);
+  }
+});
+check('re-centred while tilted it goes on both ways from there; spun right round, Re-centre reads straight ahead again', () => {
+  const tilt = new PadTilt();
+  simulate(tilt, { hz: 250, seconds: 1, pose: (t) => ({ roll: through([[0, 0], [0.2, 0], [0.8, 40]])(t), pitch: 30 }) });
+  tilt.recentre();
+  const wide = follows(tilt, through([[0, 40], [1.7, 210], [5.1, -130]]), { hz: 250, seconds: 5.1, pitch: () => 30, centre: 40 });
+  assert.ok(wide.worst < 2.5 && wide.step < 3, `from 40°: worst ${wide.worst.toFixed(1)}°, step ${wide.step.toFixed(1)}°`);
+  const spun = new PadTilt();
+  simulate(spun, { hz: 250, seconds: 4, pose: (t) => ({ roll: through([[0, 0], [0.2, 0], [3.8, 360]])(t), pitch: 30 }) });
+  near(spun.steerDeg()!, 360, 2.5, 'a whole turn');
+  spun.recentre();
+  near(spun.steerDeg()!, 0, 1e-9, 're-centred');
+  const after = follows(spun, through([[0, 0], [0.5, 120], [1.5, -120]]), { hz: 250, seconds: 1.5, pitch: () => 30 });
+  assert.ok(after.worst < 2.5, `after the spin: worst ${after.worst.toFixed(1)}°`);
+});
+check('tipped flat, forward or right over while level or leaning, the lean does not change', () => {
+  for (const held of [0, 30, -60]) {
+    const { worst, step } = follows(new PadTilt(), through([[0, 0], [0.3, 0], [0.8, held]]), {
+      hz: 250,
+      seconds: 10,
+      pitch: (t) => through([[0, 40], [1, 40], [4, -90], [8, 260], [10, 40]])(t),
+    });
+    assert.ok(worst < 2.5 && step < 3, `${held}°: worst ${worst.toFixed(1)}°, step ${step.toFixed(1)}°`);
+  }
+});
+check('reports lost while past its side keep the side; level again after a gap reads level', () => {
+  const tilt = new PadTilt();
+  simulate(tilt, { hz: 250, seconds: 2, pose: (t) => ({ roll: through([[0, 0], [0.2, 0], [1.6, 130]])(t), pitch: 35 }) });
+  near(tilt.steerDeg()!, 130, 1.5, 'turned past');
+  // Each run starts its own clock, so its first report follows a gap and starts over from gravity
+  simulate(tilt, { hz: 250, seconds: 0.5, pose: () => ({ roll: 130, pitch: 35 }) });
+  near(tilt.steerDeg()!, 130, 0.5, 'after a gap');
+  simulate(tilt, { hz: 250, seconds: 0.5, pose: () => ({ roll: 0, pitch: 35 }) });
+  near(tilt.steerDeg()!, 0, 0.5, 'level after a gap');
+  // Tipped right over and back with no reports between: still the right way round, never read as turned past its side
+  simulate(tilt, { hz: 250, seconds: 0.5, pose: () => ({ roll: 10, pitch: 180 }) });
+  near(tilt.steerDeg()!, 10, 0.5, 'face down after a gap');
+  simulate(tilt, { hz: 250, seconds: 0.5, pose: () => ({ roll: 10, pitch: 35 }) });
+  near(tilt.steerDeg()!, 10, 0.5, 'held again after a gap');
+});
+check('under 80° from level the lean is bit for bit the lean of gravity, as before', () => {
+  const tilt = new PadTilt();
+  let reports = 0;
+  const compare = () => {
+    const up = (tilt as unknown as { up: Vec3 }).up;
+    assert.equal(tilt.rollDeg(), Math.atan2(-up[0], Math.hypot(up[1], up[2])) / DEG);
+    reports++;
+  };
+  for (const pitch of [-60, -20, 0, 35, 60, 90, 120, 180]) {
+    simulate(tilt, {
+      hz: 250,
+      seconds: 6,
+      pose: (t) => ({ roll: 78 * Math.sin(1.9 * t), pitch: pitch + 25 * Math.sin(2.3 * t), yaw: 40 * Math.sin(t) }),
+      gyroBiasDps: 1,
+      gyroNoiseDps: 0.5,
+      accelNoiseG: 0.02,
+      shake: (t) => 0.15 * Math.sin(2 * Math.PI * 100 * t),
+    }, compare);
+  }
+  // Back from past its side, the same again
+  simulate(tilt, { hz: 250, seconds: 4, pose: (t) => ({ roll: through([[0, 0], [1.5, 160], [3, 0]])(t), pitch: 35 }) });
+  simulate(tilt, { hz: 250, seconds: 2, pose: (t) => ({ roll: 60 * Math.sin(3 * t), pitch: 35 }) }, compare);
+  assert.ok(reports > 12000, `${reports} reports`);
+});
+check('tilt for full lock goes to 180°', () => {
+  assert.equal(GYRO_LOCK_MAX_DEG, 180);
+  assert.equal(parsePlayerSettings({ dualSense: { gyroSteer: true, gyroLockDeg: 180 } }).dualSense.gyroLockDeg, 180);
+  near(gyroSteerValue(135, 180), (135 - GYRO_DEADZONE_DEG) / (180 - GYRO_DEADZONE_DEG), 1e-12, 'three quarters of the way');
+  near(gyroSteerValue(180, 180), 1, 1e-12, 'full lock');
+});
+
 console.log('DualShock 4 (reports built from hid-playstation\'s layout)');
 /** A calibration report: pitch ±8900/8890, yaw ±8600/8610, roll ±8300/8310 counts at ±540 deg/s, accel ±1 g */
 function ds4CalibrationReport(bluetooth: boolean): Uint8Array {

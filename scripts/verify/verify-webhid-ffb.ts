@@ -1076,6 +1076,144 @@ async function main() {
     assert.equal(res2.session.blockIndex, 1);
     assert.equal(res2.session.damperBlockIndex, null);
   });
+  await check("#144 T150 / TMX under Windows: selectors in the driver's order, so setup enables the motor and starts both effects", async () => {
+    // Every report of the T150 as Chrome 159 on Windows lists it in the issue's diagnostics (14 Dec 2026; the last two
+    // effect types were cut off there), and the Block Load replies of its setup trace. The selector order is inferred
+    // from these arrays being listed as the TS-PC's are, not measured on a T150
+    const P = pid;
+    const types = [0x41, 0x40, 0x34, 0x33, 0x31, 0x32, 0x30, 0x26].map(P);
+    const block8 = variable([P(0x22)], 8, 1, 0, 255);
+    const block16 = variable([P(0x22)], 16, 1, 0, 255);
+    const flag = (u: number) => variable([u], 1, 1, 0, 0);
+    const vendor = (id: number) => (0xff << 16) | id;
+    const vendorBlock = (usage: number) => variable([usage], 8, 63, 0, 255);
+    const ordinals = selector(Array.from({ length: 23 }, (_, i) => ordinalUsage(i + 1)));
+    const cols: HidCollectionLike[] = [
+      {
+        usagePage: 0x01,
+        usage: 0x04,
+        inputReports: [{ reportId: 7, items: [variable([X], 16, 1, 0, 65535)] }],
+        outputReports: [
+          { reportId: 10, items: [variable([(0xff00 << 16) | 0x0a], 8, 14, 0, 255), padding(392)] },
+          {
+            reportId: 11,
+            items: [
+              block8,
+              selector(types),
+              variable([P(0x53)], 5, 1, 1, 8),
+              flag(P(0x56)),
+              flag(X),
+              flag(Y),
+              variable([P(0x50)], 16, 1, 0, 65534),
+              variable([P(0x57)], 8, 1, 0, 255),
+              variable([P(0x54)], 16, 1, 0, 65534),
+              variable([ordinalUsage(1)], 16, 1, 0, -1),
+              variable([ordinalUsage(2)], 16, 1, 0, -1),
+              variable([P(0xa7)], 16, 1, 0, 65534),
+              padding(392),
+            ],
+          },
+          {
+            reportId: 12,
+            items: [block16, variable([P(0x5c)], 16, 1, 0, 10000), variable([P(0x5b)], 8, 1, 0, 127), variable([P(0x5e)], 16, 1, 0, 10000), variable([P(0x5d)], 8, 1, 0, 127), padding(440)],
+          },
+          { reportId: 13, items: [block16, variable([P(0x70)], 8, 1, -127, 127), padding(480)] },
+          {
+            reportId: 14,
+            items: [block16, variable([P(0x70)], 8, 1, 0, 127), variable([P(0x6f)], 8, 1, -127, 127), variable([P(0x71)], 8, 1, 0, 255), variable([P(0x72)], 16, 1, 0, 10000), padding(448)],
+          },
+          {
+            reportId: 15,
+            items: [
+              block8,
+              variable([P(0x23)], 8, 1, 0, 1),
+              variable([P(0x61)], 8, 1, -100, 100),
+              variable([P(0x62)], 8, 1, -100, 100),
+              variable([P(0x60)], 16, 1, -500, 500),
+              variable([P(0x65)], 16, 1, 0, 1000),
+              variable([P(0x63)], 8, 1, 0, 100),
+              variable([P(0x64)], 8, 1, 0, 100),
+              padding(424),
+            ],
+          },
+          { reportId: 64, items: [selector(Array.from({ length: 17 }, (_, i) => vendor(0x311 + i))), variable([vendor(0x303)], 16, 1, 0, 65535), padding(480)] },
+          { reportId: 66, items: [vendorBlock(vendor(0x309))] },
+          { reportId: 67, items: [variable([P(0x7e)], 8, 1, 0, 128), padding(496)] },
+          { reportId: 81, items: [block8, selector([0x7a, 0x79, 0x7b].map(P)), variable([P(0x7c)], 8, 1, 0, 254), padding(480)] },
+          { reportId: 82, items: [selector([0x9c, 0x9b, 0x98, 0x97, 0x99, 0x9a].map(P)), padding(496)] },
+          { reportId: 88, items: [block8, padding(496)] },
+          { reportId: 89, items: [vendorBlock(vendor(0x30c))] },
+          { reportId: 95, items: [vendorBlock(vendor(0x305))] },
+          { reportId: 129, items: [variable([X], 8, 1, -127, 127), variable([Y], 8, 1, -127, 127), padding(488)] },
+        ],
+        featureReports: [
+          // PID Pool, declared constant: the driver does not read it (the diagnostics say "MISSING")
+          { reportId: 11, items: [...[variable([P(0x80)], 15, 1, 0, 32767), variable([P(0xa9)], 1, 1, 0, 0), variable([P(0x83)], 8, 1, 0, 255)].map((i) => ({ ...i, isConstant: true })), padding(160)] },
+          { reportId: 21, items: [selector(types), padding(176)] },
+          { reportId: 22, items: [selector([0x8e, 0x8d, 0x8c].map(P)), block8, padding(168)] },
+          { reportId: 80, items: [block8, padding(176)] },
+          { reportId: 239, items: [{ ...ordinals, reportCount: 23 }] },
+          { reportId: 240, items: [{ ...ordinals, reportCount: 23 }] },
+        ],
+      },
+    ];
+    for (const productId of [0xb677, 0xb67f]) {
+      const wheel = { vendorId: 0x044f, productId };
+      assert.equal(pidUsageOrderFor(wheel, "descriptor"), "descriptor", "a browser that reads the descriptor keeps its order");
+      const l = parsePidLayout(cols, pidUsageOrderFor(wheel, "unordered"));
+      assert.ok(l);
+      const op = field(l.effectOperation, PID.EFFECT_OPERATION);
+      assert.deepEqual([PID.OP_EFFECT_STOP, PID.OP_EFFECT_START, P(0x7a)].map((u) => selectorValue(op, u)), [1, 2, 3], "Stop, Start, Start Solo");
+      const dc = field(l.deviceControl!, PID.DEVICE_CONTROL);
+      assert.deepEqual([0x9a, 0x99, 0x97, 0x98, 0x9b, 0x9c].map((u) => selectorValue(dc, P(u))), [1, 2, 3, 4, 5, 6], "Reset, Stop All, Enable, Disable, Pause, Continue");
+    }
+
+    // Through setup, the force stream and teardown as Chrome on Windows runs them: the driver parses the layout itself
+    const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36" },
+      configurable: true,
+      writable: true,
+    });
+    try {
+      for (const productId of [0xb677, 0xb67f]) {
+        const dev = new FakeHidDevice(cols);
+        dev.vendorId = 0x044f;
+        dev.productId = productId;
+        // As the trace read them: block 0, then "Full, block 255" from the second read of it, then block 1
+        const replies = [
+          [1, 0],
+          [2, 0xff],
+          [1, 1],
+        ];
+        dev.receiveFeatureReport = async (id) => {
+          dev.reads.push({ id, at: dev.log.length });
+          const [status, block] = replies.shift() ?? [3, 0];
+          return new DataView(new Uint8Array([22, status!, block!, ...new Array<number>(21).fill(0)]).buffer);
+        };
+        const res = await setupPidDevice(dev, { deps: new FakeClock().deps });
+        assert.ok(res.ok);
+        if (!res.ok) return;
+        assert.deepEqual([res.session.blockIndex, res.session.damperBlockIndex], [0, 1]);
+        const out = (id: number) => dev.log.filter((x) => x.kind === "out" && x.id === id);
+        assert.deepEqual(out(82).map((x) => x.data[0]), [0x01, 0x02, 0x03], "setup: Reset, Stop All, Enable Actuators");
+        assert.deepEqual(out(11).map((x) => x.data.slice(0, 3)), [[0, 0x01, 0x40], [1, 0x08, 0x40]], "Constant Force, Damper, X alone");
+        assert.deepEqual(out(81).map((x) => x.data.slice(0, 2)), [[0, 0x02], [1, 0x02]], "Start (0x02) for both blocks, not Stop (0x01)");
+        assert.match(describeHidDevice(dev), /PID profile: Thrustmaster T150 \/ TMX\s+Selector order: Thrustmaster TS-PC Racer's/);
+        dev.log.length = 0;
+        res.session.writer.setForce(0.5, true);
+        await settle();
+        assert.deepEqual(out(13).map((x) => x.data.slice(0, 3)), [[0, 0, 64]], "16-bit block index, 8-bit magnitude");
+        dev.log.length = 0;
+        await teardownPidSession(res.session);
+        assert.deepEqual(out(81).map((x) => x.data.slice(0, 2)), [[0, 0x01], [1, 0x01]], "teardown: Stop (0x01) for both blocks");
+        assert.deepEqual(out(82).map((x) => x.data[0]), [0x02, 0x04], "teardown: Stop All, Disable Actuators");
+      }
+    } finally {
+      if (realNavigator) Object.defineProperty(globalThis, "navigator", realNavigator);
+      else delete (globalThis as { navigator?: unknown }).navigator;
+    }
+  });
   await check("block 0 stays no block where the index field starts at 1, or Block Load gives no Success", async () => {
     const reply = (bytes: number[]) => async () => new DataView(new Uint8Array(bytes).buffer);
     // pidCollections: Block Load = index (1..40), status, byte count

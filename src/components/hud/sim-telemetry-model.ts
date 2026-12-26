@@ -193,7 +193,8 @@ export function updateSimTelemetryModel(m: SimTelemetryModel, t: CarTelemetry, r
   m.rpm = t.rpm;
   m.throttle = t.throttle;
   m.brake = t.brake;
-  m.clutch = t.clutch ?? 0;
+  // (the pedal, as its bar draws it: telemetry's clutch is the engagement)
+  m.clutch = 1 - (t.clutch ?? 1);
   m.steer = t.steering;
   m.lonG = t.longitudinalG;
   m.latG = t.lateralG;

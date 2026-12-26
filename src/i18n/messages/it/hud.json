@@ -983,6 +983,8 @@
     "nextCar": "Auto successiva",
     "nextCarTitle": "Auto successiva ({key})",
     "cameraAngle": "Angolazione camera replay",
+    "director": "Regia TV",
+    "directorDetail": "Segue la gara: i duelli, i sorpassi e l’arrivo",
     "cycleCamera": "Cambia camera del replay",
     "flashbackTitle": "Flashback: riprendi a guidare da questo momento ({key}, invalida il giro in corso)",
     "flashback": "Flashback",
@@ -1017,6 +1019,7 @@
       "title": "Esporta clip",
       "intro": "Un video del replay fino al punto in pausa, dalla telecamera che stai guardando.",
       "introCuts": "Un video del replay fino al punto in pausa, con i cambi di camera del Replay musicale.",
+      "introDirector": "Esporta il video fino al punto in pausa, ripreso come lo mostra la regia TV.",
       "length": "Durata della clip",
       "sound": "Suono",
       "soundNote": "Le auto come le senti nel replay.",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car} esce di pista",
       "slide": "{car} sbanda",
       "fastestLap": "Giro più veloce: {car}"
-    }
+    },
+    "cameraDesk": "Regia camere",
+    "cameraDeskTitle": "Piazza le tue camere a bordo pista su questo circuito"
+  },
+  "replayGraphics": {
+    "label": "Grafica TV",
+    "choice": {
+      "auto": "Grafica TV",
+      "grandPrix": "Gran Premio",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Senza grafica TV"
+    },
+    "detail": {
+      "auto": "Lo stile adatto alle auto in pista",
+      "grandPrix": "Lo stile delle monoposto",
+      "endurance": "Lo stile dei prototipi e delle classi miste",
+      "sprint": "Lo stile delle GT e delle turismo",
+      "off": "Solo l’immagine"
+    },
+    "pitLane": "Corsia dei box",
+    "lap": "Giro"
   },
   "replayHud": {
     "region": "Auto seguita",
@@ -2257,5 +2281,45 @@
     "zoomIn": "Ingrandisci",
     "zoomOut": "Riduci",
     "mapMove": "Spostati su un simbolo per sceglierlo"
+  },
+  "cameraDesk": {
+    "title": "Regia camere",
+    "yours": "Tue",
+    "close": "Chiudi la regia camere",
+    "lap": "Le camere del giro",
+    "keyframe": "Fotogramma chiave {number}",
+    "newCamera": "Nuova camera",
+    "newCameraTitle": "Una camera nel punto da cui è ripresa questa immagine, in onda da dove si trova ora l’auto",
+    "fly": "Vola da qui",
+    "flyTitle": "Sposta questa immagine con la camera libera per trovare un punto migliore",
+    "undo": "Annulla",
+    "redo": "Ripeti",
+    "name": "Nome",
+    "deleteCamera": "Elimina la camera",
+    "pin": "Fissa questa vista",
+    "pinTitle": "La camera scelta prende questo posto, angolo e obiettivo in questo punto del giro",
+    "deleteKeyframe": "Elimina fotogramma",
+    "lens": "Obiettivo",
+    "follow": "Segui l’auto",
+    "lead": "Mira in avanti",
+    "shake": "Tremolio",
+    "drift": "Deriva dell’inquadratura",
+    "pitOnly": "Solo per le auto in corsia box",
+    "path": "Percorso",
+    "stopPath": "Ferma ({points, plural, one {# punto} other {# punti}})",
+    "recordPath": "Registra un percorso",
+    "recordPathTitle": "Vola con la camera libera mentre il replay scorre: la camera farà la stessa strada a ogni giro",
+    "removePath": "Rimuovi il percorso",
+    "pathStrength": "Peso del percorso",
+    "pathSpeed": "Velocità del percorso",
+    "empty": "Scegli una camera del giro o creane una nuova dall’immagine.",
+    "open": "Apri file",
+    "openTitle": "Apre camere salvate qui o in CamTool 2 o 3 per questo circuito",
+    "save": "Salva file",
+    "saveTitle": "Salva le camere in un file che si apre anche con CamTool 3",
+    "reset": "Camere del circuito",
+    "resetTitle": "Tornare alle camere del circuito?",
+    "resetText": "Le tue camere per questo circuito verranno eliminate. Salvale prima in un file per conservarle.",
+    "openFailed": "Quel file non ha camere utilizzabili su questo circuito."
   }
 }

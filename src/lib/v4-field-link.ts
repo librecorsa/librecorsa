@@ -24,7 +24,7 @@ import type { AiErsIntent } from "./sim/ai-racecraft";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { v4LineMoveAt } from "./sim/v4-line-moves";
-import { v4PlanGrip } from "./sim/v4-plan-grip";
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
@@ -43,18 +43,14 @@ import {
 } from "./sim/transport/abi";
 import { isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
+import { V4OwnCars, type V4CarPlan } from "./v4-own-cars";
+import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { newV4SessionState, V4SessionSync, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DriveController } from "./v4-drive-controller";
 import type { FieldCallResult } from "./sim/transport/wasm-worker-transport";
 
 /** What the link needs of the V4 session (`V4PlaySession`) */
-/**
- * What V4's driver plans the player's car on: its model's limits, the ones V4 measured of a converted car, or none (a
- * converted car on a sim that can't measure one)
- */
-export type V4CarPlan = "model" | "measured" | "none";
-
 export interface V4FieldSession {
   readonly controller: V4DriveController;
   /** V4 runs and has car 0 */
@@ -97,6 +93,8 @@ const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertaki
 interface PendingPlace {
   car: V4FieldCar;
   vehicle: VehicleModelId;
+  /** Its own physics, where it has some (a mod car's), else null: its model's */
+  own: CarSimProfile | null;
   x: number;
   y: number;
   z: number;
@@ -322,7 +320,7 @@ export class V4FieldLink implements V4FieldPort {
     const yawRad = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const p = car.worldPosition;
     this.refused[slot] = 0;
-    this.pending[slot] = this.asBefore({ car, vehicle, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) });
+    this.pending[slot] = this.asBefore({ car, vehicle, own: car.ownPhysics ?? null, x: p.x, y: p.y, z: p.z, yawRad, speedMs: Math.max(0, car.vxMs) });
     // Not followed until V4 has it there, and driven only once its driver is on again
     this.followFrom[slot] = -1;
     this.driven[slot] = 0;
@@ -339,9 +337,9 @@ export class V4FieldLink implements V4FieldPort {
   private asBefore(p: PendingPlace): PendingPlace {
     const on = p.car.placedOn;
     if (!on) return p;
-    const spot = `${p.vehicle} ${on.x} ${on.z} ${on.yawRad} ${on.speedMs}`;
+    const spot = `${p.own?.id ?? p.vehicle} ${on.x} ${on.z} ${on.yawRad} ${on.speedMs}`;
     const first = this.firstAt.get(spot);
-    if (first && SAME_SPOT_KEYS.every((k) => Math.abs(first[k] - p[k]) < SAME_SPOT)) return { ...first, car: p.car };
+    if (first && first.own === p.own && SAME_SPOT_KEYS.every((k) => Math.abs(first[k] - p[k]) < SAME_SPOT)) return { ...first, car: p.car };
     if (this.firstAt.size >= KEPT_SPOTS) this.firstAt.clear();
     this.firstAt.set(spot, p);
     return p;
@@ -537,10 +535,11 @@ export class V4FieldLink implements V4FieldPort {
   /**
    * `enable_ai_driver`'s json: the driver, and the grip share its plan takes of the car's limits (`gripScale`): the
    * plan check's on this circuit for the car and line, as the TS field's ceiling (`AiOpponentField.refreshPlan`), else
-   * V4's default (0.97, the TS field's `PLAN_GRIP`), and no more than the car holds on V4 (v4-plan-grip.ts)
+   * V4's default (0.97, the TS field's `PLAN_GRIP`), and no more than the car holds on V4 (v4-plan-grip.ts). Those are
+   * figures of the model: a car on physics of its own (`measured`) is driven at a careful share of what V4 measured of it
    */
-  private enableJson(slot: number, vehicle: VehicleModelId): string {
-    const grip = this.planGrip(vehicle, this.lineId ?? "f1");
+  private enableJson(slot: number, vehicle: VehicleModelId, measured: boolean): string {
+    const grip = measured ? OWN_PHYSICS_PLAN_GRIP : this.planGrip(vehicle, this.lineId ?? "f1");
     return JSON.stringify({ skill: this.driverSkill[slot], aggression: this.driverAggression[slot], ...(grip !== undefined ? { gripScale: grip } : {}) });
   }
 
@@ -793,13 +792,16 @@ export class V4FieldLink implements V4FieldPort {
     const places: number[] = [];
     for (const [k, q] of waiting) {
       this.settledAhead.add(q);
+      let code: number;
       try {
-        if (k !== slot) await this.tellBeforeSpawn(drive, k, q);
+        const as = await this.carOf(drive, q);
+        code = as.code;
+        if (k !== slot) await this.tellBeforeSpawn(drive, k, q, code, as.measured);
       } catch {
         // (its own spawn says why)
         continue;
       }
-      places.push(k, vehicleCodeOf(q.vehicle), q.x, q.z, q.yawRad, q.speedMs);
+      places.push(k, code, q.x, q.z, q.yawRad, q.speedMs);
     }
     // One car a thread at a time, so V4 is never away much longer than for one car's own spawn
     const at = new Float64Array(places);
@@ -809,10 +811,18 @@ export class V4FieldLink implements V4FieldPort {
     }
   }
 
-  /** What V4 has to know of grid place `slot`'s car before it is put there */
-  private async tellBeforeSpawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
-    const code = vehicleCodeOf(p.vehicle);
-    if (!isBuiltinVehicleCode(code) && !this.registered.has(code)) {
+  /**
+   * What `p`'s car goes into V4 as: its own physics where it has some, V4 takes them and has measured them, else its
+   * model. (A driver without limits of the car it drives would take an F1 car's to the first corner)
+   */
+  private async carOf(drive: V4DriveController, p: PendingPlace): Promise<{ code: number; measured: boolean }> {
+    const own = p.own ? await V4OwnCars.of(drive, this.log).register(p.vehicle, p.own) : null;
+    return own?.planned ? { code: own.code, measured: true } : { code: vehicleCodeOf(p.vehicle), measured: false };
+  }
+
+  /** What V4 has to know of grid place `slot`'s car (`code`) before it is put there */
+  private async tellBeforeSpawn(drive: V4DriveController, slot: number, p: PendingPlace, code: number, measured: boolean): Promise<void> {
+    if (!measured && !isBuiltinVehicleCode(code) && !this.registered.has(code)) {
       await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(p.vehicle)).catch((err: unknown) => {
         throw new Error(`register_car_config_json(${code}): ${err instanceof Error ? err.message : String(err)}`);
       });
@@ -826,8 +836,8 @@ export class V4FieldLink implements V4FieldPort {
   }
 
   private async spawn(drive: V4DriveController, slot: number, p: PendingPlace): Promise<void> {
-    const code = vehicleCodeOf(p.vehicle);
-    await this.tellBeforeSpawn(drive, slot, p);
+    const { code, measured } = await this.carOf(drive, p);
+    await this.tellBeforeSpawn(drive, slot, p, code, measured);
     await this.settleWaiting(drive, slot, p);
     // The race is over since: no car of it goes in
     if (this.disposed) return;
@@ -867,7 +877,7 @@ export class V4FieldLink implements V4FieldPort {
     if (this.pending[slot] === null) this.followFrom[slot] = seq;
     if (this.aiTrack === "sent") {
       const as = this.driverJson(slot);
-      if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, this.enableJson(slot, p.vehicle)])) {
+      if (await this.call(drive, "enable_ai_driver", [slot, FIELD_LINE_ID, this.enableJson(slot, p.vehicle, measured)])) {
         this.stats.drivers++;
         // The page's racecraft alone (its cap and bias as sent, as a TS field car drives), not the driver's own on top:
         // a spawn turns it off, so it is set after each one rather than left to the first command
@@ -948,8 +958,8 @@ export class V4FieldLink implements V4FieldPort {
     await this.sendAiTrack(drive);
     // (its line again each time: a race since may have given V4 the circuit anew, without it)
     const line = this.aiTrack === "sent" && (await this.call(drive, "load_ai_line", [PLAYER_LINE_ID, fieldLine(this.track, want.line)]));
-    // (a model's figures say nothing of a converted car: V4's default, on what V4 measured of it)
-    const gripScale = plan === "measured" ? undefined : this.planGrip(want.vehicle, want.line);
+    // (a model's figures say nothing of a converted car: a careful share, on what V4 measured of it)
+    const gripScale = plan === "measured" ? OWN_PHYSICS_PLAN_GRIP : this.planGrip(want.vehicle, want.line);
     const json = JSON.stringify({ skill, aggression: 0.5, ...(gripScale !== undefined ? { gripScale } : {}) });
     if (line && (await this.call(drive, "enable_ai_driver", [0, PLAYER_LINE_ID, json]))) {
       this.playerDriven = spawn;

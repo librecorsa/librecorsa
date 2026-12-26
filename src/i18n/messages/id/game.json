@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "WebGPU untuk Ultra belum berjalan di Firefox, jadi Tinggi dipakai",
     "slowDevice": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Menurunkan grafis bisa membantu.",
     "slowDeviceCustom": "Perangkat ini tidak sanggup dengan mobil sebanyak ini. Balapan dengan mobil lebih sedikit.",
+    "ownPhysicsRefused": "{car}: berkas fisika milik mod ini tidak bisa dipakai. Mobil ini memakai fisika {model}.",
     "preparingLights": "Menyiapkan pencahayaan untuk kondisi baru…",
     "preparingCar": "Menyiapkan mobil…",
     "preparingGraphics": "Menyiapkan grafis baru…",

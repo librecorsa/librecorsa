@@ -102,9 +102,6 @@ const FROM_THE_PAGES_CAR: Record<string, string> = {
   startReactionMs: "race control and the session",
   timeTrial: "race control and the session",
   trackLimits: "race control and the session",
-  "f12026.drsDetection": "race control's verdicts at a detection point or ahead of a straight, each with its time",
-  "f12026.overtakeDetection": "race control's verdicts at a detection point or ahead of a straight, each with its time",
-  "f12026.straightModeAhead": "race control's verdicts at a detection point or ahead of a straight, each with its time",
   tireOptimalPsi: "what the fitted tyre is made for, the same table for both cars",
   tireOptimalTempC: "what the fitted tyre is made for, the same table for both cars",
   "f12026.carId": "what the car has",
@@ -283,7 +280,7 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
   eq("gear", t.gear, g(F.gear));
   eq("throttle", t.throttle, g(F.throttle));
   eq("brake", t.brake, g(F.brake));
-  eq("clutch", t.clutch, g(F.clutch));
+  eq("clutch", t.clutch, 1 - g(F.clutch));
   eq("steering", t.steering, g(F.steer_norm));
   // (+ turning right, as the TS car's: the frame's lat_g is + toward the car's left)
   eq("lateralG", t.lateralG, 0 - g(F.lat_g));
@@ -887,6 +884,8 @@ function main(): void {
     check("the ride heights are the frame's, each axle's on both its wheels", m.wheelRideHeightsMm.join() === "31,31,48,48", m.wheelRideHeightsMm.join());
     check("the front's share of the downforce is the frame's", Math.abs((m.aeroCopFrontPct ?? NaN) - 37.5) < 1e-6, String(m.aeroCopFrontPct));
     check("a flat spot of half the deepest drop is half; the marbles the frame's, and the tyres' dirt the driven car's", Math.abs(m.tireFlatSpotSeverity![2] - 0.5) < 1e-6 && m.tireFlatSpotSeverity![0] === 0 && marbles[1] === 0.25 && String(m.tireDirtyLevel) === String(telemetryOf(4).tireDirtyLevel));
+    const notices = (t: CarTelemetry) => JSON.stringify([t.f12026!.drsDetection, t.f12026!.straightModeAhead, t.f12026!.overtakeDetection]);
+    check("the verdicts at a detection point or ahead of a straight are the driven car's, judged where it is", notices(m) === notices(telemetryOf(4)) && notices(m) !== notices(telemetryOf(3)), notices(m));
     check("the boost is the driven car's", m.turboBoostBar === telemetryOf(4).turboBoostBar, String(m.turboBoostBar));
     check("no reading of the engine's power and the discs' cores", Number.isNaN(m.totalPowerKw) && m.brakeCoreTempsC === undefined);
   });

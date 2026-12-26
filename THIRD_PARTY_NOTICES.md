@@ -2391,6 +2391,21 @@ THE SOFTWARE.
   Atmospheric Scattering (BSD 3-Clause, Copyright (c) 2017 Eric Bruneton, Copyright (c) 2008 INRIA), reproduced in
   full at the top of `takram/three-atmosphere/webgpu/precompute.ts`.
 
+## Replay cameras
+
+### CamTool
+
+- Code: `src/lib/replay/camtool/` (how a camera file is read, changed and written, where each of its cameras stands,
+  looks, zooms and focuses as the car goes by, and how a path is recorded) and `scripts/camtool/gen_golden.lua`, which runs CamTool's own code
+- Source: https://github.com/tmeedend/camtool, CamTool 3 (`apps/lua/CamTool3/core`). CamTool was written by
+  kasperski95 and is maintained by tmeedend. Copyright (C) kasperski95, tmeedend and the CamTool contributors
+- Licence: GNU General Public License v3.0. Section 13 of the GPL v3 and of the GNU AGPL v3 lets the two be combined:
+  this code stays under the GPL v3's terms (full text in the Blocks section above), and LibreCorsa as a whole is under
+  the AGPL v3
+- Modified from 25 December 2026 for LibreCorsa: rewritten from Lua to TypeScript. The aim's lead and the pan speed can
+  be counted in replay time instead of frames, so a shot looks the same at any frame rate; the mouse look is left out.
+  None of CamTool's icons or camera files are included.
+
 ## Replay clip export
 
 The replay's clip export (`src/lib/replay-clip/`) writes its video files with two muxers by Vanilagy, included

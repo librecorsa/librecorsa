@@ -675,7 +675,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 ) : (
                   <ol className="m-0 flex list-none flex-col p-0">
                     {whatsNewDays.map((entry, index) => (
-                      <li key={entry.date} className="grid gap-x-8 gap-y-2 border-t border-lc-line py-5 last:border-b sm:grid-cols-[150px_minmax(0,1fr)]">
+                      <li key={`${entry.date}-${entry.part ?? 1}`} className="grid gap-x-8 gap-y-2 border-t border-lc-line py-5 last:border-b sm:grid-cols-[150px_minmax(0,1fr)]">
                         <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5">
                           {/* The notes are English in every language: they read left to right under a right-to-left page too */}
                           <span lang="en" dir="ltr" className="lc-data text-lc-ui text-lc-chalk">

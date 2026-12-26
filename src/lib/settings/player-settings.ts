@@ -13,6 +13,7 @@ import {
   sanitizeLiveTunerPresets,
   type LiveTunerPreset,
 } from "@/lib/sim/live-tuner-presets";
+import { isBroadcastChoice, type BroadcastChoice } from "@/lib/broadcast/programme";
 import { MUSIC_TRACK_IDS } from "@/lib/audio/music-catalog";
 import { DEFAULT_GT_LIKE_SETTINGS, parseGtLikeSettings, type GtLikeSettings } from "./gt-like-hud";
 import { RENDER_SCALE_FLOOR, UPSCALE_DEFAULT, UPSCALE_MODES, type UpscaleMode } from "@/lib/render/adaptive-quality";
@@ -316,7 +317,7 @@ export interface DualSenseSettings {
   revLeds: boolean;
   /** Gyro steering: tilt the pad like a steering wheel, alongside the stick (WebHID only; the DualShock 4's too) */
   gyroSteer: boolean;
-  /** Tilt for full lock, degrees each way (10..90) */
+  /** Tilt for full lock, degrees each way (10..180) */
   gyroLockDeg: number;
   /** Response around the centre (0.5..1.5): 1 linear, below 1 calmer, above 1 sharper */
   gyroSensitivity: number;
@@ -403,6 +404,10 @@ export interface HudSettings {
   replayHud: boolean;
   /** In a replay: the cameras cut in time with its music (the replay bar's Music replay switch) */
   musicReplay: boolean;
+  /** In a replay: the television graphics (the order, the drivers' cards, the dial): their look, or off */
+  broadcastGraphics: BroadcastChoice;
+  /** A race's replay watched from its start opens with the television director picking the cars and the cameras */
+  replayDirector: boolean;
   /** Live delta bar against the best lap */
   deltaBar: boolean;
   /** Card with sectors, corner speeds and the theoretical best after every lap */
@@ -787,6 +792,8 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   inputTrace: false,
   replayHud: true,
   musicReplay: false,
+  broadcastGraphics: "auto",
+  replayDirector: true,
   deltaBar: true,
   lapSummary: true,
   virtualMirror: "auto",
@@ -1365,6 +1372,8 @@ function parseHud(v: unknown): HudSettings {
     inputTrace: bool(v.inputTrace, d.inputTrace),
     replayHud: bool(v.replayHud, d.replayHud),
     musicReplay: bool(v.musicReplay, d.musicReplay),
+    replayDirector: bool(v.replayDirector, d.replayDirector),
+    broadcastGraphics: isBroadcastChoice(v.broadcastGraphics) ? v.broadcastGraphics : d.broadcastGraphics,
     deltaBar: bool(v.deltaBar, d.deltaBar),
     lapSummary: bool(v.lapSummary, d.lapSummary),
     virtualMirror: oneOf(v.virtualMirror, ["auto", "always", "off"] as const, d.virtualMirror),

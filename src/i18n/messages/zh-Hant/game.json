@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "極致的 WebGPU 尚無法在 Firefox 上執行，因此改用高畫質",
     "slowDevice": "此裝置無法應付這麼多車輛。降低畫質可能有幫助。",
     "slowDeviceCustom": "此裝置無法應付這麼多車輛。請減少參賽車輛。",
+    "ownPhysicsRefused": "{car}：無法使用此模組自帶的物理檔案。該車現採用 {model} 的物理模型。",
     "preparingLights": "正在為新的天候準備燈光…",
     "preparingCar": "正在準備賽車…",
     "preparingGraphics": "正在準備新的畫面設定…",

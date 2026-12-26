@@ -617,6 +617,7 @@
     "contentLocked": "This build can't load cars and circuits hosted on librecorsa.org, so placeholders are shown. Play them on librecorsa.org or in the desktop app.",
     "drawing": "Drawing {circuit} as it loads",
     "trackLine": "{place} · {length} · {turns, plural, one {# turn} other {# turns}}",
+    "trackHeight": "{height} elevation change",
     "slowShaders": "This browser compiles graphics one at a time. LibreCorsa loads faster in Chrome or Edge."
   },
   "raceRules": {

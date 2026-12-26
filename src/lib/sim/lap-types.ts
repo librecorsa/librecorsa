@@ -4,6 +4,7 @@
  */
 import { TIRE_COMPOUNDS, type AssistPreset, type TireCompound, type VehicleModelId } from "@/types/f1";
 import type { SharedCarSetup } from "./setup-share";
+import type { WheelFx } from "./tyre-slide-fx";
 import { lc26OnRigidBody } from "@/lib/cars/lc26-engine";
 import { SIM_REALISM_LEVELS, type SimRealism } from "./sim-realism";
 import { USAGE_EXTRAS } from "@/lib/net/usage-modes";
@@ -623,6 +624,10 @@ export interface ReplayCarState {
   gearEstimated?: boolean;
   /** Every wheel off the track here */
   offTrack?: boolean;
+  /** What its wheels left behind them here (tyre-slide-fx.ts); absent: they rolled cleanly on the road */
+  wheelFx?: WheelFx;
+  /** Its plank struck sparks off the road here */
+  sparks?: boolean;
 }
 
 export interface ReplayFrame {

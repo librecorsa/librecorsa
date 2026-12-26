@@ -27,6 +27,8 @@
  *              every material once they have (WebGL, parallel compile)
  *   firstuse   (perf/webgl-perf-9) the warm-up does its programs' first uses ahead of the probe's and the frame's draws,
  *              each before any draw is queued (a first use waits for the GPU process: behind a draw, for its pipelines)
+ *   fences     Firefox: a program's link is waited for behind a fence, with the page alive (link-fences.ts); off, the
+ *              page stands in each one
  *
  * Look options for the owner (perf/webgl-perf-8), all OPT-IN (`?lever-<name>=on`), each changing the picture a little
  * for frame time on High:
@@ -37,7 +39,7 @@
  *              pipelines are the view's (built once, not twice, on a first visit); its faces come out antialiased
  */
 
-export type ShaderLever = "shadow" | "spot" | "asphalt" | "uniforms" | "carpbr" | "aniso" | "floodform" | "wetform" | "prepass" | "ahead" | "firstuse" | "msaa2" | "flood2" | "floodplayer" | "probe4x";
+export type ShaderLever = "shadow" | "spot" | "asphalt" | "uniforms" | "carpbr" | "aniso" | "floodform" | "wetform" | "prepass" | "ahead" | "firstuse" | "fences" | "msaa2" | "flood2" | "floodplayer" | "probe4x";
 
 const cache = new Map<ShaderLever, boolean>();
 

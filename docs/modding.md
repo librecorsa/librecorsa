@@ -271,7 +271,7 @@ The patch file contains only the fields you want to override from the base model
 }
 ```
 
-The patched profile runs in the exact same 500 Hz simulation worker as built-in cars, matching the structure of `*_SIM_PROFILE` and `*Config.ts` under `src/lib/sim/*/`. Patches are validated against strict safety invariants (`src/lib/mods/mod-physics.ts`):
+The patched profile runs on the same physics as the built-in cars (V4, 500 Hz), for you and for AI drivers in the car. See [What a patched car drives on](#what-a-patched-car-drives-on) for what comes from your file and what stays the base model's. The file matches the structure of `*_SIM_PROFILE` and `*Config.ts` under `src/lib/sim/*/`. Patches are validated against strict safety invariants (`src/lib/mods/mod-physics.ts`):
 
 - **Existing keys and types only:** Every patched key must already exist in the base profile and keep the same value type (numbers stay numbers, arrays stay arrays, objects merge recursively).
 - **Positive divisor guardrails:** Any parameter the simulation divides by must remain strictly greater than `0` when the base value is positive, including masses, inertias (the engine's too), wheelbase, track widths, centre-of-gravity height, wheel radius and width, gear ratios, redline, shift points, steering lock, a tyre's peak slip ratio (`slip_ratio_limit`), a turbo's spool times and reference rpm, fuel work constants (`brakeThermalEfficiency`, `lowerHeatingValueMJPerKg`), and the wheel's full force (`ffbReferenceNm`). Other fields may be `0` (to disable a component) or negative (such as positions or camber angles).
@@ -313,9 +313,29 @@ The patched profile runs in the exact same 500 Hz simulation worker as built-in 
   - It creates a single `KERS` mode driven by `CONTROLLER`, disabled whenever brake pedal input exceeds `0.01`. Without a controller, only the boost button deploys it (the AI presses it too). From `VERSION` 3, `HAS_BUTTON_OVERRIDE` lets the button override a controller, and `MAX_KJ_PER_LAP` sets the lap ration.
   - `DISCHARGE_TIME` controls drain; braking alone recharges it at `CHARGE_K` ÷ (`brakes.ini MAX_TORQUE` × `BRAKE_LEVEL`) of full charge per joule of half the brakes' work.
 
-If a patch violates any rule, contains a typo, or uses the wrong type, that car is skipped (the rest of the package still loads) and the **Mods** panel pinpoints the failing field path. Updating `gearbox.gears.redline_rpm` automatically adjusts audio pitch scaling and the shift warning beep. Garage setup ranges, AI profiles, and HUD layouts remain inherited from the base model.
+If a patch violates any rule, contains a typo, or uses the wrong type, that car is skipped (the rest of the package still loads) and the **Mods** panel pinpoints the failing field path. If a patch passes these checks and the simulation still can't use it as the car goes on track, the car drives on its base model's physics and a notice on screen names both cars. The reason is in the browser's console.
 
-All base vehicle models support physics patches except `lc26` and `lc25`.
+All base vehicle models support physics patches.
+
+#### What a patched car drives on
+
+From the patched profile, base values where your patch gives none:
+
+- **The whole car:** mass, engine and turbo, gearbox, differentials, brakes and their balance, tyre data, suspension, aero, hybrid or electric drive, static toe, and fuel consumption.
+- **The driver aids and the wheel:** TC and ABS levels and dials, `steerRatio`, and how far the steering wheel turns (twice `maxRoadWheelDeg` × `steerRatio`, once your patch changes either).
+- **Read from it elsewhere:** the braking line and target speed (from `speedProfile`), the sound's pitch, the shift beep, the telemetry output's limiter and gears, and the garage's aero package figures.
+- **The AI's limits:** the simulation measures the car's own grip, braking, and acceleration at every speed once, as it first goes on track (about a second), and the AI and the autopilot plan on that. The AI drives such a car with a little more in hand than the game's own.
+
+From the base model, whatever your patch says:
+
+- Garage setup ranges, steps, and the fuel tank's size.
+- The kind of tyre: how the carcass of a radial slick, a bias-ply slick, a Formula 1 slick, or a treaded tyre bends.
+- HUD layout, rev-light range, and the class and rules a race puts the car under.
+
+Two things to know when you fit a patch:
+
+- **The game's own cars carry corrections that your car doesn't get.** Many built-in cars are fitted to measured data inside the simulation (tyre warm-up, inertias, brake torque, drag, and more), by the car's id. A patched car drives on its file alone, so one with an empty patch isn't exactly its base: it can be a few percent quicker or slower. The controller's brake pedal uses the general curve too, not one fitted to a car.
+- **Gears on a base with gear sets.** Some bases (such as `amg-gt3`, `lc-gt3`, `lc-lmdh`, `oreca-07`, and `mclaren-mp4-13`) have several gear sets in the garage (`gearSets`), and the chosen set replaces `gearbox.ratios`, `reverse`, and `finalDrive`. A patch that changes any of these three without its own `gearSets` gets one set made of its own gears.
 
 #### Physics patch field guide
 
@@ -472,6 +492,6 @@ Catalogues distribute data packages only; nothing in a package is ever executed.
 Mod packages cannot:
 
 - Add physics features outside what LibreCorsa's vehicle simulation already models (patches tune existing parameters rather than adding new physics subsystems).
-- Define custom garage setup ranges, AI behaviour tables, or custom HUD layouts (inherited from the base car).
+- Define custom garage setup ranges, AI behaviour, or custom HUD layouts (inherited from the base car).
 - Replace or override built-in circuits, cars, or liveries (mods are strictly additive).
 - Execute scripts, shaders, or any other code.

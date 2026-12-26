@@ -1,4 +1,4 @@
-import type React from "react";
+import { useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
 
 /** How far the faded ends of a scrolling strip reach */
 const EDGE_FADE = "1.75rem";
@@ -26,8 +26,30 @@ export function stripEdges(list: HTMLElement): StripEdges {
 export const sameEdges = (a: StripEdges, b: StripEdges) => a.start === b.start && a.end === b.end && a.rtl === b.rtl;
 
 /** The mask that fades whichever ends have items past them: the start is the right end right to left */
-export function edgeFadeStyle({ start, end, rtl }: StripEdges): React.CSSProperties | undefined {
+export function edgeFadeStyle({ start, end, rtl }: StripEdges): CSSProperties | undefined {
   if (!start && !end) return undefined;
   const mask = `linear-gradient(to ${rtl ? "left" : "right"}, transparent, black ${start ? EDGE_FADE : "0px"}, black calc(100% - ${end ? EDGE_FADE : "0px"}), transparent)`;
   return { maskImage: mask, WebkitMaskImage: mask };
+}
+
+/** The fade for a strip of controls, kept up as it scrolls and as what is in it changes; `on`: the strip can scroll */
+export function useEdgeFade(ref: RefObject<HTMLElement | null>, on: boolean): CSSProperties | undefined {
+  const [edges, setEdges] = useState<StripEdges>(NO_EDGES);
+  useLayoutEffect(() => {
+    const strip = ref.current;
+    if (!on || !strip) return setEdges(NO_EDGES);
+    const check = () => {
+      const next = stripEdges(strip);
+      setEdges((e) => (sameEdges(e, next) ? e : next));
+    };
+    check();
+    const watch = new ResizeObserver(check);
+    for (const box of [strip, ...strip.children]) watch.observe(box);
+    strip.addEventListener("scroll", check, { passive: true });
+    return () => {
+      watch.disconnect();
+      strip.removeEventListener("scroll", check);
+    };
+  }, [ref, on]);
+  return edgeFadeStyle(edges);
 }

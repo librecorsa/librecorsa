@@ -966,6 +966,7 @@ impl SimWorld {
         let pit_lane = self.pit_lane.as_deref();
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
+        let v4 = self.physics_model == PhysicsModel::V4;
         let run = |i: usize, slot: &mut CarSlot| {
             // A car withdrawn from the race stands where it was parked
             if slot.field.withdrawn {
@@ -981,6 +982,15 @@ impl SimWorld {
             if circuit.is_some() {
                 env.locate_progress = Some(&locate);
                 env.ers_brake_ahead_at = Some(&brake_ahead);
+            }
+            // V4's flaps under race control, in a race: shut while the aids are closed, and a DRS zone armed only on the
+            // page's verdict at its detection point (a car is told nothing outside a race, nor on V3)
+            let control = slot.energy.control;
+            let barred = move || control.aids_locked;
+            let eligible = move |_: usize| control.detection_ok.unwrap_or(true);
+            if v4 && slot.vehicle.in_race {
+                env.flaps_barred = Some(&barred);
+                env.drs_eligible_at_detection = Some(&eligible);
             }
             let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
             slot.step_alone(&inputs[i], full, &env, evo, ai, pit_lane, pit_limit_ms);

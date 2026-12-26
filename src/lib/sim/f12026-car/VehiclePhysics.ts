@@ -1575,6 +1575,9 @@ export const AI_LITE_LEVERS = {
 };
 /** How far (m) a rear wheel's compression or loaded radius may move before an AI car's cached rear solve is redone */
 const REAR_KIN_CACHE_M = 0.0005;
+/** No zones and no notice points (`flapDetections`, `flapNoticesAt`): read every frame, so shared */
+const NO_ZONES: readonly ZoneData_DRSZone[] = [];
+const NO_NOTICES: readonly number[] = [];
 
 export class VehiclePhysics {
   public static readonly FIXED_DT = 0.002;
@@ -4204,6 +4207,16 @@ export class VehiclePhysics {
 
   private flapStretches(): readonly LapWindow[] {
     return this.flapStretchInfo().list;
+  }
+
+  /** The zones whose detection points judge the car: none for a car without DRS */
+  get flapDetections(): readonly ZoneData_DRSZone[] {
+    return this.drsFitted ? this.drsZones : NO_ZONES;
+  }
+
+  /** With 2026 Straight Mode, the lap fractions where the car is told of each stretch ahead */
+  get flapNoticesAt(): readonly number[] {
+    return this.drsFitted && !this.drsGatedByDetection && this.lapLengthM > 0 ? this.flapStretchInfo().noticeAt : NO_NOTICES;
   }
 
   private flapStretchInfo(): { list: readonly LapWindow[]; noticeAt: readonly number[] } {

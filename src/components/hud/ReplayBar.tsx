@@ -6,9 +6,11 @@ import type { CameraMode } from "@/types/f1";
 import type { ReplayCarOption } from "@/lib/drive-session";
 import type { ReplayLapMarker } from "@/lib/sim/replay-buffer";
 import type { ReplayHighlight, ReplayHighlightKind } from "@/lib/sim/replay-highlights";
+import { BROADCAST_CHOICES, type BroadcastChoice } from "@/lib/broadcast/programme";
 import { ALL_CAMERA_MODES, CAMERA_MODES } from "@/lib/render/camera-modes";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { useEdgeFade } from "@/components/ui/edge-fade";
 import { Icon } from "@/components/ui/icons/Icon";
 import { ArrowKeys, KeyCap } from "@/components/ui/prompts";
 import { useFocusNav } from "@/components/menu/useFocusNav";
@@ -19,6 +21,8 @@ import { usePhoneLayout } from "./styles/PhoneHud";
 
 const SPEEDS = [-4, -2, -1, -0.5, -0.25, 0.25, 0.5, 1, 2, 4] as const;
 const PHONE_SPEEDS = [-1, 0.5, 1, 2] as const;
+/** With the television graphics up the controls leave the picture after this long untouched (ms) */
+const IDLE_MS = 3500;
 /** Arrow-key seek step (s) */
 const SEEK_STEP_S = 5;
 /**
@@ -33,6 +37,9 @@ const HIGHLIGHT_COLOR: Record<ReplayHighlightKind, string> = {
   slide: HUD_CYAN,
   fastestLap: HUD_BEST,
 };
+/** The controls' way out of the picture and back while the television graphics are up */
+const FADES = "transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none";
+const FADED = "pointer-events-none translate-y-3 opacity-0";
 /** A small tag beside the replay clock (the kept race, the window's last minutes) */
 const REPLAY_TAG = "lc-mono shrink-0 rounded-lc-nub border border-white/10 bg-lc-void/70 px-1.5 py-px text-[10px] font-semibold whitespace-nowrap text-lc-fog";
 
@@ -61,6 +68,9 @@ export interface ReplayBarProps {
   onSpeed: (speed: number) => void;
   onStepFrame?: (dir: 1 | -1) => void;
   onSelectCamera?: (mode: CameraMode) => void;
+  /** The television director picks the car and the camera; with `onDirect`, it heads the camera list */
+  directing?: boolean;
+  onDirect?: (on: boolean) => void;
   onCycleCamera: () => void;
   onCycleCar?: (dir: 1 | -1) => void;
   onExit: () => void;
@@ -71,7 +81,7 @@ export interface ReplayBarProps {
   /** Label of the key that toggles Free camera (e.g. "F7") */
   freeCameraKeyLabel?: string;
   /** Exporting a clip of the replay (ClipExport.tsx); the button shows only where the browser encodes video */
-  clip?: Pick<ClipExportProps, "record" | "drawHeight" | "soundRate" | "trackId">;
+  clip?: Pick<ClipExportProps, "record" | "drawHeight" | "soundRate" | "trackId" | "overlay">;
   /** Watching the kept replay of the last online race */
   kept?: boolean;
   /** The run outlasted the replay's window: it holds the last this many minutes */
@@ -93,6 +103,51 @@ export interface ReplayBarProps {
   onPlayHighlights?: () => void;
   onSkipHighlight?: () => void;
   onStopHighlights?: () => void;
+  /**
+   * The television graphics over the picture (ReplayLayer.tsx): their look, and whether they are up. While they are,
+   * the controls fade as the replay plays untouched
+   */
+  graphics?: { choice: BroadcastChoice; onChoose: (choice: BroadcastChoice) => void; shown: boolean };
+  /** How much of the window's bottom the controls take (px), each time it changes: what else is on screen keeps clear */
+  onControls?: (px: number) => void;
+  /** The camera desk (CameraDeskPanel.tsx): its button shows, but not on a phone, which has no room for it */
+  desk?: { open: boolean; onToggle: () => void };
+}
+
+/**
+ * True once the controls have gone untouched for a while as the replay plays: no pointer, key, wheel or focus moved.
+ * Never while something opened from them is (`held`), nor with the focus of a keyboard or a pad moving through them
+ */
+function useIdle(enabled: boolean, held: () => boolean): boolean {
+  const [idle, setIdle] = React.useState(false);
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  useEffect(() => {
+    if (!enabled) return setIdle(false);
+    let timer = 0;
+    const wait = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => (heldNow.current() ? wait() : setIdle(true)), IDLE_MS);
+    };
+    const wake = () => {
+      setIdle(false);
+      wait();
+    };
+    // A page that moves under a resting pointer sends moves of nothing
+    const onMove = (e: PointerEvent) => {
+      if (e.movementX !== 0 || e.movementY !== 0) wake();
+    };
+    wait();
+    const events = ["pointerdown", "keydown", "wheel", "focusin"] as const;
+    window.addEventListener("pointermove", onMove, { passive: true });
+    for (const e of events) window.addEventListener(e, wake, { capture: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", onMove);
+      for (const e of events) window.removeEventListener(e, wake, { capture: true });
+    };
+  }, [enabled]);
+  return enabled && idle;
 }
 
 /**
@@ -116,6 +171,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   onSpeed,
   onStepFrame,
   onSelectCamera,
+  directing = false,
+  onDirect,
   onCycleCamera,
   onCycleCar,
   onExit,
@@ -136,6 +193,9 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   onPlayHighlights,
   onSkipHighlight,
   onStopHighlights,
+  graphics,
+  onControls,
+  desk,
 }) => {
   // The clip dialog is open: the bar's keys (play, seek, step, car) stand aside, the replay waits under it
   const [clipOpen, setClipOpen] = React.useState(false);
@@ -196,6 +256,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
     }),
     [tx]
   );
+  const tg = useTranslations("hud.replayGraphics");
+  const graphicsOptions = useMemo(() => BROADCAST_CHOICES.map((id) => ({ id, label: tg(`choice.${id}`), detail: tg(`detail.${id}`) })), [tg]);
   const windowText = windowMinutes !== undefined ? tx("lastMinutes", { minutes: windowMinutes }) : null;
   const reachText = flashbackReachMinutes !== undefined ? tx("flashbackReach", { minutes: flashbackReachMinutes }) : null;
   const markers = useMemo(
@@ -214,10 +276,19 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
     return `${tx("highlightCount", { index: reel.index + 1, count: reel.count })} · ${tx(`highlightKind.${what}`, { car: name(h.carId), other: name(h.otherId) })}`;
   }, [reel, highlights, cars, tx]);
 
+  const canDirect = Boolean(onDirect);
   const cameraOptions = useMemo(
-    () => ALL_CAMERA_MODES.map((id) => ({ id, label: CAMERA_MODES[id].label, detail: CAMERA_MODES[id].blurb })),
-    []
+    () => [
+      ...(canDirect ? [{ id: "director" as const, label: tx("director"), detail: tx("directorDetail") }] : []),
+      ...ALL_CAMERA_MODES.map((id) => ({ id, label: CAMERA_MODES[id].label, detail: CAMERA_MODES[id].blurb })),
+    ],
+    [tx, canDirect]
   );
+  const chooseCamera = (id: CameraMode | "director") => {
+    if (id === "director") return onDirect?.(true);
+    if (directing) onDirect?.(false);
+    onSelectCamera?.(id);
+  };
 
   const focusedCar = useMemo(
     () => cars.find((c) => c.id === focusedCarId) ?? cars[0] ?? null,
@@ -225,6 +296,25 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   );
 
   const barRef = useRef<HTMLElement>(null);
+  const onAir = graphics?.shown ?? false;
+  const idle = useIdle(onAir && playing && !clipOpen, () => Boolean(barRef.current?.querySelector('[aria-expanded="true"]')));
+  useEffect(() => {
+    if (!onControls) return;
+    // The corner pill leaves the middle free, where the graphics are
+    const box = controlsHidden || idle ? null : barRef.current;
+    const measure = () => {
+      onControls(box ? Math.max(0, window.innerHeight - box.getBoundingClientRect().top) : 0);
+    };
+    measure();
+    if (!box) return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [onControls, controlsHidden, idle]);
   // Enable gamepad / keyboard menu navigation inside ReplayBar (keyboardBack: false keeps Esc on the shell pause handler)
   useFocusNav(barRef, { onBack: onExit, enabled: !inFreeCam && !clipOpen, keyboardBack: false });
 
@@ -301,18 +391,32 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   const speedText = (s: number) => (s < 0 ? `\u2212${Math.abs(s)}×` : `${s}×`);
   const visibleSpeeds = phone ? PHONE_SPEEDS : SPEEDS;
   const btnSize = phone ? "xs" : "sm";
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const toolsFade = useEdgeFade(toolsRef, phone && !controlsHidden);
+  const graphicsSelect = (className: string) =>
+    graphics ? <Select aria-label={tg("label")} options={graphicsOptions} value={graphics.choice} onChange={graphics.onChoose} compact={phone} className={className} /> : null;
+  const exitButton = (
+    <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
+      {L.exit}
+    </Button>
+  );
 
   return (
     <>
-      {/* Cinema letterbox while the replay runs (hidden on short phone screens so the viewport stays clear) */}
-      <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 top-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
-      <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 bottom-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
+      {/* Cinema letterbox while the replay runs (hidden on short phone screens so the viewport stays clear). The
+          television graphics have the whole picture instead, and the camera desk needs it */}
+      {onAir || desk?.open ? null : (
+        <>
+          <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 top-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
+          <div aria-hidden className="lc-ui-zoom pointer-events-none fixed inset-x-0 bottom-0 z-[-1] h-10 bg-black sm:h-14 short:hidden" />
+        </>
+      )}
 
       {controlsHidden ? (
         <div
           role="toolbar"
           aria-label={L.region}
-          className={`lc-ui-zoom pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] z-(--z-lc-overlay) inline-flex items-center gap-1.5 rounded-full p-1 text-lc-chalk ${HUD_GLASS}`}
+          className={`lc-ui-zoom ${FADES} ${idle ? FADED : "pointer-events-auto"} fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] z-(--z-lc-overlay) inline-flex items-center gap-1.5 rounded-full p-1 text-lc-chalk ${HUD_GLASS}`}
         >
           <button
             type="button"
@@ -340,7 +444,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
         ref={barRef}
         role="toolbar"
         aria-label={L.region}
-        className={`lc-ui-zoom pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto z-(--z-lc-overlay) flex max-w-240 flex-col rounded-lc-tile text-lc-chalk ${HUD_GLASS} ${
+        className={`lc-ui-zoom ${FADES} ${idle ? FADED : "pointer-events-auto"} fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] mx-auto z-(--z-lc-overlay) flex max-w-288 flex-col rounded-lc-tile text-lc-chalk ${HUD_GLASS} ${
           phone
             ? "bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] gap-1.5 px-2.5 py-1.5"
             : "bottom-[calc(env(safe-area-inset-bottom,0px)+3.5rem)] gap-2.5 px-3.5 py-3 sm:bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] short:bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] short:gap-1.5 short:py-1.5"
@@ -444,6 +548,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
             </div>
           </div>
 
+          {/* A phone held sideways has room for it beside the timeline, and none to spare below */}
+          {phone ? graphicsSelect("shrink-0 max-sm:hidden") : null}
           {onToggleMusicReplay ? (
             <button
               type="button"
@@ -456,6 +562,18 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
               } ${phone ? "size-7" : "size-9"}`}
             >
               <Icon name="music" size={phone ? "xs" : "sm"} />
+            </button>
+          ) : null}
+          {desk && !phone ? (
+            <button
+              type="button"
+              onClick={desk.onToggle}
+              aria-pressed={desk.open}
+              aria-label={tx("cameraDesk")}
+              title={tx("cameraDeskTitle")}
+              className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lc-row border border-lc-line bg-lc-void ${HUD_CONTROL} ${desk.open ? HUD_CHOSEN : HUD_IDLE}`}
+            >
+              <Icon name="camera" size="sm" />
             </button>
           ) : null}
           {onToggleHud ? (
@@ -483,129 +601,137 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
           </button>
         </div>
 
-        <div className={`flex items-center justify-between ${phone ? "flex-nowrap gap-1.5 overflow-x-auto" : "flex-wrap gap-2"}`}>
+        {/* On a phone what doesn't fit is swiped to, and the way out stays in sight beside it */}
+        <div className={`flex items-center ${phone ? "gap-1.5" : "flex-wrap justify-between gap-2"}`}>
           <div
-            role="group"
-            aria-label={L.playbackSpeed}
-            className={`flex shrink-0 rounded-lc-row border border-lc-line bg-lc-void ${phone ? "p-0.5" : "p-1"}`}
+            ref={toolsRef}
+            className={phone ? "flex min-w-0 flex-1 items-center justify-between gap-1.5 overflow-x-auto [scrollbar-width:none]" : "contents"}
+            style={toolsFade}
           >
-            {visibleSpeeds.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => onSpeed(s)}
-                aria-pressed={speed === s}
-                className={`lc-data rounded-lc-nub ${HUD_CONTROL} ${
-                  phone
-                    ? "inline-flex h-7 min-w-8 items-center justify-center px-1.5 text-[11px]"
-                    : `h-8 min-w-9.5 px-2 text-[12px] ${Math.abs(s) === 4 ? "hidden sm:inline-flex items-center justify-center" : "inline-flex items-center justify-center"}`
-                } ${speed === s ? HUD_CHOSEN : HUD_IDLE}`}
-              >
-                {speedText(s)}
-              </button>
-            ))}
-          </div>
-
-          <div className={`flex items-center ${phone ? "shrink-0 flex-nowrap gap-1.5" : "flex-wrap gap-2"}`}>
-            {cars.length > 1 && focusedCar && onCycleCar ? (
-              <div
-                role="group"
-                aria-label={L.focusedCar}
-                className="inline-flex shrink-0 items-center rounded-lc-row border border-lc-line bg-lc-void p-0.5"
-              >
+            <div
+              role="group"
+              aria-label={L.playbackSpeed}
+              className={`flex shrink-0 rounded-lc-row border border-lc-line bg-lc-void ${phone ? "p-0.5" : "p-1"}`}
+            >
+              {visibleSpeeds.map((s) => (
                 <button
+                  key={s}
                   type="button"
-                  onClick={() => onCycleCar(-1)}
-                  aria-label={L.previousCar}
-                  title={L.previousCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  onClick={() => onSpeed(s)}
+                  aria-pressed={speed === s}
+                  className={`lc-data rounded-lc-nub ${HUD_CONTROL} ${
+                    phone
+                      ? "inline-flex h-7 min-w-8 items-center justify-center px-1.5 text-[11px]"
+                      : `h-8 min-w-9.5 px-2 text-[12px] ${Math.abs(s) === 4 ? "hidden sm:inline-flex items-center justify-center" : "inline-flex items-center justify-center"}`
+                  } ${speed === s ? HUD_CHOSEN : HUD_IDLE}`}
                 >
-                  <Icon name="previous" size="xs" />
+                  {speedText(s)}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onCycleCar(1)}
-                  title={L.switchCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center gap-1.5 font-semibold text-lc-chalk ${phone ? "h-7 min-w-12 px-1.5 text-[11px]" : "h-8 min-w-16 px-2 text-[12px]"}`}
-                >
-                  <span
-                    aria-hidden
-                    className="h-3 w-1 shrink-0 rounded-full"
-                    style={{ backgroundColor: focusedCar.color }}
-                  />
-                  <span className="lc-mono tracking-[0.06em]">{focusedCar.label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCycleCar(1)}
-                  aria-label={L.nextCar}
-                  title={L.nextCarTitle}
-                  className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
-                >
-                  <Icon name="next" size="xs" />
-                </button>
-              </div>
-            ) : null}
+              ))}
+            </div>
 
-            {onSelectCamera ? (
-              <Select
-                aria-label={L.cameraAngle}
-                options={cameraOptions}
-                value={cameraMode}
-                onChange={onSelectCamera}
-                compact={phone}
-                className={phone ? "min-w-26 shrink-0" : "h-9 min-w-34 text-[12px]"}
-              />
-            ) : (
-              <Button variant="secondary" size={btnSize} icon={<Icon name="camera" />} onClick={onCycleCamera} title={L.cycleCamera} className="shrink-0">
-                {cameraLabel}
-              </Button>
-            )}
+            <div className={`flex items-center ${phone ? "shrink-0 flex-nowrap gap-1.5" : "flex-wrap gap-2"}`}>
+              {cars.length > 1 && focusedCar && onCycleCar ? (
+                <div
+                  role="group"
+                  aria-label={L.focusedCar}
+                  className="inline-flex shrink-0 items-center rounded-lc-row border border-lc-line bg-lc-void p-0.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(-1)}
+                    aria-label={L.previousCar}
+                    title={L.previousCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  >
+                    <Icon name="previous" size="xs" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(1)}
+                    title={L.switchCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 font-semibold text-lc-chalk ${phone ? "h-7 min-w-12 px-1.5 text-[11px]" : "h-8 min-w-16 px-2 text-[12px]"}`}
+                  >
+                    <span
+                      aria-hidden
+                      className="h-3 w-1 shrink-0 rounded-full"
+                      style={{ backgroundColor: focusedCar.color }}
+                    />
+                    <span className="lc-mono tracking-[0.06em]">{focusedCar.label}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCycleCar(1)}
+                    aria-label={L.nextCar}
+                    title={L.nextCarTitle}
+                    className={`inline-flex cursor-pointer items-center justify-center rounded-lc-nub text-lc-fog hover:text-lc-chalk ${HUD_CONTROL} ${phone ? "size-7" : "size-8"}`}
+                  >
+                    <Icon name="next" size="xs" />
+                  </button>
+                </div>
+              ) : null}
 
-            {reel && onSkipHighlight ? (
-              <>
-                <Button variant="primary" size={btnSize} icon={<Icon name="skip" />} prompt={phone ? undefined : <KeyCap tone="ink">N</KeyCap>} onClick={onSkipHighlight} title={L.skipHighlightTitle} className="shrink-0">
-                  {L.skipHighlight}
+              {graphicsSelect(phone ? "min-w-26 shrink-0 sm:hidden" : "h-9 min-w-34 text-[12px]")}
+
+              {onSelectCamera ? (
+                <Select
+                  aria-label={L.cameraAngle}
+                  options={cameraOptions}
+                  value={directing && !inFreeCam ? "director" : cameraMode}
+                  onChange={chooseCamera}
+                  compact={phone}
+                  className={phone ? "min-w-26 shrink-0" : "h-9 min-w-34 text-[12px]"}
+                />
+              ) : (
+                <Button variant="secondary" size={btnSize} icon={<Icon name="camera" />} onClick={onCycleCamera} title={L.cycleCamera} className="shrink-0">
+                  {cameraLabel}
                 </Button>
-                {onStopHighlights ? (
-                  <Button variant="secondary" size={btnSize} icon={<Icon name="close" />} onClick={onStopHighlights} title={L.stopHighlightsTitle} className="shrink-0">
-                    {L.stopHighlights}
+              )}
+
+              {reel && onSkipHighlight ? (
+                <>
+                  <Button variant="primary" size={btnSize} icon={<Icon name="skip" />} prompt={phone ? undefined : <KeyCap tone="ink">N</KeyCap>} onClick={onSkipHighlight} title={L.skipHighlightTitle} className="shrink-0">
+                    {L.skipHighlight}
                   </Button>
-                ) : null}
-              </>
-            ) : onPlayHighlights && highlights.length > 0 ? (
-              <Button variant="secondary" size={btnSize} icon={<Icon name="flyingLap" />} onClick={onPlayHighlights} title={highlightsTitle} className="shrink-0">
-                {L.highlights}
-              </Button>
-            ) : null}
+                  {onStopHighlights ? (
+                    <Button variant="secondary" size={btnSize} icon={<Icon name="close" />} onClick={onStopHighlights} title={L.stopHighlightsTitle} className="shrink-0">
+                      {L.stopHighlights}
+                    </Button>
+                  ) : null}
+                </>
+              ) : onPlayHighlights && highlights.length > 0 ? (
+                <Button variant="secondary" size={btnSize} icon={<Icon name="flyingLap" />} onClick={onPlayHighlights} title={highlightsTitle} className="shrink-0">
+                  {L.highlights}
+                </Button>
+              ) : null}
 
-            {onFlashback ? (
-              <Button
-                variant="primary"
-                size={btnSize}
-                icon={<Icon name="restart" />}
-                prompt={<KeyCap tone="ink">F</KeyCap>}
-                onClick={onFlashback}
-                title={L.flashbackTitle}
-                className="shrink-0"
-              >
-                {L.flashback}
-              </Button>
-            ) : null}
+              {onFlashback ? (
+                <Button
+                  variant="primary"
+                  size={btnSize}
+                  icon={<Icon name="restart" />}
+                  prompt={<KeyCap tone="ink">F</KeyCap>}
+                  onClick={onFlashback}
+                  title={L.flashbackTitle}
+                  className="shrink-0"
+                >
+                  {L.flashback}
+                </Button>
+              ) : null}
 
-            {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} cuts={musicReplay && !musicSilent && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
+              {clip ? <ClipExportButton startS={startS} timeS={shown} record={clip.record} drawHeight={clip.drawHeight} soundRate={clip.soundRate} trackId={clip.trackId} overlay={clip.overlay} cuts={musicReplay && !musicSilent && !inFreeCam} directed={directing && !inFreeCam} compact={phone} onOpenChange={setClipOpen} /> : null}
 
-            <Button variant="secondary" size={btnSize} prompt={<KeyCap>{exitKeyLabel}</KeyCap>} onClick={onExit} className="shrink-0">
-              {L.exit}
-            </Button>
+              {phone ? null : exitButton}
+            </div>
           </div>
+          {phone ? exitButton : null}
         </div>
       </section>
       )}
 
       <div
         aria-hidden
-        className="lc-ui-zoom pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+18px)] left-1/2 z-(--z-lc-overlay) hidden -translate-x-1/2 items-center gap-5 text-[13px] font-semibold whitespace-nowrap text-lc-fog sm:flex pointer-coarse:hidden short:hidden"
+        className={`lc-ui-zoom ${FADES} ${idle ? FADED : ""} pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+18px)] left-1/2 z-(--z-lc-overlay) hidden -translate-x-1/2 items-center gap-5 text-[13px] font-semibold whitespace-nowrap text-lc-fog sm:flex pointer-coarse:hidden short:hidden`}
       >
         {inFreeCam ? (
           <span className="lc-mono text-[12px] text-lc-fog">

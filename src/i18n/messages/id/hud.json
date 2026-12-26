@@ -983,6 +983,8 @@
     "nextCar": "Mobil berikutnya",
     "nextCarTitle": "Mobil berikutnya ({key})",
     "cameraAngle": "Sudut kamera tayangan ulang",
+    "director": "Sutradara TV",
+    "directorDetail": "Mengikuti balapan: duel, salipan, dan finis",
     "cycleCamera": "Ganti kamera tayangan ulang",
     "flashbackTitle": "Flashback: lanjutkan mengemudi dari momen ini ({key}, membatalkan lap saat ini)",
     "flashback": "Flashback",
@@ -1017,6 +1019,7 @@
       "title": "Ekspor klip",
       "intro": "Video tayangan ulang sampai titik jeda, dari kamera yang sedang kamu tonton.",
       "introCuts": "Video tayangan ulang sampai titik jeda, dengan pergantian kamera dari Tayangan ulang musik.",
+      "introDirector": "Mengekspor video hingga titik jeda, difilmkan seperti yang ditampilkan sutradara TV.",
       "length": "Durasi klip",
       "sound": "Suara",
       "soundNote": "Suara mobil seperti yang kamu dengar di tayangan ulang.",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car} keluar trek",
       "slide": "{car} melintir",
       "fastestLap": "Lap tercepat: {car}"
-    }
+    },
+    "cameraDesk": "Meja kamera",
+    "cameraDeskTitle": "Pasang kamera tepi lintasanmu sendiri di sirkuit ini"
+  },
+  "replayGraphics": {
+    "label": "Grafis TV",
+    "choice": {
+      "auto": "Grafis TV",
+      "grandPrix": "Grand Prix",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "Tanpa grafis TV"
+    },
+    "detail": {
+      "auto": "Tampilan yang cocok dengan mobil di lintasan",
+      "grandPrix": "Tampilan mobil formula",
+      "endurance": "Tampilan prototipe dan kelas campuran",
+      "sprint": "Tampilan mobil GT dan touring",
+      "off": "Hanya gambarnya"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Lap"
   },
   "replayHud": {
     "region": "Mobil fokus",
@@ -2257,5 +2281,45 @@
     "zoomIn": "Perbesar",
     "zoomOut": "Perkecil",
     "mapMove": "Geser ke tanda untuk memilihnya"
+  },
+  "cameraDesk": {
+    "title": "Meja kamera",
+    "yours": "Milikmu",
+    "close": "Tutup meja kamera",
+    "lap": "Kamera di putaran ini",
+    "keyframe": "Keyframe {number}",
+    "newCamera": "Kamera baru",
+    "newCameraTitle": "Kamera di tempat gambar ini diambil, mengudara mulai dari posisi mobil sekarang",
+    "fly": "Terbang dari sini",
+    "flyTitle": "Gerakkan gambar ini dengan kamera bebas untuk mencari tempat yang lebih baik",
+    "undo": "Urungkan",
+    "redo": "Ulangi",
+    "name": "Nama",
+    "deleteCamera": "Hapus kamera",
+    "pin": "Sematkan tampilan ini",
+    "pinTitle": "Kamera terpilih memakai tempat, sudut, dan lensa ini di titik putaran ini",
+    "deleteKeyframe": "Hapus keyframe",
+    "lens": "Lensa",
+    "follow": "Ikuti mobil",
+    "lead": "Bidik ke depan",
+    "shake": "Guncangan",
+    "drift": "Geseran bidikan",
+    "pitOnly": "Hanya untuk mobil di pit lane",
+    "path": "Jalur",
+    "stopPath": "Berhenti ({points, plural, other {# titik}})",
+    "recordPath": "Rekam jalur",
+    "recordPathTitle": "Terbangkan kamera bebas selagi tayangan ulang berjalan: kamera menempuh jalur yang sama tiap putaran",
+    "removePath": "Hapus jalur",
+    "pathStrength": "Kekuatan jalur",
+    "pathSpeed": "Kecepatan jalur",
+    "empty": "Pilih kamera di putaran, atau buat yang baru dari gambar ini.",
+    "open": "Buka file",
+    "openTitle": "Membuka kamera yang disimpan di sini atau di CamTool 2 atau 3 untuk sirkuit ini",
+    "save": "Simpan file",
+    "saveTitle": "Menyimpan kamera sebagai file yang juga bisa dibuka CamTool 3",
+    "reset": "Kamera sirkuit",
+    "resetTitle": "Kembali ke kamera sirkuit?",
+    "resetText": "Kameramu untuk sirkuit ini akan dihapus. Simpan dulu sebagai file agar tidak hilang.",
+    "openFailed": "File itu tidak berisi kamera yang bisa dipakai sirkuit ini."
   }
 }

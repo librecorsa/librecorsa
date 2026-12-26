@@ -617,6 +617,7 @@
     "contentLocked": "此版本的 LibreCorsa 无法打开托管在 librecorsa.org 上的赛车和赛道，因此显示的是替代模型。请在 librecorsa.org 或桌面应用程序中游玩。",
     "drawing": "正在加载并绘制 {circuit}",
     "trackLine": "{place} · {length} · {turns, plural, other {# 个弯道}}",
+    "trackHeight": "高差 {height}",
     "slowShaders": "这个浏览器会逐个准备图形。游戏在 Chrome 或 Edge 中加载更快。"
   },
   "raceRules": {

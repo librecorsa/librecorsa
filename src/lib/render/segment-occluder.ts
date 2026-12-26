@@ -31,6 +31,26 @@ const SIDE_FRONT = 0;
 const SIDE_BACK = 1;
 const SIDE_DOUBLE = 2;
 
+/** A texture that cuts holes in what it covers (cutout-masks.ts): a sight line goes through them */
+export interface Cutout {
+  /** How far it covers what is behind it (0..255) over 0..1 of u and v, `size` texels a side, v = 0 first */
+  readonly alpha: Uint8Array;
+  readonly size: number;
+  /** Below this it is a hole */
+  readonly cutoff: number;
+  /** The mesh's set of texture coordinates it goes by */
+  readonly channel: number;
+  readonly wrapS: THREE.Wrapping;
+  readonly wrapT: THREE.Wrapping;
+}
+
+/**
+ * What of the things with holes blocks a sight line: all but their holes, nothing ("solid": only what has none does), or
+ * whatever covers the least bit ("wire": a mesh thinner than its texture is kept fine)
+ */
+export type Holed = "holes" | "solid" | "wire";
+const WIRE_ALPHA = 25;
+
 interface Source {
   pos: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
   index: THREE.BufferAttribute | null;
@@ -42,6 +62,13 @@ interface Source {
   matrix: THREE.Matrix4;
   /** Each instance's world matrix (the mesh's times the instance's); null for a plain mesh */
   instances: THREE.Matrix4[] | null;
+  cut: Cutout | null;
+  uv: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | null;
+}
+
+function texelOf(u: number, wrap: THREE.Wrapping, size: number): number {
+  const f = wrap === THREE.ClampToEdgeWrapping ? u : wrap === THREE.MirroredRepeatWrapping ? 1 - Math.abs((((u % 2) + 2) % 2) - 1) : u - Math.floor(u);
+  return Math.min(size - 1, Math.max(0, Math.floor(f * size)));
 }
 
 function sideOf(m: THREE.Material): number {
@@ -49,8 +76,13 @@ function sideOf(m: THREE.Material): number {
 }
 
 /** The triangle ranges (with their material's side) and world matrices three's raycast would test for these meshes */
-function sourcesOf(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Material) => boolean): Source[] {
+function sourcesOf(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Material) => boolean, cutoutOf?: (m: THREE.Material) => Cutout | null): Source[] {
   const out: Source[] = [];
+  const holes = (m: THREE.Material, geom: THREE.BufferGeometry): Pick<Source, "cut" | "uv"> => {
+    const cut = cutoutOf?.(m) ?? null;
+    const uv = cut ? (geom.getAttribute(cut.channel > 0 ? `uv${cut.channel}` : "uv") as Source["uv"] | undefined) : undefined;
+    return uv ? { cut, uv } : { cut: null, uv: null };
+  };
   for (const obj of meshes) {
     const mesh = obj as THREE.Mesh;
     const geom = mesh.geometry as THREE.BufferGeometry | undefined;
@@ -79,10 +111,10 @@ function sourcesOf(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Materia
         if (!mat || (accept && !accept(mat))) continue;
         const start = Math.max(g.start, drawStart);
         const end = Math.min(g.start + g.count, drawEnd);
-        if (end > start) out.push({ pos, index, start, end, side: sideOf(mat), matrix, instances });
+        if (end > start) out.push({ pos, index, start, end, side: sideOf(mat), matrix, instances, ...holes(mat, geom) });
       }
     } else if (drawEnd > drawStart && (!accept || accept(mats))) {
-      out.push({ pos, index, start: drawStart, end: drawEnd, side: sideOf(mats), matrix, instances });
+      out.push({ pos, index, start: drawStart, end: drawEnd, side: sideOf(mats), matrix, instances, ...holes(mats, geom) });
     }
   }
   return out;
@@ -101,6 +133,20 @@ export interface NearestHit {
   culled?: boolean;
 }
 
+/** How far over a camera the ground is looked for (m): one under it is inside an embankment */
+const BURIED_REACH_M = 60;
+const UP_DIR: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
+const above: NearestHit = { normal: new THREE.Vector3(), back: false, culled: false };
+
+/**
+ * Whether a place is under the ground: straight up, the first thing met is the underside of a one-sided face that looks
+ * up (a bank's or a hill's surface, which the renderer culls from below, so sight lines pass it too). Not a bridge's deck
+ * or a roof, which face down at a camera under them, nor a two-sided sheet (leaf cards, an awning)
+ */
+export function underGround(occluder: SegmentOccluder, p: THREE.Vector3): boolean {
+  return occluder.nearestHit(p, UP_DIR, BURIED_REACH_M, above) < BURIED_REACH_M && above.back && above.culled === true && above.normal.y > 0.7;
+}
+
 export class SegmentOccluder {
   /** World-space triangles of the plain meshes (9 floats each) and their faces' side */
   private tris = new Float32Array(0);
@@ -110,6 +156,15 @@ export class SegmentOccluder {
   private shapeStart = new Uint32Array(0);
   private shapeCount = new Uint32Array(0);
   private shapeSide = new Uint8Array(0);
+  /** The textures with holes, and the texture coordinates of what wears one: of the plain triangles from `solidCount`
+   *  on (6 floats each, and which texture), and of the shapes (which texture, or -1, and where its first triangle's are) */
+  private cuts: Cutout[] = [];
+  private solidCount = 0;
+  private uvs = new Float32Array(0);
+  private cutOf = new Uint16Array(0);
+  private shapeUvs = new Float32Array(0);
+  private shapeCut = new Int16Array(0);
+  private shapeUvStart = new Uint32Array(0);
   /** Per instance: its shape, world matrix (16, column-major) and world box (min xyz, max xyz) */
   private instShape = new Uint32Array(0);
   private instMatrix = new Float64Array(0);
@@ -134,32 +189,41 @@ export class SegmentOccluder {
   private readonly c = new THREE.Vector3();
   private readonly hit = new THREE.Vector3();
 
+  /** Whether the last sight line went through a hole in something, blocked further on or not */
+  throughHole = false;
+  private holed: Holed = "holes";
+
   /** Memory the index holds, in bytes */
   get byteLength(): number {
     return [
       this.tris, this.sides, this.shapeTris, this.shapeStart, this.shapeCount, this.shapeSide,
       this.instShape, this.instMatrix, this.instBox, this.stamp, this.cellStart, this.cellItems,
+      this.uvs, this.cutOf, this.shapeUvs, this.shapeCut, this.shapeUvStart,
     ].reduce((sum, a) => sum + a.byteLength, 0);
   }
 
   /**
    * Builds the index of these meshes (as collected for a Raycaster: visible meshes only). `accept` leaves out the
-   * triangles of materials it turns down (the probe grid's bake skips see-through ones: fences, foliage, glass)
+   * triangles of materials it turns down (the probe grid's bake skips see-through ones: fences, foliage, glass).
+   * `cutoutOf` gives the holes in a material's texture, which `blocked` lets a sight line through
    */
-  *build(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Material) => boolean): Generator<void, void, void> {
-    const sources = sourcesOf(meshes, accept);
-    const plain = sources.filter((s) => !s.instances);
+  *build(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Material) => boolean, cutoutOf?: (m: THREE.Material) => Cutout | null): Generator<void, void, void> {
+    const sources = sourcesOf(meshes, accept, cutoutOf);
+    const cuts = [...new Set(sources.flatMap((s) => s.cut ?? []))];
+    // What has holes comes last: only that keeps its texture coordinates
+    const plain = [false, true].flatMap((holed) => sources.filter((s) => !s.instances && (s.cut !== null) === holed));
     const instanced = sources.filter((s) => s.instances && s.instances.length > 0);
 
     // Each instanced triangle range once (the tiles of a forest share a handful of tree meshes)
     const shapes: Source[] = [];
     const shapeOf = instanced.map((s) => {
-      let k = shapes.findIndex((o) => o.pos === s.pos && o.index === s.index && o.start === s.start && o.end === s.end && o.side === s.side);
+      let k = shapes.findIndex((o) => o.pos === s.pos && o.index === s.index && o.start === s.start && o.end === s.end && o.side === s.side && o.cut === s.cut);
       if (k < 0) k = shapes.push(s) - 1;
       return k;
     });
     let count = 0;
     for (const s of plain) count += triCount(s);
+    const solidCount = plain.reduce((n, s) => (s.cut ? n : n + triCount(s)), 0);
     let shapeTriTotal = 0;
     for (const s of shapes) shapeTriTotal += triCount(s);
     let instances = 0;
@@ -171,6 +235,11 @@ export class SegmentOccluder {
     const shapeStart = new Uint32Array(shapes.length);
     const shapeCount = new Uint32Array(shapes.length);
     const shapeSide = new Uint8Array(shapes.length);
+    const uvs = new Float32Array((count - solidCount) * 6);
+    const cutOf = new Uint16Array(count - solidCount);
+    const shapeUvs = new Float32Array(shapes.reduce((n, s) => (s.cut ? n + triCount(s) : n), 0) * 6);
+    const shapeCut = new Int16Array(shapes.length).fill(-1);
+    const shapeUvStart = new Uint32Array(shapes.length);
     const instShape = new Uint32Array(instances);
     const instMatrix = new Float64Array(instances * 16);
     const instBox = new Float32Array(instances * 6);
@@ -204,23 +273,51 @@ export class SegmentOccluder {
       return t;
     }
 
+    /** Copies the texture coordinates of a range that has holes, likewise */
+    function* copyUvs(s: Source, out: Float32Array, t: number): Generator<void, number, void> {
+      const uv = s.uv!;
+      for (let i = s.start; i + 2 < s.end; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const vi = s.index ? s.index.getX(i + k) : i + k;
+          out[t * 6 + k * 2] = uv.getX(vi);
+          out[t * 6 + k * 2 + 1] = uv.getY(vi);
+        }
+        t++;
+        if (++sinceYield >= BUILD_SLICE) {
+          sinceYield = 0;
+          yield;
+        }
+      }
+      return t;
+    }
+
     // World-space copy of every plain triangle
     let t = 0;
     for (const s of plain) {
       const first = t;
       t = yield* copy(s, tris, t, s.matrix);
       sides.fill(s.side, first, t);
+      if (!s.cut) continue;
+      cutOf.fill(cuts.indexOf(s.cut), first - solidCount, t - solidCount);
+      yield* copyUvs(s, uvs, first - solidCount);
     }
 
     // Each shape once in its own space, with its box there
     const shapeBoxes: THREE.Box3[] = [];
     t = 0;
+    let uvAt = 0;
     for (let k = 0; k < shapes.length; k++) {
       shapeStart[k] = t;
       shapeSide[k] = shapes[k].side;
       const first = t;
       t = yield* copy(shapes[k], shapeTris, t, null);
       shapeCount[k] = t - first;
+      const { cut } = shapes[k];
+      if (cut) {
+        shapeCut[k] = cuts.indexOf(cut);
+        shapeUvStart[k] = uvAt;
+        uvAt = yield* copyUvs(shapes[k], shapeUvs, uvAt);
+      }
       const box = new THREE.Box3();
       for (let i = first * 9; i < t * 9; i += 3) box.expandByPoint(v.set(shapeTris[i], shapeTris[i + 1], shapeTris[i + 2]));
       shapeBoxes.push(box);
@@ -295,12 +392,18 @@ export class SegmentOccluder {
     }
     Object.assign(this, {
       tris, sides, shapeTris, shapeStart, shapeCount, shapeSide, instShape, instMatrix, instBox,
+      cuts, solidCount, uvs, cutOf, shapeUvs, shapeCut, shapeUvStart,
       triCount: count, stamp: new Uint32Array(items), cellStart, cellItems, minX, minZ, nx, nz,
     });
   }
 
-  /** Whether a triangle lies on the ray from `origin` along unit `dir` within `far` metres (three's face culling) */
-  blocked(origin: THREE.Vector3, dir: THREE.Vector3, far: number): boolean {
+  /**
+   * Whether a triangle lies on the ray from `origin` along unit `dir` within `far` metres (three's face culling); not
+   * where its texture has a hole
+   */
+  blocked(origin: THREE.Vector3, dir: THREE.Vector3, far: number, holed: Holed = "holes"): boolean {
+    this.throughHole = false;
+    this.holed = holed;
     if (this.nx === 0 || far <= 0) return false;
     const q = ++this.query;
     if (q === 0xffffffff) {
@@ -345,11 +448,14 @@ export class SegmentOccluder {
         if (this.instanceHits(i - triCount, far)) return true;
         continue;
       }
+      const h = i - this.solidCount;
+      if (h >= 0 && this.holed === "solid") continue;
       const o = i * 9;
       this.a.set(tris[o], tris[o + 1], tris[o + 2]);
       this.b.set(tris[o + 3], tris[o + 4], tris[o + 5]);
       this.c.set(tris[o + 6], tris[o + 7], tris[o + 8]);
-      if (this.triangleHit(this.ray, sides[i]) && this.hit.distanceTo(this.ray.origin) <= far) return true;
+      if (!this.triangleHit(this.ray, sides[i]) || this.hit.distanceTo(this.ray.origin) > far) continue;
+      if (h < 0 || !this.isHole(this.cuts[this.cutOf[h]], this.uvs, h * 6)) return true;
     }
     return false;
   }
@@ -357,6 +463,9 @@ export class SegmentOccluder {
   /** An instance, tested in its own space as three's Mesh.raycast tests it, with the hit measured in world space */
   private instanceHits(j: number, far: number): boolean {
     const { instBox, shapeTris } = this;
+    const s = this.instShape[j];
+    const cut = this.shapeCut[s] < 0 ? null : this.cuts[this.shapeCut[s]];
+    if (cut && this.holed === "solid") return false;
     const o = j * 6;
     this.box.min.set(instBox[o], instBox[o + 1], instBox[o + 2]);
     this.box.max.set(instBox[o + 3], instBox[o + 4], instBox[o + 5]);
@@ -367,18 +476,34 @@ export class SegmentOccluder {
     }
     this.matrix.fromArray(this.instMatrix, j * 16);
     this.localRay.copy(this.ray).applyMatrix4(this.inverse.copy(this.matrix).invert());
-    const s = this.instShape[j];
     const side = this.shapeSide[s];
     for (let t = this.shapeStart[s], e = t + this.shapeCount[s]; t < e; t++) {
       const p = t * 9;
       this.a.set(shapeTris[p], shapeTris[p + 1], shapeTris[p + 2]);
       this.b.set(shapeTris[p + 3], shapeTris[p + 4], shapeTris[p + 5]);
       this.c.set(shapeTris[p + 6], shapeTris[p + 7], shapeTris[p + 8]);
-      if (this.triangleHit(this.localRay, side) && this.hit.applyMatrix4(this.matrix).distanceTo(this.ray.origin) <= far) {
-        return true;
-      }
+      if (!this.triangleHit(this.localRay, side)) continue;
+      const local = this.localHit.copy(this.hit);
+      if (this.hit.applyMatrix4(this.matrix).distanceTo(this.ray.origin) > far) continue;
+      if (!cut) return true;
+      this.hit.copy(local);
+      if (!this.isHole(cut, this.shapeUvs, (this.shapeUvStart[s] + t - this.shapeStart[s]) * 6)) return true;
     }
     return false;
+  }
+
+  private readonly localHit = new THREE.Vector3();
+  private readonly weights = new THREE.Vector3();
+
+  /** Whether triangle a-b-c has a hole at `hit` (all in one space); its texture coordinates start at `o` */
+  private isHole(cut: Cutout, uvs: Float32Array, o: number): boolean {
+    const w = THREE.Triangle.getBarycoord(this.hit, this.a, this.b, this.c, this.weights);
+    if (!w) return false;
+    const x = texelOf(uvs[o] * w.x + uvs[o + 2] * w.y + uvs[o + 4] * w.z, cut.wrapS, cut.size);
+    const y = texelOf(uvs[o + 1] * w.x + uvs[o + 3] * w.y + uvs[o + 5] * w.z, cut.wrapT, cut.size);
+    if (cut.alpha[y * cut.size + x] >= (this.holed === "wire" ? Math.min(WIRE_ALPHA, cut.cutoff) : cut.cutoff)) return false;
+    this.throughHole = true;
+    return true;
   }
 
   /**
@@ -440,6 +565,8 @@ export class SegmentOccluder {
         this.instanceNearest(i - triCount, far);
         continue;
       }
+      const h = i - this.solidCount;
+      if (h >= 0 && this.holed === "solid") continue;
       const o = i * 9;
       this.a.set(tris[o], tris[o + 1], tris[o + 2]);
       this.b.set(tris[o + 3], tris[o + 4], tris[o + 5]);

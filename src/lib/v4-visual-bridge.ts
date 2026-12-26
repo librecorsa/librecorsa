@@ -13,7 +13,7 @@
  *   aero mode, brake temperatures, each wheel's surface (and from them the kerb sides, the surface and off the
  *   track) and combined slip; from the HUD frame (`V4HudReadings`, `V4HudRaw`) the ERS readings, lateral and
  *   longitudinal g, slip ratios and angles, wheel loads, suspension travel (and its rate), the stall, the lap's
- *   distance, progress, validity, count and times, the lateral offset, fuel, tyre temperatures (each strip's too), wear
+ *   distance, progress, validity, count and times, the lateral offset, the clutch, fuel, tyre temperatures (each strip's too), wear
  *   and pressures, the force feedback's normalised torque, the driven wheels' speed and the TC / ABS lamps. Telemetry order (FL, FR,
  *   RL, RR) is the sim's own wheel order. The turbo's boost (v4-turbo.ts), the shafts' torque, the motor's speed, the
  *   engine off out of the pit box and the tyres' dirt (v4-driveline.ts) are worked out from V4's readings. What only the
@@ -26,8 +26,8 @@
  *
  * Nothing allocated per frame: one bridge per drawn car, its objects refreshed in place. No three.js import.
  */
-import type { CarTelemetry } from "@/types/f1";
-import type { SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
+import type { AeroNotices, CarTelemetry } from "@/types/f1";
+import type { SimulatorCar, SimulatorWheel, TyreVisualState } from "./sim/simulator-car";
 import type { GroundHit, GroundQuery, TrackSurfaceKind } from "./sim/f12026-car/TrackColliderQuery";
 import type { F12026Channels, LiveTunerState, SurfaceType } from "@/types/f1";
 import { wetnessFromWater } from "./sim/wet-tyres";
@@ -35,6 +35,7 @@ import { DRIVE_IN, DRIVE_OUT, type V4Driveline } from "./v4-driveline";
 import { TURBO_IN, type V4Turbo } from "./v4-turbo";
 import { AERO_MODE, AERO_QUEUE_FLAG, HUD_FLAG, HUD_OVERTAKE_STATE, HUD_TRACK_LIMIT_FLAG } from "./sim/transport/abi";
 import { filterChassisG } from "./sim/chassis-g";
+import { judgeAeroNotices } from "./sim/overtaking-rules";
 import { lockShareOf } from "./sim/tyre-slide-fx";
 
 /** The rigs' tyre order (FR, FL, RR, RL) as the sim's wheels (FL, FR, RL, RR): F12026CarSim's `VF_ORDER` */
@@ -75,6 +76,8 @@ interface XYZW extends XYZ {
 
 /** The TS car the bridge takes the corners' mounting points, tyre radii and the rest of the telemetry from */
 export interface V4VisualBase {
+  /** The page times the laps with its own clock (v4-lap-clock.ts): the sim's sector times are not the lap's */
+  pageLapClock?: boolean;
   telemetry: CarTelemetry;
   tyreVisuals?: readonly TyreVisualState[];
   /** Road-wheel angle at full lock (rad) */
@@ -99,6 +102,7 @@ export type V4HudReadings = Pick<CarTelemetry, "mgukPowerKw" | "ersBatteryPercen
       | "wheelLoadsN"
       | "suspensionTravelMm"
       | "engineStalled"
+      | "clutch"
       | "lapInvalid"
       | "trackDistanceM"
       | "trackProgress"
@@ -303,6 +307,8 @@ class ChannelsView implements ProxyHandler<object> {
   aeroBits = -1;
   /** V4's barrier time (`wallContactS`), summed by the bridge */
   wallS = 0;
+  /** The flap and Overtake notices judged where V4's car is (`V4VisualBridge.noticeAt`) */
+  notices: AeroNotices | null = null;
   readonly view = new Proxy({}, this) as F12026Channels;
   get(_target: object, key: string | symbol): unknown {
     if (key === "tcActive") return (this.bits & HUD_FLAG.TC_ACTIVE) !== 0;
@@ -313,6 +319,8 @@ class ChannelsView implements ProxyHandler<object> {
     if (key === "wallContactS") return this.wallS;
     // (V4 has no barrier impact event: the TS car's would be the shadow's, arming the FFB's protection on its knocks)
     if (key === "wallImpact") return undefined;
+    // (never the TS car's notices: it is told of them and judged somewhere else on the lap)
+    if (key === "drsDetection" || key === "straightModeAhead" || key === "overtakeDetection") return this.notices?.[key] ?? null;
     if (this.aeroBits >= 0) {
       // (V4's flaps and zone: the sound cues and the cockpits' lamps)
       if (key === "CHANGED_DRS_OPEN") return (this.aeroBits & AERO_QUEUE_FLAG.OPEN) !== 0;
@@ -353,11 +361,30 @@ export class V4VisualBridge {
   /** The sim time V4's barrier time was last counted to (s; NaN: none yet) */
   private wallAtS = NaN;
 
-  /** The car was put down again (a respawn): its barrier time starts over, as the TS car's on a placement */
+  /** The car was put down again (a respawn): its barrier time and notices start over, as the TS car's on a placement */
   resetWallContact(): void {
     this.channels.wallS = 0;
     this.wallAtS = NaN;
+    this.channels.notices = null;
+    this.noticeFrom = NaN;
   }
+
+  /** The lap fraction the notices were last judged to (NaN: none yet) */
+  private noticeFrom = NaN;
+
+  /**
+   * The drawn car is at lap fraction `progress`: its flap and Overtake notices are judged there, with the driven car's
+   * points (`aeroNoticePoints`) and race control, at V4's sim time
+   */
+  noticeAt(progress: number, car: Pick<SimulatorCar, "aeroNoticePoints" | "raceControl">): void {
+    this.channels.notices ??= { drsDetection: null, straightModeAhead: null, overtakeDetection: null };
+    const points = car.aeroNoticePoints?.();
+    if (points) judgeAeroNotices(points, this.noticeFrom, progress, this.simTimeMs, car.raceControl, this.channels.notices);
+    this.noticeFrom = progress;
+  }
+
+  /** V4's sim time at the last frame read (ms) */
+  private simTimeMs = 0;
 
   /**
    * V4's body against a barrier while moving (from 2 m/s, as the TS car's channel): the sim time since the last frame
@@ -585,8 +612,10 @@ export class V4VisualBridge {
     this.surfaces(t, pose, raw ?? null);
     this.hudFields(t, base, hud ?? null, raw ?? null);
     this.fxWheels(pose, quat, hud ?? null);
-    if (hud) this.hudLapAndTyres(t, hud, raw ?? null);
+    // (the sim's own sector times only where the page has no lap clock: beside the page's lap time they do not add up)
+    if (hud) this.hudLapAndTyres(t, hud, base.pageLapClock ? null : raw ?? null);
     this.wallTime(t, raw ?? null);
+    if (raw) this.simTimeMs = raw.simTimeS * 1000;
     this.overtakeLamp(t, base.telemetry, raw ?? null);
     this.neutral(t, base, pose, raw ?? null);
     return tyres;
@@ -739,6 +768,8 @@ export class V4VisualBridge {
         this.loadG(hud.wheelLoadsN, base.telemetry, raw);
       }
       if (hud.engineStalled !== undefined) t.engineStalled = hud.engineStalled;
+      // (V4's clutch pedal as the HUD runtime turns it into engagement, for the telemetry feed: not the TS car's)
+      if (hud.clutch !== undefined && Number.isFinite(hud.clutch)) t.clutch = hud.clutch;
       if (hud.lapInvalid !== undefined) t.lapInvalid = hud.lapInvalid;
       if (hud.trackDistanceM !== undefined && Number.isFinite(hud.trackDistanceM)) t.trackDistanceM = hud.trackDistanceM;
       if (hud.trackProgress !== undefined && Number.isFinite(hud.trackProgress)) t.trackProgress = hud.trackProgress;

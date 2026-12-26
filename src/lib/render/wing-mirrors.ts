@@ -15,7 +15,7 @@ import {
   type MirrorIsland,
 } from "./mirror-reflection";
 import { darkenForOffscreen } from "./offscreen-lights";
-import { hasParallelCompile } from "./compile-slices";
+import { hasParallelCompile, linksInTurn } from "./compile-slices";
 import { CITY_AROUND_LAYER } from "./layers";
 import type { ExtMirrorConfigEntry } from "./car-ext-fx-types";
 import { resolveMirrorOverride } from "./car-ext-displays";
@@ -611,11 +611,11 @@ export class WingMirrors {
     const prevTarget = r.getRenderTarget();
     const carVisible = this.hideRoot.visible;
     try {
-      // Without parallel compile (Firefox) the scene's programs are linked here one after another in one task (45 at
+      // Where links go one after another (Firefox) the scene's programs are linked here one after another in one task (45 at
       // a night start: a 13 s freeze on Windows), before the session's material patches, so most were never drawn. The
       // session's sliced compile and warm-up build the rear view's: it draws with the main view's lights and programs
       // (with parallel compile too while its loading is still to do that: `sceneCompileToCome`)
-      if (hasParallelCompile(r as THREE.WebGLRenderer) && !this.sceneCompileToCome) {
+      if (hasParallelCompile(r as THREE.WebGLRenderer) && !linksInTurn(r as THREE.WebGLRenderer) && !this.sceneCompileToCome) {
         this.hideRoot.visible = false;
         r.setRenderTarget(rt as THREE.WebGLRenderTarget);
         r.compile(this.scene, this.cam);

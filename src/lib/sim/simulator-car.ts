@@ -32,6 +32,7 @@ import {
 import type { SteeringAssistSettings, SteeringSource } from './steering-assist';
 import type { BrakingGuide } from './speed-profile';
 import type { ContactBox } from './contact-box';
+import type { CarSimProfile } from './f12026-car/F12026CarSim';
 
 /** Per-wheel state used by the skid marks / smoke, multiplayer and AI peers. Order FR, FL, RR, RL. */
 export type SimulatorWheel = Pick<
@@ -153,6 +154,8 @@ export interface SimulatorCar {
   readonly contactBox?: ContactBox;
   /** The car's own braking guidance for the braking line (absent / null: the circuit's LC26 profile) */
   readonly brakingGuide?: BrakingGuide | null;
+  /** The physics of its own the car runs (a mod car's physics file); null / absent on its model's */
+  readonly ownPhysics?: CarSimProfile | null;
 
   /** Track distance (m) and signed offset from the centreline (m, + right); writable to move the car */
   sMeters: number;
@@ -282,6 +285,8 @@ export interface SimulatorCar {
   activateBoostOverride(): boolean;
   /** Race control for the overtaking aids (the 1 s and lap rules, `overtaking-rules.ts`); null = practice, free use */
   raceControl?: import('./overtaking-rules').OvertakingRaceControl | null;
+  /** Where it is told of its flaps and judged, for a car another sim drives (`judgeAeroNotices`) */
+  aeroNoticePoints?(): import('./overtaking-rules').AeroNoticePoints;
   /** The car's overtaking aids (absent: none, e.g. a GT3) */
   readonly overtakingRules?: import('./overtaking-rules').OvertakingRules;
   /** Set the overtaking aids of the car's era (a 2026-model car standing in for an older one) */

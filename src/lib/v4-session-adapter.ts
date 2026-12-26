@@ -97,7 +97,7 @@ import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type
 import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
 import { WorkerCarry } from "./v4-worker-carry";
 import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
-import { carConfigToJson, isBuiltinVehicleCode, MOD_VEHICLE_CODE, vehicleCodeOf } from "./sim/transport/vehicle-codes";
+import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
 import { tyreGripLayers, type TyreGripLayers } from "./sim/tyre-grip-temp";
 import { V4_BRAKE_PEAKS } from "./sim/gamepad-haptics";
 import { worstBrakingSlip } from "./sim/tyre-slip";
@@ -112,7 +112,7 @@ import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
 import { circuitJson, newV4SessionState, V4SessionSync, type V4CircuitRules, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { V4DrawWaitSlot } from "./v4-draw-wait";
-import type { V4CarPlan } from "./v4-field-link";
+import { V4OwnCars, type V4CarPlan } from "./v4-own-cars";
 import { V4Driveline } from "./v4-driveline";
 import { V4Turbo } from "./v4-turbo";
 import { V4DriveController, type V4DriveStartOptions, type V4DriveStartResult } from "./v4-drive-controller";
@@ -171,9 +171,6 @@ export function serializeCarConfigJson(vehicle: VehicleModelId): string {
   if (!config) throw new Error(`serializeCarConfigJson: no config for ${String(vehicle)}`);
   return carConfigToJson(config);
 }
-
-/** The limits V4 measured of each converted car (`car_limits_json`), for the page's life: about a second's work a car */
-const ownLimits = new WeakMap<CarSimProfile, string>();
 
 const tyreGripByConfig = new WeakMap<CarPhysicsConfig, TyreGripLayers>();
 /**
@@ -238,6 +235,8 @@ export interface V4PlayOptions {
   onSabHud?: (hud: SabHudRuntime | null) => void;
   /** V4 will not drive this session: it could not start or set the car up, stopped, or the circuit has no road for it. Told once */
   onUnavailable?: (kind: "failed" | "circuit", why: string) => void;
+  /** V4 would not take the own physics of a car (a mod's), the player's or an AI car's, and drives it on its model's. Told once a car */
+  onOwnRefused?: (own: CarSimProfile, why: string) => void;
   /** Told each step of the sim's start (v4-start-wait.ts) */
   onStart?: V4DriveStartOptions["onStart"];
   /** The page's session has ended meanwhile (another circuit picked while V4 starts) */
@@ -403,16 +402,12 @@ export class V4PlaySession {
 
   private phase: Phase = "waiting";
   private spawnedVehicle: VehicleModelId | null = null;
-  /** The converted car's own physics car 0 was spawned on, and its config (the model's where it has none) */
+  /** The converted car's own physics car 0 was spawned on */
   private spawnedOwn: CarSimProfile | null = null;
-  private spawnedConfig: CarPhysicsConfig | undefined;
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
-  /** The converted car registered now (`MOD_VEHICLE_CODE`), and whether V4 has its limits */
-  private registeredOwn: CarSimProfile | null = null;
+  /** V4 has measured what its driver may plan the spawned car's own physics on */
   private ownPlanned = false;
-  /** A converted car whose physics V4 would not take: it drives on its model's */
-  private refusedOwn: CarSimProfile | null = null;
   private respawnWanted = false;
   /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
   private trackLoad: Promise<void> | null = null;
@@ -470,7 +465,7 @@ export class V4PlaySession {
   private fxReady = false;
   private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
-  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number] } = {
+  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number]; pageLapClock?: boolean } = {
     telemetry: null as unknown as V4VisualBase["telemetry"],
     tyreVisuals: undefined,
     maxSteerAngleRad: 0,
@@ -497,6 +492,9 @@ export class V4PlaySession {
   ) {
     this.camProxy = new V4CameraCar(drive);
     this.visual.contactSource = opts.carContact ?? null;
+    V4OwnCars.of(drive, log).onRefused = (own, why) => {
+      if (!this.disposed) opts.onOwnRefused?.(own, why);
+    };
   }
 
   get controller(): V4DriveController {
@@ -811,6 +809,23 @@ export class V4PlaySession {
     hud.lapPlace[0] = at.s;
     hud.lapPlace[1] = at.lateralOffset;
     hud.placeOnLap();
+  }
+
+  /** The drawn car is at lap fraction `progress` (the page's projection, as `placeOnLap`'s): `car`'s notices are judged there */
+  noticeAt(progress: number, car: Parameters<V4VisualBridge["noticeAt"]>[1]): void {
+    this.visual.noticeAt(progress, car);
+  }
+
+  /**
+   * The lap clock's own reading for the next `placeOnLap()` (v4-lap-reading.ts): [0] the sim's clock at the pose V4
+   * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The drawn car `placeOnLap` is
+   * given is that pose carried ahead, a different lead every frame
+   */
+  timeOnLap(reading: Float64Array): void {
+    const hud = this.hudTold;
+    if (hud === null) return;
+    hud.lapAt.set(reading);
+    hud.lapAtGiven = true;
   }
 
   /** Tells `onSabHud` the HUD runtime the page should read now, when that changed */
@@ -1188,6 +1203,8 @@ export class V4PlaySession {
     vb.tyreVisuals = base.tyreVisuals;
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
     vb.drivenWheels = this.spawnedConfig?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    // With the page's lap clock, the sectors are that clock's too (never the sim's beside the page's lap time)
+    vb.pageLapClock = this.drive.sabHud?.hasLapClock === true;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
     if (this.drawnTel) this.hudTold?.setBrakeSlip(worstBrakingSlip(this.drawnTel, V4_BRAKE_PEAKS));
@@ -1254,12 +1271,22 @@ export class V4PlaySession {
 
   /** The physics of its own V4 runs `car` on (null: its model's, as where V4 would not take the car's own) */
   private ownOf(car: V4PlayCar): CarSimProfile | null {
-    return car.own && car.own !== this.refusedOwn ? car.own : null;
+    return car.own && !this.refused(car.own) ? car.own : null;
   }
 
   /** `car` is another than the one spawned: another model, or a converted car's other physics */
   private isNewCar(car: V4PlayCar): boolean {
     return car.vehicle !== this.spawnedVehicle || this.ownOf(car) !== this.spawnedOwn;
+  }
+
+  /** V4 would not take `own`: the car it belongs to drives on its model's physics */
+  refused(own: CarSimProfile | null | undefined): boolean {
+    return own != null && V4OwnCars.of(this.drive, this.log).refusal(own) !== null;
+  }
+
+  /** The config of the car spawned: its own physics', else its model's */
+  private get spawnedConfig(): CarPhysicsConfig | undefined {
+    return this.spawnedOwn?.config ?? (this.spawnedVehicle ? CAR_CONFIGS[this.spawnedVehicle] : undefined);
   }
 
   /** What V4's driver has to plan the car spawned on (v4-field-link.ts) */
@@ -1268,35 +1295,17 @@ export class V4PlaySession {
   }
 
   /**
-   * Registers a converted car's own physics and has V4 measure what its driver may plan the car on, once a page. False
-   * where V4 won't take the physics: the car then drives on its model's, as said in the log
+   * The code V4 has `own` under, registered and measured the first time (v4-own-cars.ts). Null where V4 won't take the
+   * physics: the car then drives on its model's, which the page says to the player (`onOwnRefused`)
    */
-  private async registerOwn(vehicle: VehicleModelId, own: CarSimProfile): Promise<boolean> {
-    if (this.registeredOwn === own) return true;
-    const drive = this.drive;
-    this.registeredOwn = null;
-    this.ownPlanned = false;
-    try {
-      await drive.registerCarConfigJson(MOD_VEHICLE_CODE, serializeCarConfigEnvelopeJson(vehicle, own));
-    } catch (err) {
-      if (this.disposed || drive.failed !== null) throw err;
-      this.log.warn(`[sim] V4 would not take ${own.id}'s own physics; it drives on ${vehicle}'s:`, err);
-      this.refusedOwn = own;
-      return false;
-    }
-    this.registeredOwn = own;
-    this.stats.registrations++;
-    try {
-      const r = await drive.fieldCall("car_limits_json", [MOD_VEHICLE_CODE, ownLimits.get(own) ?? "{}"]);
-      if (r.applied && typeof r.result === "string") {
-        ownLimits.set(own, r.result);
-        this.ownPlanned = true;
-      } else this.log.info("[sim] V4: this sim can't measure a converted car: no autopilot for it");
-    } catch (err) {
-      if (this.disposed || drive.failed !== null) throw err;
-      this.log.warn(`[sim] V4 could not measure ${own.id}'s limits: no autopilot for it:`, err);
-    }
-    return true;
+  private async registerOwn(vehicle: VehicleModelId, own: CarSimProfile): Promise<number | null> {
+    const cars = V4OwnCars.of(this.drive, this.log);
+    const before = cars.registrations;
+    const car = await cars.register(vehicle, own);
+    this.stats.registrations += cars.registrations - before;
+    if (car === null) return null;
+    this.ownPlanned = car.planned;
+    return car.code;
   }
 
   /** Track (once), the car's config (once a code), its setup and its spawn, in order; one at a time */
@@ -1389,8 +1398,9 @@ export class V4PlaySession {
     const modelCode = vehicleCodeOf(vehicle);
     if (modelCode === undefined) throw new Error(`no V4 vehicle code for ${vehicle}`);
     let own = this.ownOf(car);
-    if (own !== null && !(await this.registerOwn(vehicle, own))) own = null;
-    const code = own !== null ? MOD_VEHICLE_CODE : modelCode;
+    const ownCode = own !== null ? await this.registerOwn(vehicle, own) : null;
+    if (ownCode === null) own = null;
+    const code = ownCode ?? modelCode;
     if (own === null && !isBuiltinVehicleCode(code) && !this.registered.has(code)) {
       await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(vehicle));
       this.registered.add(code);
@@ -1398,10 +1408,10 @@ export class V4PlaySession {
     }
     await drive.applySetup(0, chassis, vehicle);
     this.stats.setups++;
-    // Before the spawn, and before any field's lines go in (`load_ai_track_json` forgets them)
-    await this.sendLapTrack();
     const newCar = vehicle !== this.spawnedVehicle || own !== this.spawnedOwn;
     const config = own?.config ?? CAR_CONFIGS[vehicle];
+    // Before the spawn, and before any field's lines go in (`load_ai_track_json` forgets them)
+    await this.sendLapTrack();
     if (newCar || this.visual.driveline === null) {
       this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
       this.visual.driveline = config ? new V4Driveline(config, (own ?? VEHICLE_MODELS[vehicle].simProfile)?.motorOnGearbox === true) : null;
@@ -1444,7 +1454,6 @@ export class V4PlaySession {
     }
     this.spawnedVehicle = vehicle;
     this.spawnedOwn = own;
-    this.spawnedConfig = config;
     this.spawnedChassis = chassis;
     if (!this.disposed) this.phase = "ready";
     this.syncHud();

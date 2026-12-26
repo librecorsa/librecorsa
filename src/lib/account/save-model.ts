@@ -143,6 +143,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>": "device",
   // Free roam: the best speed per speed trap and time per sprint, per car (street-events/bests.ts)
   "librecorsa.streetBests": "device",
+  // The player's own trackside cameras per circuit (replay/camera-sets.ts): saved to and opened from files
+  "librecorsa.tvCameras.<circuit>": "device",
   // Laps waiting to post
   "lc.boardMiss": "device",
   // Not game data

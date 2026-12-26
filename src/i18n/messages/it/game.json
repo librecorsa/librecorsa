@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "Il WebGPU di Ultra non funziona ancora su Firefox, quindi è attiva Alta",
     "slowDevice": "Questo dispositivo non regge così tante auto. Abbassare la grafica può aiutare.",
     "slowDeviceCustom": "Questo dispositivo non regge così tante auto. Corri con meno auto.",
+    "ownPhysicsRefused": "{car}: non è stato possibile usare il file della fisica di questa mod. L’auto usa la fisica della {model}.",
     "preparingLights": "Preparazione delle luci per le nuove condizioni…",
     "preparingCar": "Preparazione dell'auto…",
     "preparingGraphics": "Preparazione della nuova grafica…",

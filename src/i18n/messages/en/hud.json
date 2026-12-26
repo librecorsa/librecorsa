@@ -983,6 +983,8 @@
     "nextCar": "Next car",
     "nextCarTitle": "Next car ({key})",
     "cameraAngle": "Replay camera angle",
+    "director": "TV director",
+    "directorDetail": "Follows the race: the fights, the passes and the finish",
     "cycleCamera": "Cycle replay camera",
     "flashbackTitle": "Flashback: resume driving from this moment ({key}, invalidates current lap)",
     "flashback": "Flashback",
@@ -1017,6 +1019,7 @@
       "title": "Export clip",
       "intro": "Exports video from the current camera angle up to the paused point.",
       "introCuts": "Exports video up to the paused point, with Music replay cutting between cameras.",
+      "introDirector": "Exports video up to the paused point, filmed as the TV director shows it.",
       "length": "Clip length",
       "sound": "Sound",
       "soundNote": "Includes replay car audio.",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car} runs off track",
       "slide": "{car} slides",
       "fastestLap": "Fastest lap: {car}"
-    }
+    },
+    "cameraDesk": "Camera desk",
+    "cameraDeskTitle": "Place your own trackside cameras for this circuit"
+  },
+  "replayGraphics": {
+    "label": "TV graphics",
+    "choice": {
+      "auto": "TV graphics",
+      "grandPrix": "Grand Prix",
+      "endurance": "Endurance",
+      "sprint": "Sprint",
+      "off": "No TV graphics"
+    },
+    "detail": {
+      "auto": "The look that suits the cars on track",
+      "grandPrix": "The open-wheel look",
+      "endurance": "The look for prototypes and mixed classes",
+      "sprint": "The look for GT and touring cars",
+      "off": "Only the picture"
+    },
+    "pitLane": "Pit lane",
+    "lap": "Lap"
   },
   "replayHud": {
     "region": "Followed car",
@@ -2257,5 +2281,45 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "mapMove": "Move onto a mark to pick it"
+  },
+  "cameraDesk": {
+    "title": "Camera desk",
+    "yours": "Yours",
+    "close": "Close the camera desk",
+    "lap": "The lap’s cameras",
+    "keyframe": "Keyframe {number}",
+    "newCamera": "New camera",
+    "newCameraTitle": "A camera where this picture is taken from, on air from where the car is now",
+    "fly": "Fly from here",
+    "flyTitle": "Moves this picture with the free camera, to find a better place",
+    "undo": "Undo",
+    "redo": "Redo",
+    "name": "Name",
+    "deleteCamera": "Delete the camera",
+    "pin": "Pin this view",
+    "pinTitle": "The chosen camera takes this place, angle and lens here on the lap",
+    "deleteKeyframe": "Delete keyframe",
+    "lens": "Lens",
+    "follow": "Follow the car",
+    "lead": "Aim ahead",
+    "shake": "Shake",
+    "drift": "Aim drift",
+    "pitOnly": "Only for cars in the pit lane",
+    "path": "Path",
+    "stopPath": "Stop ({points, plural, one {# point} other {# points}})",
+    "recordPath": "Record a path",
+    "recordPathTitle": "Fly with the free camera while the replay plays: the camera takes the same way each lap",
+    "removePath": "Remove the path",
+    "pathStrength": "Path strength",
+    "pathSpeed": "Speed along it",
+    "empty": "Choose a camera on the lap, or make a new one from the picture.",
+    "open": "Open file",
+    "openTitle": "Opens cameras saved here or in CamTool 2 or 3 for this circuit",
+    "save": "Save file",
+    "saveTitle": "Saves the cameras as a file that CamTool 3 opens too",
+    "reset": "Circuit’s cameras",
+    "resetTitle": "Go back to the circuit’s cameras?",
+    "resetText": "Your cameras for this circuit are deleted. Save them as a file first to keep them.",
+    "openFailed": "That file has no cameras this circuit can use."
   }
 }

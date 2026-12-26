@@ -100,12 +100,14 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   contactYawInertiaKgM2: "local",
   contactBox: "local",
   brakingGuide: "local",
+  ownPhysics: "local",
   vehicleId: "local",
   racingLineId: "local",
   overtakingRules: "local",
   // Race control's callbacks cannot cross threads: an AI race in the worker wires its own there, and an online race's
   // answers go with each frame's controls (`RemoteCarLink.raceControl`); in practice the aids are free
   raceControl: "local",
+  aeroNoticePoints: "local",
   // The AI field's plans for its own cars: never the player's in practice
   aiTargetSpeedMs: "local",
   aiPlan: "local",

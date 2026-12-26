@@ -51,12 +51,15 @@ check("lc26 and the 2007 F1 car keep the soft and the super soft", v4StartCompou
 // The page: only behind `?sim=`, the TS physics' start and the path without V4 unchanged
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const session = strip(readFileSync(path.join(here, "../drive-session.ts"), "utf8"));
+// What the page does with a car before V4 takes it is here (`fitSessionCar`), the headless lap tools' too
+const fit = strip(readFileSync(path.join(here, "../v4-page-session.ts"), "utf8"));
 const carSim = strip(readFileSync(path.join(here, "f12026-car/F12026CarSim.ts"), "utf8"));
 const remote = readFileSync(path.join(here, "runtime/remote-car.ts"), "utf8");
 check(
   "drive-session: a new car starts on V4's start only when V4 is asked for, the switch between cars keeps it, without V4 as before",
-  /car\.tireCompound = v4Requested\s*\? switchedCarCompound\(prev\.tireCompound, \[startOn\(prev\)\], \[startOn\(car\)\]\)\s*: switchedCarCompound\(prev\.tireCompound, prev\.tyreCompounds, car\.tyreCompounds\);/.test(session) &&
-    /if \(v4Requested\) car\.tireCompound = startOn\(car\);\s*car\.tireCompound = autoCompoundFor\(getTrackEnv\(\)\.weather\.lineWaterMm, car\.tireCompound\);/.test(session)
+  /fitSessionCar\(car, \{\s*vehicle,\s*prev,\s*settings,\s*playerAids,\s*v4: v4Requested,\s*lineWaterMm: \(\) => getTrackEnv\(\)\.weather\.lineWaterMm,?\s*\}\)/.test(session) &&
+    /car\.tireCompound = o\.v4\s*\? switchedCarCompound\(prev\.tireCompound, \[startOn\(prev\)\], \[startOn\(car\)\]\)\s*: switchedCarCompound\(prev\.tireCompound, prev\.tyreCompounds, car\.tyreCompounds\);/.test(fit) &&
+    /if \(o\.v4\) car\.tireCompound = startOn\(car\);\s*car\.tireCompound = autoCompoundFor\(o\.lineWaterMm\(\), car\.tireCompound\);/.test(fit)
 );
 check(
   "drive-session: `v4Requested` is set before the first car is made",

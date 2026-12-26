@@ -1,17 +1,26 @@
 /**
- * One car on the V4 WASM build (public/wasm/st, `bash scripts/build-wasm.sh`), headless: the circuit's colliders, AI
- * track and racing line loaded as the page sends them (v4-field-link.ts), the car spawned at a pose, driven by V4's AI
- * driver or by raw pedals, and read back from the pose and HUD frames. For the measurements the lap checks rest on.
+ * One car on the V4 WASM build (public/wasm/st, `bash scripts/build-wasm.sh`), headless. On a circuit the car is set up
+ * by the page's own start: a car as a session takes it (v4-page-session.ts), then /play's V4PlaySession on a sim worker
+ * run in this process, so every input the page gives V4 before a drive reaches the world. The session is a dry
+ * qualifying on default settings (the lap table's use: the AI's qualifying times and the career's targets). Then the
+ * world is stepped here, driven by V4's AI driver or by raw pedals, and read back from the pose and HUD frames. For the
+ * measurements the lap checks rest on.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { MessageChannel } from 'node:worker_threads';
+import 'three/webgpu';
 import * as THREE from 'three';
-import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
+import { CARS } from '../../../src/lib/cars/car-registry';
+import { createVehicleSim } from '../../../src/lib/cars/vehicle-models';
+import { DEFAULT_PLAYER_SETTINGS } from '../../../src/lib/settings/player-settings';
+import { PlayerAidLevels } from '../../../src/lib/sim/player-aids';
+import { SIM_REALISM_FLAGS } from '../../../src/lib/sim/sim-realism';
+import type { CarSimProfile } from '../../../src/lib/sim/f12026-car/F12026CarSim';
 import { createGroundHit, type TrackColliderQuery } from '../../../src/lib/sim/f12026-car/TrackColliderQuery';
 import type { SimulatorCar } from '../../../src/lib/sim/simulator-car';
 import { trackColliders } from '../../../src/lib/sim/track-colliders';
-import { encodeTrackCollider, encodeTrackWalls } from '../../../src/lib/sim/transport/track-codec';
 import {
   CarPoseFrame,
   HUD_DAMAGE_FLAG,
@@ -24,11 +33,21 @@ import {
   MAX_GRID_CARS,
   SimSharedHeader,
 } from '../../../src/lib/sim/transport/abi';
-import { isBuiltinVehicleCode, vehicleCodeOf } from '../../../src/lib/sim/transport/vehicle-codes';
+import { isBuiltinVehicleCode, modVehicleCodeOf, vehicleCodeOf } from '../../../src/lib/sim/transport/vehicle-codes';
+import { detectWasmCapabilities } from '../../../src/lib/sim/transport/wasm-loader';
+import { createWasmWorkerCore, type WorkerPortLike } from '../../../src/lib/sim/transport/wasm-sim-worker';
+import type { WorkerLike } from '../../../src/lib/sim/transport/wasm-worker-transport';
+import { TrackEnvironment } from '../../../src/lib/sim/track-environment';
+import { resolveTimeOfDay } from '../../../src/lib/sim/weather';
 import { type BuiltTrackData, getActiveTrackData, planCheckFor, type RawTrackJson, setActiveTrack } from '../../../src/lib/track-data';
-import { v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
-import { serializeCarConfigEnvelopeJson } from '../../../src/lib/v4-aids-serializer';
+import { trackDefaultTimeOfDay } from '../../../src/lib/track-registry';
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
+import { serializeCarConfigEnvelopeJson, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare } from '../../../src/lib/v4-aids-serializer';
+import { V4_PAD_STEER_DEFAULT } from '../../../src/lib/input/v4-pad-steer';
 import { aiTrackJson, fieldLine } from '../../../src/lib/v4-field-link';
+import { fitSessionCar, giveOvertakingRules, v4EnvironmentState } from '../../../src/lib/v4-page-session';
+import { V4PlaySession } from '../../../src/lib/v4-session-adapter';
+import type { ChassisSetup } from '../../../src/lib/sim/car-setup';
 import type { VehicleModelId } from '../../../src/types/f1';
 import { loadGlbGeometry, trackModelFiles } from '../../lib/glb-geometry';
 import { hasFile } from '../../lib/hosted-files';
@@ -40,23 +59,33 @@ interface World {
   spawn_car(car: number, code: number, x: number, y: number, z: number, yaw: number, speedMs: number): void;
   step_500hz(sab: Uint8Array, steps: number): number;
   register_car_config_json(code: number, json: string): void;
-  load_track_lctg(bytes: Uint8Array): void;
+  car_limits_json(code: number, json: string): string;
+  set_driver_aids(car: number, json: string): void;
   load_walls_lctw(bytes: Uint8Array): void;
   load_ai_track_json(json: string): void;
   load_ai_line(id: number, sn: Float64Array): number;
   enable_ai_driver(car: number, line: number, json: string): void;
   set_car_fuel(car: number, kg: number, burns: boolean): void;
   set_damage_level(car: number, level: string): void;
+  state_sha256_hex(): string;
 }
 
 export const loadGlueFiles = { js: 'public/wasm/st/lc-sim-st.js', wasm: 'public/wasm/st/lc-sim-st_bg.wasm' };
 
-let glue: Promise<{ WasmSimWorld: new () => World }> | null = null;
+interface Glue {
+  initSync(init: { module: BufferSource }): unknown;
+  WasmSimWorld: new () => World;
+  abi_total_bytes(): number;
+  abi_layout_fingerprint_hex(): string;
+  wasm_has_threads(): boolean;
+}
+
+let glue: Promise<Glue> | null = null;
 function loadGlue() {
   glue ??= (async () => {
     const js = path.resolve(loadGlueFiles.js);
     if (!existsSync(js)) throw new Error('public/wasm/st is missing: bash scripts/build-wasm.sh');
-    const mod = await import(pathToFileURL(js).href);
+    const mod = (await import(pathToFileURL(js).href)) as Glue;
     mod.initSync({ module: readFileSync(path.resolve(loadGlueFiles.wasm)) });
     return mod;
   })();
@@ -68,9 +97,7 @@ export interface Circuit {
   track: BuiltTrackData;
   root: THREE.Object3D;
   ground: TrackColliderQuery;
-  lctg: Uint8Array;
-  lctw: Uint8Array;
-  aiJson: string;
+  colliders: { ground: ReturnType<TrackColliderQuery['toBuffers']>; walls: ReturnType<ReturnType<typeof trackColliders>['walls']['toBuffers']> };
   /** Makes this the loaded circuit again: the track data is global, and a later `loadCircuit` takes it */
   activate(): void;
 }
@@ -92,9 +119,7 @@ export function loadCircuit(id: string): Circuit | null {
     track,
     root,
     ground,
-    lctg: encodeTrackCollider(ground.toBuffers()),
-    lctw: encodeTrackWalls(walls.toBuffers()),
-    aiJson: aiTrackJson(track),
+    colliders: { ground: ground.toBuffers(), walls: walls.toBuffers() },
     activate: () => setActiveTrack(id, raw),
   };
 }
@@ -107,18 +132,42 @@ export interface StartPoint {
   speedMs: number;
   /** Along the lap (m) */
   s: number;
+  /** The car the start was taken from (`startOf`), which V4's car is set up as */
+  session?: ReturnType<typeof sessionCar>;
 }
 
-/** The TS car as the page holds it at a start: what V4's car is spawned at (v4-session-adapter.ts) */
-export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean): { car: SimulatorCar; start: StartPoint } {
+/**
+ * A car as a qualifying session on default settings takes it (drive-session.ts `createCar`), and its sky and road.
+ * `own`: the physics of its own the car runs, made on `vehicle` (a mod car's)
+ */
+function sessionCar(c: Circuit, vehicle: VehicleModelId, own: CarSimProfile | null = null): { car: SimulatorCar; chassis: ChassisSetup; env: TrackEnvironment; own: CarSimProfile | null } {
   c.activate();
-  const car = VEHICLE_MODELS[vehicle].createSim(c.track, c.root);
+  const settings = DEFAULT_PLAYER_SETTINGS;
+  // (the page's sky and road, and its realism: LibreCorsaSimulator.tsx)
+  const env = new TrackEnvironment(c.track, resolveTimeOfDay(settings.conditions, settings.timeOfDayChosen, trackDefaultTimeOfDay(c.id)));
+  env.setSimRealism(SIM_REALISM_FLAGS[settings.realism]);
+  const def = CARS.find((d) => d.id === vehicle) ?? CARS.find((d) => d.physics === vehicle);
+  if (!def) throw new Error(`no car drives on ${vehicle}`);
+  const profile = own ?? (def.physics === vehicle ? def.simProfile : undefined);
+  const car = createVehicleSim(vehicle, c.track, c.root, def.bodyPlan, profile);
+  car.useV4Brakes?.(v4BrakeFrontShare(vehicle, profile));
+  giveOvertakingRules(car, def.id);
+  const { chassis } = fitSessionCar(car, { vehicle, prev: null, settings, playerAids: new PlayerAidLevels(), v4: true, lineWaterMm: () => env.weather.lineWaterMm });
+  // A qualifying session's energy allowances (drive-session.ts, each driving frame)
+  car.setEnergySession?.(true);
+  return { car, chassis, env, own };
+}
+
+/** The car as the page holds it at a start: what V4's car is spawned at (v4-session-adapter.ts) */
+export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean, own?: CarSimProfile | null): { car: SimulatorCar; start: StartPoint } {
+  const session = sessionCar(c, vehicle, own ?? null);
+  const { car } = session;
   car.resetToStartGrid(flying);
   const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.worldQuaternion);
   const p = car.worldPosition;
   return {
     car,
-    start: { x: p.x, y: p.y, z: p.z, yawRad: Math.atan2(f.x, f.z), speedMs: car.vxMs, s: car.sMeters },
+    start: { x: p.x, y: p.y, z: p.z, yawRad: Math.atan2(f.x, f.z), speedMs: car.vxMs, s: car.sMeters, session },
   };
 }
 
@@ -179,39 +228,174 @@ export interface Pedals {
   steer: number;
 }
 
+const ST_CAPS = detectWasmCapabilities({ crossOriginIsolated: false, SharedArrayBuffer, Atomics, validate: (b) => WebAssembly.validate(b), hardwareConcurrency: 8 });
+
+/** The page's sim worker (wasm-sim-worker.ts) on a MessageChannel, keeping the world it makes */
+function workerRig(mod: Glue) {
+  const ch = new MessageChannel();
+  const rig: { world: World | null; worker: WorkerLike; idle(): Promise<void>; close(): void } = {
+    world: null,
+    worker: {
+      postMessage: (m, t) => ch.port1.postMessage(m, t as never),
+      onmessage: null,
+      onerror: null,
+      terminate: () => ch.port1.close(),
+    },
+    idle: () => core.idle(),
+    close: () => {
+      ch.port1.close();
+      ch.port2.close();
+    },
+  };
+  const core = createWasmWorkerCore(ch.port2 as unknown as WorkerPortLike, {
+    loadOptions: {
+      capabilities: ST_CAPS,
+      threads: 1,
+      importModule: async () => ({
+        WasmSimWorld: function () {
+          rig.world = new mod.WasmSimWorld();
+          return rig.world;
+        } as unknown as new () => never,
+        abi_total_bytes: () => mod.abi_total_bytes(),
+        abi_layout_fingerprint_hex: () => mod.abi_layout_fingerprint_hex(),
+        hasThreads: () => mod.wasm_has_threads(),
+        default: async () => undefined,
+      }),
+    },
+    close: () => ch.port2.close(),
+  });
+  ch.port1.onmessage = (ev) => rig.worker.onmessage?.({ data: ev.data });
+  return rig;
+}
+
+const tickMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * /play's own start of car 0 (v4-session-adapter.ts V4PlaySession) at `start`: the circuit, the car's config and setup,
+ * the lap's track, everything the session tells it and the spawn. The world it made, and how to end it
+ */
+async function pageStart(vehicle: VehicleModelId, c: Circuit, start: Omit<StartPoint, 's'>, damage: 'off' | 'full', own: CarSimProfile | null): Promise<{ world: World; end(): Promise<void> }> {
+  if (start.session && start.session.own !== own) throw new Error(`${vehicle}: the start was taken from a car on other physics (give startOf the same \`own\`)`);
+  const { car, chassis, env } = start.session ?? sessionCar(c, vehicle, own);
+  // (a start given without its car: a moving one is a flying lap's, whose tyres are warm)
+  if (!start.session) car.resetToStartGrid(start.speedMs > 0);
+  if (!car.v4SessionState) throw new Error(`${vehicle}: the car tells V4 nothing`);
+  // The drive's frames update the sky, the road and the car's weather from the first
+  env.update(1 / 60, [car]);
+  const rig = workerRig(await loadGlue());
+  const why: string[] = [];
+  const at = { x: start.x, y: start.y, z: start.z };
+  const quat = { x: 0, y: Math.sin(start.yawRad / 2), z: 0, w: Math.cos(start.yawRad / 2) };
+  const play = await V4PlaySession.start({
+    search: '?sim=wasm-st',
+    trackId: c.id,
+    car: () => ({ vehicle, own, chassis, position: at, quaternion: quat, speedMs: start.speedMs }),
+    colliders: () => c.colliders,
+    trackLine: () => c.track,
+    baseTrackTempC: () => env.trackEvolution.baseTrackTempC,
+    // drive-session.ts's line, which verify-v4-lap-place.ts holds: a car with flaps is placed on the lap, no other is
+    lapTrack: () => (car.overtakingRules === undefined ? null : aiTrackJson(c.track)),
+    session: {
+      state: (out) => {
+        car.v4SessionState!(out);
+        v4EnvironmentState(out, env);
+        return true;
+      },
+      damageLevel: () => damage,
+      circuit: () => car.v4CircuitRules?.() ?? null,
+      airDensity27: () => car.v4AirDensity27 ?? null,
+    },
+    onUnavailable: (kind, w) => void why.push(`${kind}: ${w}`),
+    // (a car V4 would drive on its model's physics instead is not the car asked for)
+    onOwnRefused: (o, w) => void why.push(`own physics of ${o.id} refused: ${w}`),
+    log: { info: () => undefined, warn: (...a: unknown[]) => void why.push(a.map(String).join(' ')) },
+    startOptions: {
+      env: { location: 'https://librecorsa.org/play', capabilities: ST_CAPS },
+      transportOptions: { wasm: { createWorker: () => rig.worker, autoStep: false } },
+    },
+  });
+  const end = async () => {
+    await play?.dispose();
+    rig.close();
+  };
+  try {
+    if (!play) throw new Error(`V4 did not start: ${why.join('; ')}`);
+    // The player's driver layer and cockpit dials, as the drive's frames send them (drive-session.ts
+    // `syncV4DriverAids`; V4's AI driver goes past the layer)
+    const st = car.getLiveTunerState?.();
+    if (st) {
+      const settings = DEFAULT_PLAYER_SETTINGS;
+      play.setLiveControls(serializeLiveControlsJson(st, st.v4Bias?.dialled === true));
+      play.setDriverAids(serializeDriverAidsJson(vehicle, { keyboardTuning: settings.keyboardTuning, padTuning: settings.padTuning, gamepadAssist: car.gamepadAssistEnabled, assistPreset: car.assistPreset }, st, car.autoGearbox, true, V4_PAD_STEER_DEFAULT, own));
+    }
+    // Frames until the car is in, then a few more for what the session sends after the spawn
+    for (let i = 0, after = 0; after < 3; i++) {
+      if (why.length > 0) throw new Error(`V4's page start failed: ${why.join('; ')}`);
+      if (i > 5000) throw new Error("V4's page start did not finish");
+      play.frame({}, 1 / 60, i * (1000 / 60));
+      await tickMs(1);
+      await rig.idle();
+      if (play.ready) after++;
+    }
+    if (!rig.world) throw new Error('the worker made no world');
+    return { world: rig.world, end };
+  } catch (err) {
+    await end();
+    throw err;
+  }
+}
+
 export class V4Car {
   private readonly img = new Uint8Array(SAB_TOTAL_BYTES);
   private readonly dv = new DataView(this.img.buffer);
   private seq = 0;
-  private constructor(private readonly world: World) {}
+  private constructor(
+    private readonly world: World,
+    private readonly end: () => void
+  ) {}
 
   /**
-   * `vehicle` alone on `circuit` (null: an endless flat pad), spawned at `start`. `driver`: V4's AI driver on the
-   * circuit's line at that skill; else raw pedals (`step`)
+   * `vehicle` alone on `circuit` (null: an endless flat pad, with nothing told it), spawned at `start`. `driver`: V4's AI
+   * driver on the circuit's line at that skill; else raw pedals (`step`). `own`: the physics of its own the car runs, made
+   * on `vehicle` (a mod car's), registered and measured as the page does it (v4-own-cars.ts). `aids`: its driver layer
+   * (`serializeDriverAidsJson`), over the page's. `registered`, on the flat pad only: what a page registered (envelopes by
+   * code), and the code to spawn, in place of `vehicle`'s own
    */
-  static async create(vehicle: VehicleModelId, circuit: Circuit | null, start: Omit<StartPoint, 's'>, opts: { driver?: { skill: number; aggression: number }; line?: 'f1' | 'road' | string; fuelKg?: number; walls?: Uint8Array; damage?: 'off' | 'full' } = {}): Promise<V4Car> {
-    circuit?.activate();
-    const { WasmSimWorld } = await loadGlue();
-    const world = new WasmSimWorld();
-    const code = vehicleCodeOf(vehicle);
-    if (!isBuiltinVehicleCode(code)) world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle));
+  static async create(vehicle: VehicleModelId, circuit: Circuit | null, start: Omit<StartPoint, 's'>, opts: { driver?: { skill: number; aggression: number }; line?: 'f1' | 'road' | string; fuelKg?: number; walls?: Uint8Array; damage?: 'off' | 'full'; own?: CarSimProfile | null; aids?: string; registered?: { code: number; configs: ReadonlyMap<number, string> } } = {}): Promise<V4Car> {
+    let world: World;
+    let end: () => void;
+    const own = opts.own ?? null;
     if (circuit) {
-      world.load_track_lctg(circuit.lctg);
-      world.load_walls_lctw(circuit.lctw);
+      if (opts.registered) throw new Error('what a page registered goes on the flat pad: on a circuit the page registers the car');
+      circuit.activate();
+      const page = await pageStart(vehicle, circuit, start, opts.damage ?? 'off', own);
+      world = page.world;
+      end = () => void page.end();
+    } else {
+      const { WasmSimWorld } = await loadGlue();
+      world = new WasmSimWorld();
+      const code = opts.registered?.code ?? (own ? modVehicleCodeOf(own) : vehicleCodeOf(vehicle));
+      if (opts.registered) opts.registered.configs.forEach((json, c) => world.register_car_config_json(c, json));
+      else if (own) world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle, own));
+      else if (!isBuiltinVehicleCode(code)) world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle));
+      world.spawn_car(0, code, start.x, start.y, start.z, start.yawRad, start.speedMs);
+      end = () => world.free();
     }
     if (opts.walls) world.load_walls_lctw(opts.walls);
-    world.spawn_car(0, code, start.x, start.y, start.z, start.yawRad, start.speedMs);
     if (opts.driver) {
       if (!circuit) throw new Error('the AI driver needs a circuit');
+      circuit.activate();
       const line = (opts.line ?? 'f1') as Parameters<typeof fieldLine>[1];
-      world.load_ai_track_json(circuit.aiJson);
+      // As the field's AI cars get theirs (v4-field-link.ts); the page sent the lap's track already for a car with flaps
+      if ((start.session?.car ?? sessionCar(circuit, vehicle, own).car).overtakingRules === undefined) world.load_ai_track_json(aiTrackJson(circuit.track));
       world.load_ai_line(1, fieldLine(circuit.track, line));
-      const grip = v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
+      const grip = own ? OWN_PHYSICS_PLAN_GRIP : v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
       world.enable_ai_driver(0, 1, JSON.stringify({ ...opts.driver, ...(grip !== undefined ? { gripScale: grip } : {}) }));
     }
-    if (opts.damage) world.set_damage_level(0, opts.damage);
+    if (opts.aids !== undefined) world.set_driver_aids(0, opts.aids);
+    if (!circuit && opts.damage) world.set_damage_level(0, opts.damage);
     if (opts.fuelKg !== undefined) world.set_car_fuel(0, opts.fuelKg, false);
-    return new V4Car(world);
+    return new V4Car(world, end);
   }
 
   /** Steps `n` of the 500 Hz steps on `pedals` (ignored while the AI driver drives) and reads the car */
@@ -252,7 +436,12 @@ export class V4Car {
     };
   }
 
+  /** The sim's whole state, as a digest */
+  digest(): string {
+    return this.world.state_sha256_hex();
+  }
+
   free(): void {
-    this.world.free();
+    this.end();
   }
 }

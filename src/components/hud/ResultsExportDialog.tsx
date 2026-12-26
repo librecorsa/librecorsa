@@ -13,35 +13,10 @@ import { Icon } from "@/components/ui/icons";
 import { resultsCsv, resultsDiscord, resultsFileName, type DiscordLabels, type ResultsFile } from "@/lib/net/results-export";
 import { webhookHint } from "@/lib/net/discord-webhook";
 import { useDiscordPost, type DiscordPostState } from "@/lib/net/use-discord-post";
-import { deliverFile } from "@/lib/desktop/player-files";
+import { downloadText } from "./download-text";
 
 /** Makes the results file as it stands now; null when there is nothing to export */
 export type ResultsExporter = () => ResultsFile | null;
-
-/** The browser downloads the file; the desktop app saves it in Documents/LibreCorsa/Results */
-function download(text: string, type: string, fileName: string): boolean {
-  try {
-    const blob = new Blob([text], { type });
-    let ok = true;
-    deliverFile("results", fileName, blob, () => {
-      try {
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = fileName;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } catch {
-        ok = false;
-      }
-    });
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 /** The Discord post's words in the player's language */
 const discordLabels = (): DiscordLabels => ({
@@ -85,12 +60,12 @@ export function ResultsExportDialog({ open, onClose, exporter }: { open: boolean
   };
   const saveJson = () => {
     const f = fresh();
-    if (f && !download(`${JSON.stringify(f, null, 2)}\n`, "application/json", resultsFileName(f, "json"))) setStatus({ kind: "failed", what: "download" });
+    if (f && !downloadText("results", `${JSON.stringify(f, null, 2)}\n`, "application/json", resultsFileName(f, "json"))) setStatus({ kind: "failed", what: "download" });
   };
   const saveCsv = () => {
     const f = fresh();
     // A byte-order mark so spreadsheet apps read names in any script as UTF-8
-    if (f && !download(`\uFEFF${resultsCsv(f)}`, "text/csv;charset=utf-8", resultsFileName(f, "csv"))) setStatus({ kind: "failed", what: "download" });
+    if (f && !downloadText("results", `\uFEFF${resultsCsv(f)}`, "text/csv;charset=utf-8", resultsFileName(f, "csv"))) setStatus({ kind: "failed", what: "download" });
   };
   const copyDiscord = () => {
     const f = fresh();

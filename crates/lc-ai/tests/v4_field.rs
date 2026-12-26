@@ -11,7 +11,7 @@
 //! - A driven car that runs dry coasts to a stop and retires, out of the others' way; fuelled before it stops, it drives
 //!   on (V4).
 //! - A car taken from a kept settle, or settled ahead on any number of threads, is the one its spawn settles.
-//! - Two converted cars under the one code they share, one after the other at the same spot: each its own physics.
+//! - Two converted cars under one code, one after the other at the same spot: each its own physics.
 //! - Cars withdrawn from a race that is over leave the next drive as retired ones do.
 //! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
 
@@ -878,7 +878,7 @@ fn a_car_told_something_else_is_settled_anew() {
     assert_eq!(w.settled_cars(), others.len() + 1);
 }
 
-/// The page registers every converted car under one code (1000, `MOD_VEHICLE_CODE`), each over the one before it.
+/// The page gives each converted car a code of its own; a code registered again is still the car it was given last.
 #[test]
 fn a_code_registered_again_spawns_the_car_it_is_now() {
     const MOD: u32 = 1000;

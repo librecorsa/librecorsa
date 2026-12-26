@@ -18,6 +18,7 @@ import { CARS, carById, carClass, carForVehicle, carsForClassRule, isCarId, list
 import { parseModContentId } from "@/lib/mods/mod-manifest";
 import { alignGhostToTrack } from "@/lib/sim/ghost-align";
 import { carPhysics, carTakesPhysicsSwitch, subscribeF1ModPhysics } from "@/lib/cars/f1-mod-physics";
+import { ownWheelLockDeg } from "@/lib/cars/own-wheel-lock";
 import { type ChassisSetup, DEFAULT_CHASSIS_SETUP, saveChassisSetup } from "@/lib/sim/car-setup";
 import { TrackEnvironment } from "@/lib/sim/track-environment";
 import { presetChosen } from "@/lib/sim/player-aids";
@@ -123,6 +124,7 @@ import { inviteJoinsAtOnce } from "@/lib/net/invite-join";
 import { joinLinkAct } from "@/lib/desktop/join-link";
 import { shouldAskMpName } from "@/lib/settings/mp-name-prompt";
 import { isBroadcastFeed } from "@/lib/net/broadcast-feed";
+import type { BroadcastChoice } from "@/lib/broadcast/programme";
 import { BroadcastCard, type BroadcastResult } from "./hud/BroadcastCard";
 import { hasDriveLink, takeCareerLink, takeDriveLink } from "@/lib/home/drive-link";
 import { CAMERA_MODES, DEFAULT_DRIVING_CAMERA, HALO_CARS, nextCameraMode } from "@/lib/render/camera-modes";
@@ -2796,6 +2798,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       }),
     [session, tx, career.driving]
   );
+  // A mod car whose own physics V4 won't take drives on its base's: said by name, never done in silence
+  useEffect(
+    () =>
+      session?.onOwnPhysicsRefused((car, model) => {
+        const text = tx("ownPhysicsRefused", { car, model });
+        notify({ id: `own-physics-refused:${car}`, tone: "caution", title: wrapping(text), announce: text, duration: 12000, driving: true });
+      }),
+    [session, tx]
+  );
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;
@@ -3609,9 +3620,26 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   );
   /** The replay bar's Music replay switch, kept with the HUD settings; switching it on starts a replay standing still */
   const handleToggleMusicReplay = useCallback(() => {
-    if (!settingsRef.current.hud.musicReplay) sessionRef.current?.replayPlayForMusic();
+    if (!settingsRef.current.hud.musicReplay) {
+      // The music's cuts and the director's are two ways of watching: one at a time
+      sessionRef.current?.replayDirect(false);
+      sessionRef.current?.replayPlayForMusic();
+    }
     handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, musicReplay: !prev.hud.musicReplay } }));
   }, [handleChangeSettings]);
+  /** The replay's television graphics, their look picked on the replay bar */
+  const handleBroadcastGraphics = useCallback(
+    (broadcastGraphics: BroadcastChoice) => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, broadcastGraphics } })),
+    [handleChangeSettings]
+  );
+  /** The replay bar's camera list: the television director, or a view of the player's own; a race opens with it next time */
+  const handleReplayDirector = useCallback(
+    (on: boolean) => {
+      sessionRef.current?.replayDirect(on);
+      handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, replayDirector: on, ...(on ? { musicReplay: false } : {}) } }));
+    },
+    [handleChangeSettings]
+  );
   /** The lap board's gear sets when it opens: the same HUD setting as in Settings */
   const handleChangeBoardWidget = useCallback(
     (mode: BoardWidgetMode) => handleChangeSettings((prev) => ({ ...prev, hud: { ...prev.hud, boardWidget: mode } })),
@@ -4541,6 +4569,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   flashbackReachMinutes: replayUi.flashbackReachMinutes,
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
+                  graphics: session ? { read: session.replayBroadcast, choice: settings.hud.broadcastGraphics, onChoose: handleBroadcastGraphics } : undefined,
+                  cameraDesk: session?.cameraDesk() ? { host: session.cameraDesk, trackName: ACTIVE_TRACK_ID } : undefined,
                   musicReplay: settings.hud.musicReplay,
                   onToggleMusicReplay: handleToggleMusicReplay,
                   musicSilent: settings.audio.muted || settings.audio.musicMuted || settings.audio.volume === 0 || settings.audio.replayMusic === 0,
@@ -4554,6 +4584,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   onSpeed: (speed: number) => session?.replaySpeed(speed),
                   onStepFrame: (dir: 1 | -1) => session?.replayStepFrame(dir),
                   onSelectCamera: (mode: CameraMode) => session?.setCameraOverride(mode),
+                  directing: replayUi.directing,
+                  onDirect: handleReplayDirector,
                   onCycleCamera: cycleCamera,
                   onCycleCar: replayUi.cars.length > 1 ? (dir: 1 | -1) => session?.replayCycleCar(dir) : undefined,
                   onExit: () => session?.exitReplay(),
@@ -4827,7 +4859,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         onJoinLink={handleJoinLink}
         wheelRange={
           (phase === "loading" || phase === "driving") && settings.device === "wheel" && settings.wheel.steer !== null
-            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar), playerDeg: settings.wheel.rotationDeg }
+            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar, ownWheelLockDeg(carById(carId).simProfile)), playerDeg: settings.wheel.rotationDeg }
             : null
         }
         telemetryDrive={telemetryDriveFor({

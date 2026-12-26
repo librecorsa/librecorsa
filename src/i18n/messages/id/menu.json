@@ -617,6 +617,7 @@
     "contentLocked": "Salinan LibreCorsa ini tidak dapat membuka mobil dan sirkuit yang di-hosting di librecorsa.org, jadi model pengganti yang ditampilkan. Mainkan di librecorsa.org atau di aplikasi desktop.",
     "drawing": "Peta {circuit} sedang digambar saat memuat",
     "trackLine": "{place} · {length} · {turns, plural, other {# tikungan}}",
+    "trackHeight": "beda tinggi {height}",
     "slowShaders": "Browser ini menyiapkan grafis satu per satu. Game dimuat lebih cepat di Chrome atau Edge."
   },
   "raceRules": {

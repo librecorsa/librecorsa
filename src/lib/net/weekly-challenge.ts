@@ -199,11 +199,18 @@ function calendarLapS(trackId: string, vehicle: VehicleModelId): number | null {
   return lap === undefined || pace === undefined ? null : lap * pace;
 }
 /**
+ * Pairs whose races keep the calendar's estimate although V4's lap was measured. Grobnik: the week of 28 December 2026
+ * is announced, and a week's board compares race times over that distance. Chang: the measured lap is a first flying
+ * lap, which would add a lap that the LC26's slower race laps don't bear out; until its energy plan is settled
+ */
+const RACES_AT_CALENDAR = new Set(["grobnik lc26", "chang lc26"]);
+/**
  * The ideal lap (s) of a week's race pair: V4's own where it was measured and differs, else the calendar's estimate. Null
  * for a circuit or car the weeks never race. The scheduled races (race-rotation.ts) set their own laps from it.
  */
 export function challengeRaceLapS(trackId: string, vehicle: VehicleModelId): number | null {
-  return v4LapS(trackId, vehicle) ?? calendarLapS(trackId, vehicle);
+  const measured = RACES_AT_CALENDAR.has(`${trackId} ${vehicle}`) ? null : v4LapS(trackId, vehicle);
+  return measured ?? calendarLapS(trackId, vehicle);
 }
 /** The list's entries to 2027-W03: their races stay as they were written (verify-weekly-challenge.ts's frozen copy) */
 const FROZEN_WEEKS = 11;

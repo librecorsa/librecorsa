@@ -1,11 +1,13 @@
 import * as THREE from "three";
-import { SegmentOccluder, type NearestHit } from "./segment-occluder";
+import { SegmentOccluder, underGround, type Cutout } from "./segment-occluder";
 import { carJumped, CHASE_CAMERA_PRESETS, type ChaseCameraInput, DynamicChaseCamera } from "./chase-camera";
 import { CAMERA_MODES, FALLBACK_COCKPIT_FOV_DEG, isChaseCameraMode } from "./camera-modes";
 import { FreeCameraController, type FreeCameraInput } from "./free-camera";
+import { CircuitTv, STATION_ID, STATION_MAX_FOV_DEG, STATION_MIN_FOV_DEG, type TvCar, type TvShot } from "./circuit-tv";
+import type { TvSource } from "../replay/circuit-cameras";
 import { clampFov } from "@/lib/settings/player-settings";
 import type { CameraMode, CarTelemetry, TrackSamplePoint } from "@/types/f1";
-import { type BuiltTrackData, createTrackSampleBuffer, type TrackProjectionResult } from "@/lib/track-data";
+import { type BuiltTrackData, createTrackSampleBuffer, type TracksideTvCameraDef, type TrackProjectionResult } from "@/lib/track-data";
 import type { SimulatorCar } from "@/lib/sim/simulator-car";
 import type { Lc26CameraAnchor } from "@/lib/lc26-car-model";
 import { type AerialPose, MenuAerial } from "./menu-aerial";
@@ -249,8 +251,6 @@ const ROOF_HEIGHT_M = 1.2;
 const COVERAGE_SAMPLES = 9;
 /** A station seeing less of its sector than this, wherever it is put, is dropped: its neighbours film its stretch */
 const MIN_CLEAR_SHARE = 0.6;
-/** How far over a camera the ground is looked for (m): a camera under it is inside an embankment */
-const BURIED_REACH_M = 60;
 /** Other placements kept per station for Music replay's shots: enough for variety, and the search stops there */
 const SHOT_VARIANTS = 3;
 /**
@@ -275,7 +275,6 @@ const OCCLUSION_ALTERNATIVES: readonly (readonly [number, number, number])[] = [
   [1, 7, 20],
   [-1, 7, 20],
 ];
-const UP_DIR = new THREE.Vector3(0, 1, 0);
 
 /** A material a sight line passes: not drawn at all (a collider's), or all but clear */
 function seenThrough(m: THREE.Material): boolean {
@@ -459,18 +458,22 @@ export class TracksideBroadcastDirector {
    * Run once, when the circuit has loaded, in steps (each yields the stations moved or dropped so far) that a caller
    * spreads over idle time: the scan is indexed a few thousand triangles at a time (segment-occluder.ts), then one
    * sight line per step. Three's Raycaster tested every triangle of the scan per ray, ~100 ms on Firefox, which
-   * stalled the first 15 s of driving on the Sketchfab circuits.
+   * stalled the first 15 s of driving on the Sketchfab circuits. `withIndex` runs on the same index, once the stations
+   * are settled (the circuit's own cameras have their sight lines tested there).
    */
-  *occlusionSteps(trackRoot: THREE.Object3D): Generator<number, void, void> {
+  *occlusionSteps(
+    trackRoot: THREE.Object3D,
+    withIndex?: (index: SegmentOccluder) => Generator<unknown, void, void>,
+    cutoutOf?: (m: THREE.Material) => Cutout | null
+  ): Generator<number, void, void> {
     const occluders = sightLineOccluders(trackRoot);
     // Indexed once, in slices (a scan is up to 1.4 M triangles); each sight line then tests only what it crosses
     const occluder = new SegmentOccluder();
-    const build = occluder.build(occluders, (m) => !seenThrough(m));
+    const build = occluder.build(occluders, (m) => !seenThrough(m), cutoutOf);
     while (!build.next().done) yield 0;
     const from = new THREE.Vector3();
     const target = new THREE.Vector3();
     const dir = new THREE.Vector3();
-    const above: NearestHit = { normal: new THREE.Vector3(), back: false, culled: false };
     let changed = 0;
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the nested generator needs the director
     const self = this;
@@ -479,13 +482,10 @@ export class TracksideBroadcastDirector {
      * after each raycast. Stops early once it cannot reach `need`.
      */
     function* clearShare(curve: THREE.CatmullRomCurve3, centre: number, need: number): Generator<number, number, void> {
-      // Under the ground: straight up, the first thing met is the underside of a one-sided face that looks up (a
-      // bank's or a hill's surface, which the renderer culls from below, so the sight lines pass it too). Not a
-      // bridge's deck or a roof, which face down at a camera under them, nor a two-sided sheet (leaf cards, an awning)
       for (const p of curve.points) {
-        const d = occluder.nearestHit(p, UP_DIR, BURIED_REACH_M, above);
+        const buried = underGround(occluder, p);
         yield changed;
-        if (d < BURIED_REACH_M && above.back && above.culled && above.normal.y > 0.7) return 0;
+        if (buried) return 0;
       }
       const total = COVERAGE_SAMPLES * 2;
       let clear = 0;
@@ -534,6 +534,7 @@ export class TracksideBroadcastDirector {
       changed++;
     }
     yield changed;
+    if (withIndex) for (const step = withIndex(occluder); !step.next().done; ) yield changed;
     // Then, for Music replay's shots: the other placements that see all of a station's sector (a blocked one is given
     // up at its first blocked line)
     for (let k = 0; k < this.stationCount; k++) {
@@ -546,6 +547,25 @@ export class TracksideBroadcastDirector {
         if ((yield* clearShare(curve, this.centreS[k], 1)) >= 1) this.variants[k].push(curve);
       }
     }
+  }
+
+  /** The stations still filming, as sources for the circuit's TV plan (circuit-cameras.ts) */
+  sources(): TvSource[] {
+    const out: TvSource[] = [];
+    for (let k = 0; k < this.stationCount; k++) {
+      if (!this.active[k]) continue;
+      out.push({
+        id: STATION_ID + k,
+        name: "",
+        authored: false,
+        fromM: this.wrapS(this.centreS[k] - this.sectorHalfM),
+        toM: this.wrapS(this.centreS[k] + this.sectorHalfM),
+        stand: this.curves[k].points,
+        minFovDeg: STATION_MIN_FOV_DEG,
+        maxFovDeg: STATION_MAX_FOV_DEG,
+      });
+    }
+    return out;
   }
 
   /** How many other placements station `k` has for a Music replay shot (after occlusionSteps) */
@@ -761,6 +781,12 @@ export interface CameraRigFrame {
    * absent: where they always stand
    */
   shot?: number | null;
+  /** The replay's own clock (s) while one is on screen; null or absent: live */
+  replayS?: number | null;
+  /** A car the followed one is racing, which the trackside TV cameras keep in the picture too */
+  beside?: THREE.Vector3 | null;
+  /** The followed car is in the pit lane, which may have cameras of its own */
+  inPit?: boolean;
 }
 
 export interface CameraRigHelmetCam {
@@ -848,6 +874,10 @@ export class CameraRig {
   };
   /** Automatic trackside broadcast cameras on dolly splines (telephoto, zooming in over kerbs) */
   private readonly tvDirector: TracksideBroadcastDirector;
+  /** The circuit's own trackside cameras, the ones above filling in; null without the circuit's camera data */
+  readonly circuitTv: CircuitTv | null;
+  /** The trackside shot on air this frame; null in any other view */
+  tvShot: Readonly<TvShot> | null = null;
   /** Where the car as drawn is on the lap, for the TV cameras' dollies */
   private readonly drawnOnLap: TrackProjectionResult = { sample: createTrackSampleBuffer(), s: 0, lateralOffset: 0, distSq: 0 };
   private readonly smoothedHeliPos = new THREE.Vector3();
@@ -886,6 +916,7 @@ export class CameraRig {
   private readonly helmetCam = new HelmetCam();
   private readonly lookQuat = new THREE.Quaternion();
   // Per-frame scratch
+  private readonly tvCar: TvCar = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), s: 0 };
   private readonly carRight = new THREE.Vector3();
   private readonly carUp = new THREE.Vector3();
   private readonly carForward = new THREE.Vector3();
@@ -894,14 +925,19 @@ export class CameraRig {
 
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
-    private readonly track: BuiltTrackData
+    private readonly track: BuiltTrackData,
+    /** The circuit's own TV cameras (track-data.ts getTracksideTvCameras); absent: only the automatic ones */
+    tvCameras?: readonly TracksideTvCameraDef[]
   ) {
     this.tvDirector = new TracksideBroadcastDirector(track);
+    this.circuitTv = tvCameras ? new CircuitTv(track, tvCameras) : null;
+    this.circuitTv?.setStations(this.tvDirector.sources());
   }
 
   /** Moves broadcast cameras that would film the inside of a grandstand (see TracksideBroadcastDirector) */
-  occlusionSteps(trackRoot: THREE.Object3D): Generator<number, void, void> {
-    return this.tvDirector.occlusionSteps(trackRoot);
+  occlusionSteps(trackRoot: THREE.Object3D, cutoutOf?: (m: THREE.Material) => Cutout | null): Generator<number, void, void> {
+    const { circuitTv, tvDirector } = this;
+    return tvDirector.occlusionSteps(trackRoot, circuitTv ? (index) => circuitTv.sightLines(index, tvDirector.sources()) : undefined, cutoutOf);
   }
 
   /** Starts the smoothed cameras over: the run started over, or the replay moved the drawn car */
@@ -912,7 +948,18 @@ export class CameraRig {
     this.chaseCamera.reset();
     this.freeCamera.reset();
     this.tvDirector.reset();
+    this.circuitTv?.reset();
     this.heliSnap = true;
+  }
+
+  private tvCarNow(position: THREE.Vector3, velocity: THREE.Vector3, s: number, beside: THREE.Vector3 | null, inPit: boolean): TvCar {
+    this.tvCar.position = position;
+    this.tvCar.velocity = velocity;
+    this.tvCar.s = s;
+    this.tvCar.beside = beside;
+    this.tvCar.inPit = inPit;
+    this.tvCar.aspect = this.camera.aspect;
+    return this.tvCar;
   }
 
   /** The title screen's aerial tour is up (the car is a speck, or out of shot) */
@@ -929,6 +976,7 @@ export class CameraRig {
     const view = CAMERA_MODES[mode];
     const renderCarPos = f.carPos;
     const shake = this.cockpitShake.update(dtSeconds, physics.telemetry);
+    this.tvShot = null;
 
     // Right-handed car basis: +X is carLeft, -X is carRight, +Y is carUp, +Z is carForward
     const carRight = this.carRight.set(-1, 0, 0).applyQuaternion(physics.worldQuaternion);
@@ -1141,18 +1189,28 @@ export class CameraRig {
       const drawnS = track.projectWorldToTrackInto
         ? track.projectWorldToTrackInto(renderCarPos.x, renderCarPos.z, this.drawnOnLap, physics.sMeters).s
         : track.projectWorldToTrack(renderCarPos.x, renderCarPos.z, physics.sMeters).s;
-      const tv = this.tvDirector.update(
-        dtSeconds,
-        renderCarPos,
-        drawnS,
-        f.carVelocity,
-        physics.telemetry.onKerbLeft || physics.telemetry.onKerbRight,
-        f.shot ?? null
-      );
-      camera.position.copy(tv.position);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(tv.lookAt);
-      camera.fov = tv.fovDeg;
+      // The circuit's own cameras. Music replay's shots pick among the automatic stations' placements instead
+      const shot = f.shot == null && this.circuitTv ? this.circuitTv.update(dtSeconds, this.tvCarNow(renderCarPos, f.carVelocity, drawnS, f.beside ?? null, f.inPit ?? false), f.replayS ?? null) : null;
+      if (shot) {
+        this.tvShot = shot;
+        camera.position.copy(shot.position);
+        camera.up.copy(shot.up);
+        camera.lookAt(this.lookTarget.copy(shot.position).addScaledVector(shot.look, 100));
+        camera.fov = shot.fovDeg;
+      } else {
+        const tv = this.tvDirector.update(
+          dtSeconds,
+          renderCarPos,
+          drawnS,
+          f.carVelocity,
+          physics.telemetry.onKerbLeft || physics.telemetry.onKerbRight,
+          f.shot ?? null
+        );
+        camera.position.copy(tv.position);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(tv.lookAt);
+        camera.fov = tv.fovDeg;
+      }
       camera.updateProjectionMatrix();
     }
 

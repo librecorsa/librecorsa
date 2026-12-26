@@ -361,6 +361,8 @@ class ChannelsNow implements ProxyHandler<object> {
   bits = 0;
   /** The flaps' openings counted from the frames */
   opened = 0;
+  /** The driven car's channels, for the notices judged where it is (`setSessionSource`'s driven car) */
+  driven: F12026Channels | null = null;
   readonly view = new Proxy({}, this) as F12026Channels;
   constructor(
     private readonly mirror: () => CarTelemetry,
@@ -400,6 +402,11 @@ class ChannelsNow implements ProxyHandler<object> {
         return NO_WHEELS;
       case "wallImpact":
         return null;
+      // Race control's verdicts and their times are for the car being driven, never the page's own car under V4
+      case "drsDetection":
+      case "straightModeAhead":
+      case "overtakeDetection":
+        return this.driven?.[key];
       default:
         return undefined;
     }
@@ -609,7 +616,8 @@ export class SabHudRuntime implements HotTelemetrySource {
    * every frame read: race control and the race (`race`, `start`, `startNotice`, `startReactionMs`, `qualifying`,
    * `timeTrial`, `pit`, `trackLimits`, `lowGrip`, `overtakingRules`), the driver (`drivingInput`, `aiAutopilot`,
    * `recovery`, `runId`), the tyres' working window (`tireOptimalTempC`), the tuner the MFD sets (`liveTuner`) and the
-   * car's channels (`f12026`, with the driven car's measurements over them: `ChannelsNow`). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
+   * car's channels (`f12026`, with the driven car's measurements and its flap and Overtake notices over them:
+   * `ChannelsNow`). By reference, nothing copied: what the sim writes is never taken from it. Null: they stay as the
    * starting telemetry had them.
    *
    * `driven`: the driven car's telemetry as the page has it, for what the frame has no place for and the HUD shows: where
@@ -648,6 +656,10 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.lapClock = clock;
   }
   private lapClock: V4LapClock | null = null;
+  /** A lap clock times the laps (`setLapClock`) */
+  get hasLapClock(): boolean {
+    return this.lapClock !== null;
+  }
 
   /**
    * Where the page placed the car on the lap, for `placeOnLap`: [0] the distance along the lap (m), [1] the lateral
@@ -656,9 +668,18 @@ export class SabHudRuntime implements HotTelemetrySource {
   readonly lapPlace = new Float64Array(2);
 
   /**
-   * The car is where `lapPlace` says (the page's projection of the sim's pose onto the lap), at the last frame's sim
-   * time: the distance along the lap, the lap fraction and the lateral offset are that, and the lap clock (if any)
-   * takes it as its reading. Allocates nothing
+   * The lap clock's own reading for `placeOnLap`, from a page that gives one: [0] the sim's clock at the pose V4
+   * published (s; NaN: none this frame), [1] that pose's distance along the lap (m). The car `lapPlace` places is that
+   * pose carried ahead, and the last frame's clock is another moment's. `lapAtGiven` false: the clock takes the place
+   * in `lapPlace` at the last frame's time
+   */
+  readonly lapAt = new Float64Array(2);
+  lapAtGiven = false;
+
+  /**
+   * The car is where `lapPlace` says (the page's projection of the drawn car onto the lap): the distance along the lap,
+   * the lap fraction and the lateral offset are that, and the lap clock (if any) takes `lapAt` as its reading, or
+   * without one that place at the last frame's sim time. Allocates nothing
    */
   placeOnLap(): void {
     const m = this.mirror;
@@ -669,8 +690,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.lateralOffsetM = this.lapPlace[1];
     const clock = this.lapClock;
     if (clock === null) return;
-    clock.reading[0] = this.raw.simTimeS;
-    clock.reading[1] = sM;
+    clock.reading[0] = this.lapAtGiven ? this.lapAt[0] : this.raw.simTimeS;
+    clock.reading[1] = this.lapAtGiven ? this.lapAt[1] : sM;
     clock.reading[2] = m.speedMs;
     clock.step();
     this.lapFromClock(clock);
@@ -810,6 +831,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     this.channelsNow.bits = flags;
     m.f12026 = ch ? this.channelsNow.view : undefined;
     const d = this.drivenCar?.() ?? s;
+    this.channelsNow.driven = d.f12026 ?? null;
     // (a lap clock's own sector, which moves together with its times: `lapFromClock`)
     if (this.lapClock === null || !this.lapClock.hasSectors) m.currentSector = d.currentSector;
     m.currentTurnNumber = d.currentTurnNumber;
@@ -865,7 +887,8 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.gear = dv.getInt8(fb + F.gear.offset);
     m.throttle = dv.getFloat32(fb + F.throttle.offset, true);
     m.brake = dv.getFloat32(fb + F.brake.offset, true);
-    m.clutch = dv.getFloat32(fb + F.clutch.offset, true);
+    // The frame's clutch is the driver's pedal (1 pressed), telemetry's the engagement (1 engaged, types/f1.ts)
+    m.clutch = 1 - dv.getFloat32(fb + F.clutch.offset, true);
     m.steering = dv.getFloat32(fb + F.steer_norm.offset, true);
     // + turning right, as the TS car's telemetry (F12026CarSim: −a·carLeft): the sim's is + toward the car's left.
     // (0 − g, not −g: a level 0 stays 0, where −0 is no small integer and its store boxed a number each frame)

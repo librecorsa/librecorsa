@@ -312,10 +312,11 @@ export const STEER_LOCK_MIN_DEG = 180;
 
 /**
  * Steering-wheel lock-to-lock rotation (degrees) for a vehicle model: the player's own lock for it when set (and
- * quicker than the real car's), else the real car's
+ * quicker than the real car's), else the real car's. `ownDeg`: that of a car with physics of its own made on the model
+ * (`ownWheelLockDeg`), null or none for the model's
  */
-export function carWheelLockDeg(vehicle?: string, playerLocks?: WheelSettings["steerLockPerCar"]): number {
-  const real = (vehicle && CAR_WHEEL_LOCKS_DEG[vehicle]) || CAR_WHEEL_LOCK_DEG;
+export function carWheelLockDeg(vehicle?: string, playerLocks?: WheelSettings["steerLockPerCar"], ownDeg?: number | null): number {
+  const real = ownDeg || (vehicle && CAR_WHEEL_LOCKS_DEG[vehicle]) || CAR_WHEEL_LOCK_DEG;
   const own = vehicle ? playerLocks?.[vehicle] : undefined;
   return typeof own === "number" && Number.isFinite(own) && own >= STEER_LOCK_MIN_DEG && own < real ? own : real;
 }
@@ -714,6 +715,8 @@ function boundWheelDevices(wheel: WheelSettings): string | null {
 
 /** Per-frame reader: holds the button edge state and the steering filter */
 export class DeviceInputReader {
+  /** The lock of the car driven, where it is not its model's (`ownWheelLockDeg`) */
+  ownLockDeg: number | null = null;
   private prevHeld = new Set<PadAction>();
   /** The device the buttons were read from last frame ("wheel", or the source and pad id); null with none */
   private prevSource: string | null = null;
@@ -795,7 +798,7 @@ export class DeviceInputReader {
         wheel.steer,
         axis.rotationDeg,
         axis.deadzone,
-        carWheelLockDeg(vehicle, wheel.steerLockPerCar)
+        carWheelLockDeg(vehicle, wheel.steerLockPerCar, this.ownLockDeg)
       );
       if (wheel.steerSmoothingS > 0 && dtSeconds > 0) {
         this.smoothedSteer += (target - this.smoothedSteer) * (1 - Math.exp(-dtSeconds / wheel.steerSmoothingS));

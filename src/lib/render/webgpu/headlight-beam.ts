@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { abs, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, Fn, length, lightPosition, lightShadowMatrix, max, normalWorld, positionView, positionWorld, pow, renderGroup, smoothstep, sqrt, uniform, vec4 } from "three/tsl";
-import { BEAM_IRRADIANCE_MAX, type HeadlightSpotParams } from "../car-headlights";
+import { BEAM_IRRADIANCE_MAX, LEVEL_FACE_Y, LEVEL_NORMAL_Y, type HeadlightSpotParams } from "../car-headlights";
 import {
   CUTOFF_DEG,
   CUTOFF_SOFT_OVER,
@@ -53,11 +53,6 @@ function lowBeamNode(h: Node, v: Node): Node {
   return edge.mul(vert).mul(shape).add(stray.mul(float(1).sub(edge)));
 }
 
-/** How far a surface leans from level ground before the beam's limit holds it in full (its normal's height) */
-const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
-/** The same of the face itself: one this level is ground, whatever its normals say (painted lines have odd ones) */
-const LEVEL_FACE_Y = [0.8, 0.95] as const;
-
 /**
  * Keeps the projection the beam's shape reads (the light's shadow matrix) on the lamp while its shadow is off. three
  * works it out as it draws the shadow map, and otherwise only for a light that casts none: with the shadow's rung taken
@@ -88,9 +83,9 @@ export function projectionTan(light: THREE.SpotLight) {
  * axis, read from the spot's projected coordinate (its frustum spans the cone: tan of the half-angle across). The up
  * is the world's, as the projection's camera has it.
  *
- * What stands up in the beam (a board, a wall, the car ahead) takes no more of it than BEAM_IRRADIANCE_MAX, as on
- * WebGL: it meets the beam square on, and at 40 m took forty times the road's light, a white block with a halo. The
- * ground keeps all of it
+ * What stands up in the beam (a board, a wall, the car ahead) takes no more of it than BEAM_IRRADIANCE_MAX (WebGL's
+ * limit is BEAM_STANDING_MAX): it meets the beam square on, and at 40 m took forty times the road's light, a white
+ * block with a halo. The ground keeps all of it
  */
 export function shapeHeadlightSpot(light: THREE.SpotLight): void {
   const tanHalf = projectionTan(light);

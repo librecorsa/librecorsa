@@ -1,9 +1,94 @@
 [
   {
+    "date": "2026-12-26",
+    "title": "26 December: brighter headlights and controller steering",
+    "items": [
+      "Mod cars drive on their own physics again. Since the new physics came out they had all driven like the car they're built on.",
+      "At night your headlights light the road fully again, and barriers show up much better in them.",
+      "On a controller, the GT3s, GTEs and most other cars steer as they did when the new physics came out: full stick under braking can slide the rear again. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
+      "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
+      "The career's LC26 targets were too easy at nine circuits and are right now, and the AI qualifies the LC26, LC25 and Formula Renault 3.5 at the pace it really has.",
+      "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
+      "Laps faster than 324 km/h on average count now, so the Daytona oval's board is open again below 44.5 seconds.",
+      "On Low, the glow round a setting sun now fades with the sky.",
+      "Gyro steering works past 90 degrees, with up to 180 for full lock, and keeps full lock with the steering assist off.",
+      "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
+      "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
+    ],
+    "commits": 36,
+    "lastSha": "a6a8bf7297cead2cd25e71617db23575ac8ea520"
+  },
+  {
+    "date": "2026-12-25",
+    "part": 4,
+    "title": "25 December, part 4: Goodwood and Borgloh on TV",
+    "items": [
+      "Goodwood's replays look like the Festival of Speed on TV: the camera on a wire past Goodwood House follows the car up the park straight and through the bridge, and the hill's own cameras film the rest.",
+      "At Goodwood and Borgloh trees no longer hide the car from the trackside cameras. On other circuits more of the circuit's own cameras are used too.",
+      "On a hill climb the TV clock runs from the start line to the finish, and the title card shows the climb's real length.",
+      "No trackside camera films a board or a fence right in front of it any more, Jeddah's pit straight included.",
+      "On a phone, Exit is always in sight on the replay bar.",
+      "Camera files made for another version of a circuit now line up with ours."
+    ],
+    "commits": 10,
+    "lastSha": "a0482e7d84763ae9efc6f3b7c370a8d9afbf2e0f"
+  },
+  {
+    "date": "2026-12-25",
+    "part": 3,
+    "title": "25 December, part 3: TV cameras, a TV director and TV graphics for replays",
+    "items": [
+      "Replays now look like a race on TV. Every circuit has its own trackside cameras that turn, zoom and focus on the car, and the picture cuts from one to the next as it goes round.",
+      "A TV director picks the car and the camera in race replays, and goes to the fights, the passes and the finish. Pick a car or a view yourself to take over; TV director, at the top of the camera list, hands it back.",
+      "TV graphics in race replays: a timing tower, driver cards and a race clock, in a Grand Prix, an Endurance or a Sprint look, or none. The clips you export have them too.",
+      "From a trackside camera you hear the race from where the camera stands: the car comes, goes by and fades away.",
+      "Tyre smoke, spray and sparks now show in replays as they happened.",
+      "New: a Camera desk, the camera button on the replay bar. Place your own cameras for a circuit, let them follow a path you fly, and save them to a file. Files made with CamTool 2 or 3 for the same circuit open here too.",
+      "The trackside cameras run on code from CamTool by kasperski95 and tmeedend (GPL-3.0).",
+      "Your own headlights no longer glare into a trackside camera at night."
+    ],
+    "commits": 11,
+    "lastSha": "2fce55a578e45bfd0d0681cb58d26debd50252ac"
+  },
+  {
+    "date": "2026-12-25",
+    "part": 2,
+    "title": "25 December, part 2: a 3, 2, 1 before every flying lap, Very Low graphics, a new LC25 cockpit and two new open-wheel cars",
+    "items": [
+      "Every flying lap now starts with a 3, 2, 1. You see your car coming for the last few seconds and it's yours at GO, and a steering wheel stays limp until then, so you have time to get hold of it. Hill climbs and online rooms start as before.",
+      "I added a Very Low graphics setting for slow computers, first in the list under Graphics quality. It draws less: simpler cars, thinner trees and plainer circuits.",
+      "New under Graphics: a Custom tile where you set each thing yourself, and a frame limit of your own from 20 to 360 fps. The 30, 60, 90 and 120 limits now hold on every screen.",
+      "The white grains that still showed on car paint up close are gone, on High and on Ultra.",
+      "The LC25 has a proper cockpit and a new halo, its sponsors fit its body, and I rebuilt its engine sound, so the drivetrain rumble no longer comes through as wind and tyre noise. On the LC26 and LC25 you can hide the halo's middle pillar (Settings > Display > Camera).",
+      "Force feedback now comes in gently after a restart or a reset instead of hitting at full force, and the LC26's wheel on screen turns as far as yours does.",
+      "HUD size now scales the radar, and every layout's radar can be moved. The Phone HUD no longer draws the HUD mirror, and the off-track note stays up long enough to read.",
+      "Online: a car that is put in its pit box stays there until you press the throttle again, everyone starts qualifying in their own box, a disqualified car leaves the race and says why, a car that puts itself back on the road is a ghost for a moment, and rooms work with WebRTC turned off.",
+      "Race control: a course cut costs at most 30 seconds, riding along a wall is a strike every 3 seconds, being pushed off is no illegal overtake, and you're no longer blamed for the spin of a car that was already spinning when you touched it.",
+      "Every session starts in the car's own ERS mode.",
+      "The MX-5s' lamps sit on their lenses, and a wet road no longer shows tail lamps in front of a car.",
+      "The Porsche 911 RSR and the Ferrari 488 GTE now have yellow headlights.",
+      "Fixed races without clouds after a while in the menu.",
+      "Picking a car stalls the game less.",
+      "In Firefox, the page freezes less while a car or a race loads.",
+      "Fixed many laps not reaching the leaderboard, most of all in the LC25 and LC26.",
+      "Added the McLaren MP4-13 of 1998 (3.0 L V10, no driver aids) and the Formula Renault 3.5 of 2014 (3.4 L V8) by Virtua Simulazioni, used with permission, to the Open-wheel class.",
+      "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
+      "Mouse steering: at speed, the first half of the mouse's travel now stays within the grip of the front tyres, so moving it further doesn't just make them slide.",
+      "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
+      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering.",
+      "AI races on computers with four processor threads or fewer now have at most 10 cars, which is less work for the processor.",
+      "Restarting a race against AI is quicker, and the page stands still for less time.",
+      "Lights and a little snow on the home page and the main menu until 7 January. The × beside the greeting turns them off.",
+      "A new loading screen: your circuit stands up in 3D with its real hills and lights up as it loads."
+    ],
+    "commits": 260,
+    "lastSha": "70c58e5a8f70cbed84be80a99bb4d123a44f84fa"
+  },
+  {
     "date": "2026-12-25",
     "title": "New physics for every car, lap times start again, a city to roam freely, new cars and circuits, a better picture, faster loading, a redesigned interface and Japanese",
     "items": [
-      "Updates, 25 December. Afternoon: fixed force feedback in AI races, DRS and Straight Mode, and loading that stopped at 99%. Evening: a 3, 2, 1 before every flying lap, a Very Low graphics setting, a new LC25 cockpit, two new cars, and fixes online and on Ultra. The details are at the end of this list.",
+      "Update, 25 December, afternoon: fixed force feedback in AI races, DRS and Straight Mode, and loading that stopped at 99%. The details are at the end of this list.",
       "LibreCorsa has a new physics engine, written in Rust, and every car, every mode and the AI cars now run on it. The old physics is gone.",
       "All lap times start again: the online leaderboards, your personal bests and this week's challenge. The cars drive differently, so old times can't be compared. The new boards are Physics V4, and the V1, V2 and V3 boards are still there to read in each board's version picker.",
       "Each lap board is now one car's: the board of every car is gone.",
@@ -75,31 +160,10 @@
       "Fixed boards and drain covers hanging in front of the camera on Ultra, and the last white grains on car paint, up close and on WebGPU.",
       "Fixed the tyre temperatures on the steering wheel screens in the cockpit, some of which didn't show the car you were driving.",
       "A connection drop of a second or two no longer puts you out of a scheduled race.",
-      "Donate opens the Buy Me a Coffee popup over the page again.",
-      "Every flying lap now starts with a 3, 2, 1. You see your car coming for the last few seconds and it's yours at GO, and a steering wheel stays limp until then, so you have time to get hold of it. Hill climbs and online rooms start as before.",
-      "I added a Very Low graphics setting for slow computers, first in the list under Graphics quality. It draws less: simpler cars, thinner trees and plainer circuits.",
-      "New under Graphics: a Custom tile where you set each thing yourself, and a frame limit of your own from 20 to 360 fps. The 30, 60, 90 and 120 limits now hold on every screen.",
-      "The white grains that still showed on car paint up close are gone, on High and on Ultra.",
-      "The LC25 has a proper cockpit and a new halo, its sponsors fit its body, and I rebuilt its engine sound, so the drivetrain rumble no longer comes through as wind and tyre noise. On the LC26 and LC25 you can hide the halo's middle pillar (Settings > Display > Camera).",
-      "Force feedback now comes in gently after a restart or a reset instead of hitting at full force, and the LC26's wheel on screen turns as far as yours does.",
-      "HUD size now scales the radar, and every layout's radar can be moved. The Phone HUD no longer draws the HUD mirror, and the off-track note stays up long enough to read.",
-      "Online: a car that is put in its pit box stays there until you press the throttle again, everyone starts qualifying in their own box, a disqualified car leaves the race and says why, a car that puts itself back on the road is a ghost for a moment, and rooms work with WebRTC turned off.",
-      "Race control: a course cut costs at most 30 seconds, riding along a wall is a strike every 3 seconds, being pushed off is no illegal overtake, and you're no longer blamed for the spin of a car that was already spinning when you touched it.",
-      "Every session starts in the car's own ERS mode.",
-      "The MX-5s' lamps sit on their lenses, and a wet road no longer shows tail lamps in front of a car.",
-      "Picking a car stalls the game less.",
-      "Desktop app: download everything to play offline, window, wheel and force feedback settings, Quit to desktop, join links, and a MoTeC log of every stint.",
-      "Added the McLaren MP4-13 of 1998 (3.0 L V10, no driver aids) and the Formula Renault 3.5 of 2014 (3.4 L V8) by Virtua Simulazioni, used with permission, to the Open-wheel class.",
-      "In AI races, the LC26's Overtake lamp lights when you have Overtake.",
-      "Mouse steering: at speed, the first half of the mouse's travel now stays within the grip of the front tyres, so moving it further doesn't just make them slide.",
-      "On a controller, holding the stick in a turn no longer makes some cars straighten up and turn in again about once a second.",
-      "Fixed the tread of the Nissan GT-R GT1's tyres, which showed the sidewall's lettering.",
-      "AI races on computers with four processor threads or fewer now have at most 10 cars, which is less work for the processor.",
-      "Restarting a race against AI is quicker, and the page stands still for less time.",
-      "Lights and a little snow on the home page and the main menu until 7 January. The × beside the greeting turns them off."
+      "Donate opens the Buy Me a Coffee popup over the page again."
     ],
-    "commits": 1702,
-    "lastSha": "86f377c84a5350921e2e280f246c97ba5c393f3b"
+    "commits": 1493,
+    "lastSha": "deb51279dd951354c57cbeab3e3e0a238012cfb7"
   },
   {
     "date": "2026-12-14",

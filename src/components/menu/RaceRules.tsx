@@ -71,8 +71,8 @@ export interface RaceRulesProps {
   onStartRace?: () => void;
   /** Circuit length in metres, for the race distance under Laps */
   trackLengthM?: number;
-  /** The player's car, the whole field's in a V4 race: its vehicle model and name, for whether Fuel use fits its tank */
-  car?: { vehicle: VehicleModelId; title: string };
+  /** The player's car, the whole field's in a V4 race: its vehicle model and name, for whether Fuel use fits its tank. `own`: on physics of its own */
+  car?: { vehicle: VehicleModelId; title: string; own?: boolean };
   /** Automatic gearbox disables manual clutch starts */
   autoGearbox?: boolean;
   /**
@@ -122,8 +122,8 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
     hard: tx("aggressionHard"),
   };
   // A distance longer than a tank runs without Fuel use (no fuel goes in during a race): said here, where it can be
-  // changed. V4's cars only: a TS race says it on its grid
-  const fuelShort = car && v4Races() ? v4RaceFuelShort(setup, car.vehicle, trackLengthM) : null;
+  // changed. V4's own cars only: a TS race, and one in a car with physics of its own, says it on its grid
+  const fuelShort = car && !car.own && v4Races() ? v4RaceFuelShort(setup, car.vehicle, trackLengthM) : null;
   const opponentCap = currentOpponentCap();
   const effectiveOpponents = Math.min(setup.opponents, opponentCap);
   const opponentOptions = opponentCounts(opponentCap).map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));

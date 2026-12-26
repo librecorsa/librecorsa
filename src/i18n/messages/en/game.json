@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "WebGPU for Ultra quality isn't supported on Firefox yet: using High instead",
     "slowDevice": "This device can't keep up with this many cars. Lower graphics can help.",
     "slowDeviceCustom": "This device can't keep up with this many cars. Race with fewer cars.",
+    "ownPhysicsRefused": "{car}: this mod's own physics file couldn't be used. The car drives on the physics of the {model}.",
     "preparingLights": "Updating lighting for new conditions…",
     "preparingCar": "Preparing car…",
     "preparingGraphics": "Applying graphics settings…",

@@ -48,6 +48,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "librecorsa.driverStats", holds: "driver totals: time driven, distance and races" },
   { key: "librecorsa.career", holds: "careers" },
   { key: "librecorsa.streetBests", holds: "free roam: best speed per speed trap and best time per sprint, per car" },
+  { key: "librecorsa.tvCameras.<circuit>", holds: "own trackside cameras for replays, per circuit" },
   { key: "librecorsa.supportPrompt", holds: "the note after a drive: when it last showed and what it named" },
   { key: "librecorsa.signInHintShown", holds: "the lap card's sign-in note has shown" },
   { key: "librecorsa.ai-learn.v1.<circuit>.<class>.<driver>", holds: "what the AI learnt per corner" },

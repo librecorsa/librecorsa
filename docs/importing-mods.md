@@ -52,7 +52,7 @@ An Assetto Corsa car converts on its own, and most need nothing chosen. For the 
 
 Choices only matter to you: online, a mod car with its own physics is swapped for its base car (see [How mods behave in-game and online](modding.md#how-mods-behave-in-game-and-online)).
 
-A converted car drives on its own physics, and so does the Autopilot when it has the car: the game measures the car's grip, power and brakes as you load it, which takes about a second the first time. AI opponents in a converted car drive on its base car's.
+A converted car drives on its own physics, and so do the Autopilot and AI opponents in one: the game measures the car's grip, power and brakes as you load it, which takes about a second the first time.
 
 Road cars converted before 25 December 2026 have the brake discs of their base car, which overheat on a fast car. **Convert again** gives them discs of their own size.
 

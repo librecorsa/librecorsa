@@ -983,6 +983,8 @@
     "nextCar": "Nächstes Auto",
     "nextCarTitle": "Nächstes Auto ({key})",
     "cameraAngle": "Replay-Kamerawinkel",
+    "director": "TV-Regie",
+    "directorDetail": "Folgt dem Rennen: Zweikämpfe, Überholmanöver und der Zieleinlauf",
     "cycleCamera": "Replay-Kamera wechseln",
     "flashbackTitle": "Flashback: ab diesem Moment weiterfahren ({key}, aktuelle Runde wird ungültig)",
     "flashback": "Flashback",
@@ -1017,6 +1019,7 @@
       "title": "Clip exportieren",
       "intro": "Ein Video des Replays bis zur angehaltenen Stelle, aus der Kamera, die du gerade siehst.",
       "introCuts": "Ein Video des Replays bis zur angehaltenen Stelle, mit den Kamerawechseln des Musik-Replays.",
+      "introDirector": "Exportiert das Video bis zum pausierten Punkt, gefilmt wie von der TV-Regie.",
       "length": "Clip-Länge",
       "sound": "Ton",
       "soundNote": "Die Autos so, wie du sie im Replay hörst.",
@@ -1052,7 +1055,28 @@
       "offTrack": "{car} kommt von der Strecke ab",
       "slide": "{car} rutscht",
       "fastestLap": "Schnellste Runde: {car}"
-    }
+    },
+    "cameraDesk": "Kamerapult",
+    "cameraDeskTitle": "Eigene Streckenkameras für diese Strecke aufstellen"
+  },
+  "replayGraphics": {
+    "label": "TV-Grafiken",
+    "choice": {
+      "auto": "TV-Grafiken",
+      "grandPrix": "Grand Prix",
+      "endurance": "Langstrecke",
+      "sprint": "Sprint",
+      "off": "Keine TV-Grafiken"
+    },
+    "detail": {
+      "auto": "Der Stil, der zu den Autos auf der Strecke passt",
+      "grandPrix": "Der Stil für Formelwagen",
+      "endurance": "Der Stil für Prototypen und gemischte Klassen",
+      "sprint": "Der Stil für GT- und Tourenwagen",
+      "off": "Nur das Bild"
+    },
+    "pitLane": "Boxengasse",
+    "lap": "Runde"
   },
   "replayHud": {
     "region": "Verfolgtes Auto",
@@ -2257,5 +2281,45 @@
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern",
     "mapMove": "Zum Auswählen auf eine Markierung bewegen"
+  },
+  "cameraDesk": {
+    "title": "Kamerapult",
+    "yours": "Eigene",
+    "close": "Kamerapult schließen",
+    "lap": "Die Kameras der Runde",
+    "keyframe": "Keyframe {number}",
+    "newCamera": "Neue Kamera",
+    "newCameraTitle": "Eine Kamera dort, wo dieses Bild entsteht, auf Sendung ab der Stelle, an der das Auto jetzt ist",
+    "fly": "Von hier fliegen",
+    "flyTitle": "Bewegt dieses Bild mit der freien Kamera, um einen besseren Platz zu finden",
+    "undo": "Rückgängig",
+    "redo": "Wiederholen",
+    "name": "Name",
+    "deleteCamera": "Kamera löschen",
+    "pin": "Ansicht festhalten",
+    "pinTitle": "Die gewählte Kamera übernimmt an dieser Stelle der Runde Ort, Winkel und Brennweite",
+    "deleteKeyframe": "Keyframe löschen",
+    "lens": "Objektiv",
+    "follow": "Auto verfolgen",
+    "lead": "Vorhalten",
+    "shake": "Wackeln",
+    "drift": "Schwanken",
+    "pitOnly": "Nur für Autos in der Boxengasse",
+    "path": "Fahrt",
+    "stopPath": "Stopp ({points, plural, one {# Punkt} other {# Punkte}})",
+    "recordPath": "Fahrt aufnehmen",
+    "recordPathTitle": "Fliege mit der freien Kamera, während das Replay läuft: Die Kamera nimmt jede Runde denselben Weg",
+    "removePath": "Fahrt entfernen",
+    "pathStrength": "Stärke der Fahrt",
+    "pathSpeed": "Tempo der Fahrt",
+    "empty": "Wähle eine Kamera auf der Runde oder erstelle eine neue aus dem Bild.",
+    "open": "Datei öffnen",
+    "openTitle": "Öffnet Kameras, die hier oder in CamTool 2 oder 3 für diese Strecke gespeichert wurden",
+    "save": "Datei speichern",
+    "saveTitle": "Speichert die Kameras als Datei, die auch CamTool 3 öffnet",
+    "reset": "Kameras der Strecke",
+    "resetTitle": "Zurück zu den Kameras der Strecke?",
+    "resetText": "Deine Kameras für diese Strecke werden gelöscht. Speichere sie vorher als Datei, um sie zu behalten.",
+    "openFailed": "Diese Datei enthält keine Kameras, die diese Strecke nutzen kann."
   }
 }

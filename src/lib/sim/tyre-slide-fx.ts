@@ -104,6 +104,40 @@ export function wheelSurfaceCode(surfaceType: string, fzN: number, surfaceKind?:
         : SURFACE_CODE.road;
 }
 
+/** What a car's four wheels leave behind them: each one's skid-mark level (0..1) and what it stands on (SURFACE_CODE) */
+export interface WheelFx {
+  mark: [number, number, number, number];
+  surface: [number, number, number, number];
+}
+
+/** `packWheelFx`'s size (bits) */
+export const WHEEL_FX_BITS = 20;
+const GROUND_CODES = [SURFACE_CODE.road, SURFACE_CODE.grass, SURFACE_CODE.gravel, SURFACE_CODE.air] as const;
+
+/**
+ * The four wheels in 20 bits, for a recording: each one's mark in eight steps, and whether it is on a hard road (the
+ * kerb and the paved run-off are one with it), grass, gravel or in the air. 0: rolling cleanly on the road
+ */
+export function packWheelFx(fx: WheelFx): number {
+  let bits = 0;
+  for (let i = 0; i < 4; i++) {
+    const code = fx.surface[i];
+    const ground = code === SURFACE_CODE.grass ? 1 : code === SURFACE_CODE.gravel ? 2 : code < 0 ? 3 : 0;
+    bits |= (Math.round(Math.min(1, Math.max(0, fx.mark[i] || 0)) * 7) | (ground << 3)) << (i * 5);
+  }
+  return bits;
+}
+
+export function unpackWheelFx(bits: number): WheelFx {
+  const out: WheelFx = { mark: [0, 0, 0, 0], surface: [0, 0, 0, 0] };
+  for (let i = 0; i < 4; i++) {
+    const wheel = (bits >> (i * 5)) & 31;
+    out.mark[i] = (wheel & 7) / 7;
+    out.surface[i] = GROUND_CODES[wheel >> 3];
+  }
+  return out;
+}
+
 /** A wheel's state as the skid marks and the track's state map read it */
 export interface MarkWheel {
   readonly fzN: number;
