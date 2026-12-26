@@ -3,17 +3,20 @@
     "date": "2026-12-26",
     "title": "26 December: brighter headlights and controller steering",
     "items": [
+      "Mod cars drive on their own physics again. Since the new physics came out they had all driven like the car they're built on.",
       "At night your headlights light the road fully again, and barriers show up much better in them.",
       "On a controller, the GT3s, GTEs and most other cars steer as they did when the new physics came out: full stick under braking can slide the rear again. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
       "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
+      "The career's LC26 targets were too easy at nine circuits and are right now, and the AI qualifies the LC26, LC25 and Formula Renault 3.5 at the pace it really has.",
       "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
+      "Laps faster than 324 km/h on average count now, so the Daytona oval's board is open again below 44.5 seconds.",
       "On Low, the glow round a setting sun now fades with the sky.",
       "Gyro steering works past 90 degrees, with up to 180 for full lock, and keeps full lock with the steering assist off.",
       "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 18,
-    "lastSha": "e94ea7d87be1518c833c298233e3e03a7c71cdb2"
+    "commits": 36,
+    "lastSha": "a6a8bf7297cead2cd25e71617db23575ac8ea520"
   },
   {
     "date": "2026-12-25",
