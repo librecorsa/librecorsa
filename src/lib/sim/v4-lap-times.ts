@@ -1,9 +1,10 @@
 /**
- * V4's own flying lap (s) of a circuit and car, where the figure the game would otherwise use (the drive plan's lap, or
- * the weekly calendar's estimate) is more than 1 % off it: V4's AI driver at full skill, measured and written by
- * scripts/physics (v4-lap-check.ts `--pairs`, then v4-lap-table.ts). The career's targets, reference laps, the weekly
- * race's length and the AI's qualifying times read it: a car with neither a lap here nor a plan has its AI's times from
- * the car the page drove before V4. The AMG's laps on circuits outside the calendars were added for them by those rules
+ * V4's own flying lap (s) of a circuit and car, where the figure the game would otherwise use (the drive plan's lap, the
+ * lap of the car the page drove before V4, or the weekly calendar's estimate) is more than 1 % off it: V4's AI driver at
+ * full skill, measured and written by scripts/physics (v4-lap-check.ts `--pairs`, then v4-lap-table.ts). A lap with a
+ * barrier touch or a slide is no entry. The career's targets, reference laps, the weekly race's length and the AI's
+ * qualifying times read it: a car with neither a lap here nor a plan has its AI's times from the car the page drove
+ * before V4. The AMG's laps on circuits outside the calendars were added for them by those rules
  *
  * The lap is a qualifying's: the first flying lap, the car up to speed and its energy at the line. A car that runs its
  * energy down over a lap (the LC26) is slower on the laps after it, which a race's are: the weekly race's lap count
