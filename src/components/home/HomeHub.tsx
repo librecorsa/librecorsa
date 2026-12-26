@@ -189,6 +189,8 @@ const HOME_ROW_DROP = {
   about: ["@max-[696px]:hidden", "@max-[782px]:hidden", "@max-[1002px]:hidden"],
   f1Style: ["@max-[646px]:hidden", "@max-[714px]:hidden", "@max-[930px]:hidden"],
   browserGame: ["@max-[502px]:hidden", "@max-[580px]:hidden", "@max-[750px]:hidden"],
+  // Last of all: German with a pad's prompts at 1152 px
+  github: ["@max-[368px]:hidden", "@max-[452px]:hidden", "@max-[580px]:hidden"],
 } as const;
 
 /** Which of HOME_ROW_DROP's three a language takes: an unlisted one takes the long one, the safe side */
@@ -1213,7 +1215,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
           >
             {(
               [
-                ["GitHub", data.repoUrl, true, ""],
+                ["GitHub", data.repoUrl, true, homeRow ? drop("github") : ""],
                 // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
                 ...(homeRow ? [] : ([[DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"]] as const)),
                 [tx("about.links.docs"), DOCS_URL, true, ""],
