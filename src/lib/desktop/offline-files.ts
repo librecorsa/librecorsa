@@ -121,7 +121,12 @@ function carFiles(car: CarDefinition, add: (url: string | undefined) => void, re
     add(skin.modelUrl);
     add(skin.atlas);
     bank(skin.sound);
-    if (skin.atlas || skin.procedural || skin.useModelPaint) continue;
+    // A livery on the car's own paint map: its colours and its finish (plain paint has no files)
+    if (skin.paint && "picture" in skin.paint) {
+      add(skin.paint.picture);
+      add(skin.paint.finishPicture);
+    }
+    if (skin.atlas || skin.procedural || skin.paint || skin.useModelPaint) continue;
     const dir = skin.baseUrl ?? carSkinBaseUrl(car.id, skin.id);
     for (const file of skin.files ?? SKIN_FILES[car.id] ?? []) add(`${dir}/${file}`);
   }

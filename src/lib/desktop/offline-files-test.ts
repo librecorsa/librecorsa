@@ -6,7 +6,8 @@
  *
  *  1. Every listed car's model, sound bank and liveries, every circuit's data and model, and the music are in it, and
  *     only hosted paths of a type the launcher takes (crates/lc-desktop/src/offline.rs)
- *  2. A livery that neither lists its files nor is named in SKIN_FILES fails here: its pictures would be left out
+ *  2. A livery that neither lists its files nor is named in SKIN_FILES fails here: its pictures would be left out. One
+ *     on the car's own paint map names its pictures itself, and they are in it
  *  3. What the hosted JSON files name is added, and one that can't be read is reported
  */
 import assert from "node:assert/strict";
@@ -55,13 +56,20 @@ async function main(): Promise<void> {
     if (car.modelUrl) check(`${car.id}: its model`, has(car.modelUrl), car.modelUrl);
     check(`${car.id}: its sound bank`, asked.includes(`${car.sound.assetDir}manifest.json`), car.sound.assetDir);
     for (const skin of car.skins ?? []) {
+      if (skin.paint) {
+        // (plain paint has no pictures)
+        const pictures = "picture" in skin.paint ? [skin.paint.picture, skin.paint.finishPicture] : [];
+        for (const picture of pictures) if (picture !== undefined) check(`${car.id}/${skin.id}: ${picture}`, has(picture));
+        continue;
+      }
       if (skin.atlas || skin.procedural || skin.useModelPaint) continue;
       check(`${car.id}/${skin.id}: its livery files are known (skin.files, or SKIN_FILES)`, skin.files !== undefined || SKIN_FILES[car.id] !== undefined);
       for (const file of skin.files ?? []) check(`${car.id}/${skin.id}: ${file}`, has(`/cars/${car.id}/skins/${skin.id}/${file}`) || skin.baseUrl !== undefined);
     }
   }
-  check("the Prototypes' models", has("/cars/f12026/model/f12026.glb") && has("/cars/lc25/model/lc25.glb"));
-  check("the Prototypes' livery envelopes", has("/cars/f12026/model/f12026-livery-envelope.bin") && has("/cars/lc25/model/lc25-livery-envelope.bin"));
+  check("the Prototypes' models", has("/cars/f12026/model/f12026.glb") && has("/cars/lc25-r2/model/lc25.glb"));
+  check("the Prototypes' livery envelopes", has("/cars/f12026/model/f12026-livery-envelope.bin") && has("/cars/lc25-r2/model/lc25-livery-envelope.bin"));
+  check("an LC-GT3 livery, its colours and its finish", has("/cars/lc-gt3-r3/liveries/crest.webp") && has("/cars/lc-gt3-r3/liveries/crest_finish.webp"));
   check("an mtr-496r livery", has("/cars/mtr-496r/skins/01_carbon/paint.jpg"));
   for (const track of TRACKS) if (track.dataUrl) check(`${track.id}: its data`, has(track.dataUrl));
   for (const track of MUSIC_TRACKS) check(`music ${track.id}`, has(`/music/${track.id}.mp3`));
