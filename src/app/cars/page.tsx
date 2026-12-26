@@ -13,7 +13,7 @@ import { carModelSource } from "@/lib/model-source";
 import { carsCopy } from "@/lib/seo/catalogue-copy";
 import { classSentence } from "@/lib/seo/class-sentences";
 import { SHARE_IMAGE } from "@/lib/seo/share-image";
-import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
+import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 // Every listed car as a page that reads without any script, for search engines and anyone without the game running:
 // the home page's Cars section says the same only once the page runs. Built from the same list as the game's menus
@@ -44,8 +44,16 @@ export default function CarsPage() {
   // A copy that lists no car (a clone without the hosted content) says where they are
   if (CARS.length === 0) return <HostedOnlyPage missing="cars" />;
   const grade = homeQualityText().cars;
+  const list = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: COPY.heading,
+    numberOfItems: CARS.length,
+    itemListElement: GROUPS.flatMap((g) => g.cars).map((c, i) => ({ "@type": "ListItem", position: i + 1, name: c.title, url: `${SITE_URL}/cars/${c.id}` })),
+  };
   return (
     <SitePage>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(list).replace(/</g, "\\u003c") }} />
       <SiteIntro title={COPY.heading}>
         <p className={LEAD}>
           {CARS.length} cars across {GROUPS.length} classes, free to drive in your browser on keyboard, controller,

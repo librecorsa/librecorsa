@@ -87,25 +87,6 @@ export default async function LocalizedLandingPage({
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": ["VideoGame", "SoftwareApplication", "WebApplication"],
-        "@id": `${pageUrl}#game`,
-        name: SITE_NAME,
-        url: pageUrl,
-        description: entry.metaDescription,
-        inLanguage: entry.hreflang,
-        image: `${SITE_URL}/opengraph-image.jpg`,
-        applicationCategory: "GameApplication",
-        genre: ["Racing", "Simulation", "Sim racing"],
-        gamePlatform: "Web browser",
-        operatingSystem: "Any (runs in a WebGL2 browser)",
-        playMode: ["SinglePlayer", "MultiPlayer"],
-        isAccessibleForFree: true,
-        dateModified: LAST_MODIFIED,
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-        license: "https://www.gnu.org/licenses/agpl-3.0.html",
-        codeRepository: REPO_URL,
-      },
-      {
         "@type": "WebPage",
         "@id": `${pageUrl}#webpage`,
         url: pageUrl,
@@ -114,7 +95,8 @@ export default async function LocalizedLandingPage({
         inLanguage: entry.hreflang,
         dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
-        mainEntity: { "@id": `${pageUrl}#game` },
+        // The one game, described by the root layout
+        mainEntity: { "@id": `${SITE_URL}/#game` },
       },
       {
         "@type": "FAQPage",

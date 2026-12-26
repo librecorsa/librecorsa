@@ -7,7 +7,7 @@ import { homeQualityText } from "@/lib/home/quality";
 import { trackModelSource } from "@/lib/model-source";
 import { circuitsCopy } from "@/lib/seo/catalogue-copy";
 import { SHARE_IMAGE } from "@/lib/seo/share-image";
-import { DOCS_FAQ_URL, SITE_NAME } from "@/lib/site";
+import { DOCS_FAQ_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
 
 // Every listed circuit and layout as a page that reads without any script, for search engines and anyone without the
@@ -18,6 +18,7 @@ const isHillClimb = (v: CircuitVenue) => v.layouts.every((t) => circuitType(t) =
 const CIRCUITS = CIRCUIT_VENUES.filter((v) => !isHillClimb(v));
 const HILL_CLIMBS = CIRCUIT_VENUES.filter(isHillClimb);
 const LAYOUTS = CIRCUITS.reduce((n, v) => n + v.layouts.length, 0);
+const LIST = [...CIRCUITS, ...HILL_CLIMBS];
 const COPY = circuitsCopy(
   CIRCUITS.map((v) => v.id),
   HILL_CLIMBS.length,
@@ -30,6 +31,14 @@ export const metadata: Metadata = {
   alternates: { canonical: "/circuits" },
   openGraph: { type: "website", url: "/circuits", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary_large_image", title: FULL_TITLE, description: COPY.description },
+};
+
+const itemList = {
+  "@context": "https://schema.org",
+  "@type": "ItemList",
+  name: COPY.heading,
+  numberOfItems: LIST.length,
+  itemListElement: LIST.map((v, i) => ({ "@type": "ListItem", position: i + 1, name: v.name, url: `${SITE_URL}/circuits/${v.id}` })),
 };
 
 const km = (m: number) => `${(m / 1000).toFixed(2)} km`;
@@ -105,6 +114,7 @@ function Venue({ v }: { v: CircuitVenue }) {
 export default function CircuitsPage() {
   return (
     <SitePage>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList).replace(/</g, "\\u003c") }} />
       <SiteIntro title={COPY.heading}>
         <p className={LEAD}>
           {CIRCUITS.length} circuits ({LAYOUTS} layouts) and {HILL_CLIMBS.length} hill climbs, free to drive in your
