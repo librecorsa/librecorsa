@@ -209,7 +209,9 @@ async function pageChecks(): Promise<Map<number, string>> {
   const levels = { tcLevel: 3, tc2Level: 3, tcSlipAngleLevel: 0, absLevel: 3 };
   const aids = (own: CarSimProfile | null) => JSON.parse(serializeDriverAidsJson("amg-gt3", { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "pro" }, levels, true, false, null, own)) as DriverAidsJson;
   check("the driver aids are the mod's", JSON.stringify(aids(heavy)) !== JSON.stringify(aids(null)) && JSON.stringify(aids(heavy)).includes('"steer_ratio":9.5'));
-  check("... and where its file has none, the base's", JSON.stringify(aids(electric)) === JSON.stringify(aids(null)));
+  const base = aids(null);
+  check("... and where its file has none, the base's", JSON.stringify(aids(electric)) === JSON.stringify({ ...base, car: { ...base.car, pad_rear_limit: true } }));
+  check("a pad's stick held into a turn is limited by its rear tyres, whatever its base's is", aids(heavy).car.pad_rear_limit && !base.car.pad_rear_limit);
   check("its steering wheel turns as far as its lock and ratio say, an unchanged one's as its base's", ownWheelLockDeg(heavy) === 2 * heavy.config.chassis.maxRoadWheelDeg * 9.5 && ownWheelLockDeg(light) === null);
   check("its brakes split as its file has them", v4BrakeFrontShare("lc26", onEach.get("lc26")) === 0.515 && v4BrakeFrontShare("lc26") !== 0.515);
 

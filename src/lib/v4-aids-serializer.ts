@@ -70,7 +70,7 @@ export type DriverAidSettings = Pick<PlayerSettings, "keyboardTuning" | "padTuni
  *   `SteeringAssistSettings`), with the car's own keyboard curve (`keyboard_steer`, null for the default ramp).
  * - `car`: the electronics (`CarElectronicsProfile`, F12026CarSim.ts), the assist presets' dials, whether the class
  *   allows ABS, has the endurance ABS maps or the slip-angle dial, whether the real car has TC of its own, and whether
- *   its rear tyres limit a pad's stick held into a turn (`V4_PAD_REAR_LIMIT_CARS`; a mod car as the model it drives on).
+ *   its rear tyres limit a pad's stick held into a turn (`V4_PAD_REAR_LIMIT_CARS`; a car on physics of its own always).
  */
 export interface DriverAidsJson {
   version: number;
@@ -262,7 +262,7 @@ export function driverAids(
       endurance_abs_maps: profile.enduranceAbsMaps === true,
       tc_slip_angle_dial: profile.tcSlipAngleDial === true,
       factory_tc: profile.assistDials.pro.tcLevel > 0,
-      [V4_PAD_REAR_LIMIT_FIELD]: V4_PAD_REAR_LIMIT_CARS.has(vehicle),
+      [V4_PAD_REAR_LIMIT_FIELD]: own ? true : V4_PAD_REAR_LIMIT_CARS.has(vehicle),
       assist_dials: snake(profile.assistDials) as Record<string, unknown>,
       electronics: snake(profile.electronics ?? F12026_ELECTRONICS) as Record<string, unknown>,
     },
