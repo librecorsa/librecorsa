@@ -11,6 +11,7 @@ import { REPO_CAR_IDS } from "@/lib/hosted-content";
 import { homeQualityText } from "@/lib/home/quality";
 import { carModelSource } from "@/lib/model-source";
 import { carsCopy } from "@/lib/seo/catalogue-copy";
+import { classSentence } from "@/lib/seo/class-sentences";
 import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
 
 // Every listed car as a page that reads without any script, for search engines and anyone without the game running:
@@ -63,7 +64,7 @@ export default function CarsPage() {
 
       {GROUPS.map(({ k, cars }) => (
         <SiteSection key={k.id} id={k.id} title={k.title}>
-          <p className={READ}>{k.sub}</p>
+          <p className={READ}>{classSentence(k.id, cars) ?? k.sub}</p>
           <ul className="m-0 flex list-none flex-col p-0">
             {cars.map((c) => {
               const thumb = thumbOf(c);
