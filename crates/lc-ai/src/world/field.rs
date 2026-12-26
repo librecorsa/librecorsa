@@ -92,6 +92,8 @@ const MAX_CAP_MS: f64 = 150.0;
 pub struct FieldCar {
     /// The line its driver was built on and the plan's grip share ([`SimWorld::enable_ai_driver_on_line`]).
     pub line: Option<(u8, f64)>,
+    /// The car's own lock (rad) while its driver has it on a wider one ([`CarSlot::lend_lock`]).
+    pub own_lock_rad: Option<f64>,
     /// Withdrawn from the race ([`SimWorld::retire_car`]): parked where it stood, out of contact, no longer stepped.
     pub withdrawn: bool,
     /// Its hold, and the step it is let go at.
@@ -110,7 +112,7 @@ pub struct FieldCar {
 
 impl Default for FieldCar {
     fn default() -> Self {
-        Self { line: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
+        Self { line: None, own_lock_rad: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
     }
 }
 
@@ -280,6 +282,21 @@ fn driver_config(o: &Map<String, Value>, what: &str, mut cfg: AiDriverConfig) ->
 }
 
 impl CarSlot {
+    /// The car's front wheels turn to `rad` on full lock from now on, if that is further than they do.
+    pub(super) fn lend_lock(&mut self, rad: f64) {
+        let own = self.vehicle.max_steer_rad;
+        if rad > own {
+            self.field.own_lock_rad = Some(own);
+            self.vehicle.max_steer_rad = rad;
+        }
+    }
+
+    /// It has its own lock again: the one it was lent, if it was.
+    pub(super) fn take_lock_back(&mut self) -> Option<f64> {
+        let own = self.field.own_lock_rad.take()?;
+        Some(core::mem::replace(&mut self.vehicle.max_steer_rad, own))
+    }
+
     /// Out of the race where it stands: retired, out of every contact and no longer stepped.
     fn leave_race(&mut self) {
         self.field.withdrawn = true;
@@ -327,6 +344,10 @@ impl SimWorld {
     /// grip share 0.5..1.2, [`DEFAULT_PLAN_GRIP`] unless given). Cars of one model on one line with one grip share
     /// drive one plan.
     ///
+    /// A V4 car that can't turn on the line drives the quickest path near it that it can ([`line_within`]), and where the
+    /// road has no room for one it is lent the lock that takes: an AI's car only, never grid place 0's, which is the
+    /// player's whoever drives it.
+    ///
     /// # Errors
     /// No AI track, no car at that place, a line not loaded, or JSON that is not such a driver; nothing changes.
     pub fn enable_ai_driver_on_line(&mut self, car_idx: usize, line_id: u32, json: &str) -> Result<(), String> {
@@ -360,15 +381,23 @@ impl SimWorld {
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
             Some(p) => Arc::clone(&p.4),
             None => {
-                // (a V4 car that can't turn on the line drives the quickest one near it that it can)
-                let own = if v4 { line_within(track, &line, &limits) } else { None };
-                let plan = Arc::new(DrivePlan::new(track, own.as_deref().unwrap_or(&line), limits));
+                let path = if v4 { line_within(track, &line, &limits) } else { None };
+                let mut limits = limits;
+                if let Some(p) = &path {
+                    limits.lock_kappa = p.lock_kappa;
+                }
+                let plan = Arc::new(DrivePlan::new(track, path.as_ref().map_or(&line, |p| &p.line), limits));
                 self.field_lines.plans.push((key.0, key.1, key.2, key.3, Arc::clone(&plan)));
                 plan
             }
         };
+        let lock_kappa = plan.limits.lock_kappa;
         self.enable_ai_driver(car_idx, plan, cfg).map_err(|e| e.to_string())?;
-        self.slots[k].field.line = Some((key.0, grip));
+        let slot = &mut self.slots[k];
+        slot.field.line = Some((key.0, grip));
+        if lock_kappa > limits.lock_kappa && slot.car_index != 0 {
+            slot.lend_lock(lc_math::det64::atan(lock_kappa * slot.vehicle.config.chassis.wheelbase));
+        }
         self.plan_for_water(k, 0.0);
         Ok(())
     }
@@ -702,6 +731,7 @@ impl SimWorld {
         if slot.driver.take().is_none() {
             return Ok(());
         }
+        slot.take_lock_back();
         slot.field.line = None;
         slot.field.page_driven = false;
         if slot.car_index == 0 {
@@ -954,6 +984,10 @@ impl SimWorld {
             h.update(s.field.release_at.unwrap_or(u64::MAX).to_le_bytes());
             for x in [s.field.cap_ms, s.field.bias_m, s.field.bias_now_m] {
                 h.update(x.to_bits().to_le_bytes());
+            }
+            if let Some(own) = s.field.own_lock_rad {
+                h.update(own.to_bits().to_le_bytes());
+                h.update(s.vehicle.max_steer_rad.to_bits().to_le_bytes());
             }
             // Only once the page drives it: a world the page never commands hashes as before 17 Dec
             if s.field.page_driven {

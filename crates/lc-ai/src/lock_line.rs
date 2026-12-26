@@ -4,6 +4,9 @@
 //! The circuits' lines are made for cars that can turn on them. A few can't: the 2001 Audi R8's road wheels turn 10°, so
 //! it needs a 15 m radius, and Monaco's hairpin is driven on 6 m. On full lock such a car ran wide into the barrier and
 //! stood there, every lap. Its driver opens the corner up instead, and the field's others keep their line.
+//!
+//! Where the road has no room even for that, the car is lent the lock its widest way round needs: real cars run a rack
+//! of their own at Monaco for its hairpin. Only an AI's car ([`crate::world::SimWorld::enable_ai_driver_on_line`]).
 
 use crate::js;
 use crate::planner::{CarLimits, G, turn_on, turn_through};
@@ -49,13 +52,22 @@ fn weight(u: f64) -> f64 {
     }
 }
 
+/// A line within a car's steering ([`line_within`]).
+pub struct LockLine {
+    /// m across, + right, one per grid point.
+    pub line: Vec<f64>,
+    /// The curvature the car has to reach on full lock for the line's tightest turn to take [`LOCK_USED`] of it (1/m): its
+    /// own, or more where the road has no room for so wide a turn.
+    pub lock_kappa: f64,
+}
+
 /// `line` (m across, + right, one per grid point of `t`) for a car of these `limits`: where the line turns tighter than
 /// its full lock, the quickest path it can steer on [`LOCK_USED`] of that lock, no further off the line than the turn
 /// itself takes it, and as near that lock as the road has room for. `None` where the car can turn on the line all the
 /// way round.
 #[must_use]
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn line_within(t: &AiTrack, line: &[f64], limits: &CarLimits) -> Option<Vec<f64>> {
+pub fn line_within(t: &AiTrack, line: &[f64], limits: &CarLimits) -> Option<LockLine> {
     let (n, lock) = (t.n, limits.lock_kappa);
     let knots = (t.length_m / KNOT_M).round() as usize;
     if n < 8 || knots < 8 || line.len() != n || lock <= 0.0 {
@@ -89,7 +101,9 @@ pub fn line_within(t: &AiTrack, line: &[f64], limits: &CarLimits) -> Option<Vec<
         b.quicken(from, len, &free, &room, &asked, &pace);
     }
     b.hold(&near, &free, &room, &mut asked);
-    Some(b.n)
+    let tightest = (0..n).filter(|&i| near[i]).fold(0.0, |m, i| js::max(m, b.kappa[i].abs()));
+    let lock_kappa = if tightest > (1.0 + DONE) * LOCK_USED * lock { tightest / LOCK_USED } else { lock };
+    Some(LockLine { line: b.n, lock_kappa })
 }
 
 /// Which of the `n` points of a lap are within `reach` points of one of `at`.
@@ -502,11 +516,15 @@ mod tests {
     fn a_hairpin_too_tight_for_a_car_is_opened_up() {
         let t = hairpins(14.0);
         let line = vec![0.0; t.n];
-        let own = line_within(&t, &line, &needing(14.0)).unwrap();
+        let LockLine { line: own, lock_kappa } = line_within(&t, &line, &needing(14.0)).unwrap();
         // On 85 % of its lock (to a hundredth or two), inside the road, and only round the hairpins
         assert!(tightest(&t, &own) > 0.97 * 14.0 / 0.85, "{} m", tightest(&t, &own));
         assert!(own.iter().all(|n| n.abs() <= 0.5 * 14.0 - EDGE_M + 1e-9));
         assert!((0..t.n).filter(|&i| (110.0..190.0).contains(&(i as f64 * t.ds))).all(|i| own[i].to_bits() == line[i].to_bits()));
+        // … and where that is what the road has room for, its own lock will do
+        assert!(lock_kappa < 1.03 / 14.0, "{} m", 1.0 / lock_kappa);
+        let fits = needing(12.5);
+        assert_eq!(line_within(&t, &line, &fits).unwrap().lock_kappa.to_bits(), fits.lock_kappa.to_bits());
     }
 
     #[test]
@@ -514,9 +532,11 @@ mod tests {
         for width in [3.0, 6.0, 9.0] {
             let t = hairpins(width);
             let line = vec![0.0; t.n];
-            let own = line_within(&t, &line, &needing(20.0)).unwrap();
+            let LockLine { line: own, lock_kappa } = line_within(&t, &line, &needing(20.0)).unwrap();
             assert!(own.iter().all(|n| n.abs() <= js::max(0.0, 0.5 * width - EDGE_M) + 1e-9), "{width} m wide");
             assert!(tightest(&t, &own) >= tightest(&t, &line) - 1e-9, "{width} m wide");
+            // The lock it needs there takes it round on 85 %, and no more than that
+            assert!((LOCK_USED * lock_kappa * tightest(&t, &own) - 1.0).abs() < 1e-9 && lock_kappa > 1.0 / 20.0, "{width} m wide: {} m", 1.0 / lock_kappa);
         }
     }
 }

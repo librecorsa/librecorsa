@@ -92,7 +92,8 @@ pub struct CarLimits {
     pub grip_scale: f64,
     mu_lat: f64,
     mu_brake: f64,
-    /// Full-lock path curvature, `tan(lock) / wheelbase` (1/m).
+    /// Full-lock path curvature, `tan(lock) / wheelbase` (1/m); a plan's is the one its line needs, the car's own or more
+    /// ([`crate::lock_line::LockLine`]).
     pub lock_kappa: f64,
     /// What the water on the road leaves of the table's grip ([`crate::wet_plan`]); `None` on a dry road.
     pub wet: Option<WetShare>,

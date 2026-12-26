@@ -13,6 +13,7 @@
 //! - A car taken from a kept settle, or settled ahead on any number of threads, is the one its spawn settles.
 //! - Cars withdrawn from a race that is over leave the next drive as retired ones do.
 //! - On the page's racecraft, a car let back to its line from wide keeps out of a car overlapping it there (V4).
+//! - Where the road is too tight for a car's lock its driver is lent the lock its way round needs, never the player's (V4).
 
 // Grid places index the readout and the test's own tables alike
 #![allow(clippy::needless_range_loop)]
@@ -951,4 +952,78 @@ fn a_withdrawn_car_leaves_the_next_drive_as_a_retired_one_does() {
     run(&mut w, &mut sab, 1.0);
     assert_eq!(pos(&w, 2), there, "it stands where it was");
     assert!(w.withdraw_car(9).is_err(), "no car there");
+}
+
+/// Two 300 m straights and two hairpins of 9 m, `width` wide.
+fn hairpins(width: f64) -> AiTrack {
+    const PI: f64 = core::f64::consts::PI;
+    let (ls, rs, m) = (300.0, 9.0, 700);
+    let length = 2.0 * (ls + PI * rs);
+    #[allow(clippy::cast_precision_loss)]
+    let points: Vec<CenterlineSample> = (0..m)
+        .map(|i| {
+            let u = f64::from(i) * length / f64::from(m);
+            let (x, z) = if u < ls {
+                (0.0, u)
+            } else if u < ls + PI * rs {
+                let a = (u - ls) / rs;
+                (rs - rs * det64::cos(a), ls + rs * det64::sin(a))
+            } else if u < 2.0 * ls + PI * rs {
+                (2.0 * rs, ls - (u - ls - PI * rs))
+            } else {
+                let a = (u - 2.0 * ls - PI * rs) / rs;
+                (rs + rs * det64::cos(a), -rs * det64::sin(a))
+            };
+            CenterlineSample { x, y: 0.0, z, width, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+        })
+        .collect();
+    AiTrack::from_centerline(&points, length).unwrap()
+}
+
+#[test]
+fn an_ais_car_is_lent_the_lock_a_hairpin_needs_and_the_players_never() {
+    // An AMG GT3 whose wheels turn 9 degrees
+    let config = include_str!("../../lc-sim/data/amg_gt3.json");
+    let mut json: lc_sim::serde_json::Value = lc_sim::serde_json::from_str(config).unwrap();
+    json["chassis"]["maxRoadWheelDeg"] = 9.0.into();
+    let code = 900;
+    let world = |width: f64, model: PhysicsModel| {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.register_car_config_json(code, &json.to_string()).unwrap();
+        w.load_ai_track(hairpins(width));
+        for i in 0..2 {
+            w.spawn_car(i, code, 0.0, 0.0, 40.0 * i as f64, 0.0, 0.0).unwrap();
+        }
+        w
+    };
+    let lock = |w: &SimWorld, i: usize| w.cars()[i].vehicle.max_steer_rad;
+    let own = 9.0f64.to_radians();
+    let mut w = world(8.0, PhysicsModel::V4);
+    for i in 0..2 {
+        w.enable_ai_driver_on_line(i, 0, "{}").unwrap();
+    }
+    // The player's car keeps its own, driven by the AI too; the other has what the widest way round takes at 85 %
+    assert_eq!(lock(&w, 0).to_bits(), own.to_bits());
+    let (car, plan) = (&w.cars()[1].vehicle, &w.cars()[1].driver.as_ref().unwrap().plan);
+    let need = plan.kappa.iter().fold(0.0f64, |m, k| m.max(k.abs())) * car.config.chassis.wheelbase;
+    assert!((0.85 * det64::tan(car.max_steer_rad) / need - 1.0).abs() < 1e-9 && car.max_steer_rad > 1.5 * own, "{} rad, needs {need}", car.max_steer_rad);
+    let lent = lock(&w, 1);
+    // Put somewhere else, set up anew or on another plan, it still has it
+    w.place_car(1, 0.0, 0.0, 100.0, 0.0, 0.0).unwrap();
+    assert_eq!(lock(&w, 1).to_bits(), lent.to_bits());
+    w.load_setup_lcs4(1, &encode_chassis_setup_wire_array(&ChassisSetup::default())).unwrap();
+    assert_eq!(lock(&w, 1).to_bits(), lent.to_bits());
+    w.enable_ai_driver_on_line(1, 0, r#"{"gripScale": 0.9}"#).unwrap();
+    assert!((lock(&w, 1) / lent - 1.0).abs() < 0.02, "{} rad after {lent}", lock(&w, 1));
+    // Handed back, or spawned anew, it has its own
+    w.disable_ai_driver(1).unwrap();
+    assert_eq!(lock(&w, 1).to_bits(), own.to_bits());
+    w.enable_ai_driver_on_line(1, 0, "{}").unwrap();
+    w.spawn_car(1, code, 0.0, 0.0, 40.0, 0.0, 0.0).unwrap();
+    assert_eq!(lock(&w, 1).to_bits(), own.to_bits());
+    // A road wide enough for the car as it is, and V3: its own
+    for mut w in [world(60.0, PhysicsModel::V4), world(8.0, PhysicsModel::V3)] {
+        w.enable_ai_driver_on_line(1, 0, "{}").unwrap();
+        assert_eq!(lock(&w, 1).to_bits(), own.to_bits());
+    }
 }

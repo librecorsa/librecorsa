@@ -1279,6 +1279,8 @@ impl SimWorld {
             driver.hold_lane(&f.track, p.s, p.lateral_m);
         }
         slot.driver = Some(driver);
+        // (the lock the driver before needed on its line is not this one's)
+        slot.take_lock_back();
         Ok(())
     }
 
@@ -2371,8 +2373,13 @@ impl SimWorld {
         let setup = decode_chassis_setup_wire(bytes).map_err(WorldError::Setup)?;
         self.setups[idx] = Some(setup);
         if let Some(slot) = self.slots.iter_mut().find(|s| usize::from(s.car_index) == idx) {
+            // (a setup's steering ratio is on the car's own lock)
+            let lent = slot.take_lock_back();
             let g = slot.garage.get_or_insert_with(|| SlotGarage { base: SetupBase::of(&slot.vehicle.config), tables: None, chassis: ChassisSetup::default(), race_fuel: false });
             apply_chassis_setup(&mut slot.vehicle, g, &setup);
+            if let Some(rad) = lent {
+                slot.lend_lock(rad);
+            }
         }
         Ok(())
     }
