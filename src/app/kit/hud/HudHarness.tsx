@@ -93,6 +93,8 @@ interface HarnessQuery {
   mfd: boolean;
   extras: boolean;
   map: "full" | "local";
+  /** `phonemap=1`: the Phone HUD's track map, between the dash and the clock */
+  phoneMap: boolean;
   chrome: boolean;
   /** HUD size (Settings > Display > HUD size), 0.75..1.5 */
   size: number;
@@ -291,6 +293,7 @@ function readQuery(): HarnessQuery {
     mfdOpen: readMfdOpen(q.get("mfd")),
     extras: q.get("extras") === "1",
     map: q.get("map") === "local" ? "local" : "full",
+    phoneMap: q.get("phonemap") === "1",
     chrome: q.get("chrome") !== "0",
     size: Math.max(0.75, Math.min(1.5, Number(q.get("size") ?? 1) || 1)),
     parts: readParts(q.get("parts")),
@@ -531,6 +534,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             revRange={revRangeOf(fixture.t)}
             scale={zoom * query.size}
             phoneLayout={phoneLayout}
+            phoneMap={query.phoneMap}
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}

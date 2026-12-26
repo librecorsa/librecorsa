@@ -1609,7 +1609,8 @@
       "bottom-left": "Kiri bawah",
       "bottom-center": "Tengah bawah",
       "bottom-right": "Kanan bawah",
-      "performance": "Indikator performa"
+      "performance": "Indikator performa",
+      "track-map": "Peta sirkuit"
     },
     "touchParts": {
       "steer": "Kemudi",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Kembali ke kamera sirkuit?",
     "resetText": "Kameramu untuk sirkuit ini akan dihapus. Simpan dulu sebagai file agar tidak hilang.",
     "openFailed": "File itu tidak berisi kamera yang bisa dipakai sirkuit ini."
+  },
+  "phoneMap": {
+    "label": "Peta sirkuit",
+    "hint": "Peta kecil di antara kecepatan dan waktu putaran, ditampilkan jika ada ruang."
   }
 }

@@ -36,7 +36,15 @@ export function phoneHudLayout(width: number, height: number, scale: number, tou
   const noticeHeight = (columns ? 84 : tablet ? 54 : 44) * noticeScale;
   const margin = Math.max(tyreLeft + 132 * leftScale, inset + 150 * k) + 8;
   const noticeWidth = columns ? w - 24 : Math.min(w - 2 * margin, 480 * noticeScale);
-  return { columns, inset, k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, dashTop, noticeTop, noticeScale, noticeWidth, noticeHeight };
+  // The track map's place: between the dash (156 wide, centred) and the lap clock (150 wide), where 96 px are free.
+  // `offset` is from the middle of the screen; `width` is before the HUD's size, as the box is scaled with the rest
+  const mapRoom = columns ? 0 : w / 2 - (78 * k + 6) - (inset + 150 * k + 6);
+  const mapShown = Math.min(PHONE_MAP_WIDTH.max * k, mapRoom);
+  const map = mapRoom >= PHONE_MAP_WIDTH.min ? { offset: 78 * k + 6 + (mapRoom - mapShown) / 2, width: mapShown / k } : null;
+  return { columns, inset, k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, dashTop, noticeTop, noticeScale, noticeWidth, noticeHeight, map };
 }
+
+/** The Phone HUD's track map: as wide as this at most, and not drawn in less room than `min` (px on screen) */
+export const PHONE_MAP_WIDTH = { min: 96, max: 170 } as const;
 
 export type PhoneHudLayout = ReturnType<typeof phoneHudLayout>;

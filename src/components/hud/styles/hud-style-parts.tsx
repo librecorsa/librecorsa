@@ -126,6 +126,8 @@ export interface HudDesignProps {
   scale?: number;
   /** The same safe-area geometry used by the shared notices on a phone. */
   phoneLayout?: import("@/lib/settings/phone-hud").PhoneHudLayout;
+  /** The Phone HUD's track map, between the speed and the lap clock (off by default) */
+  phoneMap?: boolean;
   /** Short circuit code for the tower header */
   trackCode?: string;
   /** Wheel force meter, when the in-race HUD has one */
@@ -352,7 +354,7 @@ export function mapHeading(map: HudMap, progress: number): number {
  * The circuit itself: the same drawing wherever the car is, so React leaves its paths alone from frame to frame (the
  * zoomed map slides the whole group instead of drawing them again)
  */
-const MapOutline: React.FC<{ map: HudMap; sectors: boolean; currentSector: number | undefined; sw: number; k: number; outline: string }> = React.memo(
+export const MapOutline: React.FC<{ map: HudMap; sectors: boolean; currentSector: number | undefined; sw: number; k: number; outline: string }> = React.memo(
   function MapOutline({ map, sectors, currentSector, sw, k, outline }) {
     const [sx, sy] = mapPoint(map, 0);
     return (
@@ -380,6 +382,22 @@ const MapOutline: React.FC<{ map: HudMap; sectors: boolean; currentSector: numbe
   }
 );
 
+/** The other cars on a map, each with its colour and lap fraction: a race's field, else the online room's */
+export function mapSpots(map: HudMap, t: CarTelemetry, rivals = true): { key: string; color: string; p: number }[] {
+  const L = map.lengthM || 1;
+  const lapS = (t.bestLapTimeMs ?? t.lastLapTimeMs ?? 95_000) / 1000;
+  const me = t.race?.standings.find((s) => s.isPlayer);
+  return rivals && t.race && me
+    ? t.race.standings
+        .filter((e) => !e.isPlayer)
+        .map((e) => ({
+          key: e.driverCode,
+          color: e.teamColorHex,
+          p: e.trackS !== undefined ? e.trackS / L : t.trackProgress + (me.gapToLeaderS - e.gapToLeaderS) / lapS,
+        }))
+    : (t.peers ?? []).map((p) => ({ key: p.peerId, color: p.teamColorHex, p: p.trackDistanceM / L }));
+}
+
 /** Circuit outline with the car and, in a race, the field placed by their track position */
 export const MiniMap: React.FC<{
   map: HudMap;
@@ -395,10 +413,7 @@ export const MiniMap: React.FC<{
 }> = ({ map, t, className, sectors = false, stroke = 22, outline = "var(--color-lc-chalk)", rivals = true, local = false }) => {
   const [cx, cy] = mapPoint(map, t.trackProgress);
   const pad = 60;
-  const lapS = (t.bestLapTimeMs ?? t.lastLapTimeMs ?? 95_000) / 1000;
-  const me = t.race?.standings.find((s) => s.isPlayer);
   const clipId = `lc-map-${useId().replace(/:/g, "")}`;
-  const L = map.lengthM || 1;
   const fullW = map.w + pad * 2;
   const r = LOCAL_RADIUS_M * map.unitsPerM;
   // Sizes are drawn for the full map; the zoomed one scales them so they read the same on screen
@@ -409,16 +424,7 @@ export const MiniMap: React.FC<{
   const rot = local ? -90 - (mapHeading(map, t.trackProgress) * 180) / Math.PI : 0;
   // Where the car is drawn: the middle of the zoomed map, its place on the full one
   const [px, py] = local ? [0, 0] : [cx, cy];
-  const spots =
-    rivals && t.race && me
-      ? t.race.standings
-          .filter((e) => !e.isPlayer)
-          .map((e) => ({
-            key: e.driverCode,
-            color: e.teamColorHex,
-            p: e.trackS !== undefined ? e.trackS / L : t.trackProgress + (me.gapToLeaderS - e.gapToLeaderS) / lapS,
-          }))
-      : (t.peers ?? []).map((p) => ({ key: p.peerId, color: p.teamColorHex, p: p.trackDistanceM / L }));
+  const spots = mapSpots(map, t, rivals);
   return (
     <svg viewBox={viewBox} className={className} aria-hidden>
       {local ? (

@@ -1609,7 +1609,8 @@
       "bottom-left": "Unten links",
       "bottom-center": "Unten Mitte",
       "bottom-right": "Unten rechts",
-      "performance": "Leistungsanzeige"
+      "performance": "Leistungsanzeige",
+      "track-map": "Streckenkarte"
     },
     "touchParts": {
       "steer": "Lenkung",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Zurück zu den Kameras der Strecke?",
     "resetText": "Deine Kameras für diese Strecke werden gelöscht. Speichere sie vorher als Datei, um sie zu behalten.",
     "openFailed": "Diese Datei enthält keine Kameras, die diese Strecke nutzen kann."
+  },
+  "phoneMap": {
+    "label": "Streckenkarte",
+    "hint": "Eine kleine Karte zwischen Tempo und Rundenuhr, wo Platz dafür ist."
   }
 }

@@ -943,6 +943,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           trackCode={trackInfo.country.slice(0, 3).toUpperCase()}
           ffb={props.ffbMeter ? <FfbMeter {...props.ffbMeter} /> : null}
           mfd={phone || touch ? undefined : mfdNode}
+          phoneMap={hud?.phoneMap === true}
           channels={phone || touch ? undefined : channelsNode}
           touch={touch}
           topInset={mirrorTop ?? undefined}

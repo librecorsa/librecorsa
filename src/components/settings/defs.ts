@@ -10,6 +10,7 @@ import { PERF_OVERLAY_LEVELS } from "@/lib/perf-overlay/levels";
 import { HELMET_CAM_STRENGTH_MAX, HELMET_CAM_STRENGTH_MIN } from "@/lib/render/head-motion";
 import { F1_WHEEL_CARS } from "@/lib/render/simhub-dash/choices";
 import { HOSTED_CONTENT } from "@/lib/hosted-content";
+import { PHONE_SCREEN_QUERY, showsPhoneHud } from "@/lib/settings/hud-layouts";
 import { MOUSE_PEDAL_DEADZONE_MAX, MOUSE_PEDAL_TRAVEL_MAX, MOUSE_PEDAL_TRAVEL_MIN } from "@/lib/input/mouse-pedals";
 import { MOUSE_STEER_TRAVEL_MAX, MOUSE_STEER_TRAVEL_MIN } from "@/lib/input/mouse-steer";
 import { TILT_DEAD_ZONE_MAX_DEG, TILT_LINEARITY_MAX, TILT_LINEARITY_MIN, isTouchDevice, requestTiltPermission } from "@/lib/input/touch-input";
@@ -1648,6 +1649,19 @@ export const mapMode = choice("segmented", {
     { id: "local", label: rt("mapMode.options.local") },
   ],
   ...hud("mapMode"),
+});
+/** Whether this screen draws the Phone HUD: a phone's, or a touch screen's under one of the game's own layouts */
+const drawsPhoneHud = (env: SettingsEnv) =>
+  showsPhoneHud(env.settings.hud.preset, {
+    phone: typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_SCREEN_QUERY).matches,
+    touchControls: env.settings.touch.mode === "on" || (env.settings.touch.mode === "auto" && isTouchDevice()),
+  });
+export const phoneMap = toggle({
+  id: "phoneMap",
+  get label() { return t("hud.phoneMap.label"); },
+  hint: () => t("hud.phoneMap.hint"),
+  hidden: (env) => !drawsPhoneHud(env),
+  ...hud("phoneMap"),
 });
 export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
 export const mfdAutoCollapse = toggle({

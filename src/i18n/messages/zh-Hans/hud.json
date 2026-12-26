@@ -1609,7 +1609,8 @@
       "bottom-left": "左下",
       "bottom-center": "下方中央",
       "bottom-right": "右下",
-      "performance": "性能监视"
+      "performance": "性能监视",
+      "track-map": "赛道地图"
     },
     "touchParts": {
       "steer": "转向",
@@ -2321,5 +2322,9 @@
     "resetTitle": "恢复赛道自带的机位？",
     "resetText": "你为此赛道制作的机位将被删除。如需保留，请先保存为文件。",
     "openFailed": "该文件中没有此赛道可用的机位。"
+  },
+  "phoneMap": {
+    "label": "赛道地图",
+    "hint": "在速度与单圈计时之间显示小地图(空间足够时)。"
   }
 }

@@ -1609,7 +1609,8 @@
       "bottom-left": "Dưới bên trái",
       "bottom-center": "Dưới giữa",
       "bottom-right": "Dưới bên phải",
-      "performance": "Bảng hiệu năng"
+      "performance": "Bảng hiệu năng",
+      "track-map": "Bản đồ đường đua"
     },
     "touchParts": {
       "steer": "Đánh lái",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Quay lại máy quay của đường đua?",
     "resetText": "Các máy quay của bạn cho đường đua này sẽ bị xóa. Hãy lưu thành tệp trước nếu muốn giữ.",
     "openFailed": "Tệp đó không có máy quay nào dùng được cho đường đua này."
+  },
+  "phoneMap": {
+    "label": "Bản đồ đường đua",
+    "hint": "Bản đồ nhỏ giữa tốc độ và đồng hồ vòng đua, hiển thị khi đủ chỗ."
   }
 }

@@ -1609,7 +1609,8 @@
       "bottom-left": "왼쪽 아래",
       "bottom-center": "가운데 아래",
       "bottom-right": "오른쪽 아래",
-      "performance": "성능 표시"
+      "performance": "성능 표시",
+      "track-map": "서킷 맵"
     },
     "touchParts": {
       "steer": "조향",
@@ -2321,5 +2322,9 @@
     "resetTitle": "서킷 카메라로 돌아갈까요?",
     "resetText": "이 서킷용으로 만든 카메라가 삭제됩니다. 보관하려면 먼저 파일로 저장하세요.",
     "openFailed": "그 파일에는 이 서킷에서 쓸 수 있는 카메라가 없습니다."
+  },
+  "phoneMap": {
+    "label": "서킷 맵",
+    "hint": "속도와 랩 타임 사이에 작은 지도를 표시합니다(공간이 있을 때)."
   }
 }

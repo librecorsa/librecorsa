@@ -4,7 +4,7 @@ import { getActivePointToPoint } from "@/lib/track-data";
 import React, { useMemo, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, PlayerDamageStatus, TireCompound } from "@/types/f1";
-import { phoneHudLayout } from "@/lib/settings/phone-hud";
+import { PHONE_MAP_WIDTH, phoneHudLayout } from "@/lib/settings/phone-hud";
 import { useTouchFrame } from "../touch-frame";
 import styles from "./PhoneHud.module.css";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
@@ -26,6 +26,7 @@ import {
   tyreHeatColor,
 } from "../hud-format";
 import { anchor, formatOnce, gearLabel, hudPartDrawn, hudPartMoved, type HudDesignProps } from "./hud-style-parts";
+import { PhoneMap } from "./PhoneMap";
 import { HotEl, HotHudProvider, HotSlot, useHotLayer } from "../hot-hud";
 import type { HotCtx, HotField } from "../hot-hud-writer";
 import { useDisplayLap } from "./third-party-parts";
@@ -246,9 +247,13 @@ const PhoneTyres: React.FC<{ t: CarTelemetry; compound: TireCompound; w: PhoneWo
  * leaving the road and both thumb zones clear. Flags stay in the common notice column in either orientation. */
 export const PhoneHud: React.FC<HudDesignProps> = ({
   t, deltaS, revRange, scale = 1, touch = false, lapInvalid, compound = "medium",
-  phoneLayout = phoneHudLayout(844, 390, scale, touch),
+  phoneLayout = phoneHudLayout(844, 390, scale, touch), map, phoneMap,
 }) => {
   const { k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, inset, dashTop, columns } = phoneLayout;
+  // Where there is no room the map is not drawn, unless the player has put it somewhere else in the layout editor
+  const mapPlace = phoneMap && !columns && hudPartDrawn("track map")
+    ? (phoneLayout.map ?? (hudPartMoved("track map") ? { offset: 78 * k + 6, width: PHONE_MAP_WIDTH.min } : null))
+    : null;
   const topOf = (top: number, origin: string) => (hudPartMoved(origin) ? top - menuStep : top);
   // The driving numbers below are written straight into their leaves at the telemetry's rate (hot-hud.tsx); everything
   // else on this layout moves rarely enough to render
@@ -345,6 +350,24 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
             ) : null}
           </div>
         </div>
+
+        {mapPlace ? (
+          // Not one of the panels the touch controls keep clear of: switching the map on never moves a thumb's button
+          <div
+            data-phone-map=""
+            data-touch-ignore=""
+            className={`${styles.panel} ${styles.map}`}
+            style={{
+              left: `calc(50% + ${mapPlace.offset}px)`,
+              top: dashTop,
+              width: mapPlace.width,
+              ...anchor(k, "top center", "track-map"),
+              transformOrigin: "top left",
+            }}
+          >
+            <PhoneMap map={map} t={t} />
+          </div>
+        ) : null}
 
         <section aria-label={w.timing} data-phone-timing="" className={styles.timing} style={{ top: 12, right: inset, ...anchor(k, "top right") }}>
           {onFreeRoamMap() ? null : <div className={`${styles.clock} ${styles.panel}`}>

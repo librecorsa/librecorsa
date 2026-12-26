@@ -5,9 +5,13 @@
  * area too), nothing overlaps the other cluster, the Phone HUD's panels, the overlay's own buttons or tilt's readout;
  * a 13-inch and an 11-inch tablet get the full 150 % with every driving button an F1 car shows; the distance and
  * height run as far as they can and no further; and the three settings are saved, clamped and kept on the device.
+ * The Phone HUD's track map (off by default) sits between the dash and the clock or gives way, and its dots move with
+ * no render.
  *
  *   node scripts/verify/run-verify.mjs touch-layout
  */
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { phoneHudLayout } from '../../src/lib/settings/phone-hud';
 import {
   TOUCH_CHROME,
@@ -923,8 +927,80 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   check('wheel layout renders a square wheel bottom-left without overlap', wb.w === wb.h && wb.w === 128 && wb.x === 16, round(wb));
 }
 
-if (failures.length) {
-  console.error(`\n${failures.length} check(s) failed`);
-  process.exit(1);
+// ---- The Phone HUD's track map
+
+/** A phone held sideways as the HUD sees it: the frame left by a notch and the home indicator */
+const SIDEWAYS = [
+  { name: '844x390 with a notch', w: 750, h: 390, safeH: 369 },
+  { name: '740x360', w: 740, h: 360, safeH: 360 },
+  { name: '915x412', w: 915, h: 412, safeH: 412 },
+];
+{
+  const issues: string[] = [];
+  for (const s of SIDEWAYS) {
+    const hud = phoneHudLayout(s.w, s.h, 1, true, s.safeH);
+    if (!hud.map) {
+      issues.push(`${s.name}: no map at 100 %`);
+      continue;
+    }
+    const map: Box = { x: s.w / 2 + hud.map.offset, y: hud.dashTop, w: hud.map.width * hud.k, h: 58 * hud.k };
+    const [position, tyres, dash, clock] = phoneHudKeepOuts(s.w, s.safeH, NO_SAFE, 1);
+    const on = [position, tyres, dash, clock].filter((panel) => overlaps(map, panel));
+    if (on.length || map.w < 96 || map.y + map.h > hud.noticeTop) issues.push(`${s.name}: ${round(map)} on ${on.map(round).join(' ')}, notices from ${hud.noticeTop}`);
+  }
+  check('track map: between the dash and the lap clock, over no panel, above the notices', issues.length === 0, issues.join(' | '));
+  check(
+    'track map: gives way where 96 px are not free (150 % on the smaller phones) and in portrait',
+    !phoneHudLayout(750, 390, 1.5, true, 369).map && !phoneHudLayout(740, 360, 1.5, true).map && !phoneHudLayout(390, 844, 1, true, 763).map,
+  );
+  check('track map: off until the player turns it on', parsePlayerSettings({}).hud.phoneMap === false && parsePlayerSettings({ hud: { phoneMap: true } }).hud.phoneMap === true);
 }
-console.log('\nAll touch layout checks passed.');
+
+/** The map as the Phone HUD draws it, and its dots moved without a render */
+async function mapDrawn(): Promise<void> {
+  // The layouts reach a CSS module that only a bundler loads; under tsx it only has to resolve to something
+  const req = createRequire(join(__dirname, 'verify-touch-layout.ts'));
+  (req as unknown as { extensions: Record<string, (m: { exports: unknown }) => void> }).extensions['.css'] = (m) => {
+    m.exports = { default: {} };
+  };
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { I18nProvider } = await import('../../src/i18n/I18nProvider');
+  const { PhoneHud } = await import('../../src/components/hud/styles/PhoneHud');
+  const { movePhoneMapDots } = await import('../../src/components/hud/styles/PhoneMap');
+  const points = Array.from({ length: 40 }, (_, i) => [500 + 500 * Math.cos((i / 40) * 2 * Math.PI), 250 + 250 * Math.sin((i / 40) * 2 * Math.PI)] as [number, number]);
+  const map = { w: 1000, h: 500, points, path: 'M0 0Z', sectorPaths: ['', '', ''] as [string, string, string], lengthM: 4000, unitsPerM: 1, originX: 0, originZ: 0 };
+  const car = (trackProgress: number, peers: { peerId: string; trackDistanceM: number; teamColorHex: string }[] = []) =>
+    ({ speedKmh: 200, rpm: 9000, gear: 5, tireTempsC: [90, 90, 90, 90], tireWearPct: [1, 1, 1, 1], trackProgress, currentLapTimeMs: 1000, lastLapTimeMs: null, bestLapTimeMs: null, lapCount: 1, ersBatteryPercent: 50, mgukPowerKw: 0, peers }) as never;
+  const draw = (phoneMap: boolean, scale = 1) =>
+    renderToStaticMarkup(
+      React.createElement(I18nProvider, null, React.createElement(PhoneHud as never, { t: car(0), deltaS: null, map, revRange: [8000, 9000], touch: true, phoneMap, phoneLayout: phoneHudLayout(750, 390, scale, true, 369) } as never)),
+    );
+  check('track map: drawn when on and there is room, never a keep-out for the controls', /data-phone-map="" data-touch-ignore=""/.test(draw(true)) && !draw(false).includes('data-phone-map') && !draw(true, 1.5).includes('data-phone-map'));
+  let writes = 0;
+  const dot = (key: string) => {
+    const attrs: Record<string, string> = { 'data-car': key };
+    return { attrs, getAttribute: (n: string) => attrs[n] ?? null, setAttribute: (n: string, v: string) => { attrs[n] = v; writes++; } };
+  };
+  const rival = { peerId: 'p1', trackDistanceM: 2000, teamColorHex: '#fff' };
+  const dots = [dot('p1'), dot('')];
+  const moved = movePhoneMapDots(dots, map, car(0, [rival]));
+  const first = dots.map((d) => d.attrs.transform);
+  movePhoneMapDots(dots, map, car(0, [rival]));
+  const still = writes === 2;
+  movePhoneMapDots(dots, map, car(0.25, [rival]));
+  check('track map: each dot where its car is, written only when it moves', moved && first[0] === 'translate(0 250)' && first[1] === 'translate(1000 250)' && still && dots[1].attrs.transform === 'translate(500 500)' && writes === 3, `${first.join(' ')} ${dots[1].attrs.transform} ${writes}`);
+  check('track map: a car come or gone is drawn again', !movePhoneMapDots(dots, map, car(0.25)) && !movePhoneMapDots(dots, map, car(0.25, [{ ...rival, peerId: 'p2' }])));
+}
+
+void (async () => {
+  await mapDrawn();
+  if (failures.length) {
+    console.error(`\n${failures.length} check(s) failed`);
+    process.exit(1);
+  }
+  console.log('\nAll touch layout checks passed.');
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

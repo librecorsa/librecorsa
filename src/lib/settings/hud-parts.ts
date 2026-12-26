@@ -21,6 +21,7 @@ export const HUD_PART_IDS = [
   "bottom-right",
   "input-trace",
   "performance",
+  "track-map",
 ] as const;
 
 export type HudPartId = (typeof HUD_PART_IDS)[number];

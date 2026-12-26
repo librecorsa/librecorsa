@@ -400,6 +400,8 @@ export interface HudSettings {
   parts: HudParts;
   /** Rolling throttle / brake / steering trace */
   inputTrace: boolean;
+  /** The Phone HUD's track map, between the speed and the lap clock */
+  phoneMap: boolean;
   /** In a replay: the followed car's speed, gear, place and inputs (the replay bar's HUD switch) */
   replayHud: boolean;
   /** In a replay: the cameras cut in time with its music (the replay bar's Music replay switch) */
@@ -790,6 +792,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   scale: 1,
   parts: {},
   inputTrace: false,
+  phoneMap: false,
   replayHud: true,
   musicReplay: false,
   broadcastGraphics: "auto",
@@ -1370,6 +1373,7 @@ function parseHud(v: unknown): HudSettings {
     preset: parseHudPreset(v.preset),
     scale: num(v.scale, 0.75, 1.5, d.scale),
     inputTrace: bool(v.inputTrace, d.inputTrace),
+    phoneMap: bool(v.phoneMap, d.phoneMap),
     replayHud: bool(v.replayHud, d.replayHud),
     musicReplay: bool(v.musicReplay, d.musicReplay),
     replayDirector: bool(v.replayDirector, d.replayDirector),
