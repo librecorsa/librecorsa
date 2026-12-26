@@ -6,7 +6,7 @@ LibreCorsa's AI cars are driven by the same V4 physics as the player, layered wi
 
 | Layer | Source files | Responsibility |
 | :-- | :-- | :-- |
-| **Line and speed** | `v4-field-link.ts` (the racing line), `crates/lc-ai/src/planner.rs` | Plans each car's speeds along its racing line from its measured limits, scaled by skill |
+| **Line and speed** | `v4-field-link.ts` (the racing line), `crates/lc-ai/src/planner.rs`, `lock_line.rs` | Plans each car's speeds along its racing line from its measured limits, scaled by skill. Where the line turns tighter than a car's full lock, that car takes a wider way round; where the road is too narrow for one (Monaco's hairpin, for the Audi R8 of 2001), the AI's car gets the extra lock it needs there. The player's car never does |
 | **Vehicle control** | `crates/lc-ai/src/driver.rs` | Pure-pursuit steering and pedals on the full V4 vehicle model |
 | **Driver reaction** | `crates/lc-ai/src/control.rs` | Post-impact reaction latency, catch-or-spin logic, braking to a stop, waiting for a safe gap, rejoining, and marshal recovery |
 | **Racecraft** | `ai-racecraft.ts`, `AiOpponentField.planTraffic` | Chooses lateral lane offsets and speed caps based on surrounding traffic and flags |

@@ -8,6 +8,7 @@
 //! - [`spline`]: the track as the AI reads it, on a 2 m grid, and the circuit's air (`ai-track.ts`).
 //! - [`planner`]: a car's measured limits, the speeds it plans along its line and the plan it drives (`ggv.ts`,
 //!   `speed-plan.ts`, `drive-plan.ts`).
+//! - [`lock_line`]: a line held to what a car's full lock can turn.
 //! - [`wet_plan`]: what water on the road leaves of those limits.
 //! - [`ggv_tables`]: every car's measured g-g-v table, by model id (`GGV_TABLES` of `ggv.ts`).
 //! - [`driver`]: the autonomous driver tracking its plan through traffic (`F12026CarSim.autopilot`).
@@ -29,6 +30,7 @@ pub mod ggv_tables;
 pub mod ggv_tables_v4;
 pub mod js;
 pub mod lap_clock;
+pub mod lock_line;
 pub mod obb;
 pub mod pit_limiter;
 pub mod planner;

@@ -44,7 +44,7 @@ import { trackDefaultTimeOfDay } from '../../../src/lib/track-registry';
 import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
 import { serializeCarConfigEnvelopeJson, serializeDriverAidsJson, serializeLiveControlsJson, v4BrakeFrontShare } from '../../../src/lib/v4-aids-serializer';
 import { V4_PAD_STEER_DEFAULT } from '../../../src/lib/input/v4-pad-steer';
-import { aiTrackJson, fieldLine } from '../../../src/lib/v4-field-link';
+import { aiTrackJson, fieldLine, fieldTrackJson } from '../../../src/lib/v4-field-link';
 import { fitSessionCar, giveOvertakingRules, v4EnvironmentState } from '../../../src/lib/v4-page-session';
 import { V4PlaySession } from '../../../src/lib/v4-session-adapter';
 import type { ChassisSetup } from '../../../src/lib/sim/car-setup';
@@ -387,7 +387,9 @@ export class V4Car {
       circuit.activate();
       const line = (opts.line ?? 'f1') as Parameters<typeof fieldLine>[1];
       // As the field's AI cars get theirs (v4-field-link.ts); the page sent the lap's track already for a car with flaps
-      if ((start.session?.car ?? sessionCar(circuit, vehicle, own).car).overtakingRules === undefined) world.load_ai_track_json(aiTrackJson(circuit.track));
+      // V4's driver drives on the AI's road (between cones, the lane); a rules car's session has put the player's in already
+      const road = fieldTrackJson(circuit.track);
+      if ((start.session?.car ?? sessionCar(circuit, vehicle, own).car).overtakingRules === undefined || road !== aiTrackJson(circuit.track)) world.load_ai_track_json(road);
       world.load_ai_line(1, fieldLine(circuit.track, line));
       const grip = own ? OWN_PHYSICS_PLAN_GRIP : v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
       world.enable_ai_driver(0, 1, JSON.stringify({ ...opts.driver, ...(grip !== undefined ? { gripScale: grip } : {}) }));
