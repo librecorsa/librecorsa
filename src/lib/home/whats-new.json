@@ -1,6 +1,21 @@
 [
   {
     "date": "2026-12-26",
+    "part": 2,
+    "title": "26 December, part 2: the desktop app 0.6.0",
+    "items": [
+      "The desktop app 0.6.0 is out for Windows, macOS and Linux, at librecorsa.org/download. If you have the app already, it offers the update on the title screen.",
+      "Check first, in the app's Mods panel, test-drives an Assetto Corsa car before you convert it. It shows the base car, class, engine sound and liveries it would get, and you can pick others.",
+      "When a car's data stops it driving properly, the converter now fixes that and lists each change. You can have it ask you first, or leave the car as its author made it, and a drift car can keep its own physics.",
+      "Convert again brings cars from an older version of the app up to date: they get brake discs of their own size, and single-seaters keep their DRS.",
+      "One car or circuit that fails no longer stops the rest of a pack, and a mod you already have stays as it is until the new version of it is complete.",
+      "The converter's own test drive still uses the older physics, so a lap there can differ from the car's lap in the game."
+    ],
+    "commits": 2,
+    "lastSha": "43d82c7e8d12ccb247dcd0da176811457d256c2e"
+  },
+  {
+    "date": "2026-12-26",
     "title": "26 December: pit stops on phones, brighter headlights and mod cars fixed",
     "items": [
       "With touch controls on a phone or tablet, tap the tyre panel to plan your pit stop: box this lap, the next tyre and repairs. Its Car tab has brake bias, TC and ABS, in the cars that have them.",
