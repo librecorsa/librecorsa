@@ -435,6 +435,15 @@ function physicsChecks(): void {
     const r = modSimProfile(base, { format: 1, profile: { config: { aero: { wings: patch } } } }, "x");
     check("each wing is checked against its own (a rear wing behind the axle, at 0°)", r.ok, r.ok ? "" : r.errors.join("; "));
   }
+  // On a base with gear sets every setup puts one of them over the gearbox: a patch's gears are then its one set
+  const sets = base.config.gearSets ?? [];
+  const ratios = base.config.gearbox.ratios.map((r) => r * 1.1);
+  const geared = modSimProfile(base, { format: 1, profile: { config: { gearbox: { ratios, finalDrive: 4 } } } }, "x");
+  const own = geared.ok ? geared.profile.config.gearSets : undefined;
+  check("a patch's gears are the car's one gear set on a base with sets", sets.length > 1 && own?.length === 1 && own[0].ratios.join() === ratios.join() && own[0].finalDrive === 4 && own[0].reverse === base.config.gearbox.reverse);
+  check("... and the base's sets stay where the gears aren't changed, and as they are", heavy.ok && JSON.stringify(heavy.profile.config.gearSets) === JSON.stringify(sets) && base.config.gearSets === AMG_GT3_SIM_PROFILE.config.gearSets && sets.length > 1);
+  const setsToo = modSimProfile(base, { format: 1, profile: { config: { gearbox: { finalDrive: 4 }, gearSets: sets.map((g) => ({ ...g, finalDrive: 4.2 })) } } }, "x");
+  check("... nor where the patch brings its own sets", setsToo.ok && setsToo.profile.config.gearSets?.length === sets.length && setsToo.profile.config.gearSets.every((g) => g.finalDrive === 4.2), setsToo.ok ? "" : setsToo.errors.join("; "));
   // What other models have, or a modder means: no anti-roll bar, a suspension point below the axle, a power curve from 0
   const allowed = (patch: unknown, name: string) => {
     const r = modSimProfile(base, { format: 1, profile: patch }, "x");
