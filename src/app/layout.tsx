@@ -6,9 +6,11 @@ import { buildIdFromEnv } from "@/lib/build-id";
 import { FORWARD_TO_GAME } from "@/lib/home/forward-to-game";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { LauncherHeartbeat } from "@/components/launcher/LauncherHeartbeat";
+import { TestBuildMark } from "@/components/launcher/TestBuildMark";
 import { COVERAGE } from "@/lib/press";
 import { localizedAlternates } from "@/lib/seo/localized-types";
 import { AUTHOR_PROFILES, DISCORD_URL, DOCS_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL, SUBREDDIT_URL } from "@/lib/site";
+import { TEST_BUILD } from "@/lib/test-build";
 
 /*
  * The UI fonts ship with the app (Latin subsets, as Google Fonts serves them; SIL OFL 1.1, licences in ./fonts). Geist
@@ -51,7 +53,8 @@ const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
+  // A test build of the desktop app says so in its window's title
+  title: { default: TEST_BUILD ? `${SITE_NAME} test build` : SITE_TITLE, template: `%s | ${SITE_NAME}${TEST_BUILD ? " test build" : ""}` },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   keywords: [
@@ -211,6 +214,7 @@ export default function RootLayout({
         <I18nProvider>{children}</I18nProvider>
         {/* Under the offline launcher, it quits once no page of the game is open */}
         <LauncherHeartbeat />
+        {TEST_BUILD ? <TestBuildMark /> : null}
       </body>
     </html>
   );

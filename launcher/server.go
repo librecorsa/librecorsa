@@ -188,10 +188,16 @@ func splitPath(p string) (segs []string, trailing bool, ok bool) {
 // serveGame answers a page or file of the export the way the website does: `/` is index.html, `/play` and `/play/`
 // are play.html, `/dir/` is dir/index.html; anything else missing gets 404.html with status 404.
 func (s *server) serveGame(w http.ResponseWriter, r *http.Request, p string) {
+	if !s.serveExport(w, r, p) {
+		s.notFound(w, r)
+	}
+}
+
+// serveExport answers a page or file the export has, as serveGame says, and reports whether it did
+func (s *server) serveExport(w http.ResponseWriter, r *http.Request, p string) bool {
 	segs, trailing, ok := splitPath(p)
 	if !ok {
-		s.notFound(w, r)
-		return
+		return false
 	}
 	var candidates []string
 	if len(segs) == 0 {
@@ -216,9 +222,9 @@ func (s *server) serveGame(w http.ResponseWriter, r *http.Request, p string) {
 		setCacheControl(w, p)
 		serveFile(w, r, f, info, name)
 		f.Close()
-		return
+		return true
 	}
-	s.notFound(w, r)
+	return false
 }
 
 // notFound sends the export's 404 page with status 404 (or a plain 404 when the export has none)

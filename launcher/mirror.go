@@ -34,6 +34,10 @@ import (
 // cut download never leaves a broken copy. A 404 from the site drops the kept copy. A 5xx, a network error or no answer
 // within upstreamHeaderTimeout serves the kept copy (else the seed); after a network error the site is taken as
 // offline for upstreamDownFor, so offline play doesn't wait on every request.
+//
+// A test build (testbuild.go) turns this round: the export in it is the game being tried, so its files answer first,
+// online too, and the site is only asked for hosted files the export doesn't have. A page or a script the export lacks
+// is its own 404, never the live site's.
 
 // defaultSite is the upstream a release mirrors
 const defaultSite = "https://librecorsa.org"
@@ -52,6 +56,8 @@ type mirror struct {
 	origin   string
 	// offline: never contact the upstream (--offline); the cache and the seed only
 	offline bool
+	// exportFirst: a test build's rule (above)
+	exportFirst bool
 	// cache is nil when no folder could be used: files are then passed on, not kept
 	cache  *siteCache
 	client *http.Client
@@ -186,6 +192,23 @@ const (
 // buildFiles are the files at the site's root that say which build is current
 var buildFiles = map[string]bool{"offline-manifest.json": true, "build.json": true, "sw.js": true, "manifest.webmanifest": true}
 
+// hostedFolders are the site's folders of hosted content (cloudflare/proxy-guard.js HOSTED_FOLDERS): the cars, circuits
+// and music in its R2 bucket, which the export doesn't have
+var hostedFolders = map[string]bool{"cars": true, "tracks": true, "lc26": true, "gt3": true, "music": true}
+
+// isHostedFile reports whether a path (splitPath's) is a file in one of them. The site has pages there too
+// (/cars/<name>, with their .txt payloads), which are the build's own and not hosted files
+func isHostedFile(segs []string, trailing bool) bool {
+	if len(segs) < 2 || trailing || !hostedFolders[segs[0]] {
+		return false
+	}
+	switch path.Ext(segs[len(segs)-1]) {
+	case "", ".html", ".txt":
+		return false
+	}
+	return true
+}
+
 func classify(r *http.Request, urlPath, name string) siteKind {
 	switch {
 	case strings.HasPrefix(urlPath, "/_next/static/"):
@@ -226,6 +249,15 @@ func (s *server) serveSite(w http.ResponseWriter, r *http.Request, urlPath strin
 	if !ok {
 		s.notFound(w, r)
 		return
+	}
+	if m.exportFirst {
+		if s.serveExport(w, r, urlPath) {
+			return
+		}
+		if !isHostedFile(segs, trailing) {
+			s.notFound(w, r)
+			return
+		}
 	}
 	name := cacheName(segs, trailing)
 	kind := classify(r, urlPath, name)

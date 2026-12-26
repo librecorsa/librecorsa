@@ -20,8 +20,8 @@ import (
 // sit beside the launcher, or in Contents/Resources inside the macOS app; the browser profile, the converter's
 // toolchain, the update and the log go in the per-user config folder (profileRoot).
 
-// appFolderName is the folder in Documents and in the config folder
-const appFolderName = "LibreCorsa"
+// appFolderName is the folder in Documents and in the config folder: LibreCorsa, or a test build's own (testbuild.go)
+var appFolderName = thisEdition.folder
 
 // programDir is the folder holding the program's own files: the launcher's own folder, or the app bundle's
 // Contents/Resources when it runs from Contents/MacOS ("" if unknown)

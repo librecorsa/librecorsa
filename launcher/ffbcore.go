@@ -17,9 +17,11 @@ import (
 // messages as the helper's lines. ffbrelay.go runs on them. Both are tested on scripts/ffb-bridge/bridge-cases.json,
 // so the two bridges answer alike.
 
+// ffbPort is the port the game looks for the bridge on (src/lib/input/ffb-shaper.ts FFB_BRIDGE_PORT): 18500, or a test
+// build's own (testbuild.go)
+var ffbPort = thisEdition.ffbPort
+
 const (
-	// ffbPort is the port the game looks for the bridge on (src/lib/input/wheel-ffb.ts FFB_BRIDGE_PORT)
-	ffbPort = 18500
 	// wheelBusyHR is HRESULT_FROM_WIN32(ERROR_BUSY): DirectInput's answer when another program holds the wheel
 	wheelBusyHR = "0x800700AA"
 	// otherAppHasWheel is DIERR_OTHERAPPHASPRIO, as the helper words it
@@ -278,7 +280,7 @@ func httpStatusOf(host string, port int, s helperStatus) bridgeHTTPStatus {
 	}
 }
 
-// parseBridgePort reads FFB_PORT (strict decimal integer in 1..65535), falling back to ffbPort (18500) when unset or invalid
+// parseBridgePort reads FFB_PORT (strict decimal integer in 1..65535), falling back to ffbPort when unset or invalid
 func parseBridgePort(raw string) int {
 	s := strings.TrimSpace(raw)
 	if s == "" {

@@ -42,8 +42,8 @@ func main() {
 
 func run() int {
 	gameFlag := flag.String("game", "", "folder of the game's static export (default: game/ beside the launcher, else ../out)")
-	modsFlag := flag.String("mods", "", "folder of mod packages (default: Documents/LibreCorsa/mods; in a clone ../public/mods)")
-	importFlag := flag.String("import", "", "folder of circuits and cars to convert (default: Documents/LibreCorsa/import; in a clone import/)")
+	modsFlag := flag.String("mods", "", "folder of mod packages (default: Documents/"+appFolderName+"/mods; in a clone ../public/mods)")
+	importFlag := flag.String("import", "", "folder of circuits and cars to convert (default: Documents/"+appFolderName+"/import; in a clone import/)")
 	converterFlag := flag.String("converter", "", "the converter bundle (default: converter/ beside the launcher, else dist/converter)")
 	artFlag := flag.String("art", "", "the launcher art: cover, background, logo, icons (default: art/ beside the launcher, else ../public/press/launcher)")
 	toolchainFlag := flag.String("toolchain", "", "where the converter's downloaded tools go (default: toolchain/ in the data folder)")
@@ -51,7 +51,7 @@ func run() int {
 	dataFlag := flag.String("data", "", "where LibreCorsa keeps its data: the browser profile with the saves, the site's files, the converter's tools (default: the folder picked in the game's settings, else the per-user config folder)")
 	cacheFlag := flag.String("cache", "", "where the site's files are kept (default: site/ in the data folder)")
 	offline := flag.Bool("offline", false, "never contact the site: what is kept, else the export")
-	port := flag.Int("port", defaultPort, "port on 127.0.0.1 (keep it fixed: the browser keeps saves per port)")
+	port := flag.Int("port", thisEdition.port, "port on 127.0.0.1 (keep it fixed: the browser keeps saves per port)")
 	noBrowser := flag.Bool("no-browser", false, "only serve; don't open a browser")
 	fullscreen := flag.Bool("fullscreen", false, "open the game's window full screen (Playnite's full-screen mode, Steam Big Picture)")
 	noUpdate := flag.Bool("no-update", false, "don't check for updates, nor install one")
@@ -61,7 +61,7 @@ func run() int {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("LibreCorsa launcher", version)
+		fmt.Println("LibreCorsa launcher", versionName())
 		return 0
 	}
 	if *port < 1 || *port > 65535 {
@@ -140,6 +140,14 @@ func run() int {
 	if !isDir(artDir) {
 		artNote = "none (" + artDir + " isn't there)"
 	}
+	// A test build stays out of the folders of the LibreCorsa installed (testbuild.go)
+	var installed []string
+	if thisEdition.test {
+		installed = installedFolders()
+		if err := checkApart([]string{dataRoot, modsDir, importDir, *toolchainFlag, *cacheFlag}, installed); err != nil {
+			return failStart(asApp, err.Error())
+		}
+	}
 	// The toolchain and the site's files: where their flags say, else in the data folder (once it is in place, below)
 	toolchainDir := *toolchainFlag
 	if toolchainDir != "" {
@@ -184,7 +192,7 @@ func run() int {
 	// An update downloaded earlier goes in place now, before anything is opened, and the new launcher takes over
 	exe, _ := os.Executable()
 	updates := newUpdater(updaterConfig{
-		version: version, goos: runtime.GOOS, goarch: runtime.GOARCH, exe: exe, clone: clone, off: *noUpdate,
+		version: version, goos: runtime.GOOS, goarch: runtime.GOARCH, exe: exe, clone: clone || thisEdition.test, off: *noUpdate,
 		keys: updatePublicKeys, dir: filepath.Join(configDir(), "update"), args: os.Args[1:],
 	})
 	if st := updates.pending(); st != nil && handedOver.From == "" {
@@ -240,6 +248,7 @@ func run() int {
 		if err != nil {
 			return failStart(asApp, err.Error())
 		}
+		m.exportFirst = thisEdition.test
 		s.enableSite(m)
 		siteNote = site + ", kept in " + cacheDir
 		if cache == nil {
@@ -247,6 +256,9 @@ func run() int {
 		}
 		if *offline {
 			siteNote += " (offline: what is kept, else the export)"
+		}
+		if m.exportFirst {
+			siteNote += " (the game itself is the export's: the site only gives the hosted files it lacks)"
 		}
 	}
 	if handedOver.Secret != "" {
@@ -286,8 +298,9 @@ func run() int {
 	life := newLifetime(*noBrowser, func() bool { return converting() || updates.installing.Load() }, endsBrowser)
 	data := newDataFolders(dataPlace{
 		cfg: cfg, defaultRoot: cfg, current: dataRoot, owned: owned,
-		// An update replaces the launcher's own folder, and the system clears its temporary one
-		forbidden: []string{exeDir, executableDir(), appBundleOf(executableDir()), os.TempDir()},
+		// An update replaces the launcher's own folder, and the system clears its temporary one; a test build's data never
+		// goes in the folders of the LibreCorsa installed
+		forbidden: append([]string{exeDir, executableDir(), appBundleOf(executableDir()), os.TempDir()}, installed...),
 	}, cfg, dataFrom, choice)
 	data.busy = func() bool { return converting() || updates.installing.Load() }
 	var openedProfile atomic.Value
@@ -296,7 +309,7 @@ func run() int {
 	s.enableApp(&appAPI{
 		folders: map[string]string{"mods": modsDir, "import": importDir, "data": dataRoot},
 		life:    life, updates: updates, busy: converting, open: openFolder,
-		steam: newSteam(runtime.GOOS, executablePath(), artDir, clone),
+		steam: newSteam(runtime.GOOS, executablePath(), artDir, clone || thisEdition.test),
 		data:  data,
 	})
 	// The wheel's force feedback and telemetry bridge `npm run ffb` would run (ffbrelay.go), so players need neither
@@ -305,10 +318,11 @@ func run() int {
 	updates.cleanupAfterStart(ctx, handedOver.From != "")
 	go updates.runChecks(ctx)
 	// A release puts itself where the system lists programs: the app menu on Linux, the Start menu on Windows
-	if runtime.GOOS == "linux" && !clone {
+	listed := !clone && !thisEdition.test
+	if runtime.GOOS == "linux" && listed {
 		installDesktopEntry(exeDir)
 	}
-	if runtime.GOOS == "windows" && !clone {
+	if runtime.GOOS == "windows" && listed {
 		if program := executablePath(); program != "" {
 			installStartMenuEntry(program)
 		}
@@ -320,7 +334,7 @@ func run() int {
 	if *noBrowser {
 		shown = openURL + "\n        (once; then " + playURL + ")"
 	}
-	fmt.Printf("LibreCorsa %s\n  site: %s\n  game: %s\n  data: %s (%s)\n  mods: %s\n  import: %s\n  converter: %s\n  art: %s\n  open: %s\n", version, siteNote, gameDir, dataRoot, dataFrom, modsDir, importDir, convNote, artNote, shown)
+	fmt.Printf("LibreCorsa %s\n  site: %s\n  game: %s\n  data: %s (%s)\n  mods: %s\n  import: %s\n  converter: %s\n  art: %s\n  open: %s\n", versionName(), siteNote, gameDir, dataRoot, dataFrom, modsDir, importDir, convNote, artNote, shown)
 	switch {
 	case handedOver.KeepWindow:
 		// The game's window stayed open through the update: this launcher lives with its browser

@@ -226,7 +226,7 @@ func dataTargetFor(dir string) string {
 
 // dataFolderAltName is the folder the data goes in when a LibreCorsa folder in the one picked is the launcher's own (a
 // portable install in D:\LibreCorsa, and D:\ picked)
-const dataFolderAltName = "LibreCorsa Data"
+var dataFolderAltName = appFolderName + " Data"
 
 // dataPlace is what checking a new data folder needs to know
 type dataPlace struct {
