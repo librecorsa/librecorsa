@@ -16,8 +16,19 @@ const SCAN_STEP_S = 0.25;
 const OUT_AFTER_S = 8;
 /** Under this a car stands still (km/h) */
 const STILL_KMH = 3;
-/** A lap time read off the frames within this of one the game itself timed is that one (ms) */
+/** A lap time read off the frames within this of a best the game itself timed is that one (ms) */
 const SAME_LAP_MS = 90;
+/** What the game says of a lap is recorded this soon after its end (s) */
+const SAID_WITHIN_S = 2;
+/** The lap count and the place on the lap are recorded this many frames apart at most, as the line is crossed */
+const LINE_FRAMES = 4;
+/**
+ * A lap count recorded for no longer than this (s) is no lap: in the frames after a flashback or a closed replay the
+ * recording holds the old physics' stand-in car, with a count of its own, until V4 has the car again
+ */
+const STRAY_S = 1;
+/** A lap that began this shortly before the recording (s) still has its clock */
+const JUST_BEFORE_S = 0.25;
 
 export interface TimingRow {
   id: string;
@@ -73,7 +84,9 @@ export interface FastestLapMoment {
 
 /** A car's clock at a moment */
 export interface LapClock {
+  /** The lap it is on; 0 on an out lap, and on the grid before the lights */
   lap: number;
+  /** Null where no lap is timed, and on a lap that began before the recording did */
   currentMs: number | null;
   /** The lap that ended last, its time, and when that was (s) */
   lastLap: number;
@@ -82,18 +95,38 @@ export interface LapClock {
   bestMs: number | null;
 }
 
+/** A lap (or the part of one) the recording holds */
+interface HeldLap {
+  /** As the game numbers it */
+  lap: number;
+  /** Since when the car is on it, in the recording (s) */
+  atS: number;
+  /** When it began (s); null when that was before the recording */
+  fromS: number | null;
+  /** When it ended (s): over the line, or given up (backed over the line, a restart). Infinity: it goes on */
+  toS: number;
+  /** It ended over the line */
+  done: boolean;
+  /** Its time, when it is done; null when the recording can't say */
+  ms: number | null;
+}
+
 interface CarLaps {
   id: string;
   col: number;
-  /** `lineS[k]`: when it crossed the line to end lap k (0: the start) */
+  /** In a race, `lineS[k]`: when it crossed the line to end lap k (0: from the grid) */
   lineS: number[];
+  /** It has a race distance */
+  raced: boolean;
+  /** Its laps, in order */
+  laps: HeldLap[];
   /** When it stopped for good (s) */
   outS: number;
   finishS: number;
   /** Laps done at its finish */
   finishLaps: number;
-  /** Lap times the game itself gave, as they were set */
-  bests: { tS: number; ms: number }[];
+  /** Lap times the game itself gave, as they were set: a best lap, or each of the player's */
+  said: { tS: number; ms: number; best: boolean }[];
   /** On a hill climb: each run over the start line, and over the finish (Infinity: it never got there) */
   runs: { fromS: number; toS: number }[];
 }
@@ -113,12 +146,14 @@ const RUN_STEP_M = 200;
 export class ReplayTiming {
   /** The recording is a race: its cars have a race distance */
   readonly isRace: boolean;
-  /** When the race began (s): the first car to move; the recording's start when it began later */
+  /** When the race began (s): the lights, by a first lap the game timed, else the first car to move; the recording's start when it began later */
   readonly raceStartS: number;
   /** The winner over the line (s); Infinity while nobody is */
   readonly wonS: number;
   readonly fastestLaps: readonly FastestLapMoment[];
   private readonly cars: CarLaps[] = [];
+  /** When the laps of a race began (s): null when that was before the recording */
+  private readonly lightsS: number | null;
   private readonly lengthM: number;
   private readonly finishM: number | null;
   private readonly boards = new Map<number, TimingBoard>();
@@ -132,12 +167,19 @@ export class ReplayTiming {
     this.finishM = options.finishM ?? null;
     for (const id of buffer.carIds()) {
       const col = buffer.columnOf(id);
-      if (col >= 0) this.cars.push({ id, col, lineS: [], outS: Infinity, finishS: Infinity, finishLaps: 0, bests: [], runs: [] });
+      if (col >= 0) this.cars.push({ id, col, lineS: [], raced: false, laps: [], outS: Infinity, finishS: Infinity, finishLaps: 0, said: [], runs: [] });
+    }
+    for (const e of buffer.events()) {
+      if ((e.kind === "best" || e.kind === "lap") && e.value > 0) this.cars.find((c) => c.id === e.a)?.said.push({ tS: e.tS, ms: e.value, best: e.kind === "best" });
     }
     const scan = this.scan();
     this.isRace = scan.raced;
-    this.raceStartS = scan.startS;
-    for (const e of buffer.events()) if (e.kind === "best" && e.value > 0) this.cars.find((c) => c.id === e.a)?.bests.push({ tS: e.tS, ms: e.value });
+    this.lightsS = this.lights(scan.beganS);
+    this.raceStartS = Math.max(buffer.frameCount > 0 ? buffer.startS : 0, this.lightsS ?? (Number.isFinite(scan.beganS) ? scan.beganS : 0));
+    for (const car of this.cars) {
+      if (car.raced) this.raceLaps(car);
+      for (const lap of car.laps) this.time(car, lap);
+    }
     this.wonS = this.isRace ? this.finishes(options.totalLaps ?? null) : Infinity;
     this.fastestLaps = this.fastest();
   }
@@ -171,17 +213,29 @@ export class ReplayTiming {
     const car = this.cars.find((c) => c.id === id);
     if (!car) return null;
     if (this.finishM !== null) return this.runClock(car, tS);
-    let k = car.lineS.length - 1;
-    while (k >= 0 && !(car.lineS[k] <= tS)) k--;
-    const started = k >= 0 ? car.lineS[k] : null;
+    const on = car.laps.find((l) => l.atS <= tS && tS < l.toS);
+    const { last, bestMs } = this.lapsBefore(car, tS);
     return {
-      lap: k + 1,
-      currentMs: started !== null ? (tS - started) * 1000 : null,
-      lastLap: Math.max(1, k),
-      lastMs: this.lapMs(car, k),
-      lastAtS: k >= 1 ? car.lineS[k] : null,
-      bestMs: this.bestMs(car, k),
+      lap: on?.lap ?? 0,
+      currentMs: on && on.fromS !== null ? (tS - on.fromS) * 1000 : null,
+      lastLap: last?.lap ?? 1,
+      lastMs: last?.ms ?? null,
+      lastAtS: last?.toS ?? null,
+      bestMs,
     };
+  }
+
+  /** The lap a car ended last, and its best, at a moment */
+  private lapsBefore(car: CarLaps, tS: number): { last: HeldLap | null; bestMs: number | null } {
+    let last: HeldLap | null = null;
+    let bestMs: number | null = null;
+    for (const lap of car.laps) {
+      if (lap.toS > tS) break;
+      if (!lap.done) continue;
+      last = lap;
+      if (lap.ms !== null && (bestMs === null || lap.ms < bestMs)) bestMs = lap.ms;
+    }
+    return { last, bestMs };
   }
 
   /** The same on a hill climb: the clock stops at the finish line, and starts again with the next run */
@@ -251,11 +305,11 @@ export class ReplayTiming {
     return !Number.isNaN(flags) && (flags & REPLAY_FLAG_PIT) !== 0;
   }
 
-  /** Every car's crossings of the line, when each stopped for good, and when the race began */
-  private scan(): { raced: boolean; startS: number } {
+  /** Every car's crossings of the line, when each stopped for good, and when the first car of a race moved (Infinity: never) */
+  private scan(): { raced: boolean; beganS: number } {
     const { buffer, lengthM } = this;
     const { startS, endS } = buffer;
-    if (buffer.frameCount < 2) return { raced: false, startS: 0 };
+    if (buffer.frameCount < 2) return { raced: false, beganS: Infinity };
     let began = Infinity;
     let raced = 0;
     for (const car of this.cars) {
@@ -298,8 +352,10 @@ export class ReplayTiming {
           } else if (!hasDist) {
             // Not a race: the lap count and the place on the lap say when the line was crossed
             const lap = buffer.field(i, car.col, REPLAY_FIELD.lap);
-            if (!Number.isNaN(lap) && !Number.isNaN(prevLap) && lap === prevLap + 1) car.lineS[Math.round(lap) - 1] = this.lapCrossing(car.col, prevLap, prevI, i);
-            if (!Number.isNaN(lap)) prevLap = lap;
+            if (!Number.isNaN(lap) && lap !== prevLap) {
+              this.newLap(car, lap, prevLap, prevI, i);
+              prevLap = lap;
+            }
           }
           if (this.finishM !== null) {
             const along = buffer.field(i, car.col, REPLAY_FIELD.s);
@@ -314,12 +370,16 @@ export class ReplayTiming {
         }
         if (t >= endS) break;
       }
-      if (hasDist) raced++;
+      if (hasDist) {
+        raced++;
+        car.raced = true;
+        car.laps = [];
+      }
       // Gone from the recording before its end, or stopped and never moving again
       if (!Number.isNaN(seenS) && seenS < endS - 2) car.outS = seenS;
       else if (!Number.isNaN(stillSince) && endS - stillSince >= OUT_AFTER_S) car.outS = stillSince + OUT_AFTER_S / 2;
     }
-    return { raced: raced > 1, startS: Number.isFinite(began) ? Math.max(startS, began) : startS };
+    return { raced: raced > 1, beganS: began };
   }
 
   /** When a car's race distance passed `d`, between two frames known to be either side of it */
@@ -359,20 +419,121 @@ export class ReplayTiming {
     return buffer.timeAt(lo) + (buffer.timeAt(hi) - buffer.timeAt(lo)) * (b > a ? Math.min(1, Math.max(0, -a / (b - a))) : 1);
   }
 
-  /** When a car's lap count went past `lap`, by how far short of the line and past it the two frames are */
-  private lapCrossing(col: number, lap: number, from: number, to: number): number {
+  /**
+   * Outside a race, a car's recorded lap went from `was` to `lap` between two frames looked at. An out lap is -1 (as
+   * the lap before a practice run's first line, after a restart or a lap given up), so the first timed lap follows on
+   * no number: any lap begun at the line has its start there
+   */
+  private newLap(car: CarLaps, lap: number, was: number, from: number, to: number): void {
     const { buffer } = this;
-    let lo = from;
-    let hi = to;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (buffer.field(mid, col, REPLAY_FIELD.lap) > lap) hi = mid;
-      else lo = mid;
+    const { laps } = car;
+    let at = to;
+    while (at > Math.max(0, from + 1) && buffer.field(at - 1, car.col, REPLAY_FIELD.lap) === lap) at--;
+    const lineS = Number.isNaN(was) ? null : this.lineNear(car.col, at);
+    const atS = lineS ?? buffer.timeAt(at);
+    // Back on the lap it was on a moment ago, and not over the line: it never left it
+    let same = lineS === null ? laps.length - 1 : -1;
+    while (same >= 0 && !(laps[same].lap === lap && atS - laps[same].toS < STRAY_S)) same--;
+    if (same >= 0) {
+      laps.length = same + 1;
+      laps[same].toS = Infinity;
+      laps[same].done = false;
+      return;
     }
-    const before = this.lengthM - buffer.field(lo, col, REPLAY_FIELD.s);
-    const after = buffer.field(hi, col, REPLAY_FIELD.s);
-    const f = before + after > 0 && before >= 0 && before < 60 && after < 60 ? before / (before + after) : 1;
-    return buffer.timeAt(lo) + (buffer.timeAt(hi) - buffer.timeAt(lo)) * f;
+    const before = laps[laps.length - 1];
+    if (before && before.toS === Infinity) {
+      before.toS = atS;
+      before.done = lap === was + 1 && lineS !== null;
+      if (!before.done && before.fromS === null && atS - before.atS < STRAY_S) laps.pop();
+    }
+    if (lap >= 1) laps.push({ lap: Math.round(lap), atS, fromS: lineS, toS: Infinity, done: false, ms: null });
+  }
+
+  /** When a car crossed the line, forward, within a few frames of frame `at`; null when it didn't there */
+  private lineNear(col: number, at: number): number | null {
+    const { buffer, lengthM } = this;
+    let found: number | null = null;
+    let nearest = Infinity;
+    for (let i = Math.max(1, at - LINE_FRAMES); i <= Math.min(buffer.frameCount - 1, at + LINE_FRAMES); i++) {
+      const before = lengthM - buffer.field(i - 1, col, REPLAY_FIELD.s);
+      const after = buffer.field(i, col, REPLAY_FIELD.s);
+      if (!(before >= 0 && before < lengthM * 0.15 && after >= 0 && after < lengthM * 0.15) || Math.abs(i - at) >= nearest) continue;
+      nearest = Math.abs(i - at);
+      found = buffer.timeAt(i - 1) + (buffer.timeAt(i) - buffer.timeAt(i - 1)) * (before + after > 0 ? before / (before + after) : 1);
+    }
+    return found;
+  }
+
+  /**
+   * When the lights went out (s). The cars move a reaction later, so a first lap the game timed says it better: its end
+   * less its time. Without one, the first car to move. Null when the race began before the recording
+   */
+  private lights(beganS: number): number | null {
+    const { buffer } = this;
+    const by: number[] = [];
+    let raced = false;
+    let still = true;
+    let furthest = -Infinity;
+    for (const car of this.cars) {
+      if (!car.raced) continue;
+      raced = true;
+      const end = car.lineS[1];
+      const said = end !== undefined ? this.saidAt(car, end) : null;
+      if (said) by.push(end - said.ms / 1000);
+      const speed = buffer.field(0, car.col, REPLAY_FIELD.speedKmh);
+      if (speed > STILL_KMH) still = false;
+      const d = buffer.field(0, car.col, REPLAY_FIELD.distM);
+      if (d > furthest) furthest = d;
+    }
+    if (!raced) return null;
+    if (by.length > 0) {
+      const at = by.sort((a, b) => a - b)[by.length >> 1];
+      return at >= buffer.startS - JUST_BEFORE_S ? at : null;
+    }
+    // (a rolling start's cars are on the move from the first frame, behind the line)
+    return Number.isFinite(beganS) && (still || (!buffer.windowFull && furthest <= 0)) ? beganS : null;
+  }
+
+  /** A race's laps, from its crossings of the line: the first runs from the lights, not from the line */
+  private raceLaps(car: CarLaps): void {
+    const { buffer, lightsS } = this;
+    const { lineS } = car;
+    const held = (lap: number, fromS: number | null) => {
+      const toS = lineS[lap] ?? Infinity;
+      car.laps.push({ lap, atS: fromS ?? buffer.startS, fromS, toS, done: toS < Infinity, ms: null });
+    };
+    let first = 0;
+    while (first < lineS.length && lineS[first] === undefined) first++;
+    let lap = first;
+    if (first >= lineS.length) {
+      let i = 0;
+      while (i < buffer.frameCount - 1 && Number.isNaN(buffer.field(i, car.col, REPLAY_FIELD.distM))) i++;
+      lap = Math.floor(buffer.field(i, car.col, REPLAY_FIELD.distM) / this.lengthM) + 1;
+    }
+    lap = Math.max(1, lap);
+    held(lap, lap === 1 ? lightsS : null);
+    for (; lineS[lap] !== undefined; lap++) held(lap + 1, lineS[lap]);
+  }
+
+  /** A lap's time once it is done, the game's own where it gave one; and with that, the start of one that began as the recording did */
+  private time(car: CarLaps, lap: HeldLap): void {
+    if (!lap.done) return;
+    const said = this.saidAt(car, lap.toS);
+    if (lap.fromS === null) {
+      lap.ms = said?.ms ?? null;
+      const fromS = lap.ms !== null ? lap.toS - lap.ms / 1000 : -Infinity;
+      if (fromS >= this.buffer.startS - JUST_BEFORE_S) lap.fromS = fromS;
+      return;
+    }
+    const ms = (lap.toS - lap.fromS) * 1000;
+    lap.ms = said && !said.best ? said.ms : this.asGiven(car, ms, lap.toS);
+  }
+
+  /** What the game said a lap that ended at `endS` took: of the player's, each lap; of the others', their best */
+  private saidAt(car: CarLaps, endS: number): CarLaps["said"][number] | null {
+    const off = (s: CarLaps["said"][number]) => Math.abs(s.tS - endS);
+    const near = car.said.filter((s) => off(s) < SAID_WITHIN_S).sort((a, b) => off(a) - off(b));
+    return near.find((s) => !s.best) ?? near[0] ?? null;
   }
 
   /** The race's end: the winner over the line on the last lap, and everyone else on their next crossing */
@@ -393,27 +554,9 @@ export class ReplayTiming {
     return won;
   }
 
-  /** The time of the lap that ended at crossing `k`; the game's own when it gave one there */
-  private lapMs(car: CarLaps, k: number): number | null {
-    if (k < 1) return null;
-    const end = car.lineS[k];
-    // A race's first lap runs from the lights, not from the line
-    const start = k === 1 && this.isRace ? this.raceStartS : car.lineS[k - 1];
-    if (end === undefined || start === undefined) return null;
-    return this.asGiven(car, (end - start) * 1000, end);
-  }
-
+  /** A time read off the frames, or the game's own when it gave one there that is as good as the same */
   private asGiven(car: CarLaps, ms: number, endS: number): number {
-    return car.bests.find((b) => Math.abs(b.ms - ms) < SAME_LAP_MS && Math.abs(b.tS - endS) < 2)?.ms ?? ms;
-  }
-
-  private bestMs(car: CarLaps, upTo: number): number | null {
-    let best: number | null = null;
-    for (let k = 1; k <= upTo; k++) {
-      const ms = this.lapMs(car, k);
-      if (ms !== null && (best === null || ms < best)) best = ms;
-    }
-    return best;
+    return car.said.find((s) => Math.abs(s.ms - ms) < SAME_LAP_MS && Math.abs(s.tS - endS) < SAID_WITHIN_S)?.ms ?? ms;
   }
 
   /** Each lap that was the race's fastest when it was set, from the second lap on */
@@ -422,9 +565,8 @@ export class ReplayTiming {
     for (const car of this.cars) {
       for (const run of car.runs) if (run.toS < Infinity) laps.push({ tS: run.toS, id: car.id, ms: this.runMs(car, run) });
       if (this.finishM !== null) continue;
-      for (let k = this.isRace ? 2 : 1; k < car.lineS.length; k++) {
-        const ms = this.lapMs(car, k);
-        if (ms !== null && car.lineS[k] <= car.finishS + 1e-6) laps.push({ tS: car.lineS[k], id: car.id, ms });
+      for (const lap of car.laps) {
+        if (lap.ms !== null && !(this.isRace && lap.lap < 2) && lap.toS <= car.finishS + 1e-6) laps.push({ tS: lap.toS, id: car.id, ms: lap.ms });
       }
     }
     laps.sort((a, b) => a.tS - b.tS);
@@ -513,8 +655,7 @@ export class ReplayTiming {
       };
       const toLeader = i > 0 ? behind(leader) : { s: null, laps: 0 };
       const toAhead = behind(ahead);
-      let k = car.lineS.length - 1;
-      while (k >= 0 && !(car.lineS[k] <= tS)) k--;
+      const laps = this.lapsBefore(car, tS);
       const was = before ? before.indexOf(car.id) : -1;
       return {
         id: car.id,
@@ -528,8 +669,8 @@ export class ReplayTiming {
         pit: this.pitAt(car.col, this.buffer.indexAt(tS)),
         out: p.out,
         finished: p.finished,
-        lastLapMs: this.lapMs(car, k),
-        bestLapMs: this.bestMs(car, k),
+        lastLapMs: laps.last?.ms ?? null,
+        bestLapMs: laps.bestMs,
       };
     });
     let fastest: TimingBoard["fastest"] = null;
