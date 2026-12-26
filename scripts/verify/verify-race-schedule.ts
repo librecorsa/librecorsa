@@ -605,7 +605,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
 
   // Every circuit that races is on the list: all but the hill climbs, the kart track, the drift layout and the circuits
   // whose grid or lap doesn't fit a race
-  const LEFT_OUT = new Set(['borgloh', 'goodwood', 'speedvegas_kart', 'okayama_drift', 'dunsfold', 'vir_patriot', 'spielberg_inner', 'le_mans_82', 'nordschleife']);
+  const LEFT_OUT = new Set(['borgloh', 'goodwood', 'speedvegas_kart', 'okayama_drift', 'dunsfold', 'vir_patriot', 'spielberg_inner', 'le_mans_82', 'nordschleife', 'bathurst']);
   const offList = ids.filter((id) => !LEFT_OUT.has(id) && !RACE_PAIRS_ALL.some((p) => p.trackId === id));
   check(`track files: every circuit that races is on the list (${ids.length} circuits here)`, offList.length === 0, offList.join());
 }

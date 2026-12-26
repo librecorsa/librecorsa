@@ -30,6 +30,7 @@ export interface Ktx2Model {
 
 export const KTX2_MODELS: readonly Ktx2Model[] = [
   { model: "/tracks/barbagallo/barbagallo.glb", build: "44de8787" },
+  { model: "/tracks/bathurst/bathurst.glb", build: "13093fbc" },
   { model: "/tracks/borgloh/borgloh.glb", build: "7f4a63bd" },
   { model: "/tracks/bridgehampton/bridgehampton.glb", build: "d8cfe1d0" },
   { model: "/tracks/chang/chang.glb", build: "563a4258" },
