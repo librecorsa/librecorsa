@@ -46,6 +46,7 @@ import {
   type PidReportLayout,
   type WebHidFfbStatus,
 } from "../../src/lib/input/webhid-ffb";
+import { THRUSTMASTER_PID_PRODUCT_IDS, THRUSTMASTER_WHEELS } from "../../src/lib/input/wheel-support";
 import { HIDPP_REPLY_TIMEOUT_MS, HIDPP_STREAM_REPLY_MS } from "../../src/lib/input/webhid-logitech-hidpp";
 import { bridgeDrivesWheel, hidPlatform, isHidOpenRefusal, UDEV_RULE_FILE, udevCommands } from "../../src/lib/input/hid-platform";
 
@@ -688,10 +689,14 @@ async function main() {
     assert.equal(selectorValue(et, PID.ET_FRICTION), 11);
     assert.equal(selectorValue(et, pid(0x28)), 12);
   });
-  await check("TS-PC Racer (044f:b689) on Windows: selectors in the order Thrustmaster's driver declares, not the PID spec's", async () => {
+  // Every Thrustmaster wheel WebHID lists: the hid-tmff2 bases, then the T150 and TMX. Then one it does not list, the
+  // direct-drive T598 (B6A1, docs/WHEEL-HARDWARE.md): the PID driver takes it wherever Chrome shows its PID reports
+  for (const productId of [...THRUSTMASTER_WHEELS.map((m) => m.productId), ...THRUSTMASTER_PID_PRODUCT_IDS, 0xb6a1]) await check(`Thrustmaster 044f:${productId.toString(16)} on Windows: selectors in the order Thrustmaster's driver declares, not the PID spec's`, async () => {
     // As Chrome 158 on Windows lists the TS-PC's arrays under Thrustmaster's driver 2.11.57 (Copy diagnostics, 21 Dec
     // 2026). The values asserted below are what Windows' own HID parser (HidP_SetUsages) encodes for each usage on that
     // wheel, and the wheel moved with them and stayed still with the PID spec's: Effect Operation 1 is Stop there
+    // (the same base in Advanced Mode, B696, lists and encodes them alike: Copy diagnostics and HidP_SetUsages, 26 Dec
+    // 2026). A T150 lists them alike too; it was limp with the PID spec's values and works with these (#144)
     const types = [0x41, 0x40, 0x34, 0x33, 0x31, 0x32, 0x30, 0x26].map(pid);
     const block = variable([pid(0x22)], 8, 1, 0, 255);
     const flag = (u: number) => variable([u], 1, 1, 0, 0);
@@ -746,7 +751,7 @@ async function main() {
         ],
       },
     ];
-    const tspc = { vendorId: 0x044f, productId: 0xb689 };
+    const tspc = { vendorId: 0x044f, productId };
     const l = parsePidLayout(cols, pidUsageOrderFor(tspc, "unordered"));
     assert.ok(l);
     const et = field(l.setEffect!, PID.EFFECT_TYPE);
@@ -778,9 +783,8 @@ async function main() {
     assert.equal(selectorValue(bl, PID.BLOCK_LOAD_SUCCESS), 1);
     assert.equal(selectorValue(bl, PID.BLOCK_LOAD_FULL), 2);
 
-    // Only where the browser lists arrays unordered, and only for this wheel
+    // Only where the browser lists arrays unordered, and only for Thrustmaster
     assert.equal(pidUsageOrderFor(tspc, "descriptor"), "descriptor", "a browser that reads the descriptor keeps its order");
-    assert.equal(pidUsageOrderFor({ vendorId: 0x044f, productId: 0xb66e }, "unordered"), "unordered", "other Thrustmaster ids unchanged");
     assert.equal(pidUsageOrderFor({ vendorId: 0x1234, productId: 0x5678 }, "unordered"), "unordered");
 
     // Through setup and teardown as Chrome on Windows runs it: the driver parses the layout itself
@@ -793,8 +797,8 @@ async function main() {
     try {
       const dev = new FakeHidDevice(cols, l.blockLoad);
       dev.vendorId = 0x044f;
-      dev.productId = 0xb689;
-      dev.productName = "B689";
+      dev.productId = productId;
+      dev.productName = productId.toString(16).toUpperCase();
       dev.blockLoadReply = "withIdPadded";
       dev.blockIndex = 1;
       dev.laterBlocks = [2];
@@ -805,7 +809,7 @@ async function main() {
       assert.deepEqual(dev.log.filter((x) => x.kind === "feature" && x.id === 21).map((x) => x.data[0]), [0x01, 0x08], "creates Constant Force, Damper");
       const starts = dev.log.filter((x) => x.kind === "out" && x.id === 81).map((x) => x.data[1]);
       assert.deepEqual(starts, [0x02, 0x02], "Effect Operation Start (0x02) for both blocks, not Stop (0x01)");
-      assert.match(describeHidDevice(dev), /Selector order: Thrustmaster TS-PC Racer's/);
+      assert.match(describeHidDevice(dev), /Selector order: Thrustmaster Windows driver's/);
       dev.log.length = 0;
       if (res.ok) await teardownPidSession(res.session);
       const stops = dev.log.filter((x) => x.kind === "out" && x.id === 81).map((x) => x.data[1]);
@@ -1006,7 +1010,7 @@ async function main() {
         ],
       },
     ];
-    const layout = parsePidLayout(cols, "unordered");
+    const layout = parsePidLayout(cols, pidUsageOrderFor({ vendorId: 0x044f, productId: 0xb677 }, "unordered"));
     assert.ok(layout);
     /**
      * A T150-like wheel: Block Load (Chrome's id byte first, Success = 1) answers for the creates so far. "zero": the
@@ -1043,20 +1047,20 @@ async function main() {
     assert.equal(dev.reads.length, 3, "Block Load read twice for block 0, once for block 1");
     assert.ok(clock.sleeps.includes(20), "a pause before the second read");
     const head = (l: Logged) => [l.kind, l.id, ...l.data.slice(0, 6)];
-    // The issue's trace, with the constant force on block 0 instead of 1
+    // The issue's trace, with the constant force on block 0 instead of 1 and the selectors in the driver's order
     assert.deepEqual(dev.log.map(head), [
-      ["out", 82, 4, 0, 0, 0, 0, 0], // reset
-      ["out", 82, 3, 0, 0, 0, 0, 0], // stop all
-      ["out", 82, 1, 0, 0, 0, 0, 0], // enable actuators
+      ["out", 82, 1, 0, 0, 0, 0, 0], // reset
+      ["out", 82, 2, 0, 0, 0, 0, 0], // stop all
+      ["out", 82, 3, 0, 0, 0, 0, 0], // enable actuators
       ["out", 67, 128, 0, 0, 0, 0, 0], // gain
       ["feature", 21, 1, 0, 0, 0, 0, 0], // create: constant force
       ["out", 11, 0, 1, 0x20, 0xff, 0xff, 0x40], // Set Effect, block 0
       ["out", 13, 0, 0, 0, 0, 0, 0], // zero force, block 0
-      ["out", 81, 0, 1, 0xfe, 0, 0, 0], // start block 0
+      ["out", 81, 0, 2, 0xfe, 0, 0, 0], // start block 0
       ["feature", 21, 8, 0, 0, 0, 0, 0], // create: damper
       ["out", 11, 1, 8, 0x20, 0xff, 0xff, 0x40], // Set Effect, block 1
       ["out", 15, 1, 0, 0, 0, 0, 0], // Set Condition, block 1
-      ["out", 81, 1, 1, 0xfe, 0, 0, 0], // start block 1
+      ["out", 81, 1, 2, 0xfe, 0, 0, 0], // start block 1
     ]);
     // ORDINAL_1 (bytes 8..9 of Set Effect report 11) must be 0x4000 (90° = +X), not left at 0x0000 because PID.DIRECTION (byte 5) came first
     const setEffectConst = dev.log.find((l) => l.kind === "out" && l.id === 11 && l.data[0] === 0);
@@ -1199,7 +1203,7 @@ async function main() {
         assert.deepEqual(out(82).map((x) => x.data[0]), [0x01, 0x02, 0x03], "setup: Reset, Stop All, Enable Actuators");
         assert.deepEqual(out(11).map((x) => x.data.slice(0, 3)), [[0, 0x01, 0x40], [1, 0x08, 0x40]], "Constant Force, Damper, X alone");
         assert.deepEqual(out(81).map((x) => x.data.slice(0, 2)), [[0, 0x02], [1, 0x02]], "Start (0x02) for both blocks, not Stop (0x01)");
-        assert.match(describeHidDevice(dev), /PID profile: Thrustmaster T150 \/ TMX\s+Selector order: Thrustmaster TS-PC Racer's/);
+        assert.match(describeHidDevice(dev), /PID profile: Thrustmaster\s+Selector order: Thrustmaster Windows driver's/);
         dev.log.length = 0;
         res.session.writer.setForce(0.5, true);
         await settle();
@@ -3329,7 +3333,7 @@ async function main() {
     };
 
     const winCols = makeTmCols(true);
-    const winLayout = parsePidLayout(winCols, "unordered");
+    const winLayout = parsePidLayout(winCols, pidUsageOrderFor({ vendorId: 0x044f, productId: 0xb66e }, "unordered"));
     assert.ok(winLayout);
     const b66eWin = makeB66e(winCols, winLayout);
     const clock = new FakeClock();
