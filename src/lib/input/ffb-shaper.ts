@@ -13,10 +13,11 @@ import type { WheelSettings } from "./device-input";
 import { CRASH_G } from "@/lib/sim/handling-cues";
 import { revRangeFor } from "@/lib/sim/rev-range";
 import { axleSlipFromTelemetry, createAxleSlipSample } from "@/lib/sim/tyre-slip";
+import { DESKTOP_FFB_PORT } from "@/lib/test-build";
 import { CollisionGuard, DownforceCompensator, ShiftCue, slipCue } from "./ffb-toolbox";
 
 /** The port and address the game looks for the force-feedback bridge on (`npm run ffb`, or the desktop app's relay) */
-export const FFB_BRIDGE_PORT = 18500;
+export const FFB_BRIDGE_PORT = DESKTOP_FFB_PORT;
 export const FFB_BRIDGE_URL = `ws://127.0.0.1:${FFB_BRIDGE_PORT}`;
 /** The bridge's force packet when the wheel is to go limp */
 export const ZERO_FORCE_PACKET = { t: "f", f: 0, k: 0, a: 0 } as const;

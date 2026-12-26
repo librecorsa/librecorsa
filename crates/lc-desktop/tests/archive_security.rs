@@ -349,13 +349,38 @@ fn links_already_in_the_staging_folder_are_never_written_through() {
     assert!(!s.outside.join("nothing-yet").exists());
 }
 
+// Go's TestArchiveNamesAFileTwice: the later one, as unpacking it by hand over the earlier gives
 #[test]
-fn a_name_twice_is_refused() {
-    let s = setup("twice.zip", &zip_of(&[file("car/a.txt", "one"), file("car\\a.txt", "two")]));
-    let a = open(&s, "twice.zip");
-    let err = unpack_all(&a, &s.dest, &mut UnpackWriter::new(1 << 20)).unwrap_err();
-    assert!(err.to_string().contains("is in it twice"), "{err}");
-    assert_eq!(read(&s.dest, "car/a.txt"), "one");
+fn a_name_twice_gives_the_later_file() {
+    for (first, second) in [("car/a.txt", "car\\a.txt"), ("car/a.txt", "car/A.txt")] {
+        let s = setup("twice.zip", &zip_of(&[file(first, "one"), file("car/car.kn5", "kn5"), file(second, "two")]));
+        let a = open(&s, "twice.zip");
+        let skipped = Arc::new(Mutex::new(Vec::new()));
+        let told = Arc::clone(&skipped);
+        let mut w = UnpackWriter::new(1 << 20).on_skip(move |what| told.lock().unwrap().push(what.to_string()));
+        unpack_all(&a, &s.dest, &mut w).unwrap();
+        let to = second.replace('\\', "/");
+        assert_eq!(read(&s.dest, &to), "two");
+        assert_eq!(tree(s.dest.path()).len(), 2);
+        assert_eq!(*skipped.lock().unwrap(), [format!("an earlier copy of {to}: the archive has it twice, and the later one is used")]);
+    }
+}
+
+// From Go's TestFaultsAreContained: a damaged copy of one of Go's 7z library's own test archives (bodgit/sevenzip,
+// BSD-3-Clause), which made that library divide by zero. Whatever a reader makes of it, it is that file's problem.
+#[test]
+fn a_damaged_archive_is_that_files_problem() {
+    let s = setup("damaged.7z", include_bytes!("../../../launcher/testdata/damaged-ppmd.7z"));
+    std::fs::write(s.src.path().join("good.zip"), zip_of(&car_files("", "car"))).unwrap();
+    let list = list_imports(&s.src, &[KIND_AC_CAR.to_string()], &ArchiveScanner::new(s.src.path(), None), Instant::now() + Duration::from_secs(10)).unwrap();
+    assert_eq!(list.len(), 2);
+    assert!(list[0].name == "damaged.7z" && !list[0].scanning && list[0].items.is_empty(), "{:?}", list[0]);
+    assert!(list[1].name == "good.zip" && list[1].items.len() == 1, "{:?}", list[1]);
+    // Its directory may read or not; its files don't
+    if let Ok(a) = Archive::open(&s.src, "damaged.7z", ArchiveFormat::SevenZ, &Limits::default()) {
+        let err = unpack_all(&a, &s.dest, &mut UnpackWriter::new(1 << 20)).unwrap_err();
+        assert!(err.to_string().contains("damaged"), "{err}");
+    }
 }
 
 /// Ten megabytes of zeros, deflated to a few kilobytes.

@@ -6,41 +6,57 @@
 //! uv and Node, made ready only by [`Toolchain::command`] (which checks both against their pins first), run with a
 //! fixed argv (never through a shell), in the converter's folder, with an environment of their own; their output goes
 //! only to the job's log, which the converter's own lines (`==> <step>`, `progress: <n>% <what>`, `warning:`,
-//! `done:`, `failed:`) turn into the status's steps, progress, warnings and last word. Cancelling a job, or its time
-//! limit, stops its programs and every program they started ([`run_program`]).
+//! `done:`, `failed:`, `fix:`, `offer:`, `car:`) turn into the status's steps, progress, warnings and last word.
+//! Cancelling a job, or its time limit, stops its programs and every program they started ([`run_program`]).
 //!
 //! A conversion copies or unpacks the item into a private folder in the toolchain's folder first (what is in the import
 //! folder can change while the converter runs, minutes later, without reaching it), converts the copy into the mods
-//! folder (`mod-tool import <kind> <copy> --out <mods>`), then checks each package it wrote (`mod-tool check`).
+//! folder (`mod-tool import <kind> <copy> --out <mods>`), then checks each package it wrote (`mod-tool check`). Several
+//! items are converted one after another, and one that fails doesn't stop the rest. What each was made from is
+//! remembered ([`ImportRecords`]), so a later importer can make it again ([`Jobs::start_update`]); a car or a circuit can
+//! also be read without converting it, to say what would come of it ([`Jobs::start_inspect`]).
 
 mod lines;
 mod log;
+pub mod options;
 mod packages;
 mod proc;
+mod records;
 mod stage;
+mod swaps;
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Serialize, Serializer};
 use tokio::runtime::{Handle, RuntimeFlavor};
 
 use crate::archives::{ConfinedDir, Limits, is_link, sniff_archive};
-use crate::imports::{ArchiveScanner, ConverterInfo, ImportError, ImportItem, KIND_AC_TRACK, KIND_BLENDER_TRACK, KIND_SD_TRACK, check_import_tree, detect_import, join_item_path, valid_import_name};
+use crate::guard::guarded;
+use crate::imports::{
+    ArchiveScanner, ConverterInfo, ImportEntry, ImportError, ImportItem, KIND_AC_CAR, KIND_AC_TRACK, KIND_BLENDER_TRACK, KIND_SD_TRACK, check_import_tree, detect_import, join_item_path, list_imports, sentence, valid_import_name,
+};
 use crate::mods::is_package_id;
 use crate::toolchain::{Cancel, ConverterNeeds, Tool, Toolchain, ToolchainInfo};
 
 pub use lines::{ConverterLine, cap_lines, check_problems, last_error_line, licence_lines, parse_converter_line};
-pub use log::{LineHook, MAX_LOG_LINE, RingLog};
+pub use log::{LineHook, MAX_HEARD_LINE, MAX_LOG_LINE, RingLog, cut_line};
 pub use packages::{ConvertedContent, ConvertedCredit, ConvertedPackage, changed_packages, read_converted_package, snapshot_packages};
 pub use proc::{KILL_GRACE, RunError, StopSignal, display_argv, run_program};
-pub use stage::copy_tree_into;
+pub use records::{ImportRecord, ImportRecords, OlderPackage};
+pub use stage::{StageError, copy_tree_into};
+pub use swaps::{restore_swaps, settle_swaps};
+
+use options::{CarFinding, ImportOptions, JobFix, JobOffer};
+use stage::{Staged, Words};
 
 /// How many of the log's last lines a status carries.
 pub const LOG_TAIL: usize = 200;
@@ -52,7 +68,14 @@ const CHECK_LOG_LINES: usize = 500;
 pub const MAX_STEPS: usize = 60;
 /// The most warnings, results and test problems a status lists.
 pub const MAX_WARNINGS: usize = 40;
-/// The longest a job may run: a large circuit's conversion, racing lines included, takes minutes, not hours.
+/// The most warnings of every item of a pack together.
+pub const MAX_PACK_WARNINGS: usize = 200;
+/// The most problems of a conversion a status lists.
+pub const MAX_PROBLEMS: usize = 40;
+/// The most changes to the cars' data a status lists.
+pub const MAX_JOB_FIXES: usize = 400;
+/// The longest a job, and each circuit or car of a conversion, may run: a large circuit, racing lines included, takes
+/// minutes, not hours.
 pub const MAX_JOB_TIME: Duration = Duration::from_secs(3 * 60 * 60);
 /// How long a conversion's start waits for an archive to be read.
 pub const CONVERT_WAIT: Duration = Duration::from_secs(15);
@@ -63,6 +86,8 @@ pub const JOB_TOOLCHAIN: &str = "toolchain";
 pub const JOB_CONVERT: &str = "convert";
 /// The job that tests an installed package.
 pub const JOB_TEST: &str = "test";
+/// The job that says what would come of converting an item.
+pub const JOB_INSPECT: &str = "inspect";
 
 /// The racing lines a circuit's conversion works out for the AI (`{ "lines" }`): how long it searches for them. A
 /// circuit always gets a line the AI drives; the search makes it a fast one. `quick`: no search, the
@@ -106,8 +131,8 @@ pub enum JobState {
     Cancelled,
 }
 
-/// One thing a job did or does: the launcher's own (by [`JobStep::id`]: `"unpack"`, `"copy"`, `"convert"`, `"check"`)
-/// or the converter's (its `==> <step>` lines, by [`JobStep::title`]).
+/// One thing a job did or does: the launcher's own (by [`JobStep::id`]: `"unpack"`, `"copy"`, `"convert"`, `"check"`,
+/// `"inspect"`) or the converter's (its `==> <step>` lines, by [`JobStep::title`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct JobStep {
     /// The launcher's step.
@@ -155,7 +180,7 @@ fn is_zero_i64(n: &i64) -> bool {
 pub struct JobStatus {
     /// Counts the launcher's jobs from 1.
     pub id: u64,
-    /// [`JOB_TOOLCHAIN`], [`JOB_CONVERT`] or [`JOB_TEST`].
+    /// [`JOB_TOOLCHAIN`], [`JOB_CONVERT`], [`JOB_TEST`] or [`JOB_INSPECT`].
     #[serde(rename = "type")]
     pub job_type: String,
     /// Where it is.
@@ -226,6 +251,33 @@ pub struct JobStatus {
     /// What the test found, a sentence each (its `result:` lines).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub results: Vec<String>,
+    /// The player's choices for the import (or the check), when there were any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<ImportOptions>,
+    /// What the importer changed in the cars' data so that they drive (its `fix:` lines; each is among the warnings too,
+    /// for a page that doesn't know them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fixes: Vec<JobFix>,
+    /// The cars whose own physics may be kept all the same (its `offer: keep-physics` lines).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<JobOffer>,
+    /// What a check found out of a car (its `car:` line).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub car: Option<CarFinding>,
+    /// A conversion of mods an older importer made ([`Jobs::start_update`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub update: bool,
+}
+
+/// What the converter's lines are about.
+#[derive(Clone, Debug, Default)]
+struct About {
+    /// The item, named before what is said of it when the job converts others too (empty when it is the only one)
+    label: String,
+    /// The item, for its own physics to be kept (its folder empty: nothing that could be converted again)
+    offer: JobOffer,
+    /// The copy's path as the player knows it
+    words: Words,
 }
 
 impl JobStatus {
@@ -252,13 +304,23 @@ impl JobStatus {
         }
     }
 
+    /// Starts a step of its own, on what is called `name`, with nothing done of it yet.
+    fn start_own_step(&mut self, step: &str, id: &str, name: &str) {
+        self.step = step.to_owned();
+        self.done = 0;
+        self.total = 0;
+        self.start_step(JobStep { id: id.into(), name: name.into(), ..JobStep::default() });
+    }
+
     /// Takes in one line the converter said.
-    fn apply(&mut self, line: ConverterLine) {
+    fn apply(&mut self, line: ConverterLine, about: &About) {
+        let (most, lead) = if about.label.is_empty() { (MAX_WARNINGS, String::new()) } else { (MAX_PACK_WARNINGS, format!("{}: ", about.label)) };
         match line {
             ConverterLine::Step(title) => self.start_step(JobStep { title, ..JobStep::default() }),
             ConverterLine::Progress(percent, what) => self.progress = Some(JobProgress { percent, what }),
             ConverterLine::Warning(w) => {
-                if !self.warnings.contains(&w) && self.warnings.len() < MAX_WARNINGS {
+                let w = lead + &w;
+                if !self.warnings.contains(&w) && self.warnings.len() < most {
                     self.warnings.push(w);
                 }
             }
@@ -274,6 +336,17 @@ impl JobStatus {
                     self.problems.push(p);
                 }
             }
+            ConverterLine::Fix(fix) => {
+                if self.fixes.len() < MAX_JOB_FIXES {
+                    self.fixes.push(JobFix { name: about.label.clone(), ..fix });
+                }
+            }
+            ConverterLine::Offer => {
+                if self.offers.len() < MAX_WARNINGS && !about.offer.folder.is_empty() {
+                    self.offers.push(about.offer.clone());
+                }
+            }
+            ConverterLine::Car(car) => self.car = Some(*car),
         }
     }
 }
@@ -298,6 +371,10 @@ pub enum JobError {
     BadPackage,
     /// The racing lines aren't `quick`, `good` or `best`.
     BadLines,
+    /// A choice for the import that isn't among the converter's own.
+    BadOptions,
+    /// None of the mods asked for can be converted again.
+    NothingToUpdate,
     /// The launcher is still reading an archive.
     Scanning,
     /// The converter knows no importer for it.
@@ -323,6 +400,8 @@ impl JobError {
             Self::NoItem => (400, "no-item"),
             Self::BadPackage => (400, "bad-package"),
             Self::BadLines => (400, "bad-lines"),
+            Self::BadOptions => (400, "bad-options"),
+            Self::NothingToUpdate => (400, "nothing-to-update"),
             Self::Scanning => (409, "scanning"),
             Self::NoImporter => (422, "no-importer"),
             Self::Link(_) => (422, "link"),
@@ -342,6 +421,8 @@ impl fmt::Display for JobError {
             Self::NoItem => ImportError::NoItem.fmt(f),
             Self::BadPackage => f.write_str("not a package in the mods folder"),
             Self::BadLines => f.write_str(r#"the racing lines are "quick", "good" or "best""#),
+            Self::BadOptions => f.write_str("an import option this converter doesn't take"),
+            Self::NothingToUpdate => f.write_str("none of these mods can be converted again: what they came from isn't in the import folder"),
             Self::Scanning => ImportError::Scanning.fmt(f),
             Self::NoImporter => ImportError::NoImporter.fmt(f),
             Self::NoConverter => f.write_str("this launcher has no converter (converter/ beside it)"),
@@ -365,34 +446,46 @@ enum Ended {
     TimedOut,
 }
 
-/// The switch that stops a job's work: its programs, its copying and unpacking, its downloads. The first reason it is
-/// set for is the one that counts.
+/// The switch that stops a job's work: its programs, its copying and unpacking, its downloads. A conversion's time limit
+/// is each item's own, so its switch is set again for the next one ([`Ctl::next_item`]); a cancel holds for all of them.
 struct Ctl {
+    /// What is running must end
     stop: AtomicBool,
-    why: AtomicU8,
+    cancelled: AtomicBool,
+    timed_out: AtomicBool,
     downloads: Cancel,
 }
 
 impl Ctl {
     fn new() -> Self {
-        Self { stop: AtomicBool::new(false), why: AtomicU8::new(0), downloads: Cancel::new() }
+        Self { stop: AtomicBool::new(false), cancelled: AtomicBool::new(false), timed_out: AtomicBool::new(false), downloads: Cancel::new() }
     }
 
     fn end(&self, why: Ended) {
-        let code = match why {
-            Ended::Cancelled => 1,
-            Ended::TimedOut => 2,
-        };
-        let _ = self.why.compare_exchange(0, code, Ordering::SeqCst, Ordering::SeqCst);
+        match why {
+            Ended::Cancelled => &self.cancelled,
+            Ended::TimedOut => &self.timed_out,
+        }
+        .store(true, Ordering::SeqCst);
         self.stop.store(true, Ordering::SeqCst);
         self.downloads.cancel();
     }
 
     fn ended(&self) -> Option<Ended> {
-        match self.why.load(Ordering::SeqCst) {
-            1 => Some(Ended::Cancelled),
-            2 => Some(Ended::TimedOut),
-            _ => None,
+        if self.cancelled.load(Ordering::SeqCst) {
+            Some(Ended::Cancelled)
+        } else {
+            self.timed_out.load(Ordering::SeqCst).then_some(Ended::TimedOut)
+        }
+    }
+
+    /// Lets the next item run after one that ran out of its time. Its watcher has ended, so only a cancel can come
+    /// meanwhile: one that came before the switch was cleared is seen after.
+    fn next_item(&self) {
+        self.timed_out.store(false, Ordering::SeqCst);
+        self.stop.store(false, Ordering::SeqCst);
+        if self.cancelled.load(Ordering::SeqCst) {
+            self.stop.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -427,9 +520,13 @@ impl Job {
         s
     }
 
-    /// Whether its work has been stopped.
+    /// Whether what it is at has been stopped: the job cancelled, or its time (or the item's) over.
     fn stopped(&self) -> bool {
-        self.ctl.ended().is_some()
+        self.ctl.stop.load(Ordering::SeqCst)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.ctl.ended() == Some(Ended::Cancelled)
     }
 
     /// Ends it: done when the work did all it had to, cancelled when it was cancelled, else failed with why.
@@ -450,11 +547,7 @@ impl Job {
                 (Err(e), why) => {
                     s.state = JobState::Failed;
                     s.end_step(JobState::Failed);
-                    s.error = if why == Some(Ended::TimedOut) {
-                        format!("it ran for {}, the longest a conversion may take, and was stopped: nothing was made. Details shows the step it was on", go_duration_trimmed(max_job_time))
-                    } else {
-                        e
-                    };
+                    s.error = if why == Some(Ended::TimedOut) { took_too_long(max_job_time) } else { e };
                 }
             }
         }
@@ -469,12 +562,25 @@ impl Job {
         *done
     }
 
+    /// Runs `f`, and gives a fault of the launcher's own (a panic, in it or in a library reading a damaged file) as its
+    /// error, the trace in the log: one bad download never closes the launcher, and the game with it.
+    fn guard(&self, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        guarded(f).unwrap_or_else(|fault| {
+            for l in fault.lines() {
+                self.log.add(l);
+            }
+            Err(fault.to_string())
+        })
+    }
+
     /// Hears the converter's output as it comes, into the job's steps, progress, warnings and last word.
-    fn converter_hook(self: &Arc<Self>) -> LineHook {
+    fn converter_hook(self: &Arc<Self>, about: About) -> LineHook {
         let job = Arc::downgrade(self);
         Arc::new(move |line: &str| {
-            if let (Some(job), Some(l)) = (job.upgrade(), parse_converter_line(line)) {
-                job.update(|s| s.apply(l));
+            // Only the lines that are JSON are of use whole
+            let line = if line.starts_with("car:") || line.starts_with("fix:") { Cow::Borrowed(line) } else { cut_line(line) };
+            if let (Some(job), Some(l)) = (job.upgrade(), parse_converter_line(&about.words.of(&line))) {
+                job.update(|s| s.apply(l, &about));
             }
         })
     }
@@ -494,27 +600,48 @@ impl Job {
     }
 }
 
-/// A duration as Go writes it (`3h0m0s`, `1m30s`, `5s`, `300ms`), less its zero seconds and then zero minutes
-/// (`3h`), as `launcher/jobs.go` says the time limit.
-fn go_duration_trimmed(d: Duration) -> String {
-    let s = if d < Duration::from_secs(1) {
-        format!("{}ms", d.as_millis())
-    } else {
-        let secs = d.as_secs();
-        let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
-        let ms = d.subsec_millis();
-        let sec = if ms == 0 { format!("{s}s") } else { format!("{s}.{}s", format!("{ms:03}").trim_end_matches('0')) };
-        if h > 0 {
-            format!("{h}h{m}m{sec}")
-        } else if m > 0 {
-            format!("{m}m{sec}")
-        } else {
-            sec
+/// What a job, or one item of a conversion, stopped at its time limit says.
+fn took_too_long(max: Duration) -> String {
+    format!("it ran for {:.0} hours, the longest a conversion may take, and was stopped before it was finished. Details shows the step it was on", max.as_secs_f64() / 3600.0)
+}
+
+/// Stops a job's work once `max` is over, unless it is dropped first. When it has been, it no longer can.
+struct TimeLimit {
+    done: Option<mpsc::Sender<()>>,
+    watcher: Option<JoinHandle<()>>,
+}
+
+impl TimeLimit {
+    fn new(job: &Arc<Job>, max: Duration) -> Self {
+        let (done, ended) = mpsc::channel::<()>();
+        let job = Arc::clone(job);
+        let watcher = std::thread::Builder::new().name("lc-job-limit".into()).spawn(move || {
+            if let Err(RecvTimeoutError::Timeout) = ended.recv_timeout(max) {
+                job.ctl.end(Ended::TimedOut);
+            }
+        });
+        Self { done: Some(done), watcher: watcher.ok() }
+    }
+}
+
+impl Drop for TimeLimit {
+    fn drop(&mut self) {
+        drop(self.done.take());
+        if let Some(w) = self.watcher.take() {
+            let _ = w.join();
         }
-    };
-    // Go trims the text ("0s", then "0m"); only a zero unit is taken off here, so "1m30s" stays whole
-    let s = if s.ends_with("m0s") { &s[..s.len() - 2] } else { &s };
-    if s.ends_with("h0m") { &s[..s.len() - 2] } else { s }.to_owned()
+    }
+}
+
+/// One circuit or car to convert: where it is in the import folder, and what was chosen for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Target {
+    /// The import folder's entry it is in
+    entry: String,
+    item: ImportItem,
+    /// The racing-line mode, for a circuit
+    lines: String,
+    opts: ImportOptions,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -543,13 +670,16 @@ pub struct JobsConfig {
     pub max_job_time: Duration,
     /// How long a conversion's start waits for an archive to be read before it answers [`JobError::Scanning`].
     pub convert_wait: Duration,
+    /// Where what the packages were converted from is remembered ([`crate::datafolder::import_records_path`]). `None`:
+    /// not past this run.
+    pub records: Option<PathBuf>,
 }
 
 impl JobsConfig {
     /// The launcher's settings.
     #[must_use]
     pub fn new(import_dir: PathBuf, mods_dir: PathBuf, converter: Option<ConverterInfo>, toolchain: Arc<Toolchain>) -> Self {
-        Self { import_dir, mods_dir, converter, toolchain, site: None, limits: Limits::default(), kill_grace: KILL_GRACE, max_job_time: MAX_JOB_TIME, convert_wait: CONVERT_WAIT }
+        Self { import_dir, mods_dir, converter, toolchain, site: None, limits: Limits::default(), kill_grace: KILL_GRACE, max_job_time: MAX_JOB_TIME, convert_wait: CONVERT_WAIT, records: None }
     }
 }
 
@@ -569,6 +699,7 @@ struct Shared {
     kill_grace: Duration,
     max_job_time: Duration,
     convert_wait: Duration,
+    records: ImportRecords,
     /// The runtime the launcher runs on, when it was made on one: the toolchain's downloads run on it
     rt: Option<Handle>,
     state: Mutex<State>,
@@ -623,6 +754,7 @@ impl Jobs {
                 kill_grace: config.kill_grace,
                 max_job_time: config.max_job_time,
                 convert_wait: config.convert_wait,
+                records: ImportRecords::new(config.records),
                 rt: Handle::try_current().ok(),
                 state: Mutex::new(State { next: 0, last: None }),
             }),
@@ -670,6 +802,14 @@ impl Jobs {
     #[must_use]
     pub fn scanner(&self) -> &ArchiveScanner {
         &self.sh.scanner
+    }
+
+    /// The installed packages an older version of their importer made, for the imports list: which of them can be
+    /// converted again from what `entries` (that list) hold. It reads the packages it hasn't read yet: call it off the
+    /// async runtime's threads.
+    #[must_use]
+    pub fn older(&self, entries: &[ImportEntry]) -> Vec<OlderPackage> {
+        self.sh.conv.as_ref().map_or_else(Vec::new, |conv| self.sh.records.older(conv, &self.sh.mods_dir, entries))
     }
 
     /// The folder conversions copy and unpack into (`<toolchain>/staging`).
@@ -732,19 +872,13 @@ impl Jobs {
         };
         let started = job.snapshot();
 
-        // The time limit: a watcher that stops the job once it is over, and goes when the job ends first
-        let (ended_tx, ended_rx) = mpsc::channel::<()>();
-        let (watched, max) = (Arc::clone(&job), self.sh.max_job_time);
-        let _ = std::thread::Builder::new().name("lc-job-limit".into()).spawn(move || {
-            if let Err(RecvTimeoutError::Timeout) = ended_rx.recv_timeout(max) {
-                watched.ctl.end(Ended::TimedOut);
-            }
-        });
-
+        // A conversion's limit is each item's own (convert_item): a pack of a hundred cars takes longer than any one should
+        let limited = job_type != JOB_CONVERT;
         let (sh, worker) = (Arc::clone(&self.sh), Arc::clone(&job));
         let spawned = std::thread::Builder::new().name("lc-job".into()).spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&sh, &worker))).unwrap_or_else(|_| Err("the job stopped unexpectedly".into()));
-            drop(ended_tx);
+            let limit = limited.then(|| TimeLimit::new(&worker, sh.max_job_time));
+            let result = worker.guard(|| work(&sh, &worker));
+            drop(limit);
             worker.finish(result, sh.max_job_time);
         });
         if let Err(e) = spawned {
@@ -802,17 +936,18 @@ impl Jobs {
 
     /// Converts what an entry of the import folder (`name`, as listed) holds into packages in the mods folder: the
     /// item at `item` when given, else every item in it, one after another. `lines` is the racing-line mode for its
-    /// circuits (empty: [`LINES_GOOD`]). The entry is checked here; each item is then copied (its plain files and
-    /// folders only) or unpacked into a folder of the launcher's own that no one else can write to, and the copy is
-    /// converted. It may wait up to [`JobsConfig::convert_wait`] for an archive to be read, and walks the folder: call it off the
-    /// async runtime's threads.
+    /// circuits (empty: [`LINES_GOOD`]), `opts` the player's choices for its cars (a pack takes the fixes left out only).
+    /// The entry is checked here; each item is then copied (its plain files and folders only) or unpacked into a folder
+    /// of the launcher's own that no one else can write to, and the copy is converted. It may wait up to
+    /// [`JobsConfig::convert_wait`] for an archive to be read, and walks the folder: call it off the async runtime's
+    /// threads.
     ///
     /// # Errors
-    /// [`JobError::NoConverter`], [`JobError::BadLines`], [`JobError::Busy`], [`JobError::BadImportArg`],
-    /// [`JobError::Scanning`], [`JobError::NoItem`], [`JobError::NoImporter`], [`JobError::Link`] (a link in a folder),
-    /// [`JobError::NotReady`], or [`JobError::Refused`] for anything else (an archive's problem, a folder that can't
-    /// be read).
-    pub fn start_convert(&self, name: &str, item: Option<&str>, lines: &str) -> Result<JobStatus, JobError> {
+    /// [`JobError::NoConverter`], [`JobError::BadLines`], [`JobError::BadOptions`], [`JobError::Busy`],
+    /// [`JobError::BadImportArg`], [`JobError::Scanning`], [`JobError::NoItem`], [`JobError::NoImporter`],
+    /// [`JobError::Link`] (a link in a folder), [`JobError::NotReady`], or [`JobError::Refused`] for anything else (an
+    /// archive's problem, a folder that can't be read).
+    pub fn start_convert(&self, name: &str, item: Option<&str>, lines: &str, opts: &ImportOptions) -> Result<JobStatus, JobError> {
         let Some(conv) = &self.sh.conv else {
             return Err(JobError::NoConverter);
         };
@@ -820,6 +955,99 @@ impl Jobs {
         if ![LINES_QUICK, LINES_GOOD, LINES_BEST].contains(&lines) {
             return Err(JobError::BadLines);
         }
+        opts.check(conv.options.as_ref())?;
+        let items = self.items_of(conv, name, item)?;
+        // A class, a base or a list of liveries is one car's
+        if opts.of_one_car() && !matches!(items.as_slice(), [it] if it.kind == KIND_AC_CAR) {
+            return Err(JobError::BadOptions);
+        }
+        self.ready()?;
+        let kind = items[0].kind.clone();
+        let circuits = items.iter().any(|it| is_circuit_kind(&it.kind));
+        let (item, lines, opts) = (item.unwrap_or_default().to_owned(), lines.to_owned(), opts.clone());
+        let targets: Vec<Target> = items.into_iter().map(|it| Target { entry: name.to_owned(), item: it, lines: lines.clone(), opts: opts.clone() }).collect();
+        self.start(JOB_CONVERT, name, &kind, move |sh, job| {
+            job.update(|s| {
+                s.item = item;
+                if circuits {
+                    s.lines = lines;
+                }
+                s.options = (!opts.is_empty()).then_some(opts);
+            });
+            sh.convert_all(job, &targets)
+        })
+    }
+
+    /// Converts the packages named (all, when none is) that an older version of their importer made again, each from its
+    /// source in the import folder and as it was chosen the first time. It waits for the import folder's archives as
+    /// [`Jobs::start_convert`] does: call it off the async runtime's threads.
+    ///
+    /// # Errors
+    /// [`JobError::NothingToUpdate`], or as [`Jobs::start_convert`].
+    pub fn start_update(&self, ids: &[String]) -> Result<JobStatus, JobError> {
+        let Some(conv) = &self.sh.conv else {
+            return Err(JobError::NoConverter);
+        };
+        if self.running() {
+            return Err(JobError::Busy);
+        }
+        // No import folder: nothing to convert again from
+        let root = ConfinedDir::open(&self.sh.import_dir).map_err(|_| JobError::NothingToUpdate)?;
+        let entries = list_imports(&root, &conv.importers, &self.sh.scanner, Instant::now() + self.sh.convert_wait).map_err(|e| JobError::Refused(e.to_string()))?;
+        let mut targets = Vec::new();
+        for p in self.older(&entries) {
+            let Some(mut t) = p.target.filter(|_| ids.is_empty() || ids.contains(&p.package)) else { continue };
+            // What was chosen then may not be offered any more (a base model the game dropped): the car as the importer
+            // decides
+            if t.opts.check(conv.options.as_ref()).is_err() {
+                t.opts = ImportOptions::default();
+            }
+            if t.lines.is_empty() {
+                t.lines = LINES_GOOD.to_owned();
+            }
+            check_item(&root, &t.entry, &t.item)?;
+            targets.push(t);
+        }
+        let Some(first) = targets.first() else {
+            return Err(JobError::NothingToUpdate);
+        };
+        self.ready()?;
+        let kind = first.item.kind.clone();
+        self.start(JOB_CONVERT, "", &kind, move |sh, job| {
+            job.update(|s| s.update = true);
+            sh.convert_all(job, &targets)
+        })
+    }
+
+    /// Reads one car or circuit of the original game in the import folder as its import would, with the same choices, and
+    /// says what would come of it (`mod-tool inspect`): nothing is converted or written but the item's private copy. It
+    /// waits for the entry's archives as [`Jobs::start_convert`] does: call it off the async runtime's threads.
+    ///
+    /// # Errors
+    /// As [`Jobs::start_convert`].
+    pub fn start_inspect(&self, name: &str, item: &str, opts: &ImportOptions) -> Result<JobStatus, JobError> {
+        let Some(conv) = &self.sh.conv else {
+            return Err(JobError::NoConverter);
+        };
+        let items = self.items_of(conv, name, Some(item))?;
+        opts.check(conv.options.as_ref())?;
+        let Some(it) = items.into_iter().next().filter(|it| [KIND_AC_CAR, KIND_AC_TRACK].contains(&it.kind.as_str())) else {
+            return Err(JobError::NoImporter);
+        };
+        self.ready()?;
+        let kind = it.kind.clone();
+        let t = Target { entry: name.to_owned(), item: it, lines: String::new(), opts: opts.clone() };
+        self.start(JOB_INSPECT, name, &kind, move |sh, job| sh.inspect_work(job, &t))
+    }
+
+    /// Whether the converter's tools are downloaded, as an error when they aren't.
+    fn ready(&self) -> Result<(), JobError> {
+        if self.sh.tc.ready(self.needs().as_ref()) { Ok(()) } else { Err(JobError::NotReady) }
+    }
+
+    /// The circuits and cars of the import folder's entry `name` that a job is asked for: the item at `item` when given,
+    /// else every item in it. Each is checked here to be one the converter takes.
+    fn items_of(&self, conv: &ConverterInfo, name: &str, item: Option<&str>) -> Result<Vec<ImportItem>, JobError> {
         // A second press while one runs is told so, before anything else about it (the toolchain may be downloading)
         if self.running() {
             return Err(JobError::Busy);
@@ -856,24 +1084,24 @@ impl Jobs {
             if !it.available {
                 return Err(JobError::NoImporter);
             }
-            // A folder on disk is converted from a copy, which a link inside it could fill from anywhere
-            if !it.in_archive && info.is_dir() {
-                let path = join_item_path(name, &it.path);
-                check_import_tree(&root, &path).map_err(|e| match e {
-                    ImportError::Link { .. } => JobError::Link(e.to_string()),
-                    ImportError::Io(io) => JobError::Refused(format!("{path} {io}")),
-                    other => JobError::Refused(other.to_string()),
-                })?;
-            }
+            check_item(&root, name, it)?;
         }
-        let needs = ConverterNeeds { python: &conv.python.version, packages: &conv.requirements_hash };
-        if !self.sh.tc.ready(Some(&needs)) {
-            return Err(JobError::NotReady);
-        }
-        let kind = items[0].kind.clone();
-        let (folder, item, lines) = (name.to_owned(), item.map(str::to_owned), lines.to_owned());
-        self.start(JOB_CONVERT, name, &kind, move |sh, job| sh.convert_work(job, &folder, item.as_deref(), &items, &lines))
+        Ok(items)
     }
+}
+
+/// Refuses an item in a folder on disk that a link could fill from anywhere: it is converted from a copy.
+fn check_item(root: &ConfinedDir, entry: &str, it: &ImportItem) -> Result<(), JobError> {
+    let info = root.lstat(entry).map_err(|_| JobError::BadImportArg)?;
+    if it.in_archive || !info.is_dir() {
+        return Ok(());
+    }
+    let path = join_item_path(entry, &it.path);
+    check_import_tree(root, &path).map_err(|e| match e {
+        ImportError::Link { .. } => JobError::Link(e.to_string()),
+        ImportError::Io(io) => JobError::Refused(format!("{path} {io}")),
+        other => JobError::Refused(other.to_string()),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -914,12 +1142,16 @@ impl Shared {
         self.tc.dir().join("staging")
     }
 
-    /// Runs one of the toolchain's programs, in the converter's folder, its output into `log`.
-    fn run_tool(&self, job: &Job, log: &Arc<RingLog>, tool: Tool, args: &[OsString]) -> Result<(), RunError> {
+    /// Runs one of the toolchain's programs, in the converter's folder, its output into `log` and its temporary files in
+    /// the copy it works on, when it does on one.
+    fn run_tool(&self, job: &Job, log: &Arc<RingLog>, tool: Tool, args: &[OsString], on: Option<&Staged>) -> Result<(), RunError> {
         let Some(conv) = &self.conv else {
             return Err(RunError::Failed(JobError::NoConverter.to_string()));
         };
-        let cmd = self.tc.command(tool, args, &conv.dir, self.site.as_deref()).map_err(|e| RunError::Failed(e.to_string()))?;
+        let mut cmd = self.tc.command(tool, args, &conv.dir, self.site.as_deref()).map_err(|e| RunError::Failed(e.to_string()))?;
+        if let Some(tmp) = on.and_then(Staged::temp) {
+            cmd.envs(["TEMP", "TMP", "TMPDIR"].map(|k| (k, &tmp)));
+        }
         run_program(cmd, log, &job.ctl.stop, self.kill_grace, &mut Vec::new())
     }
 
@@ -968,12 +1200,12 @@ impl Shared {
         let python = &conv.python.version;
         // Only into the toolchain folder: no `python3.x` on the player's PATH, nothing in the Windows registry
         let args: Vec<OsString> = ["python", "install", "--no-bin", "--no-registry", python].iter().map(OsString::from).collect();
-        self.run_tool(job, &job.log, Tool::Uv, &args).map_err(|e| format!("uv python install {python}: {e}"))?;
+        self.run_tool(job, &job.log, Tool::Uv, &args, None).map_err(|e| format!("uv python install {python}: {e}"))?;
         // The converter's packages, fetched into uv's cache the way runPython (scripts/mods/lib/toolchain.ts) asks for
         // them, so the first conversion finds them there
         for req in &conv.python.requirements {
             let args: Vec<OsString> = ["run", "--python", python, "--no-project", "--with-requirements", req, "python", "-c", "pass"].iter().map(OsString::from).collect();
-            self.run_tool(job, &job.log, Tool::Uv, &args).map_err(|e| format!("the packages in {req}: {e}"))?;
+            self.run_tool(job, &job.log, Tool::Uv, &args, None).map_err(|e| format!("the packages in {req}: {e}"))?;
         }
         let needs = ConverterNeeds { python, packages: &conv.requirements_hash };
         self.tc.mark_ready(&needs).map_err(|e| e.to_string())?;
@@ -990,8 +1222,8 @@ impl Shared {
             s.step = "test".into();
         });
         let args = [Self::mod_tool(conv).into_os_string(), "test".into(), self.mods_dir.join(id).into_os_string()];
-        job.log.set_hook(Some(job.converter_hook()));
-        let run = self.run_tool(job, &job.log, Tool::Node, &args);
+        job.log.set_hook(Some(job.converter_hook(About::default())));
+        let run = self.run_tool(job, &job.log, Tool::Node, &args, None);
         job.log.set_hook(None);
         if job.stopped() {
             return Err(STOPPED.into());
@@ -1003,58 +1235,141 @@ impl Shared {
         Ok(())
     }
 
-    fn convert_work(&self, job: &Arc<Job>, name: &str, item: Option<&str>, items: &[ImportItem], lines: &str) -> Result<(), String> {
-        let circuits = items.iter().any(|it| is_circuit_kind(&it.kind));
-        job.update(|s| {
-            if let Some(item) = item {
-                s.item = item.to_owned();
-            }
-            if circuits {
-                s.lines = lines.to_owned();
-            }
-        });
-        for it in items {
-            self.convert_item(job, name, it, lines)?;
-        }
-        Ok(())
+    /// Converts items one after another. One that fails doesn't stop the rest of a pack: what became of each is told at
+    /// the end, among the job's problems. The job fails when none was converted.
+    fn convert_all(&self, job: &Arc<Job>, targets: &[Target]) -> Result<(), String> {
+        settle_swaps(&self.mods_dir);
+        let result = self.convert_each(job, targets);
+        settle_swaps(&self.mods_dir);
+        result
     }
 
-    /// Stages one item, converts it with the mod tool and checks what it wrote.
-    fn convert_item(&self, job: &Arc<Job>, name: &str, it: &ImportItem, line_mode: &str) -> Result<(), String> {
+    fn convert_each(&self, job: &Arc<Job>, targets: &[Target]) -> Result<(), String> {
+        let several = targets.len() > 1;
+        let mut failed = Vec::new();
+        for t in targets {
+            let name = &t.item.name;
+            // Its own words, not the last item's
+            job.update(|s| {
+                s.reason.clear();
+                s.summary.clear();
+            });
+            let result = job.guard(|| self.convert_item(job, t, if several { name } else { "" }));
+            job.log.set_hook(None);
+            if job.cancelled() {
+                return Err(STOPPED.into());
+            }
+            if let Err(e) = result {
+                job.log.add(format!("{name} wasn't converted: {e}"));
+                job.update(|s| s.end_step(JobState::Failed));
+                if !several {
+                    return Err(e);
+                }
+                failed.push(format!("{name}: {}", sentence(&e)));
+            }
+        }
+        if !several {
+            return Ok(());
+        }
+        let (all, bad) = (targets.len(), failed.len());
+        if bad == 0 {
+            job.update(|s| s.summary = format!("converted all {all}"));
+            return Ok(());
+        }
+        job.update(|s| {
+            s.reason.clear();
+            s.summary.clear();
+            let mut problems = Vec::new();
+            if bad < all {
+                s.summary = format!("converted {} of the {all}", all - bad);
+                problems.push(format!("{bad} of the {all} couldn't be converted; the rest are ready:"));
+            }
+            problems.append(&mut failed);
+            problems.append(&mut s.problems);
+            s.problems = cap_lines(problems, MAX_PROBLEMS);
+        });
+        if bad == all { Err(format!("none of the {all} could be converted")) } else { Ok(()) }
+    }
+
+    /// Stages one item, converts it with the mod tool and checks what it wrote, within the time an item has. `label`
+    /// names it in what the job tells of it, when the job converts others too (empty when it is the only one).
+    fn convert_item(&self, job: &Arc<Job>, t: &Target, label: &str) -> Result<(), String> {
+        let limit = TimeLimit::new(job, self.max_job_time);
+        let result = self.with_staged(job, t, |source, staged| self.convert_copy(job, t, label, source, staged));
+        drop(limit);
+        let ended = job.ctl.ended();
+        job.ctl.next_item();
+        if result.is_err() && ended == Some(Ended::TimedOut) { Err(took_too_long(self.max_job_time)) } else { result }
+    }
+
+    /// Copies or unpacks an item into a private folder and has it worked on there, `work` given what the mod tool is
+    /// given and the copy, which goes at the end.
+    fn with_staged(&self, job: &Arc<Job>, t: &Target, work: impl FnOnce(PathBuf, &Staged) -> Result<(), String>) -> Result<(), String> {
+        let step = if t.item.in_archive { "unpack" } else { "copy" };
+        job.update(|s| s.start_own_step(step, step, &t.item.name));
+        let staged = stage::stage_item(self, job, &t.entry, &t.item).map_err(|e| e.to_string())?;
+        let mut source = staged.path.clone();
+        if !t.item.file.is_empty() {
+            source.extend(t.item.file.split('/'));
+        }
+        work(source, &staged)
+    }
+
+    /// Runs the mod tool on an item's copy, its lines into the job's status and its log, and returns its own lines of the
+    /// log in the player's words: the log holds those of the items before it too.
+    fn run_on_copy(&self, job: &Arc<Job>, t: &Target, label: &str, staged: &Staged, args: &[OsString]) -> (Result<(), RunError>, Vec<String>) {
+        let offer = JobOffer { folder: t.entry.clone(), item: t.item.path.clone(), name: t.item.name.clone() };
+        let from = job.log.count();
+        job.log.set_hook(Some(job.converter_hook(About { label: label.to_owned(), offer, words: staged.words.clone() })));
+        let run = self.run_tool(job, &job.log, Tool::Node, args, Some(staged));
+        job.log.set_hook(None);
+        let (lines, total) = job.log.tail(job.log.max());
+        let before = lines.len().saturating_sub(total - from);
+        (run, lines.iter().skip(before).map(|l| staged.words.of(l)).collect())
+    }
+
+    /// Reads an item's private copy as its import would, and says what would come of it.
+    fn inspect_work(&self, job: &Arc<Job>, t: &Target) -> Result<(), String> {
         let Some(conv) = &self.conv else {
             return Err(JobError::NoConverter.to_string());
         };
-        let step_id = if it.in_archive { "unpack" } else { "copy" };
         job.update(|s| {
-            s.step = step_id.into();
-            s.done = 0;
-            s.total = 0;
-            s.start_step(JobStep { id: step_id.into(), name: it.name.clone(), ..JobStep::default() });
+            s.item.clone_from(&t.item.path);
+            s.options = (!t.opts.is_empty()).then(|| t.opts.clone());
         });
-        let staged = stage::stage_item(self, job, name, it)?;
-        let mut source = staged.path.clone();
-        if !it.file.is_empty() {
-            source.extend(it.file.split('/'));
-        }
+        self.with_staged(job, t, |source, staged| {
+            job.update(|s| s.start_own_step("convert", "inspect", &t.item.name));
+            let mut args: Vec<OsString> = vec![Self::mod_tool(conv).into_os_string(), "inspect".into(), source.into_os_string()];
+            if t.item.kind == KIND_AC_CAR {
+                // The import's own two laps too: which fixes a car needs shows on them
+                args.push("--lap".into());
+                args.extend(t.opts.flags(&t.item.kind).into_iter().map(OsString::from));
+            }
+            let (run, lines) = self.run_on_copy(job, t, "", staged, &args);
+            if job.stopped() {
+                return Err(STOPPED.into());
+            }
+            run.map_err(|e| job.failure(&lines, &e))
+        })
+    }
 
-        job.update(|s| {
-            s.step = "convert".into();
-            s.done = 0;
-            s.total = 0;
-            s.start_step(JobStep { id: "convert".into(), name: it.name.clone(), ..JobStep::default() });
-        });
+    /// Converts an item's private copy and checks what came of it.
+    fn convert_copy(&self, job: &Arc<Job>, t: &Target, label: &str, source: PathBuf, staged: &Staged) -> Result<(), String> {
+        let Some(conv) = &self.conv else {
+            return Err(JobError::NoConverter.to_string());
+        };
+        let it = &t.item;
+        job.update(|s| s.start_own_step("convert", "convert", &it.name));
         // What a stopped conversion left, before and after
         conv.clear_work();
         let _clear = ClearWork(conv);
         let before = snapshot_packages(&self.mods_dir);
         let mod_tool = Self::mod_tool(conv).into_os_string();
         let mut args: Vec<OsString> = vec![mod_tool.clone(), "import".into(), it.kind.clone().into(), source.into_os_string(), "--out".into(), self.mods_dir.clone().into_os_string()];
-        args.extend(line_flags(&it.kind, line_mode).iter().map(OsString::from));
-        job.log.set_hook(Some(job.converter_hook()));
-        let run = self.run_tool(job, &job.log, Tool::Node, &args);
-        job.log.set_hook(None);
+        args.extend(line_flags(&it.kind, &t.lines).iter().map(OsString::from));
+        args.extend(t.opts.flags(&it.kind).into_iter().map(OsString::from));
+        let (run, lines) = self.run_on_copy(job, t, label, staged, &args);
         let pkgs = changed_packages(&self.mods_dir, &before);
-        let (lines, _) = job.log.tail(job.log.max());
         let notes = licence_lines(&lines);
         // Each package written is checked as the game will take it (`mod-tool check`), whatever the importer said
         let mut problems = Vec::new();
@@ -1068,7 +1383,7 @@ impl Shared {
             for p in &pkgs {
                 let check = Arc::new(RingLog::new(CHECK_LOG_LINES));
                 let args = [mod_tool.clone(), "check".into(), self.mods_dir.join(&p.id).into_os_string()];
-                let result = self.run_tool(job, &check, Tool::Node, &args);
+                let result = self.run_tool(job, &check, Tool::Node, &args, Some(staged));
                 let (out, _) = check.tail(check.max());
                 for l in &out {
                     job.log.add(l.clone());
@@ -1088,9 +1403,8 @@ impl Shared {
                     None => s.packages.push(p.clone()),
                 }
             }
-            let mut all = std::mem::take(&mut s.problems);
-            all.extend(problems.iter().cloned());
-            s.problems = cap_lines(all, 40);
+            s.problems.extend(problems.iter().cloned());
+            s.problems.truncate(MAX_PROBLEMS);
             for n in &notes {
                 if !s.notes.contains(n) {
                     s.notes.push(n.clone());
@@ -1110,6 +1424,17 @@ impl Shared {
         if !problems.is_empty() {
             return Err("the package has problems: the game won't load what they touch".into());
         }
+        // How it was made, so that a later importer can make it again
+        let rec = ImportRecord {
+            kind: it.kind.clone(),
+            folder: t.entry.clone(),
+            item: it.path.clone(),
+            lines: if is_circuit_kind(&it.kind) { t.lines.clone() } else { String::new() },
+            options: if it.kind == KIND_AC_CAR { t.opts.clone() } else { ImportOptions::default() },
+            revision: conv.revision(&it.kind),
+        };
+        let ids: Vec<String> = pkgs.into_iter().map(|p| p.id).collect();
+        self.records.put(&ids, &rec, |id| self.mods_dir.join(id).join("mod.json").exists());
         Ok(())
     }
 }
@@ -1224,7 +1549,9 @@ mod tests {
         js.start(JOB_TEST, "", "", |_, _| panic!("boom")).unwrap();
         let last = lock(&js.sh.state).last.clone().unwrap();
         assert!(last.wait_done(Duration::from_secs(10)));
-        assert_eq!(js.status().unwrap().state, JobState::Failed);
+        let end = js.status().unwrap();
+        assert_eq!((end.state, end.error.as_str()), (JobState::Failed, "the launcher ran into a fault of its own (boom): the file may be damaged. Details has the trace"));
+        assert_eq!(end.log[0], "panic: boom");
         let _ = std::fs::remove_dir_all(base);
     }
 
@@ -1235,7 +1562,7 @@ mod tests {
         let mut cfg = JobsConfig::new(base.join("import"), base.join("mods"), None, tc);
         cfg.max_job_time = Duration::from_millis(100);
         let js = Jobs::with_config(cfg);
-        js.start(JOB_CONVERT, "x", "", |_, job| {
+        js.start(JOB_TEST, "x", "", |_, job| {
             job.update(|s| s.start_step(JobStep { id: "convert".into(), ..JobStep::default() }));
             while !job.stopped() {
                 std::thread::sleep(Duration::from_millis(5));
@@ -1248,19 +1575,23 @@ mod tests {
         let end = js.status().unwrap();
         assert_eq!(end.state, JobState::Failed);
         assert_eq!(end.steps[0].state, JobState::Failed);
-        assert_eq!(end.error, "it ran for 100ms, the longest a conversion may take, and was stopped: nothing was made. Details shows the step it was on");
+        assert_eq!(end.error, took_too_long(Duration::from_millis(100)));
         let _ = std::fs::remove_dir_all(base);
     }
 
+    // Go's convertItem: an item's time is its own, a cancel is the whole job's
     #[test]
-    fn go_durations() {
-        assert_eq!(go_duration_trimmed(MAX_JOB_TIME), "3h");
-        assert_eq!(go_duration_trimmed(Duration::from_secs(90)), "1m30s");
-        assert_eq!(go_duration_trimmed(Duration::from_secs(3 * 3600 + 30 * 60)), "3h30m");
-        assert_eq!(go_duration_trimmed(Duration::from_secs(120)), "2m");
-        assert_eq!(go_duration_trimmed(Duration::from_secs(3600 + 60)), "1h1m");
-        assert_eq!(go_duration_trimmed(Duration::from_millis(1500)), "1.5s");
-        assert_eq!(go_duration_trimmed(Duration::from_millis(300)), "300ms");
+    fn an_items_time_is_its_own() {
+        let ctl = Ctl::new();
+        ctl.end(Ended::TimedOut);
+        assert!(ctl.stop.load(Ordering::SeqCst) && ctl.ended() == Some(Ended::TimedOut));
+        ctl.next_item();
+        assert!(!ctl.stop.load(Ordering::SeqCst) && ctl.ended().is_none());
+        ctl.end(Ended::TimedOut);
+        ctl.end(Ended::Cancelled);
+        ctl.next_item();
+        assert!(ctl.stop.load(Ordering::SeqCst) && ctl.ended() == Some(Ended::Cancelled));
+        assert_eq!(took_too_long(MAX_JOB_TIME), "it ran for 3 hours, the longest a conversion may take, and was stopped before it was finished. Details shows the step it was on");
     }
 
     // TestConvertSaysItsSteps' second half: a progress past 100% is 100%, and a new step has none yet
@@ -1269,24 +1600,40 @@ mod tests {
         let mut s = JobStatus::default();
         s.start_step(JobStep { id: "copy".into(), name: "x".into(), ..JobStep::default() });
         s.start_step(JobStep { id: "convert".into(), name: "x".into(), ..JobStep::default() });
-        s.apply(parse_converter_line("progress: 140% beyond").unwrap());
+        let one = About::default();
+        s.apply(parse_converter_line("progress: 140% beyond").unwrap(), &one);
         assert_eq!(s.progress, Some(JobProgress { percent: 100.0, what: "beyond".into() }));
-        s.apply(parse_converter_line("==> Next").unwrap());
+        s.apply(parse_converter_line("==> Next").unwrap(), &one);
         assert_eq!(s.progress, None);
         // The converter's first step took the place of the launcher's "convert"
         let steps: Vec<(String, String, JobState)> = s.steps.iter().map(|st| (st.id.clone(), st.title.clone(), st.state)).collect();
         assert_eq!(steps, [("copy".into(), String::new(), JobState::Done), (String::new(), "Next".into(), JobState::Running)]);
         for i in 0..100 {
-            s.apply(ConverterLine::Step(format!("s{i}")));
-            s.apply(ConverterLine::Warning(format!("w{}", i % 50)));
-            s.apply(ConverterLine::Result(format!("r{i}")));
-            s.apply(ConverterLine::Problem("p".into()));
+            s.apply(ConverterLine::Step(format!("s{i}")), &one);
+            s.apply(ConverterLine::Warning(format!("w{}", i % 50)), &one);
+            s.apply(ConverterLine::Result(format!("r{i}")), &one);
+            s.apply(ConverterLine::Problem("p".into()), &one);
         }
         assert_eq!((s.steps.len(), s.warnings.len(), s.results.len(), s.problems.len()), (MAX_STEPS, MAX_WARNINGS, MAX_WARNINGS, 1));
         assert_eq!(s.steps[0].title, "s40");
-        s.apply(ConverterLine::Done("ok".into()));
-        s.apply(ConverterLine::Failed("why".into()));
+        s.apply(ConverterLine::Done("ok".into()), &one);
+        s.apply(ConverterLine::Failed("why".into()), &one);
         assert_eq!((s.summary.as_str(), s.reason.as_str()), ("ok", "why"));
+
+        // In a pack, each car's own are told apart by its name, and there is room for all of them
+        let mut s = JobStatus::default();
+        let car = About { label: "GT X".into(), offer: JobOffer { folder: "pack.zip".into(), item: "cars/gt_x".into(), name: "GT X".into() }, words: Words::default() };
+        let fix = JobFix { kind: "idle".into(), why: "x".into(), ..JobFix::default() };
+        for i in 0..500 {
+            s.apply(ConverterLine::Warning(format!("w{i}")), &car);
+            s.apply(ConverterLine::Fix(fix.clone()), &car);
+            s.apply(ConverterLine::Offer, &car);
+        }
+        assert_eq!((s.warnings.len(), s.fixes.len(), s.offers.len()), (MAX_PACK_WARNINGS, MAX_JOB_FIXES, MAX_WARNINGS));
+        assert_eq!((s.warnings[0].as_str(), s.fixes[0].name.as_str(), &s.offers[0]), ("GT X: w0", "GT X", &car.offer));
+        s.offers.clear();
+        s.apply(ConverterLine::Offer, &one);
+        assert!(s.offers.is_empty());
     }
 
     #[test]
@@ -1326,6 +1673,20 @@ mod tests {
                 r#""progress":{"percent":40,"what":"textures"},"warnings":["w"],"summary":"s","reason":"r","package":"a.b","results":["x"]}"#
             )
         );
+        let s = JobStatus {
+            options: Some(ImportOptions { class: "gt3".into(), ..ImportOptions::default() }),
+            fixes: vec![JobFix { kind: "idle".into(), why: "w".into(), ..JobFix::default() }],
+            offers: vec![JobOffer { folder: "f".into(), item: String::new(), name: "n".into() }],
+            car: Some(CarFinding::default()),
+            update: true,
+            ..JobStatus::default()
+        };
+        let text = serde_json::to_string(&s).unwrap();
+        let end = concat!(
+            r#""options":{"class":"gt3"},"fixes":[{"kind":"idle","from":"","to":"","why":"w"}],"offers":[{"folder":"f","item":"","name":"n"}],"#,
+            r#""car":{"name":"","base":{"id":"","title":""},"class":{"id":"","title":""},"physics":"","ownSound":false,"sound":"","liveries":[]},"update":true}"#
+        );
+        assert!(text.ends_with(end), "{text}");
         assert_eq!(serde_json::to_string(&JobProgress { percent: 12.5, what: String::new() }).unwrap(), r#"{"percent":12.5}"#);
     }
 
@@ -1339,6 +1700,8 @@ mod tests {
             (JobError::NoItem, 400, "no-item", "that circuit or car isn't in it any more"),
             (JobError::BadPackage, 400, "bad-package", "not a package in the mods folder"),
             (JobError::BadLines, 400, "bad-lines", r#"the racing lines are "quick", "good" or "best""#),
+            (JobError::BadOptions, 400, "bad-options", "an import option this converter doesn't take"),
+            (JobError::NothingToUpdate, 400, "nothing-to-update", "none of these mods can be converted again: what they came from isn't in the import folder"),
             (JobError::Scanning, 409, "scanning", "the launcher is still looking inside it: try again in a moment"),
             (JobError::NoImporter, 422, "no-importer", "this folder isn't one the converter knows"),
             (JobError::Link("x holds a link".into()), 422, "link", "x holds a link"),
@@ -1355,15 +1718,23 @@ mod tests {
     #[test]
     fn starts_without_a_converter_or_pins() {
         let (js, base) = jobs("noconv");
+        let none = ImportOptions::default();
         assert_eq!(js.start_toolchain(false).unwrap_err(), JobError::NoConverter);
         assert_eq!(js.start_test("a.b").unwrap_err(), JobError::NoConverter);
-        assert_eq!(js.start_convert("x", None, "").unwrap_err(), JobError::NoConverter);
+        assert_eq!(js.start_convert("x", None, "", &none).unwrap_err(), JobError::NoConverter);
+        assert_eq!(js.start_inspect("x", "", &none).unwrap_err(), JobError::NoConverter);
+        assert_eq!(js.start_update(&[]).unwrap_err(), JobError::NoConverter);
         let conv = ConverterInfo::default();
         let tc = Arc::new(Toolchain::new(base.join("tc2"), "plan9", "mips").unwrap());
         let js = Jobs::new(base.join("import"), base.join("mods"), Some(conv), tc);
         assert_eq!(js.start_toolchain(false).unwrap_err(), JobError::Unsupported);
-        assert_eq!(js.start_convert("x", None, "fast").unwrap_err(), JobError::BadLines);
-        assert_eq!(js.start_convert("../x", None, "quick").unwrap_err(), JobError::BadImportArg);
+        assert_eq!(js.start_convert("x", None, "fast", &none).unwrap_err(), JobError::BadLines);
+        assert_eq!(js.start_convert("../x", None, "quick", &none).unwrap_err(), JobError::BadImportArg);
+        // A converter without choices takes none
+        let class = ImportOptions { class: "gt3".into(), ..ImportOptions::default() };
+        assert_eq!(js.start_convert("x", None, "", &class).unwrap_err(), JobError::BadOptions);
+        assert_eq!(js.start_inspect("../x", "", &none).unwrap_err(), JobError::BadImportArg);
+        assert_eq!(js.start_update(&[]).unwrap_err(), JobError::NothingToUpdate);
         assert_eq!(js.start_test("../x").unwrap_err(), JobError::BadPackage);
         let _ = std::fs::remove_dir_all(base);
     }

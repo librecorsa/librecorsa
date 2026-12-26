@@ -1394,6 +1394,7 @@ dependencies = [
  "tar",
  "tokio",
  "tokio-tungstenite",
+ "windows 0.101.0",
  "winsafe",
  "zip",
 ]

@@ -3,13 +3,17 @@
 //! Carriage returns (a progress bar redrawn in place) end a line as a newline does, colour codes are taken out, and a
 //! very long line is cut. A program's two streams come through two pipes, each with a line of its own in the making,
 //! so a half line of one is never spliced into the other's. A hook, while one is set, hears each line the programs
-//! write as it ends (not the launcher's own), outside the log's lock.
+//! write as it ends (not the launcher's own), outside the log's lock, and whole up to [`MAX_HEARD_LINE`]: what a check
+//! found out of a car is one line that names its liveries, which the log's cut would leave no JSON.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The longest line kept whole; a longer one is cut there and marked with `…`.
 pub const MAX_LOG_LINE: usize = 2000;
+/// The most of a line a hook hears.
+pub const MAX_HEARD_LINE: usize = 128 << 10;
 
 /// What hears each line a program writes.
 pub type LineHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -66,7 +70,7 @@ impl RingLog {
                     }
                     continue;
                 }
-                if inner.partial[stream].len() < MAX_LOG_LINE * 4 {
+                if inner.partial[stream].len() < MAX_HEARD_LINE {
                     inner.partial[stream].push(b);
                 }
             }
@@ -107,6 +111,12 @@ impl RingLog {
         }
     }
 
+    /// How many lines there have been.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.lock().total
+    }
+
     /// The last `n` lines, and how many there have been.
     #[must_use]
     pub fn tail(&self, n: usize) -> (Vec<String>, usize) {
@@ -116,25 +126,31 @@ impl RingLog {
     }
 }
 
+/// `line` as the log keeps it.
+#[must_use]
+pub fn cut_line(line: &str) -> Cow<'_, str> {
+    if line.len() <= MAX_LOG_LINE {
+        return line.into();
+    }
+    let mut cut = MAX_LOG_LINE;
+    while !line.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}…", &line[..cut]).into()
+}
+
+/// Ends a stream's half line, if it has one: into the log cut, and returned whole.
 fn end_line(inner: &mut Inner, max: usize, stream: usize) -> Option<String> {
     if inner.partial[stream].is_empty() {
         return None;
     }
     let bytes = strip_ansi(&inner.partial[stream]);
     inner.partial[stream].clear();
-    let mut line = to_valid_utf8(&bytes);
-    if line.len() > MAX_LOG_LINE {
-        let mut cut = MAX_LOG_LINE;
-        while !line.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        line.truncate(cut);
-        line.push('…');
-    }
+    let line = to_valid_utf8(&bytes);
     if line.trim().is_empty() {
         return None;
     }
-    push(inner, max, line.clone());
+    push(inner, max, cut_line(&line).into_owned());
     Some(line)
 }
 
@@ -229,6 +245,14 @@ mod tests {
         l.write(0, b"c\n");
         assert_eq!(*heard.lock().unwrap(), ["a", "b"]);
         assert_eq!(l.tail(10), (vec!["$ node x".to_owned(), "a".into(), "b".into(), "c".into()], 4));
+        assert_eq!(l.count(), 4);
+        // A long line is heard whole, and kept cut
+        let h = Arc::clone(&heard);
+        l.set_hook(Some(Arc::new(move |s: &str| h.lock().unwrap().push(s.to_owned()))));
+        let long = "x".repeat(20 * MAX_LOG_LINE);
+        l.write(0, format!("{long}\n").as_bytes());
+        assert_eq!(heard.lock().unwrap().last(), Some(&long));
+        assert_eq!(l.tail(1).0, [format!("{}…", &long[..MAX_LOG_LINE])]);
     }
 
     #[test]

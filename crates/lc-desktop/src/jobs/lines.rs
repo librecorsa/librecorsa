@@ -3,6 +3,8 @@
 //! warnings, its last word (`done:` / `failed:`), a test's findings (`result:` / `problem:`), an exception's last line,
 //! the package check's problems and what an importer says about the source's licence.
 
+use super::options::{CarFinding, JobFix, parse_car_finding, parse_fix};
+
 /// What one line of the converter says.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConverterLine {
@@ -20,6 +22,12 @@ pub enum ConverterLine {
     Result(String),
     /// `problem: <sentence>` (a test's)
     Problem(String),
+    /// `fix: {…}`: a change to a car's data so that it drives
+    Fix(JobFix),
+    /// `offer: keep-physics`: the car's own physics may be kept all the same
+    Offer,
+    /// `car: {…}`: what a check found out of a car
+    Car(Box<CarFinding>),
 }
 
 /// What Go's `\s` matches.
@@ -89,7 +97,17 @@ pub fn parse_converter_line(line: &str) -> Option<ConverterLine> {
     if let Some(r) = after(lead, "result:") {
         return Some(ConverterLine::Result(r));
     }
-    after(lead, "problem:").map(ConverterLine::Problem)
+    if let Some(p) = after(lead, "problem:") {
+        return Some(ConverterLine::Problem(p));
+    }
+    // What a car's import changed or could be asked for, and what a check found out of a car, each JSON or a word
+    if line.strip_prefix("offer:").is_some_and(|o| skip_space(o) == "keep-physics") {
+        return Some(ConverterLine::Offer);
+    }
+    if let Some(fix) = line.strip_prefix("fix:").and_then(|j| parse_fix(skip_space(j))) {
+        return Some(ConverterLine::Fix(fix));
+    }
+    line.strip_prefix("car:").and_then(|j| parse_car_finding(skip_space(j))).map(|c| ConverterLine::Car(Box::new(c)))
 }
 
 /// `^(?:[A-Za-z_][\w.]*(?:Error|Exception|Exit)|Error|refused):\s*(.+)$`: an exception's last line (`ValueError: …`,
@@ -233,6 +251,14 @@ mod tests {
         for (line, want) in cases {
             assert_eq!(parse_converter_line(line), want, "{line:?}");
         }
+        assert_eq!(parse_converter_line("offer: keep-physics "), Some(L::Offer));
+        for no in ["offer: more", " offer: keep-physics", "fix: idle", "fix: {}", " fix: {\"kind\":\"idle\",\"why\":\"x\"}", "car: {}", "car: x"] {
+            assert_eq!(parse_converter_line(no), None, "{no:?}");
+        }
+        let fix = parse_converter_line(r#"fix: {"kind":"idle","from":"0 rpm","to":"1000 rpm","why":"Its engine would stall."}"#);
+        assert!(matches!(fix, Some(L::Fix(f)) if f.kind == "idle" && f.to == "1000 rpm"));
+        let car = parse_converter_line(r#"car: {"name":"C","base":{"id":"amg-gt3","title":"A"}}  "#);
+        assert!(matches!(car, Some(L::Car(c)) if c.base.id == "amg-gt3" && c.liveries.is_empty()));
     }
 
     #[test]

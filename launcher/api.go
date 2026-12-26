@@ -35,20 +35,25 @@ import (
 const apiHeader = "X-LibreCorsa-Launcher"
 
 const (
-	importsPath   = identityPath + "/imports"
-	convertPath   = identityPath + "/convert"
-	cancelPath    = identityPath + "/convert/cancel"
-	toolchainPath = identityPath + "/toolchain"
-	uploadPath    = identityPath + "/import-file"
-	testPath      = identityPath + "/test"
+	importsPath    = identityPath + "/imports"
+	convertPath    = identityPath + "/convert"
+	cancelPath     = identityPath + "/convert/cancel"
+	toolchainPath  = identityPath + "/toolchain"
+	uploadPath     = identityPath + "/import-file"
+	testPath       = identityPath + "/test"
+	inspectPath    = identityPath + "/inspect"
+	updateModsPath = identityPath + "/convert/update"
 )
 
 // apiFeatures are what this launcher's API does beyond what the first ones did, as the imports list says: "items",
 // each entry's circuits and cars, converted one at a time (`{ "folder", "item" }`); "upload", an archive put in the
 // import folder (uploadPath); "lines", the racing-line mode a circuit's conversion runs (`{ "lines": "quick" |
-// "good" | "best" }`); "test", an installed package driven by the mod tool's checks (testPath, `{ "package" }`). A
-// page sends what a launcher without them would refuse only when it is listed.
-var apiFeatures = []string{"items", "upload", "lines", "test"}
+// "good" | "best" }`); "test", an installed package driven by the mod tool's checks (testPath, `{ "package" }`);
+// "options", a player's choices for an import (`{ "options" }`, options.go), the ones there are in the converter's
+// `options`; "inspect", an item read as its import would and nothing converted (inspectPath, `{ "folder", "item",
+// "options" }`); "update", the mods an older importer made listed (`older`) and converted again (updateModsPath,
+// `{ "packages" }`). A page sends what a launcher without them would refuse only when it is listed.
+var apiFeatures = []string{"items", "upload", "lines", "test", "options", "inspect", "update"}
 
 // importsAPI answers the API's paths for one launcher
 type importsAPI struct {
@@ -69,7 +74,7 @@ func (s *server) enableImports(importDir string, js *jobs) {
 // isAPIPath reports whether p is one of the API's paths
 func isAPIPath(p string) bool {
 	switch p {
-	case importsPath, convertPath, cancelPath, toolchainPath, uploadPath, testPath:
+	case importsPath, convertPath, cancelPath, toolchainPath, uploadPath, testPath, inspectPath, updateModsPath:
 		return true
 	}
 	return isAppPath(p)
@@ -100,7 +105,8 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	allow := map[string]string{importsPath: "GET", convertPath: "GET, POST", cancelPath: "POST", toolchainPath: "POST", uploadPath: "POST", testPath: "POST"}[p]
+	allow := map[string]string{importsPath: "GET", convertPath: "GET, POST", cancelPath: "POST", toolchainPath: "POST", uploadPath: "POST", testPath: "POST",
+		inspectPath: "POST", updateModsPath: "POST"}[p]
 	if allow == "" {
 		if a.app == nil {
 			writeAPIError(w, http.StatusNotFound, "not-found", "not here")
@@ -132,15 +138,17 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 			Item *string `json:"item"`
 			// Lines is the racing-line mode for its circuits ("quick", "good" or "best"; without it "good")
 			Lines string `json:"lines"`
+			// Options are the player's choices for an Assetto Corsa car
+			Options importOptions `json:"options"`
 		}
-		if !readJSONBody(w, r, &body) {
+		if !decodeJSONBody(w, r, &body, false, maxOptionsBody) {
 			return
 		}
 		item := ""
 		if body.Item != nil {
 			item = *body.Item
 		}
-		st, err := a.jobs.startConvert(body.Folder, item, body.Item != nil, body.Lines)
+		st, err := a.jobs.startConvert(body.Folder, item, body.Item != nil, body.Lines, body.Options)
 		a.answerStart(w, st, err)
 	case p == uploadPath:
 		a.serveUpload(w, r)
@@ -153,6 +161,27 @@ func (a *importsAPI) serve(s *server, w http.ResponseWriter, r *http.Request, p 
 			return
 		}
 		st, err := a.jobs.startTest(body.Package)
+		a.answerStart(w, st, err)
+	case p == inspectPath:
+		var body struct {
+			Folder  string        `json:"folder"`
+			Item    string        `json:"item"`
+			Options importOptions `json:"options"`
+		}
+		if !decodeJSONBody(w, r, &body, false, maxOptionsBody) {
+			return
+		}
+		st, err := a.jobs.startInspect(body.Folder, body.Item, body.Options)
+		a.answerStart(w, st, err)
+	case p == updateModsPath:
+		var body struct {
+			// Packages are the ids of the packages to convert again; without any, all that can be
+			Packages []string `json:"packages"`
+		}
+		if !decodeJSONBody(w, r, &body, false, maxOptionsBody) {
+			return
+		}
+		st, err := a.jobs.startUpdate(body.Packages)
 		a.answerStart(w, st, err)
 	case p == toolchainPath:
 		var body struct {
@@ -182,6 +211,9 @@ func (a *importsAPI) serveImports(w http.ResponseWriter) {
 	if c := a.jobs.conv; c != nil {
 		importers = c.Importers
 		conv = map[string]any{"available": true, "version": c.Version, "importers": c.Importers}
+		if c.Options != nil {
+			conv["options"] = c.Options
+		}
 	}
 	folders := []importEntry{}
 	if root, err := os.OpenRoot(a.importDir); err == nil {
@@ -199,6 +231,7 @@ func (a *importsAPI) serveImports(w http.ResponseWriter) {
 		"toolchain": a.jobs.tc.info(a.jobs.conv),
 		"folders":   folders,
 		"job":       a.jobs.status(),
+		"older":     a.jobs.older(folders),
 	})
 }
 
@@ -234,22 +267,29 @@ func (a *importsAPI) answerStart(w http.ResponseWriter, st *jobStatus, err error
 	case errors.Is(err, errUnsupported):
 		writeAPIError(w, http.StatusNotImplemented, "unsupported", err.Error())
 	default:
+		if code, ok := optionsError(err); ok {
+			writeAPIError(w, http.StatusBadRequest, code, err.Error())
+			return
+		}
 		writeAPIError(w, http.StatusUnprocessableEntity, "refused", err.Error())
 	}
 }
 
 // readJSONBody reads a POST's body: JSON (as a form can't send), small, into v (nil: an empty object, or nothing)
 func readJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSONBody(w, r, v, v == nil)
+	return decodeJSONBody(w, r, v, v == nil, maxAPIBody)
 }
 
 // readOptionalJSONBody is like readJSONBody but also accepts an empty body when v is non-nil (for endpoints whose
 // payload fields are all optional, keeping backward compatibility with older clients sending an empty body)
 func readOptionalJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeJSONBody(w, r, v, true)
+	return decodeJSONBody(w, r, v, true, maxAPIBody)
 }
 
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) bool {
+// maxAPIBody bounds a call's body: a folder's name and a few words
+const maxAPIBody = 4096
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool, most int64) bool {
 	if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
@@ -257,7 +297,7 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any, allowEmpty bo
 			return false
 		}
 	}
-	body := http.MaxBytesReader(w, r.Body, 4096)
+	body := http.MaxBytesReader(w, r.Body, most)
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	var into any = v

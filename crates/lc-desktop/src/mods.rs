@@ -21,7 +21,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -51,6 +51,12 @@ pub const INDEX_HEADERS: [(&str, &str); 3] =
 pub const DEFAULT_HASH_WORKERS: usize = 2;
 /// How long `/mods/_index.json` waits for hashing before it lists packages without their hash.
 pub const DEFAULT_INDEX_WAIT: Duration = Duration::from_millis(400);
+/// How long it looks through the packages' folders before that. Together they stay well inside what the game waits for
+/// the list (`src/lib/mods/mod-loader.ts` `FOLDER_INDEX_TIMEOUT_MS`, 1.5 s): past it the game starts with no mods at
+/// all.
+pub const DEFAULT_INDEX_LIST: Duration = Duration::from_millis(600);
+/// How many packages' folders are looked through at once.
+pub const LIST_WORKERS: usize = 8;
 
 const HASH_CACHE_FORMAT: i64 = 1;
 /// The links one path may follow (Go's `rootMaxSymlinks`).
@@ -72,8 +78,7 @@ pub fn make_mods_dir(dir: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(dir)?;
-    let text = if cfg!(windows) { README.replace('\n', "\r\n") } else { README.to_owned() };
-    fs::write(dir.join(README_FILE), text)
+    fs::write(dir.join(README_FILE), crate::system_text(README))
 }
 
 /// Whether `s` is a package id, as `src/lib/mods/mod-manifest.ts` `PACKAGE_ID` checks it:
@@ -447,6 +452,8 @@ fn walk(pkg: &Path, dir: &Path, parts: &[OsString], prefix: &[u8], sum: &mut Sha
 
 /// A file's own hash function, in place of [`hash_file`] (tests count and hold calls with it).
 pub type HashFileFn = Arc<dyn Fn(&Path) -> io::Result<String> + Send + Sync>;
+/// Told a package's id before its folder is looked through for the list (tests count and hold calls with it).
+pub type BeforeListFn = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// How a [`ModsFolder`] hashes.
 #[derive(Clone)]
@@ -455,19 +462,23 @@ pub struct ModsOptions {
     pub workers: usize,
     /// How long `/mods/_index.json` waits for hashing (zero means [`DEFAULT_INDEX_WAIT`])
     pub wait_budget: Duration,
+    /// How long it looks through the packages' folders before that (zero means [`DEFAULT_INDEX_LIST`])
+    pub list_budget: Duration,
     /// What hashes one file, given its path inside the package (`None` means [`hash_file`])
     pub hash_file: Option<HashFileFn>,
+    /// Told each package about to be looked through for the list
+    pub before_list: Option<BeforeListFn>,
 }
 
 impl Default for ModsOptions {
     fn default() -> Self {
-        Self { workers: DEFAULT_HASH_WORKERS, wait_budget: DEFAULT_INDEX_WAIT, hash_file: None }
+        Self { workers: DEFAULT_HASH_WORKERS, wait_budget: DEFAULT_INDEX_WAIT, list_budget: DEFAULT_INDEX_LIST, hash_file: None, before_list: None }
     }
 }
 
 impl fmt::Debug for ModsOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ModsOptions").field("workers", &self.workers).field("wait_budget", &self.wait_budget).finish_non_exhaustive()
+        f.debug_struct("ModsOptions").field("workers", &self.workers).field("wait_budget", &self.wait_budget).field("list_budget", &self.list_budget).finish_non_exhaustive()
     }
 }
 
@@ -522,12 +533,23 @@ struct Job {
     ticket: u64,
 }
 
+/// A package's folder being looked through. Once read: its stamp, and the ticket of its hash being worked out (`None`
+/// when it is known); `None` when it couldn't be read.
+#[derive(Default)]
+struct Walk {
+    found: OnceLock<Option<(Stamp, Option<u64>)>>,
+}
+
 #[derive(Default)]
 struct State {
     hashes: BTreeMap<String, Cached>,
     in_flight: BTreeMap<String, Flight>,
     queue: VecDeque<Job>,
     active: usize,
+    /// The packages looked through now, or waiting for a place
+    walks: BTreeMap<String, Arc<Walk>>,
+    walk_queue: VecDeque<(String, Arc<Walk>)>,
+    walkers: usize,
     dirty: bool,
     closed: bool,
     next_ticket: u64,
@@ -539,7 +561,9 @@ struct Inner {
     cache_path: Option<PathBuf>,
     workers: usize,
     wait_budget: Duration,
+    list_budget: Duration,
     hash_file: Option<HashFileFn>,
+    before_list: Option<BeforeListFn>,
     stop: AtomicBool,
     state: Mutex<State>,
     changed: Condvar,
@@ -620,7 +644,9 @@ impl ModsFolder {
             cache_path,
             workers: if options.workers > 0 { options.workers } else { DEFAULT_HASH_WORKERS },
             wait_budget: if options.wait_budget > Duration::ZERO { options.wait_budget } else { DEFAULT_INDEX_WAIT },
+            list_budget: if options.list_budget > Duration::ZERO { options.list_budget } else { DEFAULT_INDEX_LIST },
             hash_file: options.hash_file,
+            before_list: options.before_list,
             stop: AtomicBool::new(false),
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
@@ -654,35 +680,28 @@ impl ModsFolder {
         }
         match std::thread::Builder::new().name("mods-warm".to_owned()).spawn(move || inner.warm()) {
             Ok(h) => st.threads.push(h),
-            Err(e) => eprintln!("mods: {e}"),
+            Err(e) => say_err!("mods: {e}"),
         }
     }
 
     /// The body of `/mods/_index.json` (send it with [`INDEX_HEADERS`]), made from the folder as it is now:
     /// `{"format":1,"packages":[{"id":"<id>","hash":"<sha256 hex>"}]}`, the packages sorted by id. A package whose
-    /// files can't all be read, or whose hash is still being worked out past the wait budget, is listed without
-    /// `hash`. Blocks for up to the wait budget (400 ms).
+    /// files can't all be read, or whose folder or hash is still being worked out past its budget, is listed without
+    /// `hash`. Blocks for up to the two budgets (600 and 400 ms).
     #[must_use]
     pub fn index_json(&self) -> Vec<u8> {
         let inner = &self.inner;
         let ids = inner.package_ids().unwrap_or_else(|e| {
-            eprintln!("mods: {e}");
+            say_err!("mods: {e}");
             Vec::new()
         });
         // A package taken out of the folder takes its remembered hash with it
         let pruned = inner.prune_removed(&ids);
         let mut stamps = BTreeMap::new();
         let mut pending = Vec::new();
-        for id in &ids {
-            match inner.list_package_by_id(id) {
-                Ok((files, stamp)) => {
-                    stamps.insert(id.as_str(), stamp);
-                    if let Some(ticket) = Inner::enqueue(inner, id, stamp, files) {
-                        pending.push((id.as_str(), ticket));
-                    }
-                }
-                Err(e) => eprintln!("mods: {id}: {e}"),
-            }
+        for (id, stamp, ticket) in Inner::walk_all(inner, &ids) {
+            stamps.insert(id, stamp);
+            pending.extend(ticket.map(|t| (id, t)));
         }
         if !pending.is_empty() {
             inner.wait_for(&pending, Instant::now() + inner.wait_budget);
@@ -794,6 +813,8 @@ impl ModsFolder {
             let mut st = inner.lock();
             st.in_flight.clear();
             st.queue.clear();
+            st.walks.clear();
+            st.walk_queue.clear();
             std::mem::take(&mut st.dirty)
         };
         inner.changed.notify_all();
@@ -818,7 +839,7 @@ impl Inner {
             Ok(b) => b,
             Err(e) => {
                 if e.kind() != io::ErrorKind::NotFound {
-                    eprintln!("mods: ignoring unreadable hash cache {}: {e}", path.display());
+                    say_err!("mods: ignoring unreadable hash cache {}: {e}", path.display());
                 }
                 return;
             }
@@ -826,12 +847,12 @@ impl Inner {
         let dc: DiskCache = match serde_json::from_slice(&b) {
             Ok(dc) => dc,
             Err(e) => {
-                eprintln!("mods: ignoring corrupt hash cache {}: {e}", path.display());
+                say_err!("mods: ignoring corrupt hash cache {}: {e}", path.display());
                 return;
             }
         };
         if dc.format != HASH_CACHE_FORMAT {
-            eprintln!("mods: ignoring hash cache {} with unsupported format {}", path.display(), dc.format);
+            say_err!("mods: ignoring hash cache {} with unsupported format {}", path.display(), dc.format);
             return;
         }
         let mut st = self.lock();
@@ -863,14 +884,14 @@ impl Inner {
         let mut body = match serde_json::to_vec_pretty(&dc) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("mods: marshaling hash cache: {e}");
+                say_err!("mods: marshaling hash cache: {e}");
                 return;
             }
         };
         body.push(b'\n');
         let dir = path.parent().unwrap_or(Path::new("."));
         if let Err(e) = fs::create_dir_all(dir) {
-            eprintln!("mods: creating hash cache folder {}: {e}", dir.display());
+            say_err!("mods: creating hash cache folder {}: {e}", dir.display());
             return;
         }
         let mut name = path.file_name().unwrap_or(OsStr::new(MOD_HASHES_CACHE_FILE)).to_owned();
@@ -888,7 +909,7 @@ impl Inner {
         })();
         if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
-            eprintln!("mods: saving hash cache {}: {e}", path.display());
+            say_err!("mods: saving hash cache {}: {e}", path.display());
         }
     }
 
@@ -897,7 +918,7 @@ impl Inner {
             Ok(ids) => ids,
             Err(e) => {
                 if !self.stopped() {
-                    eprintln!("mods: {e}");
+                    say_err!("mods: {e}");
                 }
                 return;
             }
@@ -962,12 +983,12 @@ impl Inner {
                 }
                 Err(e) if st.active == 0 => {
                     // No thread to take the job: drop it, so the next answer tries again
-                    eprintln!("mods: {e}");
+                    say_err!("mods: {e}");
                     st.queue.retain(|j| j.ticket != ticket);
                     st.in_flight.remove(id);
                     return None;
                 }
-                Err(e) => eprintln!("mods: {e}"),
+                Err(e) => say_err!("mods: {e}"),
             }
         }
         Some(ticket)
@@ -998,7 +1019,7 @@ impl Inner {
                         st.hashes.insert(job.id.clone(), Cached { stamp: job.stamp, hash });
                         st.dirty = true;
                     }
-                    Err(e) if !self.stopped() => eprintln!("mods: {}: {e}", job.id),
+                    Err(e) if !self.stopped() => say_err!("mods: {}: {e}", job.id),
                     Err(_) => {}
                 }
                 if st.in_flight.get(&job.id).is_some_and(|f| f.ticket == job.ticket) {
@@ -1015,6 +1036,89 @@ impl Inner {
                 self.save_cache();
             }
         }
+    }
+
+    /// Starts looking through the folder of the package `id`, or gives the walk already under way: asking over and over
+    /// on a slow disk mustn't pile up the same work. `None` once the folder is closed.
+    fn walk_package(this: &Arc<Self>, id: &str) -> Option<Arc<Walk>> {
+        let mut st = this.lock();
+        if st.closed || this.stopped() {
+            return None;
+        }
+        if let Some(w) = st.walks.get(id) {
+            return Some(Arc::clone(w));
+        }
+        let walk = Arc::new(Walk::default());
+        st.walks.insert(id.to_owned(), Arc::clone(&walk));
+        st.walk_queue.push_back((id.to_owned(), Arc::clone(&walk)));
+        if st.walkers < LIST_WORKERS {
+            let walker = Arc::clone(this);
+            match std::thread::Builder::new().name("mods-list".to_owned()).spawn(move || walker.list_worker()) {
+                Ok(h) => {
+                    st.walkers += 1;
+                    st.threads.retain(|t| !t.is_finished());
+                    st.threads.push(h);
+                }
+                Err(e) => {
+                    say_err!("mods: {e}");
+                    if st.walkers == 0 {
+                        // No thread to take it: drop it, so the next answer tries again
+                        st.walks.remove(id);
+                        st.walk_queue.clear();
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(walk)
+    }
+
+    fn list_worker(self: Arc<Self>) {
+        loop {
+            let (id, walk) = {
+                let mut st = self.lock();
+                let next = if self.stopped() { None } else { st.walk_queue.pop_front() };
+                let Some(next) = next else {
+                    st.walkers -= 1;
+                    return;
+                };
+                next
+            };
+            if let Some(told) = &self.before_list {
+                told(&id);
+            }
+            let found = match self.list_package_by_id(&id) {
+                Ok((files, stamp)) => Some((stamp, Self::enqueue(&self, &id, stamp, files))),
+                Err(e) => {
+                    if !self.stopped() {
+                        say_err!("mods: {id}: {e}");
+                    }
+                    None
+                }
+            };
+            let _ = walk.found.set(found);
+            self.lock().walks.remove(&id);
+            self.changed.notify_all();
+        }
+    }
+
+    /// Looks through the folders of the packages `ids`, several at once, and gives those read within the list budget:
+    /// each one's stamp, and the ticket of its hash where that is still to come. The rest go on in the background, their
+    /// hashes too, for the next time the list is asked for: hundreds of packages, or a disk busy with a conversion, must
+    /// not keep the game from the list of what is installed.
+    fn walk_all<'a>(this: &Arc<Self>, ids: &'a [String]) -> Vec<(&'a str, Stamp, Option<u64>)> {
+        let deadline = Instant::now() + this.list_budget;
+        let walks: Vec<(&str, Arc<Walk>)> = ids.iter().filter_map(|id| Some((id.as_str(), Self::walk_package(this, id)?))).collect();
+        let mut st = this.lock();
+        loop {
+            let now = Instant::now();
+            if this.stopped() || now >= deadline || walks.iter().all(|(_, w)| w.found.get().is_some()) {
+                break;
+            }
+            st = this.changed.wait_timeout(st, deadline - now).unwrap_or_else(PoisonError::into_inner).0;
+        }
+        drop(st);
+        walks.iter().filter_map(|(id, w)| w.found.get().copied().flatten().map(|(stamp, ticket)| (*id, stamp, ticket))).collect()
     }
 
     /// Waits until every ticket is done, the deadline passes or the folder closes.
@@ -1297,7 +1401,9 @@ mod tests {
     #[test]
     fn pre_1970_times_count_down() {
         assert_eq!(unix_nano(UNIX_EPOCH - Duration::new(1, 500)), -1_000_000_500);
-        assert_eq!(unix_nano(UNIX_EPOCH + Duration::new(2, 7)), 2_000_000_007);
+        // Windows keeps a time in steps of 100 ns: the 7 ns the other systems hold are no time of its
+        let ns = if cfg!(windows) { 700 } else { 7 };
+        assert_eq!(unix_nano(UNIX_EPOCH + Duration::new(2, ns)), 2_000_000_000 + i64::from(ns));
     }
 
     #[cfg(unix)]
@@ -1526,6 +1632,52 @@ mod tests {
         }
     }
 
+    // Go's TestModsServeIndexListsPackagesWhoseFoldersAreSlow: the game waits a second and a half for the list and
+    // starts with no mods when it doesn't come. Folders slow to look through (hundreds of packages, a disk busy
+    // converting another) leave packages without a hash, never without the list.
+    #[test]
+    fn packages_whose_folders_are_slow_are_listed() {
+        let t = Temp::new("slow");
+        let mods = t.0.join("mods");
+        for i in 0..40 {
+            write_files(&mods, &[(&format!("acme.p{i}/mod.json"), "{\"a\":1}")]);
+        }
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let (active, most, walks) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (r, a, mx, w) = (Arc::clone(&release), Arc::clone(&active), Arc::clone(&most), Arc::clone(&walks));
+        let hook: BeforeListFn = Arc::new(move |_: &str| {
+            w.fetch_add(1, Ordering::SeqCst);
+            mx.fetch_max(a.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            let (lock, cv) = &*r;
+            let mut open = lock.lock().unwrap();
+            while !*open {
+                open = cv.wait(open).unwrap();
+            }
+            a.fetch_sub(1, Ordering::SeqCst);
+        });
+        let m = ModsFolder::with_options(&mods, None, ModsOptions { before_list: Some(hook), ..ModsOptions::default() }).unwrap();
+        let started = Instant::now();
+        let idx = index(&m);
+        assert!(started.elapsed() < Duration::from_millis(1400), "the list took {:?}, longer than the game waits", started.elapsed());
+        assert_eq!(idx.packages.len(), 40);
+        assert!(most.load(Ordering::SeqCst) <= LIST_WORKERS, "{} folders looked through at once", most.load(Ordering::SeqCst));
+        // Asked again meanwhile, it waits for the same walks rather than starting them over
+        index(&m);
+        assert!(walks.load(Ordering::SeqCst) <= LIST_WORKERS, "{} walks started", walks.load(Ordering::SeqCst));
+        // Once the disk is free, the same list has every hash
+        *release.0.lock().unwrap() = true;
+        release.1.notify_all();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let hashed = index(&m).packages.iter().filter(|p| is_hex_sha256(&p.hash)).count();
+            if hashed == 40 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{hashed} of the 40 packages have a hash");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn worker_cap() {
         let t = Temp::new("cap");
@@ -1543,7 +1695,7 @@ mod tests {
             a.fetch_sub(1, Ordering::SeqCst);
             hash_file(p)
         });
-        let m = ModsFolder::with_options(&mods, None, ModsOptions { workers: 2, wait_budget: Duration::from_secs(2), hash_file: Some(hook) }).unwrap();
+        let m = ModsFolder::with_options(&mods, None, ModsOptions { workers: 2, wait_budget: Duration::from_secs(2), hash_file: Some(hook), ..ModsOptions::default() }).unwrap();
         m.start_warm();
         let idx = index(&m);
         assert_eq!(idx.packages.len(), 6);
@@ -1573,7 +1725,8 @@ mod tests {
         let dir = t.0.join("a/mods");
         make_mods_dir(&dir).unwrap();
         let text = fs::read_to_string(dir.join(README_FILE)).unwrap();
-        assert_eq!(text, if cfg!(windows) { README.replace('\n', "\r\n") } else { README.to_owned() });
+        assert_eq!(text, crate::system_text(README));
+        assert!(text.lines().count() > 3 && !text.contains("\r\r") && text.contains("\r\n") == cfg!(windows), "{text:?}");
         // A folder that is there, even empty, is left as it is (Go's makeModsDir)
         let empty = t.0.join("empty");
         fs::create_dir_all(&empty).unwrap();

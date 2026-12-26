@@ -22,8 +22,8 @@ import type { VehicleModelId } from '../../src/types/f1';
 import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence, readUiCar } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
 import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
-import { lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
-import importer from '../mods/importers/ac-car';
+import { formerNames, lutAt, ModData, modDir, readCarDataWithReason } from '../lib/mod-data';
+import importer, { fixesToSkip } from '../mods/importers/ac-car';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ''): void {
@@ -315,13 +315,22 @@ os.makedirs(os.path.join(other, 'data'))
 open(os.path.join(other, 'data', 'car.ini'), 'w').write('[BASIC]\n')
 open(os.path.join(other, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
 out['data'] = [sorted(packed), packed.get('driver3d.ini'), sorted(p.read_car_data(car)), sorted(p.read_car_data(other))]
+def renamed(name, *files):
+    d = os.path.join(os.path.dirname(car), name)
+    os.makedirs(os.path.join(d, 'sfx'))
+    open(os.path.join(d, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
+    for f, text in files:
+        open(os.path.join(d, f), 'w').write(text)
+    return p.read_car_data(d).get('driver3d.ini')
+out['renamed'] = [renamed('some_car (1)'), renamed('some_car - Copy'), renamed('some_car_copy 2 (3)'), renamed('Download v1.2', ('sfx/some_car.bank', '')),
+                  renamed('guided', ('sfx/GUIDs.txt', '{0} event:/cars/some_car/engine_ext\\n')), renamed('modelled', ('some_car_LOD_B.kn5', '')), renamed('stranger') != '[MODEL]\\nNAME=driver\\n']
 di = '[RPM_SERIE_0]\nPREFIX=LED_\nSTART_INDEX=0\nEND_INDEX=2\nRPM_START=5250; 5750\nRPM_END=6250 // top\nBLINK_SWITCH=6400\n[LED_9]\nOBJECT_NAME=SHIFT\nRPM_SWITCH=6000;\nEMISSIVE=0,90,0 //133,255,128\n'
 leds = p.read_rev_leds({'digital_instruments.ini': di}, {'LED_0', 'LED_1', 'LED_2', 'SHIFT'})
 out['leds'] = [[l['node'], round(l['rpm'])] for l in leds['leds']] + [leds.get('blinkRpm')]
 print(json.dumps(out))
 `;
     const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'scipy', '--with', 'fsb5', '--with', 'pillow', 'python', '-P', '-c', code, drivers], { encoding: 'utf8' });
-    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; leds: unknown[] }) : null;
+    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; leds: unknown[]; renamed: unknown[] }) : null;
     check(
       "the shift lights' rpm as AC reads them, a value running on into a comment (dallara_f317's RPM_START=5250; 5750)",
       JSON.stringify(got?.leds) === '[["LED_0",5250],["LED_1",5750],["SHIFT",6000],["LED_2",6250],6400]',
@@ -351,6 +360,16 @@ print(json.dumps(out))
       "a PNG with a colour profile whose checksum is wrong (jtcc_toyota_ae86's glass2.png): read without it, not drawn flat grey",
       JSON.stringify(got?.png) === '[[[255,128,0,255],[10,20,30,64]],0]',
       JSON.stringify(got?.png),
+    );
+    const cars = join(dirname(drivers), 'cars');
+    const names = ['some_car (1)', 'some_car - Copy', 'some_car_copy 2 (3)', 'Download v1.2', 'guided', 'modelled'];
+    const theirs = names.map((n) => (existsSync(join(cars, n)) ? new ModData(join(cars, n)) : null));
+    check(
+      "a renamed car folder (a second download's \"(1)\", an archive's name): its data.acd reads by the name its own files carry, for the body and the physics; one with no such file stays locked",
+      JSON.stringify(got?.renamed) === JSON.stringify([...names.map(() => '[MODEL]\nNAME=driver\n'), true]) &&
+        theirs.every((m) => m?.renamedFrom === 'some_car' && m.num('car.ini', 'BASIC', 'TOTALMASS') === 1000) &&
+        new ModData(join(cars, 'stranger')).locked && new ModData(join(cars, 'some_car')).renamedFrom === null,
+      `${JSON.stringify(got?.renamed)} ${theirs.map((m) => m?.renamedFrom).join()}`,
     );
     check(
       "the body reads the data.acd, as Assetto Corsa and the physics do, beside a data folder of extension files (a mod's script.lua) or holding car.ini; the data folder only when the data.acd doesn't read (keyed for another folder's name)",
@@ -598,6 +617,31 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     const truncFallback = new ModData(truncDir);
     check('truncated data.acd with unpacked data/ falls back to unpacked data/', truncFallback.missing === null && truncFallback.num('car.ini', 'BASIC', 'TOTALMASS') === 1234);
 
+    // Text a file's author left odd: line ends doubled up, and a section turned off by a slash before its head
+    const oddDir = join(tmp, 'odd_text');
+    write(join(oddDir, 'data', 'car.ini'), '[BASIC]\nTOTALMASS=900\n');
+    write(join(oddDir, 'data', 'aero.ini'), '[WING_0]\r\r\r\nNAME=BODY ; the body\r\r\r\nCHORD=1 // m\r\r\r\n');
+    write(join(oddDir, 'data', 'engine.ini'), '[TURBO_0]\nMAX_BOOST=1.2\nWASTEGATE=1.2\n/[TURBO_1]\nMAX_BOOST=0\nWASTEGATE=0\n[ENGINE_DATA]\nLIMITER=9000\n');
+    const odd = new ModData(oddDir);
+    check('a comment goes with every carriage return after it', odd.text('aero.ini', 'WING_0', 'NAME') === 'BODY' && odd.num('aero.ini', 'WING_0', 'CHORD') === 1, JSON.stringify(odd.text('aero.ini', 'WING_0', 'NAME')));
+    check(
+      "a section turned off by a slash before its head: read as none, the one above it keeping its own values",
+      odd.num('engine.ini', 'TURBO_0', 'MAX_BOOST') === 1.2 && !odd.sections('engine.ini').some((s) => /TURBO_1/.test(s)) && odd.num('engine.ini', 'ENGINE_DATA', 'LIMITER') === 9000,
+      odd.sections('engine.ini').join(),
+    );
+
+    // A copy's ending comes off a folder's name, however many there are, and only an ending
+    const nameOf = (folder: string) => {
+      mkdirSync(join(tmp, 'names', folder), { recursive: true });
+      return formerNames(join(tmp, 'names', folder)).join();
+    };
+    check(
+      'a copied folder\'s first name: "(1)", "- Copy", "copy 2 (3)" taken off, "photocopy" and "(evo)" left',
+      ['ks_car (1)', 'ks_car - Copy', 'ks_car_copy 2 (3)', 'ks_car - Kopya - Kopya'].every((n) => nameOf(n) === 'ks_car') && ['photocopy', 'ks_copycat', 'ks_car (evo)'].every((n) => nameOf(n) === ''),
+    );
+    const started = Date.now();
+    check('... a name of nothing but endings: at once', nameOf(`x${' copy(9)'.repeat(20)}!`) === '' && Date.now() - started < 1000, `${Date.now() - started} ms`);
+
     // Locked data.acd checks remain intact
     const sealedDir = join(tmp, 'sealed_packed');
     mkdirSync(sealedDir, { recursive: true });
@@ -615,6 +659,21 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     ]));
     const cmRead = readCarDataWithReason(cmDir);
     check('Content Manager cm_decrypt_key data.acd without [BASIC] is still rejected as locked', cmRead.locked === true && cmRead.missing !== null);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------------
+  console.log("\n== The import's choices");
+  {
+    const refused = (value: string) => {
+      try {
+        fixesToSkip(value);
+        return '';
+      } catch (err) {
+        return (err as Error).message;
+      }
+    };
+    check('--skip-fixes: none, all of them, or those named', fixesToSkip(undefined).size === 0 && fixesToSkip('all').size === 3 && [...fixesToSkip('idle, engine')].join() === 'idle,engine');
+    check("... one there isn't: refused, naming those there are", /--skip-fixes tyres: the fixes are brake-balance, idle, engine \(or all\)/.test(refused('tyres')), refused('tyres'));
   }
 
   // ---------------------------------------------------------------------------------------------------------------------

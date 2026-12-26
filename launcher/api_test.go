@@ -80,6 +80,29 @@ func fakeModTool(args []string) int {
 		fmt.Println("done: " + name + " passes: 1 car tested, as the game's own ports are")
 		return 0
 	}
+	if len(args) >= 2 && args[0] == "inspect" {
+		fmt.Printf("inspecting %s with %s\n", filepath.Base(args[1]), strings.Join(args[2:], " "))
+		liveries := []string{"red", "blue"}
+		if strings.Contains(args[1], "many_liveries") {
+			// As many as a car may have: a line longer than the log keeps
+			liveries = nil
+			for i := range maxSkins {
+				liveries = append(liveries, fmt.Sprintf("a livery with a name as long as they come, number %d", i))
+			}
+		}
+		names, _ := json.Marshal(liveries)
+		fmt.Printf(`car: {"name":"Car","base":{"id":"amg-gt3","title":"AMG GT3"},"class":{"id":"gt3","title":"GT"},"physics":"base","keepable":true,"ownSound":true,"sound":"lc26","liveries":%s,"argv":["x"]}`+"\n", names)
+		fmt.Println("done: it converts")
+		return 0
+	}
+	if len(args) == 3 && args[0] == "needs" {
+		// What a car needs beside it: the names in its needs.txt
+		b, _ := os.ReadFile(filepath.Join(args[2], "needs.txt"))
+		for _, n := range strings.Fields(string(b)) {
+			fmt.Println("needs: " + n)
+		}
+		return 0
+	}
 	if len(args) < 5 || args[0] != "import" || args[3] != "--out" {
 		fmt.Println("usage: import <kind> <source> --out <mods>, got", args)
 		return 2
@@ -103,6 +126,21 @@ func fakeModTool(args []string) int {
 			}
 			return nil
 		})
+	}
+	if kind == kindACCar {
+		// What was brought along beside the car: from the top of the game's folders
+		top := filepath.Dir(filepath.Dir(filepath.Dir(source)))
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if rel, _ := filepath.Rel(source, p); err == nil && !d.IsDir() && strings.HasPrefix(rel, "..") {
+				rel, _ = filepath.Rel(top, p)
+				fmt.Println("beside " + filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		os.WriteFile(filepath.Join(os.TempDir(), "left-behind.txt"), []byte("scratch"), 0o644)
+		fmt.Println("temporary files in " + filepath.Base(os.TempDir()))
+		fmt.Println(`fix: {"kind":"idle","from":"0 rpm","to":"1000 rpm","why":"Its engine would stall."}`)
+		fmt.Println("offer: keep-physics")
 	}
 	fmt.Println("==> Reading the source")
 	traceback := func() {
@@ -547,7 +585,7 @@ func TestConvertSaysItsSteps(t *testing.T) {
 	}
 	// A progress past 100% is 100%, and a new step has none yet
 	j := &job{log: newRingLog(10)}
-	hook := s.imports.jobs.converterLines(j)
+	hook := s.imports.jobs.converterLines(j, target{}, "", nil)
 	hook("progress: 140% beyond")
 	if p := j.status.Progress; p == nil || p.Percent != 100 || p.What != "beyond" {
 		t.Errorf("progress %+v", p)
@@ -555,6 +593,11 @@ func TestConvertSaysItsSteps(t *testing.T) {
 	hook("==> Next")
 	if j.status.Progress != nil {
 		t.Error("the progress outlived its step")
+	}
+	// The player gets no warning longer than the log's lines
+	hook("warning: " + strings.Repeat("x", 3*maxLogLine))
+	if w := j.status.Warnings; len(w) != 1 || len(w[0]) > maxLogLine {
+		t.Errorf("%d warnings", len(w))
 	}
 }
 
@@ -604,7 +647,7 @@ func TestConvertFromAnArchive(t *testing.T) {
 		Folders  []importEntry `json:"folders"`
 	}
 	json.Unmarshal(call(s, http.MethodGet, importsPath, "").Body.Bytes(), &list)
-	if !slices.Equal(list.Features, []string{"items", "upload", "lines", "test"}) {
+	if !slices.Equal(list.Features, []string{"items", "upload", "lines", "test", "options", "inspect", "update"}) {
 		t.Errorf("features %v", list.Features)
 	}
 	var entry *importEntry
@@ -981,6 +1024,23 @@ func TestRingLog(t *testing.T) {
 	l.Write([]byte(strings.Repeat("x", 3*maxLogLine) + "\n"))
 	if lines, _ := l.tail(1); len(lines[0]) > maxLogLine+4 {
 		t.Errorf("a long line kept at %d", len(lines[0]))
+	}
+	// A long line is heard whole, and kept cut between two characters
+	var heard []string
+	l.setHook(func(line string) { heard = append(heard, line) })
+	long := "x" + strings.Repeat("é", 20*maxLogLine)
+	io.WriteString(l, long+"\n")
+	if !slices.Equal(heard, []string{long}) {
+		t.Errorf("a line of %d bytes heard as %d lines of %d", len(long), len(heard), len(strings.Join(heard, "")))
+	}
+	if lines, _ := l.tail(1); lines[0] != long[:maxLogLine-1]+"…" {
+		t.Errorf("a long line kept as %q", lines[0])
+	}
+	// But not without end
+	heard = nil
+	io.WriteString(l, strings.Repeat("x", 2*maxHeardLine)+"\n")
+	if len(heard) != 1 || len(heard[0]) != maxHeardLine {
+		t.Errorf("heard %d lines of an endless one", len(heard))
 	}
 }
 

@@ -303,7 +303,7 @@ async fn presence_is_handed_over_only_where_it_is_on() {
     // A build without a Discord application id: not listed, and not here
     let off = launcher(false).await;
     let features = json(&request(off.port, "GET", "/__launcher", &[("Cookie", &off.cookie)], b"").await)["features"].clone();
-    assert_eq!(features, serde_json::json!(["items", "upload", "lines", "test", "drop-install", "save-file", "user-folders", "wheel"]));
+    assert_eq!(features, serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "drop-install", "save-file", "user-folders", "wheel"]));
     let a = off.call("POST", "/__launcher/presence", r#"{"activity":"menu"}"#).await;
     assert_eq!((a.status, code(&a)), (404, "not-found".to_owned()));
 }

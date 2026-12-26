@@ -15,6 +15,7 @@
 
 import { ACCOUNT_PROVIDERS, type AccountProvider } from "@/lib/account/api-types";
 import { APPLE_APP } from "@/lib/store-mode";
+import { TEST_BUILD } from "@/lib/test-build";
 import { DEFAULT_RACE_SLOT_S } from "./race-schedule";
 
 export interface OnlineConfig {
@@ -112,6 +113,12 @@ export function onlineSocketUrl(path: string, pageOrigin?: string): string | nul
   return /^https?:\/\//.test(base) ? `${base.replace(/^http/, "ws")}${path}` : null;
 }
 
+/**
+ * Whether this build has accounts at all. The App Store app doesn't: Apple asks for Sign in with Apple beside Discord
+ * and Google (guideline 4.8). Nor does a test build of the desktop app: its settings must not reach the player's saves
+ */
+const ACCOUNTS_HERE = !APPLE_APP && !TEST_BUILD;
+
 /** Only the switches, and only real booleans: anything else from the network reads as off */
 export function parseOnlineConfig(raw: unknown): OnlineConfig {
   if (typeof raw !== "object" || raw === null) return OFF;
@@ -125,9 +132,8 @@ export function parseOnlineConfig(raw: unknown): OnlineConfig {
     raceSlotS: typeof slot === "number" && Number.isInteger(slot) && slot >= 30 && slot <= 86_400 ? slot : DEFAULT_RACE_SLOT_S,
     usage: r.usage === true,
     live: r.live === true,
-    // The App Store app has no accounts: Apple asks for Sign in with Apple beside Discord and Google (guideline 4.8)
-    accounts: r.accounts === true && !APPLE_APP,
-    accountProviders: r.accounts === true && !APPLE_APP ? parseAccountProviders(r.accountProviders) : [],
+    accounts: r.accounts === true && ACCOUNTS_HERE,
+    accountProviders: r.accounts === true && ACCOUNTS_HERE ? parseAccountProviders(r.accountProviders) : [],
   };
 }
 

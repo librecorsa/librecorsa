@@ -32,6 +32,12 @@ const (
 	defaultHashWorkers = 2
 	// defaultIndexWaitBudget bounds how long serveIndex waits for in-flight hashing before returning packages without hashes.
 	defaultIndexWaitBudget = 400 * time.Millisecond
+	// defaultIndexListBudget bounds how long serveIndex looks through the packages' folders before that. Together they
+	// stay well inside what the game waits for the list (src/lib/mods/mod-loader.ts FOLDER_INDEX_TIMEOUT_MS, 1.5 s):
+	// past it the game starts with no mods at all.
+	defaultIndexListBudget = 600 * time.Millisecond
+	// listWorkers is how many packages' folders are looked through at once
+	listWorkers = 8
 )
 
 // modsFolder serves the packages a player dropped beside the launcher: one folder per package, named by its id and
@@ -47,7 +53,14 @@ type modsFolder struct {
 	// Overridable in tests; zero/nil uses defaults.
 	maxWorkers      int
 	indexWaitBudget time.Duration
+	indexListBudget time.Duration
 	hashFileFn      func(*os.Root, string) (string, error)
+	listFn          func(id string) ([]string, treeStamp, error)
+
+	// listing holds a place for each package's folder being looked through
+	listing chan struct{}
+	// walks are those looked through now, or waiting for a place (guarded by mu)
+	walks map[string]*packageWalk
 
 	mu            sync.Mutex
 	hashes        map[string]cachedHash
@@ -104,7 +117,10 @@ func openModsFolder(dir, cachePath string) (*modsFolder, error) {
 		cancel:          cancel,
 		maxWorkers:      defaultHashWorkers,
 		indexWaitBudget: defaultIndexWaitBudget,
+		indexListBudget: defaultIndexListBudget,
 		hashFileFn:      hashFile,
+		listing:         make(chan struct{}, listWorkers),
+		walks:           map[string]*packageWalk{},
 		hashes:          map[string]cachedHash{},
 		inFlight:        map[string]*inFlightHash{},
 	}
@@ -417,9 +433,99 @@ type indexEntry struct {
 	Hash string `json:"hash,omitempty"`
 }
 
+// packageWalk is a package's folder being looked through. Once done closes: its stamp, and its hash being worked out
+// (nil when it is known); ok is false when it couldn't be read.
+type packageWalk struct {
+	done  chan struct{}
+	ok    bool
+	stamp treeStamp
+	inf   *inFlightHash
+}
+
+// walkPackage starts looking through the folder of the package id, or gives the walk already under way: asking over
+// and over on a slow disk mustn't pile up the same work. nil once the folder is closed.
+func (m *modsFolder) walkPackage(id string) *packageWalk {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil
+	}
+	if walk, ok := m.walks[id]; ok {
+		return walk
+	}
+	walk := &packageWalk{done: make(chan struct{})}
+	m.walks[id] = walk
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer func() {
+			m.mu.Lock()
+			delete(m.walks, id)
+			m.mu.Unlock()
+			close(walk.done)
+		}()
+		select {
+		case m.listing <- struct{}{}:
+			defer func() { <-m.listing }()
+		case <-m.ctx.Done():
+			return
+		}
+		list := m.listFn
+		if list == nil {
+			list = m.listPackageByID
+		}
+		files, stamp, err := list(id)
+		if err != nil {
+			if m.ctx.Err() == nil {
+				log.Printf("mods: %s: %v", id, err)
+			}
+			return
+		}
+		walk.ok, walk.stamp, walk.inf = true, stamp, m.enqueueHash(id, stamp, files)
+	}()
+	return walk
+}
+
+// walkAll looks through the folders of the packages ids, several at once, and gives those read within the list budget.
+// The rest go on in the background, their hashes too, for the next time the list is asked for: hundreds of packages, or
+// a disk busy with a conversion, must not keep the game from the list of what is installed.
+func (m *modsFolder) walkAll(ctx context.Context, ids []string) map[string]*packageWalk {
+	walks := make(map[string]*packageWalk, len(ids))
+	for _, id := range ids {
+		if walk := m.walkPackage(id); walk != nil {
+			walks[id] = walk
+		}
+	}
+	timer := time.NewTimer(m.indexListBudget)
+	defer timer.Stop()
+	late := false
+	for id, walk := range walks {
+		if !late {
+			select {
+			case <-walk.done:
+			case <-timer.C:
+				late = true
+			case <-ctx.Done():
+				late = true
+			case <-m.ctx.Done():
+				late = true
+			}
+		}
+		select {
+		case <-walk.done:
+			if !walk.ok {
+				delete(walks, id)
+			}
+		default:
+			delete(walks, id)
+		}
+	}
+	return walks
+}
+
 // serveIndex answers `/mods/_index.json`, made from the folder as it is now: `{ "format": 1, "packages": [{ "id",
-// "hash" }] }`. A package whose files can't all be read, or whose hash is still warming in the background past the
-// wait budget, is listed without a hash.
+// "hash" }] }`. A package whose files can't all be read, or whose folder or hash is still being worked out in the
+// background past its budget, is listed without a hash.
 func (m *modsFolder) serveIndex(w http.ResponseWriter, r *http.Request) {
 	ids, err := m.packageIDs()
 	if err != nil {
@@ -430,15 +536,10 @@ func (m *modsFolder) serveIndex(w http.ResponseWriter, r *http.Request) {
 
 	stamps := make(map[string]treeStamp, len(ids))
 	var pending []<-chan struct{}
-	for _, id := range ids {
-		files, stamp, err := m.listPackageByID(id)
-		if err != nil {
-			log.Printf("mods: %s: %v", id, err)
-			continue
-		}
-		stamps[id] = stamp
-		if inf := m.enqueueHash(id, stamp, files); inf != nil {
-			pending = append(pending, inf.done)
+	for id, walk := range m.walkAll(r.Context(), ids) {
+		stamps[id] = walk.stamp
+		if walk.inf != nil {
+			pending = append(pending, walk.inf.done)
 		}
 	}
 

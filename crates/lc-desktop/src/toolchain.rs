@@ -15,7 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
@@ -598,12 +598,10 @@ impl Toolchain {
     /// # Errors
     /// When one of them is there and can't be removed.
     pub fn clear_python_state(&self) -> io::Result<()> {
-        match fs::remove_file(self.state_file()) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
+        for p in [self.state_file(), self.python_dir(), self.uv_cache_dir()] {
+            while_held(|| remove_any(&p))?;
         }
-        remove_any(&self.python_dir())?;
-        remove_any(&self.uv_cache_dir())
+        Ok(())
     }
 
     /// Makes sure a downloaded program is the pinned one: a regular file (no link at it or on the way to it from its
@@ -666,7 +664,7 @@ impl Toolchain {
         text.push('\n');
         let tmp = self.dir.join(format!("{STATE_FILE}.partial"));
         fs::write(&tmp, text)?;
-        fs::rename(&tmp, self.state_file())
+        while_held(|| fs::rename(&tmp, self.state_file()))
     }
 
     /// Creates the toolchain folder for this user alone: what is in it is run, so no one else may write there (on
@@ -825,6 +823,27 @@ impl Toolchain {
         let mut cmd = Command::new(self.program_path(tool));
         cmd.args(args).current_dir(dir).env_clear().envs(self.program_env(site)).stdin(Stdio::null());
         Ok(cmd)
+    }
+}
+
+/// How long [`while_held`] goes on trying.
+const HELD_FOR: Duration = Duration::from_secs(3);
+/// How long it waits between two tries.
+const HELD_STEP: Duration = Duration::from_millis(50);
+
+/// Runs `f`, a file's removal or renaming, again for a while when it fails: on Windows either is refused while anything
+/// has the file open, as a virus scanner has each new one for a moment, and the launcher's own reading of it. Anywhere
+/// else, and when the file isn't there, the first answer is the answer.
+///
+/// # Errors
+/// `f`'s last one.
+pub fn while_held<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let end = Instant::now() + HELD_FOR;
+    loop {
+        match f() {
+            Err(e) if cfg!(windows) && e.kind() != io::ErrorKind::NotFound && Instant::now() < end => std::thread::sleep(HELD_STEP),
+            other => return other,
+        }
     }
 }
 

@@ -69,6 +69,15 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # Safe Win32 calls: the game's window brought to the front when LibreCorsa is started again, and librecorsa:// links
 # registered for this user (HKEY_CURRENT_USER). Pure Rust bindings, so the Windows build cross-checks from any OS
 winsafe = { version = "0.0.29", default-features = false, features = ["user", "advapi"] }
+# The few Win32 calls no safe binding has (win32.rs): where the program's output goes, and the Job Object that holds a
+# conversion's programs
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"

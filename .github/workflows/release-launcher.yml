@@ -5,6 +5,11 @@ name: Release Launcher
 # signed with a Developer ID and notarised when the APPLE_* secrets are set (ad hoc without them), and the update
 # manifest (launcher-latest.json) signed with the launcher's update key, which the launchers already installed check
 # before they update themselves (launcher/update.go).
+#
+# A test build (the test_build input of a manual run) is a Windows build to try beside the LibreCorsa installed
+# (launcher/testbuild.go): only the Windows zip, unsigned, with its own folders, port and saves, no updates, and the
+# game of this commit whatever the live site has. The launcher's tests run on Windows too: a failing one is said in the
+# run and its summary, and the zip still comes.
 
 on:
   push:
@@ -21,6 +26,14 @@ on:
           - release-signing
           - none
         default: test-signing
+      test_build:
+        description: "A test build: Windows only, unsigned, apart from the LibreCorsa installed, never updated"
+        type: boolean
+        default: false
+      version:
+        description: Version of a manual run (MAJOR.MINOR.PATCH); empty takes package.json's. A test build adds -test.<run>
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,6 +54,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       signing_policy: ${{ steps.signing.outputs.policy }}
       product_version: ${{ steps.signing.outputs.product_version }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -48,9 +62,14 @@ jobs:
       - name: Version
         id: version
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TEST_BUILD: ${{ inputs.test_build }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/launcher-v* ]]; then
             version="${GITHUB_REF_NAME#launcher-v}"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            version="$INPUT_VERSION"
           else
             version="$(node -p "require('./package.json').version")"
           fi
@@ -58,6 +77,7 @@ jobs:
             echo "::error::$version is not a version (MAJOR.MINOR.PATCH)"
             exit 1
           fi
+          if [[ "$TEST_BUILD" == "true" ]]; then version="${version%%-*}-test.$GITHUB_RUN_NUMBER"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Launcher version $version"
 
@@ -70,7 +90,8 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          DISPATCH_POLICY: ${{ inputs.signing_policy }}
+          # A test build is never signed
+          DISPATCH_POLICY: ${{ inputs.test_build && 'none' || inputs.signing_policy }}
           SIGN_RELEASES: ${{ vars.SIGNPATH_SIGN_RELEASES }}
         run: |
           policy=""
@@ -84,6 +105,22 @@ jobs:
           echo "policy=$policy" >> "$GITHUB_OUTPUT"
           echo "product_version=$product_version" >> "$GITHUB_OUTPUT"
           echo "SignPath policy: ${policy:-none, the launcher stays unsigned} (product version $product_version)"
+
+      # The package job's legs. macOS for the .app, its signature (codesign) and notarisation, and the .dmg (hdiutil). A
+      # test build is the Windows one alone
+      - name: Pick the platforms
+        id: platforms
+        shell: bash
+        env:
+          TEST_BUILD: ${{ inputs.test_build }}
+        run: |
+          mac='{"os":"macos-latest","platform":"mac","targets":"darwin-arm64,darwin-amd64"}'
+          win='{"os":"windows-latest","platform":"win","targets":"windows-amd64"}'
+          linux='{"os":"ubuntu-latest","platform":"linux","targets":"linux-amd64"}'
+          platforms="[$mac,$win,$linux]"
+          if [[ "$TEST_BUILD" == "true" ]]; then platforms="[$win]"; fi
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          echo "$platforms"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -126,6 +163,8 @@ jobs:
           # List every car and circuit, the ones not in the repository served from librecorsa.org
           NEXT_PUBLIC_HOSTED_CONTENT: "1"
           NEXT_PUBLIC_BUILD: ${{ github.sha }}
+          # The page's side of a test build (src/lib/test-build.ts); launcher/build.mjs checks it against --test-build
+          NEXT_PUBLIC_TEST_BUILD: ${{ inputs.test_build && '1' || '' }}
           # The key the hosted models are sealed with (docs/HOSTED-CONTENT.md): the app opens them with it
           LIBRECORSA_CONTENT_KEY: ${{ secrets.LIBRECORSA_CONTENT_KEY }}
         run: npm run build
@@ -162,19 +201,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # macOS for the .app, its signature (codesign) and notarisation, and the .dmg (hdiutil)
-          - os: macos-latest
-            platform: mac
-            targets: darwin-arm64,darwin-amd64
-          - os: windows-latest
-            platform: win
-            targets: windows-amd64
-          - os: ubuntu-latest
-            platform: linux
-            targets: linux-amd64
+        include: ${{ fromJSON(needs.export.outputs.platforms) }}
     env:
       VERSION: ${{ needs.export.outputs.version }}
+      # launcher/build.mjs's switch for a test build, or nothing
+      TEST_BUILD_FLAG: ${{ inputs.test_build && '--test-build' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -212,6 +243,32 @@ jobs:
           go vet ./...
           if [ "${{ matrix.platform }}" = "linux" ]; then go test ./...; fi
           if [ "${{ matrix.platform }}" = "mac" ]; then go test -run TestUpdateKeepsMacSignature .; fi
+
+      # A test build is tried on Windows, so its tests run there as well. They were written on macOS and Linux: a failing
+      # one doesn't hold the zip up, and is said below
+      - name: Launcher tests on Windows (test build)
+        id: windows_tests
+        if: inputs.test_build
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: launcher
+        shell: bash
+        run: go test -count=1 ./... 2>&1 | tee "$RUNNER_TEMP/launcher-tests.txt"
+
+      - name: Say which launcher tests failed (test build)
+        if: inputs.test_build && steps.windows_tests.outcome != 'success'
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/launcher-tests.txt"
+          failed="$(grep -E '^ *--- FAIL|^FAIL|^panic:' "$log" || true)"
+          echo "::warning title=Launcher tests on Windows::The launcher's Go tests failed (the zip is built all the same). See the run's summary."
+          {
+            echo "### The launcher's Go tests failed on Windows"
+            echo "The zip of this test build was made all the same."
+            echo '```'
+            echo "${failed:-No test is named: the run stopped before its end (${{ steps.windows_tests.outcome }}).}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The macOS app is signed with the Developer ID Application certificate in APPLE_DEVELOPER_ID_P12 and notarised
       # with the App Store Connect API key in APPLE_API_KEY_P8 when all six APPLE_* secrets are set (launcher/README.md:
@@ -281,7 +338,7 @@ jobs:
         run: |
           extra=""
           if [ "${{ matrix.platform }}" = "win" ] || [ -n "$LAUNCHER_SIGN_IDENTITY" ]; then extra="--no-archive"; fi
-          node launcher/build.mjs --bundle --only "${{ matrix.targets }}" --version "$VERSION" $extra
+          node launcher/build.mjs --bundle --only "${{ matrix.targets }}" --version "$VERSION" $extra $TEST_BUILD_FLAG
 
       # Signed in a job of its own (Sign the Windows launcher), so a signing request waiting for its approver holds up
       # nothing here: this leg hands over the unsigned LibreCorsa.exe and its force feedback helper ffb/FfbHelper.exe
@@ -313,7 +370,30 @@ jobs:
       - name: Pack the app (windows, unsigned)
         if: matrix.platform == 'win' && needs.export.outputs.signing_policy == ''
         shell: bash
-        run: node launcher/build.mjs --archive-only --only windows-amd64 --version "$VERSION"
+        run: node launcher/build.mjs --archive-only --only windows-amd64 --version "$VERSION" $TEST_BUILD_FLAG
+
+      # The zip as it is, not in another zip
+      - name: Upload the zip (test build)
+        if: inputs.test_build
+        uses: actions/upload-artifact@v7
+        with:
+          path: launcher/dist/LibreCorsa-Test-${{ env.VERSION }}-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      # The program in that zip starts here, and says it is a test build. After the upload, so the zip is there to try
+      # whatever this finds
+      - name: Check the program (test build)
+        if: inputs.test_build
+        shell: pwsh
+        run: |
+          $exe = "launcher/dist/windows-amd64/LibreCorsa Test/LibreCorsa.exe"
+          # A window app: its words come through a pipe
+          $said = (& $exe --version | Out-String).Trim()
+          $want = "LibreCorsa launcher $env:VERSION (test build)"
+          if ($said -ne $want) { throw "the program says '$said', not '$want'" }
+          $said
 
       # The app is notarised before it is packed, and its ticket stapled to it (Contents/CodeResources), so the .zip and
       # the .dmg both hold an app macOS opens without asking, offline too, and an update (which unpacks the .zip) puts
@@ -401,7 +481,7 @@ jobs:
 
       # A signed Windows launcher's release file comes from Sign the Windows launcher
       - name: Upload release files (${{ matrix.platform }})
-        if: matrix.platform != 'win' || needs.export.outputs.signing_policy == ''
+        if: ${{ !inputs.test_build && (matrix.platform != 'win' || needs.export.outputs.signing_policy == '') }}
         uses: actions/upload-artifact@v7
         with:
           name: launcher-${{ matrix.platform }}
@@ -536,7 +616,8 @@ jobs:
     needs: [export, package, sign-windows]
     # Sign the Windows launcher is skipped with no signing policy (the Windows launcher then ships unsigned), and a
     # skipped job would skip this one too
-    if: ${{ !cancelled() && needs.package.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
+    # A test build is the zip alone
+    if: ${{ !cancelled() && !inputs.test_build && needs.package.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

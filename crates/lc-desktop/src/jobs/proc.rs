@@ -6,11 +6,12 @@
 //! then SIGKILL to what is left after the grace, unless the program has ended by then (waited for, and its output
 //! closed: a group with nothing left in it frees its id for another process, whose group the kill would reach).
 //!
-//! On Windows the program starts in a process group of its own with no console window, and stopping it runs the
-//! system's own `taskkill /T /F /PID <pid>` (a fixed argv, no window, a time limit), which ends the program and every
-//! process it started that is still linked to it; `Child::kill` is the fallback. Go puts the tree in a Job Object
-//! instead, which also catches a process whose parent ended first: that takes the Win32 API, which this crate reaches
-//! only through safe code.
+//! On Windows the program starts in a process group of its own with no console window, and is put in a Job Object with
+//! all it starts (`KillJob` in `win32.rs`). Stopping it ends the job, and with it a Python converter whose parent (uv)
+//! ended first. The job is closed once the program has been waited for, which ends what it left running; Windows closes
+//! it too if LibreCorsa crashes. When the job can't be made, stopping runs the system's own `taskkill /T /F /PID <pid>`
+//! (a fixed argv, no window, a time limit), which follows the links from parent to child that such an orphan has lost,
+//! and `Child::kill` when that fails.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -55,7 +56,7 @@ impl std::error::Error for RunError {}
 /// What was sent to a program's tree to stop it, in order (for the tests).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopSignal {
-    /// Asked to end: SIGTERM to the group (unix), `taskkill /T /F` (Windows)
+    /// Asked to end: SIGTERM to the group (unix); the job ended, else `taskkill /T /F` (Windows)
     Term,
     /// Killed: SIGKILL to the group (unix), `Child::kill` (Windows)
     Kill,
@@ -82,6 +83,8 @@ pub fn run_program(mut cmd: Command, log: &Arc<RingLog>, stop: &AtomicBool, grac
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     tree::prepare(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| RunError::Failed(e.to_string()))?;
+    // Kept until this returns: on Windows, dropping it ends what the program left running
+    let held = tree::hold(&child);
     // The command holds nothing of the child's: its pipes' other ends are the child's alone
     drop(cmd);
 
@@ -104,7 +107,7 @@ pub fn run_program(mut cmd: Command, log: &Arc<RingLog>, stop: &AtomicBool, grac
         });
         if let Err(e) = reader {
             let mut ignored = Vec::new();
-            tree::terminate(&mut child, grace, &mut ignored);
+            tree::terminate(&mut child, &held, grace, &mut ignored);
             tree::kill(&mut child, &mut ignored);
             reap_later(child);
             return Err(RunError::Failed(e.to_string()));
@@ -125,7 +128,7 @@ pub fn run_program(mut cmd: Command, log: &Arc<RingLog>, stop: &AtomicBool, grac
         watch.tick();
     }
 
-    tree::terminate(&mut child, grace, sent);
+    tree::terminate(&mut child, &held, grace, sent);
     let asked = Instant::now();
     let mut killed = false;
     loop {
@@ -207,12 +210,19 @@ mod tree {
         cmd.process_group(0);
     }
 
+    /// Nothing more to hold it by: the group has the program's id.
+    pub struct Held;
+
+    pub fn hold(_child: &Child) -> Held {
+        Held
+    }
+
     fn signal(child: &Child, sig: Signal) {
         let _ = kill_process_group(Pid::from_child(child), sig);
     }
 
     /// Asks the group to end.
-    pub fn terminate(child: &mut Child, _grace: Duration, sent: &mut Vec<StopSignal>) {
+    pub fn terminate(child: &mut Child, _held: &Held, _grace: Duration, sent: &mut Vec<StopSignal>) {
         signal(child, Signal::TERM);
         sent.push(StopSignal::Term);
     }
@@ -232,6 +242,7 @@ mod tree {
     use std::time::{Duration, Instant};
 
     use super::{StopSignal, TICK};
+    use crate::win32::KillJob;
 
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -241,11 +252,23 @@ mod tree {
         cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
 
-    /// Ends the program and what it started: the system's `taskkill /T /F` on its tree, with a fixed argv, no window
-    /// and a time limit; the program alone when that fails. The child isn't dropped yet, so its handle keeps its id
-    /// from going to another process.
-    pub fn terminate(child: &mut Child, grace: Duration, sent: &mut Vec<StopSignal>) {
+    /// The job the program and what it starts are in; `None` when Windows wouldn't make it.
+    pub struct Held(Option<KillJob>);
+
+    /// Puts the program in a job. It runs already: what it starts in these first microseconds would be outside, which
+    /// the converter's programs never do.
+    pub fn hold(child: &Child) -> Held {
+        Held(KillJob::holding(child).ok())
+    }
+
+    /// Ends the program and what it started: its job at once; without one, the system's `taskkill /T /F` on its tree,
+    /// with a fixed argv, no window and a time limit; the program alone when that fails. The child isn't dropped yet,
+    /// so its handle keeps its id from going to another process.
+    pub fn terminate(child: &mut Child, held: &Held, grace: Duration, sent: &mut Vec<StopSignal>) {
         sent.push(StopSignal::Term);
+        if held.0.as_ref().is_some_and(|job| job.end().is_ok()) {
+            return;
+        }
         let root = std::env::var_os("SystemRoot").filter(|r| !r.is_empty()).map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
         let mut cmd = Command::new(root.join("System32").join("taskkill.exe"));
         cmd.args(["/T", "/F", "/PID", &child.id().to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
@@ -289,6 +312,82 @@ mod tests {
         assert_eq!(display_argv(&cmd), "node /x/mod-tool.mjs import a b");
     }
 
+    /// Runs a program and stops it `rest` after it has said a line that starts with `line`; what it returned, the
+    /// signals sent and how long stopping it took.
+    fn stop_once_said(cmd: Command, line: &'static str, rest: Duration, grace: Duration) -> (Result<(), RunError>, Vec<StopSignal>, Duration) {
+        let log = Arc::new(RingLog::new(100));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (l, s) = (Arc::clone(&log), Arc::clone(&stop));
+        let watcher = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < deadline && !l.tail(10).0.iter().any(|x| x.starts_with(line)) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(rest);
+            s.store(true, Ordering::SeqCst);
+            Instant::now()
+        });
+        let mut sent = Vec::new();
+        let result = run_program(cmd, &log, &stop, grace, &mut sent);
+        let stopped_at = watcher.join().unwrap();
+        (result, sent, stopped_at.elapsed())
+    }
+
+    #[cfg(windows)]
+    mod windows {
+        use super::*;
+
+        /// What `starts_one_and_ends` does: `holds` or `lets go` of its output in the program it starts.
+        const DO: &str = "LC_TEST_START_ONE_AND_END";
+
+        /// This test program again, running `starts_one_and_ends` alone.
+        fn starter(what: &str) -> Command {
+            let module = module_path!().split_once("::").unwrap().1;
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact", &format!("{module}::starts_one_and_ends"), "--nocapture"]).env(DO, what);
+            cmd
+        }
+
+        /// Not a test: the program the tests below run. It starts one that takes a minute, and ends before it.
+        #[test]
+        #[allow(clippy::zombie_processes, reason = "it is there to be left running")]
+        fn starts_one_and_ends() {
+            let Some(what) = std::env::var_os(DO) else { return };
+            let root = std::env::var_os("SystemRoot").unwrap();
+            let mut long = Command::new(Path::new(&root).join("System32").join("ping.exe"));
+            long.args(["-n", "60", "127.0.0.1"]).stdin(Stdio::null());
+            if what == "lets go" {
+                long.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+            let long = long.spawn().unwrap();
+            crate::applog::print(&format!("\npid {}", long.id()));
+        }
+
+        /// What outlives its parent has no link left for `taskkill` to follow; the job ends it, before any grace.
+        #[test]
+        fn stop_ends_what_outlived_its_parent() {
+            // The last thing it says, and a moment for it to end in
+            let (result, sent, took) = stop_once_said(starter("holds"), "test result: ok", Duration::from_millis(500), KILL_GRACE);
+            assert_eq!(result, Err(RunError::Stopped));
+            assert_eq!(sent, [StopSignal::Term]);
+            assert!(took < KILL_GRACE, "stopping took {took:?}");
+        }
+
+        /// Nothing a program started runs on after it.
+        #[test]
+        fn what_a_program_leaves_running_ends_with_it() {
+            let log = Arc::new(RingLog::new(100));
+            assert_eq!(run_program(starter("lets go"), &log, &AtomicBool::new(false), KILL_GRACE, &mut Vec::new()), Ok(()));
+            let lines = log.tail(100).0;
+            let left: i64 = lines.iter().find_map(|l| l.strip_prefix("pid ")).unwrap_or_else(|| panic!("no pid in {lines:?}")).parse().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while crate::datafolder::process_alive(left) {
+                assert!(Instant::now() < deadline, "{left} still runs");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
     #[cfg(unix)]
     mod unix {
         use std::sync::atomic::AtomicU64;
@@ -313,24 +412,10 @@ mod tests {
             (file, Remove(dir))
         }
 
-        /// Runs a script and stops it once it is under way; what it returned, the signals sent and how long it took.
+        /// Runs a script and stops it once it is under way ([`stop_once_said`]).
         fn stop_after_start(body: &str, grace: Duration) -> (Result<(), RunError>, Vec<StopSignal>, Duration) {
             let (file, _dir) = script(body);
-            let log = Arc::new(RingLog::new(100));
-            let stop = Arc::new(AtomicBool::new(false));
-            let (l, s) = (Arc::clone(&log), Arc::clone(&stop));
-            let watcher = std::thread::spawn(move || {
-                let deadline = Instant::now() + Duration::from_secs(5);
-                while Instant::now() < deadline && !l.tail(10).0.iter().any(|x| x == "started") {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                s.store(true, Ordering::SeqCst);
-                Instant::now()
-            });
-            let mut sent = Vec::new();
-            let result = run_program(Command::new(&file), &log, &stop, grace, &mut sent);
-            let stopped_at = watcher.join().unwrap();
-            (result, sent, stopped_at.elapsed())
+            stop_once_said(Command::new(&file), "started", Duration::ZERO, grace)
         }
 
         // Go's TestStopCallsOffTheKillOnceTheProgramEnds: its group's id may be another's by then

@@ -344,7 +344,7 @@ pub fn writable_converter(dir: &Path, version: &str) -> PathBuf {
     match mirror_converter(dir, &copy, version) {
         Ok(()) => copy,
         Err(e) => {
-            eprintln!("Couldn't copy the converter out of the app ({e}): converting may not work");
+            say_err!("Couldn't copy the converter out of the app ({e}): converting may not work");
             dir.to_path_buf()
         }
     }

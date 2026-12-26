@@ -14,29 +14,25 @@
 //! - **Opening again** ([`Supervisor`]): "Restart window" closes the browser and opens it with the new switches while
 //!   the launcher runs on; a crash or a hang ([`crate::lifetime`]) opens it once more with `?recovered=` so the page
 //!   says what happened and starts on the safer path. Another within [`RECOVERY_WINDOW`] and the launcher stops,
-//!   writes why to `launcher.log` in the config folder and shows that folder. The launcher's other output goes to its
-//!   console only.
+//!   writes why to `launcher.log` in the config folder ([`crate::applog`]) and shows that folder.
 
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::applog;
 use crate::browser::BrowserProcess;
 use crate::lifetime::{Browser, Exit, LifeEvent, Lifetime, Recover};
 
 /// The preferences' file in the config folder.
 pub const WINDOW_PREFS_FILE: &str = "window.json";
-/// The launcher's log in the config folder (the Go launcher's name).
-pub const LOG_FILE: &str = "launcher.log";
-/// How large the log grows before it moves to `launcher.log.1`.
-pub const MAX_LOG_BYTES: u64 = 1 << 20;
 /// A second crash or hang this soon after the window was opened again stops the launcher.
 pub const RECOVERY_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// How long a browser the launcher didn't start has to end when asked, before a window is opened again anyway.
@@ -508,37 +504,6 @@ impl Recovery {
     }
 }
 
-/// `<cfg>/launcher.log`.
-#[must_use]
-pub fn log_path(cfg: &Path) -> PathBuf {
-    cfg.join(LOG_FILE)
-}
-
-/// Adds a line to the log at `path`, with the time (UTC); past [`MAX_LOG_BYTES`] the log moves to `launcher.log.1`
-/// first (one older log kept), as the Go launcher's does.
-///
-/// # Errors
-/// When the log can't be written.
-pub fn append_log(path: &Path, line: &str) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    if fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
-        let mut old = path.as_os_str().to_owned();
-        old.push(".1");
-        let _ = fs::rename(path, PathBuf::from(old));
-    }
-    let mut opts = fs::OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    writeln!(opts.open(path)?, "{} {line}", crate::server::http_date(secs))
-}
-
 /// A browser the launcher started, watched through `slot`: ended once the slot's process has (how, from its exit
 /// status), or once the slot is empty (`main` took it to close it).
 #[must_use]
@@ -619,7 +584,7 @@ impl Supervisor {
                 Some(a) = actions.recv() => match a {
                     WindowAction::Quit => return Ending::Quit(QUIT_ASKED.to_owned()),
                     WindowAction::Restart => {
-                        println!("Opening the game's window again with its new settings");
+                        say!("Opening the game's window again with its new settings");
                         self.reopen(None).await;
                     }
                 },
@@ -627,9 +592,11 @@ impl Supervisor {
         }
     }
 
-    fn log(&self, line: &str) {
-        if let Err(e) = append_log(&self.log_path, line) {
-            eprintln!("Couldn't write {}: {e}", self.log_path.display());
+    /// Prints a line, and adds it to the log `log_path` names (the run's own, or a test's).
+    fn say(&self, line: &str) {
+        applog::print(line);
+        if let Err(e) = applog::append_log(&self.log_path, line) {
+            applog::print_err(&format!("Couldn't write {}: {e}", self.log_path.display()));
         }
     }
 
@@ -641,8 +608,7 @@ impl Supervisor {
         };
         match self.recovery.record(Instant::now()) {
             Decision::Reopen => {
-                println!("{what}: opening it again");
-                self.log(&format!("{what}: opening it again"));
+                self.say(&format!("{what}: opening it again"));
                 self.reopen(Some(flag)).await;
                 None
             }
@@ -652,8 +618,7 @@ impl Supervisor {
                     RECOVERY_WINDOW.as_secs() / 60,
                     self.log_path.display()
                 );
-                self.log(&msg);
-                eprintln!("{msg}");
+                self.say(&msg);
                 (self.show_log)(&self.log_path);
                 Some(Ending::GaveUp(msg))
             }
@@ -670,7 +635,7 @@ impl Supervisor {
             let _ = tokio::task::spawn_blocking(move || p.shutdown()).await;
         } else if let Some(b) = before.filter(|b| !b.has_exited()) {
             if let Err(e) = (self.end_pid)(b.pid()) {
-                println!("Couldn't ask the browser to end ({e})");
+                say!("Couldn't ask the browser to end ({e})");
             }
             let until = Instant::now() + self.end_wait;
             while !b.has_exited() && Instant::now() < until {
@@ -860,20 +825,6 @@ mod tests {
         let mut r = Recovery::default();
         assert_eq!(r.record(t0), Decision::Reopen);
         assert_eq!(r.record(t0 + RECOVERY_WINDOW + Duration::from_secs(1)), Decision::Reopen);
-    }
-
-    #[test]
-    fn the_log_rotates() {
-        let dir = temp("log");
-        let path = log_path(&dir);
-        append_log(&path, "first").unwrap();
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(text.ends_with(" first\n") && text.contains("GMT"), "{text}");
-        fs::write(&path, vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()]).unwrap();
-        append_log(&path, "second").unwrap();
-        assert!(fs::read_to_string(&path).unwrap().ends_with(" second\n"));
-        assert_eq!(fs::metadata(dir.join("launcher.log.1")).unwrap().len(), MAX_LOG_BYTES);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

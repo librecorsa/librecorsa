@@ -201,9 +201,9 @@ async fn restart_and_quit_go_to_the_supervisor() {
 async fn the_identity_says_the_window_features() {
     let l = launcher().await;
     let v = json(&request(l.port, "GET", "/__launcher", &[], b"").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "window", "quit", "drop-install"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "window", "quit", "drop-install"]));
     let v = json(&l.call("GET", "/__launcher/imports", "").await);
-    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "window", "quit", "drop-install"]));
+    assert_eq!(v["features"], serde_json::json!(["items", "upload", "lines", "test", "options", "inspect", "update", "window", "quit", "drop-install"]));
     // An alive beat that says whether the page is hidden is taken
     let a = l.call("POST", "/__launcher/alive", r#"{"page":"page-0001","closing":false,"hidden":false}"#).await;
     assert_eq!(a.status, 204, "{}", a.text());
@@ -215,6 +215,7 @@ mod supervisor {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use lc_desktop::applog;
     use lc_desktop::browser::{self, BrowserProcess};
     use lc_desktop::lifetime::{Lifetime, Timings};
     use lc_desktop::window::{self, Ending, OpenRequest, Opened, Overrides, Recovery, Supervisor, WindowAction, WindowControl};
@@ -264,7 +265,7 @@ mod supervisor {
             on_profile: Box::new(|_| {}),
             end_pid: Box::new(|_| Ok(())),
             show_log: Box::new(move |p: &Path| s.lock().unwrap().push(p.to_path_buf())),
-            log_path: window::log_path(&cfg.0),
+            log_path: applog::log_path(&cfg.0),
             end_wait: Duration::from_secs(2),
             recovery: Recovery::default(),
         };
@@ -289,9 +290,9 @@ mod supervisor {
         assert!(msg.contains("crashed") && msg.contains("launcher.log"), "{msg}");
         // Opened once more, with the flag for the page
         assert_eq!(*r.opened.lock().unwrap(), ["http://127.0.0.1:1/__launcher/open?code=x&recovered=crash"]);
-        let log = std::fs::read_to_string(window::log_path(&r.cfg.0)).unwrap();
+        let log = std::fs::read_to_string(applog::log_path(&r.cfg.0)).unwrap();
         assert!(log.contains("opening it again") && log.contains("so LibreCorsa stopped"), "{log}");
-        assert_eq!(*r.shown.lock().unwrap(), [window::log_path(&r.cfg.0)]);
+        assert_eq!(*r.shown.lock().unwrap(), [applog::log_path(&r.cfg.0)]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

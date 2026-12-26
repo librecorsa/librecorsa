@@ -20,6 +20,7 @@ mod itself (ac_mod_entry.py), with --settings merged over them. See docs/PORTING
 """
 import argparse
 import configparser
+import errno
 import gc
 import glob
 import hashlib
@@ -2248,6 +2249,9 @@ class _Reader:
         self.o = 0
 
     def take(self, n):
+        # Past the end, or backwards (a damaged length, which would read the same bytes round and round)
+        if n < 0 or self.o + n > len(self.b):
+            raise ValueError('it ends before what it says it holds')
         v = self.b[self.o:self.o + n]
         self.o += n
         return v
@@ -2289,6 +2293,31 @@ def _kn5_materials_at(b, o):
         return False
     k2 = struct.unpack_from('<i', b, o + 8 + k)[0]
     return 0 < k2 <= 256 and o + 12 + k + k2 <= len(b)
+
+
+# A coordinate past this (m) is no part of a model: a damaged file's, or an exporter's overflow
+WILD_M = 1e6
+
+
+def sound_mesh(v, idx, floats):
+    """A kn5 mesh's vertices and triangles without what a damaged file or a broken exporter leaves in them, and how many
+    triangles that took: those naming a vertex the mesh hasn't, or one whose place is no number (or past WILD_M), which
+    a graphics card draws as nothing or as a spike across the scene; and a normal or UV (the columns `floats`) that is
+    no number made 0. A sound mesh comes back as it is"""
+    n = len(v)
+    wild = ~(np.abs(v[:, :3]) < WILD_M).all(1)
+    odd = ~np.isfinite(v[:, floats])
+    past = len(idx) > 0 and int(idx.max()) >= n
+    if not past and not wild.any() and not odd.any():
+        return v, idx, 0
+    v = v.copy()
+    tri = idx[:len(idx) // 3 * 3].reshape(-1, 3)
+    ok = (tri < n).all(1)
+    ok[ok] = ~wild[tri[ok]].any(1)
+    v[:, floats] = np.where(odd, 0, v[:, floats])
+    if wild.any():
+        v[wild, :3] = 0 if wild.all() else v[~wild, :3][0]
+    return v, tri[ok].reshape(-1), int((~ok).sum())
 
 
 def read_kn5_full(path):
@@ -2336,8 +2365,10 @@ def read_kn5_full(path):
         })
 
     nodes = []
+    lost = 0
 
     def parse_node(parent_mat, parent_active):
+        nonlocal lost
         kind = r.i32()
         name = r.str()
         nchild = r.i32()
@@ -2346,6 +2377,8 @@ def read_kn5_full(path):
         mesh = None
         if kind == 1:
             local = r.f32(16).reshape(4, 4).T
+            if MOD_IMPORT and not (np.abs(local) < WILD_M).all():
+                local = np.eye(4)
             mat4 = parent_mat @ local
         elif kind in (2, 3):
             cast_shadow = bool(r.u8())
@@ -2365,6 +2398,11 @@ def read_kn5_full(path):
             if kind == 2:
                 r.take(16)
                 renderable = bool(r.u8())
+            if MOD_IMPORT:
+                if not 0 <= mat_idx < len(materials):
+                    raise ValueError(f'the mesh {name} names a material the model has not')
+                v, idx, gone = sound_mesh(v, idx, [3, 4, 5, 6, 7])
+                lost += gone
             mesh = {
                 'pos': v[:, 0:3],
                 'nrm': v[:, 3:6],
@@ -2387,6 +2425,8 @@ def read_kn5_full(path):
             parse_node(mat4, active)
 
     parse_node(np.eye(4), True)
+    if lost:
+        log(f'  {os.path.basename(path)}: {lost} damaged triangles (naming no vertex of their mesh, or one at no place), left out')
     return textures, materials, nodes
 
 
@@ -8091,6 +8131,14 @@ def plain_failure(e):
         return str(e.code if e.code is not None else e)
     if isinstance(e, MemoryError):
         return 'the computer ran out of memory converting it (it is very large)'
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return 'the disk is full: free some space, then convert it again'
+    tb = e.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name == 'read_kn5_full':
+            return (f"its model {os.path.basename(tb.tb_frame.f_locals.get('path', ''))} is damaged ({e}): the mod's download "
+                    "may have been cut short, so get it again")
+        tb = tb.tb_next
     return f'the converter failed on it ({type(e).__name__}: {e})'
 
 

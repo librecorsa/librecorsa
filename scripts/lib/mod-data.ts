@@ -15,7 +15,8 @@ export type IniSection = Record<string, string>;
 /** Where a mod's unpacked data folder is kept on a machine that has it */
 export const modDir = (id: string): string => join(REALISM_REF, 'mods', id);
 
-const stripComment = (line: string): string => line.replace(/(;|\/\/).*$/, '').trim();
+/** A line without its comment, up to its very end: a file saved twice over ends its lines in several carriage returns */
+const stripComment = (line: string): string => line.replace(/(;|\/\/)[\s\S]*$/, '').trim();
 
 /**
  * A value's number as Assetto Corsa reads one: the number it starts with, whatever trails it. Text that is a number as
@@ -134,10 +135,12 @@ function readPackedData(path: string, folderName: string): Map<string, string> {
 }
 
 /**
- * Whether a decoded ini file reads as one: a section's head on a line of its own (`[BASIC]`). One decoded with the
- * wrong key is bytes, which never make one; its comments may be in any script
+ * Whether a decoded car.ini reads as one: the head of a section every car.ini has some of, on a line of its own
+ * (`[BASIC]`). Any head would not do: two folders' keys can differ by a few digits, and what the wrong one decodes
+ * then still looks like text ("[PODLU]" for "[MODEL]"). Its comments may be in any script
  */
-const readsAsIni = (text: string): boolean => /^[ \t]*\[[A-Za-z0-9_]+\][ \t]*(?:(?:;|\/\/).*)?\r?$/m.test(stripBom(text));
+const readsAsCarIni = (text: string): boolean =>
+  /^[ \t]*\[(?:HEADER|BASIC|GRAPHICS|CONTROLS|FUEL|FUELTANK|RIDE|RULES|PIT_STOP)\][ \t]*(?:(?:;|\/\/).*)?\r?$/im.test(stripBom(text));
 
 /** A folder's files, none when it isn't there */
 const filesOf = (dir: string): string[] => (existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir) : []);
@@ -147,6 +150,44 @@ function readUnpacked(dir: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of filesOf(dir)) if (/\.(ini|lut|2dlut)$/i.test(f)) out.set(f.toLowerCase(), stripBom(readFileSync(join(dir, f), 'latin1')));
   return out;
+}
+
+/**
+ * What a copy or a second download adds to a folder's name: " (1)", " - Copy", "_copy 2". One ending, matched once from
+ * the end: a pattern repeated over the whole name took time doubling with each "copy (9)" in it
+ */
+const COPY_ENDING = /(?:\(\d+\)|[\s_-](?:copy|kopie|copie|copia|kopya)(?:[\s_-]*\d+)?)$/i;
+
+/** A folder's name without its copy endings, however many it has */
+function withoutCopyEndings(name: string): string {
+  let out = name.trimEnd();
+  while (COPY_ENDING.test(out)) out = out.replace(COPY_ENDING, '').replace(/[\s_-]+$/, '');
+  return out;
+}
+
+/**
+ * The names a car's folder may have had: a data.acd is written for its folder's name, and downloads get renamed
+ * ("ks_car (1)", "ks_car - Copy", an archive with the car at its top, unpacked into a folder of the archive's name). The
+ * folder's name without a copy's ending, then the names its own files carry: its sound bank's, the car its sfx/GUIDs.txt
+ * lists, its models'. Lower case, each once, without the name it has
+ */
+export function formerNames(dir: string): string[] {
+  const now = basename(resolve(dir)).toLowerCase();
+  const out = new Set<string>();
+  const add = (name: string) => {
+    const n = name.trim().toLowerCase();
+    if (n && n !== now && n.length <= 120 && out.size < 24) out.add(n);
+  };
+  add(withoutCopyEndings(now));
+  const sfx = filesOf(join(dir, 'sfx'));
+  for (const f of sfx) if (/\.bank$/i.test(f) && !/^(?:guids|common|showroom)\b|\.strings\.bank$/i.test(f)) add(f.replace(/\.bank$/i, ''));
+  const guids = sfx.find((f) => /^guids\.txt$/i.test(f));
+  if (guids) {
+    const text = readFileSync(join(dir, 'sfx', guids)).subarray(0, 1 << 20).toString('latin1');
+    for (const m of text.matchAll(/event:\/cars\/([^/\s]+)\//gi)) add(m[1]);
+  }
+  for (const f of filesOf(dir)) if (/\.kn5$/i.test(f) && !/^collider/i.test(f)) add(f.replace(/(?:_lod_?[a-z0-9])?\.kn5$/i, ''));
+  return [...out];
 }
 
 const holdsCarIni = (dir: string): boolean => filesOf(dir).some((f) => f.toLowerCase() === 'car.ini');
@@ -176,7 +217,7 @@ function lockedFiles(files: Map<string, string>): string[] {
  * holds no car.ini beside it (a Windows desktop.ini, one loose suspensions.ini, a data/ folder of extension files) is
  * not the car's data
  */
-export function readCarDataWithReason(dir: string): { files: Map<string, string>; missing: string | null; locked?: boolean } {
+export function readCarDataWithReason(dir: string): { files: Map<string, string>; missing: string | null; locked?: boolean; renamedFrom?: string } {
   const none = (missing: string, locked = false) => ({ files: new Map<string, string>(), missing, locked });
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return none('the folder is not there');
   const unpacked = holdsCarIni(join(dir, 'data'));
@@ -185,12 +226,21 @@ export function readCarDataWithReason(dir: string): { files: Map<string, string>
     const files = readPackedData(packed, basename(resolve(dir)));
     const carIni = files.get('car.ini');
     const locked = lockedFiles(files);
-    if (!locked.length && carIni !== undefined && readsAsIni(carIni)) return { files, missing: null };
+    if (!locked.length && carIni !== undefined && readsAsCarIni(carIni)) return { files, missing: null };
     if (unpacked) return { files: readUnpacked(join(dir, 'data')), missing: null };
     if (locked.length) {
       return none(`its physics are locked by its author: ${locked.join(', ')} ${locked.length > 1 ? 'hold' : 'holds'} only an encrypted line (Content Manager's or an extension's data protection), so there are none to read`, true);
     }
     if (holdsCarIni(dir)) return { files: readUnpacked(dir), missing: null };
+    // Written for the name the folder had before it was renamed
+    for (const name of formerNames(dir)) {
+      const theirs = readPackedData(packed, name);
+      if (!readsAsCarIni(theirs.get('car.ini') ?? '')) continue;
+      const sealed = lockedFiles(theirs);
+      if (!sealed.length) return { files: theirs, missing: null, renamedFrom: name };
+      return none(`its physics are locked by its author: ${sealed.join(', ')} ${sealed.length > 1 ? 'hold' : 'holds'} only an encrypted line (Content Manager's or an extension's data protection), so there are none to read`, true);
+    }
+    if (!files.size) return none("its data.acd is empty or damaged: the mod's download may have been cut short, so get it again");
     return none(
       carIni === undefined
         ? 'its data.acd holds no car.ini, so the car has no physics to read'
@@ -232,12 +282,15 @@ export class ModData {
    * can drive as a base model with none of its own physics
    */
   readonly locked: boolean;
+  /** The name its folder had, when its data.acd reads by that and not by the one it has (`formerNames`) */
+  readonly renamedFrom: string | null;
 
   constructor(readonly dir: string) {
     const read = readCarDataWithReason(dir);
     this.files = read.files;
     this.missing = this.files.has('car.ini') || this.files.has('tyres.ini') ? null : (read.missing ?? 'its data holds no car.ini');
     this.locked = this.missing !== null && !!read.locked;
+    this.renamedFrom = read.renamedFrom ?? null;
   }
 
   get present(): boolean {
@@ -265,6 +318,13 @@ export class ModData {
       const head = /^\[(.+)\]$/.exec(line);
       if (head) {
         section = parsed[head[1].trim().toUpperCase()] ??= {};
+        open = '';
+        continue;
+      }
+      // A head with something typed before it (`/[TURBO_1]`, a section its author meant to turn off) opens no section of
+      // that name, and what is under it isn't the section's above: a car's only turbo read as the one turned off
+      if (/^[^[\]=]+\[[A-Z0-9_]+\]$/i.test(line)) {
+        section = {};
         open = '';
         continue;
       }

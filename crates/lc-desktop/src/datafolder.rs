@@ -22,9 +22,12 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::paths::{self, APP_FOLDER_NAME, DATA_CHOICE_FILE, DataChoice, DataSource, PART_BROWSER, PART_SITE, PART_TOOLCHAIN, PendingData, clean};
+use crate::toolchain::while_held;
 
 /// The remembered mod package hashes, in the config folder.
 pub const MOD_HASHES_CACHE_FILE: &str = "mod-hashes.json";
+/// What the installed packages were converted from, in the config folder ([`crate::jobs`]).
+pub const IMPORT_RECORDS_FILE: &str = "imports.json";
 /// Sits in a folder data is being moved into: an unfinished move is the launcher's to clear.
 pub const MOVING_MARKER: &str = ".librecorsa-moving";
 /// Names a part while it is copied, before it is checked and renamed into place.
@@ -42,7 +45,7 @@ pub const MOVE_MARGIN: i64 = 256 << 20;
 pub const DATA_PARTS: [&str; 3] = [PART_BROWSER, PART_SITE, PART_TOOLCHAIN];
 /// What the launcher itself keeps in the config folder beside the data: they never move, and don't make that folder
 /// count as holding anything when the data goes back there.
-const LAUNCHER_OWN_FILES: [&str; 10] = [
+const LAUNCHER_OWN_FILES: [&str; 11] = [
     "launcher.log",
     "launcher.log.1",
     "update",
@@ -50,6 +53,7 @@ const LAUNCHER_OWN_FILES: [&str; 10] = [
     DATA_CHOICE_FILE,
     MOVE_LOCK_FILE,
     MOD_HASHES_CACHE_FILE,
+    IMPORT_RECORDS_FILE,
     crate::window::WINDOW_PREFS_FILE,
     crate::ffbprefs::FFB_PREFS_FILE,
     crate::telemetry::TELEMETRY_PREFS_FILE,
@@ -61,6 +65,12 @@ pub const BUSY_MESSAGE: &str = "a conversion or download is already running";
 #[must_use]
 pub fn mod_hashes_cache_path(cfg: &Path) -> PathBuf {
     cfg.join(MOD_HASHES_CACHE_FILE)
+}
+
+/// `<cfg>/imports.json`.
+#[must_use]
+pub fn import_records_path(cfg: &Path) -> PathBuf {
+    cfg.join(IMPORT_RECORDS_FILE)
 }
 
 /// Saves `c` in `cfg` as `data-folder.json`: a new file in the same folder, put in place whole by a rename. An empty
@@ -77,16 +87,26 @@ pub fn write_data_choice(cfg: &Path, c: &DataChoice) -> io::Result<()> {
             _ => Ok(()),
         };
     }
-    create_dir_all_mode(cfg, 0o755)?;
-    let mut text = serde_json::to_string_pretty(c).map(|s| go_json_escape(&s)).map_err(io::Error::other)?;
+    write_json_whole(&p, c)
+}
+
+/// Writes `v` as Go's `json.MarshalIndent` with two spaces writes it (`<`, `>` and `&` escaped, a line end after it),
+/// in a new file beside its place, then renames it into it: it is never found half written.
+///
+/// # Errors
+/// When the folder can't be made, or the file written or renamed.
+pub(crate) fn write_json_whole<T: Serialize>(file: &Path, v: &T) -> io::Result<()> {
+    let mut text = serde_json::to_string_pretty(v).map(|s| go_json_escape(&s)).map_err(io::Error::other)?;
     text.push('\n');
-    let tmp = cfg.join(format!("{DATA_CHOICE_FILE}.{}", crate::random_hex(8)));
+    let dir = file.parent().unwrap_or(Path::new("."));
+    create_dir_all_mode(dir, 0o755)?;
+    let tmp = dir.join(format!("{}.{}", file.file_name().unwrap_or_default().to_string_lossy(), crate::random_hex(8)));
     let written = (|| {
         let mut f = create_new_file(&tmp, 0o600)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, &p)
+        while_held(|| fs::rename(&tmp, file))
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1263,7 +1283,7 @@ impl DataFolders {
         match (self.pick)(&start) {
             Err(PickError::NoDialog(m)) => PickAnswer::NoDialog(m),
             Err(PickError::Failed(m)) => {
-                eprintln!("The folder dialog failed: {m}");
+                say_err!("The folder dialog failed: {m}");
                 PickAnswer::Failed(m)
             }
             Ok(picked) if picked.is_empty() => PickAnswer::Cancelled,
@@ -1313,7 +1333,7 @@ impl DataFolders {
             return Err(ChangeRefused::new(500, "save-failed", os_error("write", &paths::data_choice_path(&self.cfg), &e)));
         }
         *state = (Some(pending), true);
-        println!("The data folder changes to {} (move: {take_along}): starting again", c.dir);
+        say!("The data folder changes to {} (move: {take_along}): starting again", c.dir);
         self.restart.send_replace(true);
         Ok(ChangeAccepted { dir: c.dir })
     }

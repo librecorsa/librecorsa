@@ -106,6 +106,8 @@ The rest is in the per-user config folder, `<config dir>/LibreCorsa`: `~/Library
 - `update/`: an update downloaded and waiting to be installed.
 - `launcher.log`: what the launcher says (it has no terminal as an app), moved to `launcher.log.1` past 1 MB.
 - `data-folder.json`: the data folder picked in the game, when it isn't this one.
+- `imports.json`: what each converted package was made from: the entry in `import/`, the item in it, the player's
+  choices, and the importer's version ([Converting again](#converting-again)).
 
 ### The data folder
 
@@ -375,9 +377,19 @@ whole first use takes under a minute. The folder, the downloads and the programs
   with links or with names that would leave the folder are refused, and it may unpack to at most 200 times its size,
   48 GiB at most), and the copy is converted and removed afterwards. Whatever changes in `import/`
   while the converter runs, minutes later, doesn't reach it.
+- A pack's items are converted one after another, each from a staging folder of its own; one that fails doesn't stop
+  the rest, and the job's problems say which it was and why. An item gets 3 hours at most.
+- A car that uses another car's files (`mod-tool.mjs needs <kind> <copy>` names it, a `needs:` line each) gets a copy
+  of that car beside its own, from the same pack or the rest of `import/`, checked and copied the same way.
+- The converter puts a new version of a package in place by renames, beside the installed one
+  (`scripts/mods/lib/package-swap.ts`): one that fails or is stopped leaves the installed package as it was. The
+  launcher clears what a stopped converter left (`.<package>.<item>.new`, `.old`) before and after each conversion.
 - The program and its arguments are fixed (`<toolchain>/node <converter>/scripts/mods/mod-tool.mjs import <kind>
   <copy> --out <mods>`), never run through a shell, in the converter's folder. Nothing from the imported folder is
-  run: it is only the importer's input.
+  run: it is only the importer's input. A player's choices for a car (`options.go`) add options of their own
+  (`--class=`, `--base=`, `--sound=`, `--skip-fixes=`, `--skins=`, `--keep-physics`, `--no-physics`), each value first
+  checked against the lists in `converter.json` (`options`, which the mod tool itself wrote when the converter was
+  built), a livery against the rules for a folder's name.
 - The environment is the launcher's own, not the player's: `PATH` starts with the toolchain's Node and uv, and only
   what a program needs to start (home, temporary folder, language, Windows' system folders) is kept from the player's;
   `NODE_OPTIONS`, `PYTHONPATH`, uv settings and the like are not passed on. The launcher adds its own address as
@@ -396,17 +408,30 @@ whole first use takes under a minute. The folder, the downloads and the programs
 - The converter's working copies (`converter/public/tracks/<working id>/`, named in converter.json as `work`) are
   removed before and after, so a stopped conversion leaves nothing behind.
 
+### Converting again
+
+`converter.json` gives each importer a version (`options.revisions`, from `scripts/mods/lib/import-options.ts`), which
+goes up when it makes a better car of the same mod. After a conversion the launcher records the version and the choices
+in `imports.json`, in its own folder: a file in the package would change its content hash, and go along when it
+is shared. A package with an `imported-from.txt` and no record was made by version 1.
+
+The imports list names the packages an older version made (`older`), each with the entry in `import/` it came from:
+the recorded one, else one that holds an item of the same name and kind. Converting again runs an ordinary conversion of
+each with its recorded choices. One whose download is gone is listed as such, and left alone.
+
 ### The API, and who may call it
 
 | Endpoint                          | What                                                            |
 | --------------------------------- | --------------------------------------------------------------- |
 | `GET /__launcher`                 | who answers (`{ "app": "librecorsa-launcher", "version": …, "imports": true, "session": <this request holds it> }`) |
 | `GET /__launcher/open?code=<code>` | sets the session cookie for a good code (once), then on to `/play`  |
-| `GET /__launcher/imports`         | the import folder, each entry's kind, the converter and the toolchain's state, the last job, `features` (`items`, `upload`, `lines`, `test`), each entry's items |
+| `GET /__launcher/imports`         | the import folder, each entry's kind, the converter and the toolchain's state, the last job, `features` (`items`, `upload`, `lines`, `test`, `options`, `inspect`, `update`), each entry's items, the converter's `options` and the packages an `older` importer made |
 | `POST /__launcher/import-file`    | put an archive in the import folder: raw body (`application/octet-stream`), its name URI-encoded in `X-LibreCorsa-File`; only archives it can read, by their first bytes; 32 GiB at most; `201` |
 | `POST /__launcher/toolchain`      | start the first-use download (`202`, then poll)                 |
-| `POST /__launcher/convert`        | start a conversion: `{ "folder": "<name in import/>", "item": "<path in it>", "lines": "<mode>" }` (the item is optional; `lines`, `quick`, `good` or `best`, is how long its circuits' racing lines are searched for: none, the light search, or the full one; without it `good`) |
+| `POST /__launcher/convert`        | start a conversion: `{ "folder": "<name in import/>", "item": "<path in it>", "lines": "<mode>", "options": { … } }` (the item is optional; `options` are the choices for an Assetto Corsa car: `class`, `base`, `physics` (`keep` or `base`), `skipFixes`, `skins`, `sound`, each from the converter's `options`, and a pack takes `skipFixes` only; `lines`, `quick`, `good` or `best`, is how long its circuits' racing lines are searched for: none, the light search, or the full one; without it `good`) |
 | `GET /__launcher/convert`         | the running or last job: steps (one per `==>`), progress per step, warnings, summary, reason, licence notes, packages, problems, log tail |
+| `POST /__launcher/inspect`        | check a car or circuit without converting it: `{ "folder", "item", "options" }` runs `mod-tool.mjs inspect` on a copy as a job (`202`, then poll `GET /__launcher/convert`): `car` is what an import with those choices would make of it, `fixes` what it would change |
+| `POST /__launcher/convert/update` | convert the packages an older importer made again: `{ "packages": ["<id>", …] }` (without any, all that can be) |
 | `POST /__launcher/convert/cancel` | stop the running job                                             |
 | `POST /__launcher/test`           | test a package in the mods folder: `{ "package": "<id>" }` runs `mod-tool.mjs test <mods>/<id>` as a job (`202`, then poll `GET /__launcher/convert`): its cars driven, their sound's level, an AI lap of each circuit; the job's `results` are its findings (`result:` lines), `problems` what fails it (`problem:`), and `summary` or `reason` its last word. It reads the package and writes nothing (a launcher whose `features` list `test`) |
 | `POST /__launcher/open-folder`    | open a folder of the player's: `{ "folder": "mods" \| "import" }` (no path: only those two, by name) |
@@ -595,6 +620,25 @@ the toolchain folder on first use rather than ship one per platform. The build r
 
 In a clone: `npm run build`, `node launcher/converter/build.mjs`, then `cd launcher && go run . --no-browser` uses
 `dist/converter` and `launcher/import/`.
+
+### A test build
+
+A test build is a Windows copy to try beside the LibreCorsa installed, before a release. A manual run of the workflow
+makes one with `test_build` (`gh workflow run release-launcher.yml --ref <branch> -f test_build=true -f version=0.6.0`):
+the Windows zip alone, unsigned, as an artifact of the run. The launcher's Go tests run on Windows in it; a failing one
+is said in the run's summary and doesn't hold up the zip. By hand: `NEXT_PUBLIC_TEST_BUILD=1 npm run build`, then
+`launcher:build -- --bundle --test-build` (which refuses an export built without the first, and the other way round).
+Nothing is set at run time, so a double click is enough (`testbuild.go`, `src/lib/test-build.ts`). It differs from a
+release in this:
+
+- **Its own game.** The export in it answers first, online too, where a release shows the live site's pages. The site is
+  asked only for hosted files the export lacks (cars, circuits, music) and for `/api`. Laps go to the online boards.
+- **Its own place.** `LibreCorsa Test` in Documents and in the config folder (saves, site files, toolchain, log), port
+  47926, and 18600 for the force feedback bridge, so the installed one can run meanwhile. It refuses to start with, or to
+  move its data into, a folder of the installed one (its config folder, `Documents/LibreCorsa`, the data folder picked in
+  it). It never signs in to an account, which would sync its settings into the player's saves.
+- **Nothing on the computer.** No update, no Start menu or app menu entry, no Steam shortcut.
+- **It says so.** "Test build" at the foot of every screen and in the window's title, and in the log and `--version`.
 
 ## Signing and notarising the macOS app
 

@@ -55,8 +55,8 @@ import type { CarSimProfile } from "../../../src/lib/sim/f12026-car/F12026CarSim
 import type { VehicleModelId } from "../../../src/types/f1";
 import { MOD_CAR_CLASSES, type ModCredit } from "../../../src/lib/mods/mod-manifest";
 import { classOption, classSoundCar } from "../lib/car-classes";
-import { ffbWords, fitFfbReference, withFfbReference } from "../lib/ffb-fit";
-import { getActiveTrackData } from "../../../src/lib/track-data";
+import { ffbWords, fitFfbReference, riseForFit, withFfbReference } from "../lib/ffb-fit";
+import { DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack } from "../../../src/lib/track-data";
 import { loadGlbGeometry } from "../../lib/glb-geometry";
 
 /** The game's shared folders: in the Speed Dreams install the car sits in (`cars/models/<car>`), then in the cache */
@@ -393,7 +393,7 @@ ${PACKAGE_USAGE}
     console.log(`      physics: ${phys.base} (${phys.reason}); ${phys.rows.length} values from the XML, ${phys.leftOut.length} left at the base's`);
 
     const expected = expectedTopSpeed(phys.car, targets.drag);
-    const circuit = values["no-lap"] ? undefined : bundledCircuit();
+    const circuit = values["no-lap"] ? undefined : await riseShort();
     const sanity = driveSanity(profile, { minTopSpeedKmh: 0.75 * expected, maxTopSpeedKmh: 1.1 * expected + 10, maxStop100M: 60 }, circuit);
     console.log(
       `      driven: ${sanity.topSpeedKmh.toFixed(0)} km/h top (power and gearing allow ${expected.toFixed(0)}), 0–100 in ${sanity.zeroTo100S?.toFixed(1) ?? "—"} s, ` +
@@ -582,11 +582,20 @@ ${PACKAGE_USAGE}
   },
 };
 
-/** The bundled circuit (RISE Motordrome's short lap) for the autopilot's lap */
-function bundledCircuit(): { track: ReturnType<typeof getActiveTrackData>; root: ReturnType<typeof loadGlbGeometry> } | undefined {
+/**
+ * RISE Motordrome's short lap for the autopilot's: with its model for a collider in a copy that has it, else on its
+ * hosted track data alone (lib/ffb-fit.ts); undefined, and said, when that can't be had
+ */
+export async function riseShort(): Promise<{ track: ReturnType<typeof getActiveTrackData>; root: ReturnType<typeof loadGlbGeometry> | null } | undefined> {
+  const data = await riseForFit();
+  if ("why" in data) {
+    console.log(`      not lapped: ${data.why}`);
+    return undefined;
+  }
+  setActiveTrack(DEFAULT_TRACK_ID, data.raw);
   const track = getActiveTrackData(1200);
   const file = track.meshUrl && join(REPO_ROOT, "public", track.meshUrl.replace(/^\//, ""));
-  return file && existsSync(file) ? { track, root: loadGlbGeometry(file) } : undefined;
+  return { track, root: file && existsSync(file) ? loadGlbGeometry(file) : null };
 }
 
 export default importer;

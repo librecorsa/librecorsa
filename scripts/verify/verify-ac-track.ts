@@ -483,6 +483,8 @@ print(json.dumps(errs))
   const byKunos = kunosMod("my_circuit2", { "my_circuit2.kn5": "sc6969" }, { author: "Kunos Simulazioni", url: "https://www.assettocorsa.net" });
   check("a ui_track.json naming Kunos converts, as Kunos's", kunosAs(byKunos, /names Kunos/), byKunos.error.split("\n").at(-1));
   const encrypted = kunosMod("my_circuit3", { "my_circuit3.kn5": "ENCRYPTEDxxxx" });
+  const nothing = kunosMod("my_circuit_cut", { "my_circuit_cut.kn5": "" });
+  check("an empty model is a download cut short, not an encrypted one", !nothing.entry && /"my_circuit_cut\.kn5" is an empty file/.test(nothing.error), nothing.error.split("\n").at(-1));
   check("an encrypted model is refused", refusedAs(encrypted, /"my_circuit3\.kn5" is encrypted/), encrypted.error.split("\n").at(-1));
   const modders = kunosMod("my_circuit4", { "my_circuit4.kn5": "sc6969" }, { author: "J. Doe" });
   check("a modder's circuit is not Kunos's", !!modders.entry && !modders.entry._auto.kunos, modders.error.slice(-200));

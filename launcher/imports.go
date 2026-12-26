@@ -230,6 +230,12 @@ func detectImport(root *os.Root, name string, importers []string, sc *archiveSca
 		if len(entry.Items) == 0 && entry.Problem == "" && !entry.Scanning {
 			entry.Problem = describeUnknown(rootTree{sub})
 		}
+		// A version of another car that keeps no model of its own, whose parent is another entry of the import folder
+		if len(entry.Items) == 0 {
+			if parent := parentCar(rootTree{sub}, ""); parent != "" && isCarWithModel(rootTree{root}, "", parent) {
+				entry.Items, entry.Problem = []importItem{{Name: name, Kind: kindACCar}}, ""
+			}
+		}
 	default:
 		return entry
 	}
@@ -248,8 +254,8 @@ func detectImport(root *os.Root, name string, importers []string, sc *archiveSca
 	return entry
 }
 
-// maxItems bounds the circuits and cars listed for one entry (a pack of a hundred cars lists its first ones)
-const maxItems = 100
+// maxItems bounds the circuits and cars listed for one entry (a pack of thousands lists its first ones)
+const maxItems = 500
 
 func capItems(items []importItem) []importItem {
 	if len(items) > maxItems {
@@ -445,9 +451,16 @@ func detectFolder(t importTree, dir string) (kind, file string) {
 	}
 	kn5 := len(withExt(".kn5")) > 0
 
-	// Assetto Corsa car: its data (packed or not) and its model
-	if data := findDir("data"); kn5 && (has("data.acd") || (data != "" && regularIn(joinItemPath(dir, data), "car.ini"))) {
-		return kindACCar, ""
+	// Assetto Corsa car: its data (packed or not) and its model, or, for a version of another car that keeps none of its
+	// own, that car's folder beside it
+	data := findDir("data")
+	if has("data.acd") || (data != "" && regularIn(joinItemPath(dir, data), "car.ini")) {
+		if kn5 {
+			return kindACCar, ""
+		}
+		if parent := parentCar(t, dir); parent != "" && dir != "" && isCarWithModel(t, dirOf(dir), parent) {
+			return kindACCar, ""
+		}
 	}
 	// Assetto Corsa circuit: its model (or the list of its models) and its page in the game's menu, in ui/ or in a
 	// layout's folder of ui/
@@ -462,6 +475,11 @@ func detectFolder(t importTree, dir string) (kind, file string) {
 		}) {
 			return kindACTrack, ""
 		}
+	}
+	// ... or, its page missing, its model beside the lane its AI drives or its surfaces
+	if ai := findDir("ai"); kn5 && ((ai != "" && (regularIn(joinItemPath(dir, ai), "fast_lane.ai") || regularIn(joinItemPath(dir, ai), "fast_lane.aip"))) ||
+		(data != "" && regularIn(joinItemPath(dir, data), "surfaces.ini"))) {
+		return kindACTrack, ""
 	}
 	// Speed Dreams: a track definition, or a car's settings with a Car section beside its model
 	for _, x := range withExt(".xml") {
@@ -482,12 +500,79 @@ func detectFolder(t importTree, dir string) (kind, file string) {
 	return kindUnknown, ""
 }
 
-// describeUnknown says what a download with no circuit or car in it holds instead, from what Assetto Corsa downloads
-// pass around beside cars and circuits: an update for a car (its data without its model), liveries, an app, an
-// extension's add-on, Content Manager presets, or a model without the files that make it a car or a circuit. ""
-// when nothing tells.
+// dirOf is the folder a path of a tree is in ("" for one at its top)
+func dirOf(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[:i]
+	}
+	return ""
+}
+
+// uiParent is the car a ui_car.json names as its parent (`"parent": "ks_ferrari_f2004"`): the car this one is a version
+// of. Read by its text, since many mods' pages aren't quite JSON.
+var uiParent = regexp.MustCompile(`(?i)"parent"\s*:\s*"([^"\r\n]{1,120})"`)
+
+// parentCar is the car the car folder dir of t is a version of, when it has car data and no model of its own ("" when
+// it has a model, no data, or names no parent)
+func parentCar(t importTree, dir string) string {
+	var ui, data string
+	packed := false
+	for _, e := range t.list(dir) {
+		l := strings.ToLower(e.name)
+		switch {
+		case e.regular && strings.HasSuffix(l, ".kn5"):
+			return ""
+		case e.regular && l == "data.acd":
+			packed = true
+		case e.dir && l == "ui":
+			ui = joinItemPath(dir, e.name)
+		case e.dir && l == "data":
+			data = joinItemPath(dir, e.name)
+		}
+	}
+	named := func(sub, name string) string {
+		if sub == "" {
+			return ""
+		}
+		for _, e := range t.list(sub) {
+			if e.regular && strings.EqualFold(e.name, name) {
+				return joinItemPath(sub, e.name)
+			}
+		}
+		return ""
+	}
+	page := named(ui, "ui_car.json")
+	if page == "" || (!packed && named(data, "car.ini") == "") {
+		return ""
+	}
+	if m := uiParent.FindSubmatch(t.head(page, 256*1024)); m != nil && validImportName(string(m[1])) {
+		return string(m[1])
+	}
+	return ""
+}
+
+// isCarWithModel reports whether the folder dir of t holds a car folder named name (whatever its case) with a model
+func isCarWithModel(t importTree, dir, name string) bool {
+	for _, e := range t.list(dir) {
+		if e.dir && strings.EqualFold(e.name, name) {
+			return slices.ContainsFunc(t.list(joinItemPath(dir, e.name)), func(f treeEntry) bool {
+				return f.regular && strings.EqualFold(path.Ext(f.name), ".kn5")
+			})
+		}
+	}
+	return false
+}
+
+// alreadyAPackage is what a LibreCorsa package in the import folder is told
+const alreadyAPackage = "It is a LibreCorsa mod already, so there is nothing to convert: add it in the Mods list instead."
+
+// describeUnknown says what a download with no circuit or car in it holds instead, from what players pass around beside
+// cars and circuits: an update for a car or a circuit (its data without its model), liveries, sounds, an app, an
+// extension's add-on, Content Manager presets, a model without the files that make it a car or a circuit, a mod for
+// another game, an installer, or a LibreCorsa package that needs no converting. "" when nothing tells.
 func describeUnknown(t importTree) string {
-	var kn5, carData, skins, apps, extension, cmPresets bool
+	var kn5, carData, trackData, skins, sounds, apps, extension, cmPresets, other, files bool
+	var game, installer string
 	budget := maxFindEntries
 	var walk func(dir string, depth int)
 	walk = func(dir string, depth int) {
@@ -495,14 +580,28 @@ func describeUnknown(t importTree) string {
 		budget -= len(entries)
 		for _, e := range entries {
 			l := strings.ToLower(e.name)
+			in := strings.ToLower(path.Base(dir))
 			p := joinItemPath(dir, e.name)
+			files = files || e.regular
 			switch {
 			case e.regular && strings.HasSuffix(l, ".kn5"):
 				kn5 = true
-			case e.regular && (l == "data.acd" || (l == "car.ini" && strings.EqualFold(path.Base(dir), "data"))):
+			case e.regular && (l == "data.acd" || (l == "car.ini" && in == "data")):
 				carData = true
+			case e.regular && (l == "ui_track.json" || l == "surfaces.ini" || strings.HasPrefix(l, "fast_lane.ai") || (in == "ai" && strings.HasSuffix(l, ".ai"))):
+				trackData = true
+			case e.regular && (l == "skin.ini" || l == "ui_skin.json" || l == "livery.png"):
+				skins = true
+			case e.regular && strings.HasSuffix(l, ".bank"):
+				sounds = true
 			case e.regular && strings.HasSuffix(l, ".cmpreset"):
 				cmPresets = true
+			case e.regular && l == "mod.json" && packageManifest.Match(t.head(p, 64*1024)):
+				other = true
+			case e.regular && (strings.HasSuffix(l, ".exe") || strings.HasSuffix(l, ".msi")) && installer == "":
+				installer = e.name
+			case e.regular && game == "":
+				game = otherGame(path.Ext(l))
 			case e.dir && l == "skins":
 				skins = true
 			case e.dir && l == "apps" && slices.ContainsFunc(t.list(p), func(x treeEntry) bool {
@@ -521,18 +620,52 @@ func describeUnknown(t importTree) string {
 	}
 	walk("", 0)
 	switch {
+	case other:
+		return alreadyAPackage
 	case carData && !kn5:
-		return "It holds a car's data but not its model (.kn5): it is an update for a car. Copy it over that car's folder, then convert the car."
+		return "It holds a car's data but not its model (.kn5): it is an update for a car, or a version of a car it needs beside it. Copy it over that car's folder (or put that car here too), then convert the car."
 	case kn5:
 		return "It holds an Assetto Corsa model (.kn5) without what makes it a car (data/ or data.acd) or a circuit (ui/ui_track.json): it may be cut short, or need another download."
+	case trackData:
+		return "It holds a circuit's settings, pages or AI lanes but none of its models (.kn5): it is an update or a layout for a circuit. Copy it over that circuit's folder, then convert the circuit."
 	case skins:
 		return "It holds liveries (skins/) but no car: copy its skins folder into the car's folder, then convert the car."
+	case sounds:
+		return "It holds a car's sounds (.bank) but no car: copy them into the car's sfx folder, then convert the car."
+	case game != "":
+		return "It is a mod for " + game + ", whose files the converter doesn't read: it takes cars and circuits made for Assetto Corsa or Speed Dreams, and circuits made in Blender."
 	case apps:
 		return "It is an Assetto Corsa app (apps/), which runs in Assetto Corsa only: there is no circuit or car in it."
 	case extension:
 		return "It is an add-on for an Assetto Corsa extension (extension/), which runs in Assetto Corsa only: there is no circuit or car in it."
 	case cmPresets:
 		return "It holds Content Manager presets, which LibreCorsa doesn't use: there is no circuit or car in it."
+	case installer != "":
+		return "It holds a program (" + installer + ") rather than a circuit or a car, and the launcher never runs one. If it is an installer you trust, run it yourself, then copy the car's or the circuit's own folder here."
+	case !files:
+		return "It is empty: there is no circuit or car in it."
+	}
+	return ""
+}
+
+// packageManifest is a LibreCorsa package's mod.json, by its text: its format and an `author.name` id
+var packageManifest = regexp.MustCompile(`(?s)^\s*\{.*"id"\s*:\s*"[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*"`)
+
+// otherGame is the game a file of the extension ext (lower case, with its dot) is made for, when that tells ("" else)
+func otherGame(ext string) string {
+	switch ext {
+	case ".mas", ".rfm", ".gdb", ".veh", ".scn":
+		return "rFactor (or a game built on it)"
+	case ".rfcmp", ".rfmod":
+		return "rFactor 2 (or Le Mans Ultimate)"
+	case ".jbeam", ".pc":
+		return "BeamNG.drive"
+	case ".rpf", ".yft", ".ytd":
+		return "Grand Theft Auto V"
+	case ".gsc", ".scs":
+		return "a truck simulator"
+	case ".uasset", ".pak":
+		return "a game built on Unreal Engine (Assetto Corsa Competizione, say)"
 	}
 	return ""
 }
@@ -668,12 +801,24 @@ func (sc *archiveScanner) run(s *archiveScan, rel string, format archiveFormat) 
 		return
 	}
 	defer root.Close()
-	items, err := sc.look(root, rel, format, 0)
-	s.items = items
+	// A library reading a damaged archive can panic: that archive's problem, never the launcher's end
+	err = guarded(nil, func() error {
+		items, err := sc.look(root, rel, format, 0)
+		s.items = items
+		return err
+	})
+	if errors.Is(err, errOwnFault) {
+		err = damaged(errors.New("its files can't be made out"))
+	}
 	if err != nil {
 		s.problem = err.Error()
 	}
 }
+
+// holdsInstead is what an archive with no circuit or car in it holds (`describeUnknown`)
+type holdsInstead string
+
+func (h holdsInstead) Error() string { return string(h) }
 
 // maxArchiveDepth is how many archives deep a circuit or a car is looked for (an archive in an archive in an archive)
 const maxArchiveDepth = 3
@@ -693,11 +838,14 @@ func (sc *archiveScanner) look(root *os.Root, name string, format archiveFormat,
 	}
 	tree := newArchiveTree(a)
 	items, inner := findItems(tree, archiveBase(name))
-	// The download itself (not one inside it) with nothing to convert in it: what it holds instead, when that tells
+	// Nothing to convert in it: what it holds instead, when that tells, else what an archive inside it does
+	var within holdsInstead
 	describe := func(items []importItem, problem error) ([]importItem, error) {
-		if depth == 0 && len(items) == 0 && problem == nil {
+		if len(items) == 0 && problem == nil {
 			if what := describeUnknown(tree); what != "" {
-				problem = errors.New(what)
+				problem = holdsInstead(what)
+			} else if within != "" {
+				problem = within
 			}
 		}
 		return items, problem
@@ -715,7 +863,14 @@ func (sc *archiveScanner) look(root *os.Root, name string, format archiveFormat,
 			it.Path = joinItemPath(rel, it.Path)
 			items = append(items, it)
 		}
-		if err != nil && problem == nil {
+		var instead holdsInstead
+		switch {
+		case errors.As(err, &instead):
+			// No fault of the download's: told only when there is nothing to convert in the rest of it either
+			if within == "" || instead == alreadyAPackage {
+				within = instead
+			}
+		case err != nil && problem == nil:
 			problem = fmt.Errorf("%w (in %s)", err, path.Base(rel))
 		}
 	}
@@ -810,6 +965,8 @@ type converterInfo struct {
 	} `json:"python"`
 	// Work are the folders the converters build in before packaging; their folders are removed after a conversion
 	Work []string `json:"work"`
+	// Options are what a player may choose for an import, and the importers' versions (options.go)
+	Options *converterOptions `json:"options"`
 	// requirementsHash sums the requirements files, so the toolchain fetches the packages again when they change
 	requirementsHash string
 }

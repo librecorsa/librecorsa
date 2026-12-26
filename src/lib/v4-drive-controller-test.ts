@@ -1377,6 +1377,31 @@ async function main(): Promise<void> {
       check("6d. back in the first: V4 has it, and spawns it", back === `setup:0:vw-scirocco-gtx,spawn:0:${codeA}` && v48.carPlan === "measured", back);
       await v48.dispose();
 
+      // On a circuit whose lap it opens its DRS by: after its limits and its setup, before its spawn, and once
+      const s11 = new StubDrive();
+      Object.assign(s11, {
+        aiTrackAsked: false,
+        fieldCall: async (name: string): Promise<Answer> => {
+          if (name === "load_ai_track_json") Object.assign(s11, { aiTrackAsked: true });
+          else if (name !== "car_limits_json") return { applied: false, result: null };
+          s11.calls.push(name);
+          return { applied: true, result: name === "car_limits_json" ? limits : null };
+        },
+      });
+      const lapCar: typeof car = { vehicle: "vw-scirocco-gtx", chassis, own: a };
+      const v411 = (await mk(s11, lapCar, { ground, walls: null }, [], { lapTrack: () => "{}" }))!;
+      const turn = async (at: number) => {
+        v411.frame({}, 1 / 60, at);
+        await settle();
+        return s11.calls.splice(0).filter((c) => !c.startsWith("track") && !c.startsWith("start")).join();
+      };
+      const placed = await turn(0);
+      check("6d. a converted car's limits, its setup, the lap's track, then its spawn", placed === `register:${codeA},car_limits_json,setup:0:vw-scirocco-gtx,load_ai_track_json,spawn:0:${codeA}`, placed);
+      lapCar.own = b;
+      const next = await turn(17);
+      check("6d. ... and the next one's, the lap's track there already", next === `register:${codeB},car_limits_json,setup:0:vw-scirocco-gtx,spawn:0:${codeB}`, next);
+      await v411.dispose();
+
       // A sim without the call: the car drives, with no driver of V4's for it
       const s9 = withCalls(new StubDrive(), () => ({ applied: false, result: null }));
       const v49 = (await mk(s9, { vehicle: "vw-scirocco-gtx", chassis, own: b } as typeof car, { ground, walls: null }))!;

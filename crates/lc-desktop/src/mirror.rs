@@ -85,7 +85,7 @@ impl MirrorConfig {
             header_timeout: UPSTREAM_HEADER_TIMEOUT,
             down_for: UPSTREAM_DOWN_FOR,
             allow_insecure_upstream: false,
-            notify: Arc::new(|msg: &str| eprintln!("{msg}")),
+            notify: Arc::new(|msg: &str| say_err!("{msg}")),
         }
     }
 }

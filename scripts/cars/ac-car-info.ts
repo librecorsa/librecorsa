@@ -123,8 +123,9 @@ function decodeModText(raw: Buffer): string {
 }
 
 export function readUiCar(carDir: string): UiCar {
-  const path = join(carDir, 'ui', 'ui_car.json');
-  return parseUiCar(existsSync(path) ? decodeModText(readFileSync(path)) : '{}');
+  const ui = join(carDir, 'ui');
+  const file = existsSync(ui) ? readdirSync(ui).find((f) => f.toLowerCase() === 'ui_car.json') : undefined;
+  return parseUiCar(file ? decodeModText(readFileSync(join(ui, file))) : '{}');
 }
 
 /**
@@ -231,38 +232,69 @@ export function findKn5(carDir: string, lod0?: string): string | null {
 
 /**
  * Whether a kn5 model can be read: a plain one starts with "sc6969"; an encrypted one (the game's, some paid mods')
- * doesn't, and one an extension encrypted starts so but is a decoy (`kn5ExtEncrypted`)
+ * doesn't, and one an extension encrypted starts so but is a decoy (`kn5Tail`). One cut short is plain all the same:
+ * `kn5State` tells it apart
  */
 export function kn5IsPlain(path: string): boolean {
+  return ['plain', 'cut'].includes(kn5State(path));
+}
+
+/**
+ * What a kn5 is before it is read: `plain`, `encrypted` (`kn5IsPlain`), or what an interrupted download or a full disk
+ * leaves: `empty` (no bytes, or zeros where it starts) or `cut` (it ends before what its own lengths say it holds)
+ */
+export function kn5State(path: string): 'plain' | 'encrypted' | 'empty' | 'cut' {
   const fd = openSync(path, 'r');
   try {
     const head = Buffer.alloc(6);
-    readSync(fd, head, 0, 6, 0);
-    return head.toString('latin1') === 'sc6969' && !kn5ExtEncrypted(fd, statSync(path).size);
+    const got = readSync(fd, head, 0, 6, 0);
+    if (got < 6 || head.every((b) => b === 0)) return 'empty';
+    if (head.toString('latin1') !== 'sc6969') return 'encrypted';
+    const tail = kn5Tail(fd, statSync(path).size);
+    return tail === 'blocks' ? 'encrypted' : tail === 'cut' ? 'cut' : 'plain';
   } finally {
     closeSync(fd);
   }
 }
 
+/** Why a car's model can't be converted, in a sentence; null when it can be read */
+export function kn5Refusal(path: string): string | null {
+  const kn5 = basename(path);
+  switch (kn5State(path)) {
+    case 'encrypted':
+      return `refused: ${kn5} is encrypted, as some paid mods are (by the game's format or by an extension): it can't be read. An unencrypted copy from the mod's author would convert`;
+    case 'empty':
+      return `its model ${kn5} is an empty file: the mod's download or its unpacking was cut short, so get it again`;
+    case 'cut':
+      return `its model ${kn5} is damaged (it ends before what it says it holds): the mod's download may have been cut short, so get it again`;
+    default:
+      return null;
+  }
+}
+
 /**
- * Whether a kn5 (open as `fd`, `size` bytes) is one an extension's KN5 encryption made: after its node tree,
+ * What a kn5 (open as `fd`, `size` bytes) holds after its node tree: `cut` when the file ends before the tree does,
+ * `none`, or the `blocks` that say an extension's KN5 encryption made it. In one of those, after its node tree,
  * where a plain kn5 ends, come the named blocks that hold the real model (`ver.<mesh>.x`, `tex.<texture>.d`,
  * `met.user.a`, `acd.checksum.e`), and the kn5 before them is a decoy (a shattered model in 1 x 1 blue textures). As
  * port_ac_car.py `ext_encrypted_tail` reads it; a file this walk can't follow is left to the porter, which also knows
  * the decoy by its look
  */
-function kn5ExtEncrypted(fd: number, size: number): boolean {
+function kn5Tail(fd: number, size: number): 'blocks' | 'cut' | 'none' {
   let o = 6;
+  let ended = false;
   const buf = Buffer.alloc(1024);
   const read = (n: number): Buffer => {
-    if (n < 0 || n > buf.length || o + n > size) throw new Error('past the end');
+    if (o + n > size) ended = true;
+    if (n < 0 || n > buf.length || ended) throw new Error('past the end');
     readSync(fd, buf, 0, n, o);
     o += n;
     return buf.subarray(0, n);
   };
   const i32 = () => read(4).readInt32LE(0);
   const skip = (n: number) => {
-    if (n < 0 || o + n > size) throw new Error('past the end');
+    if (o + n > size) ended = true;
+    if (n < 0 || ended) throw new Error('past the end');
     o += n;
   };
   const str = () => skip(i32());
@@ -334,12 +366,12 @@ function kn5ExtEncrypted(fd: number, size: number): boolean {
       for (let c = 0; c < children; c++) node();
     };
     node();
-    if (size - o < 9) return false;
+    if (size - o < 9) return 'none';
     const n = i32();
-    if (n <= 2 || n > 1024 || o + 4 + n > size) return false;
-    return /^[a-z]{3}\.[\x20-\x7e]/.test(read(n).toString('latin1'));
+    if (n <= 2 || n > 1024 || o + 4 + n > size) return 'none';
+    return /^[a-z]{3}\.[\x20-\x7e]/.test(read(n).toString('latin1')) ? 'blocks' : 'none';
   } catch {
-    return false;
+    return ended ? 'cut' : 'none';
   }
 }
 

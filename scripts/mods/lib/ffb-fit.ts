@@ -76,9 +76,9 @@ export async function riseTrackData(
   return { why: `RISE Motordrome's circuit data, which the fit laps, couldn't be had: ${failed.join("; ") || "no site to ask"}` };
 }
 
-/** The fetched data, once a run: both car importers and the checks ask for it */
+/** The fetched data, once a run: both car importers, their drive checks and the fit ask for it */
 let riseOnce: Promise<RiseTrackData> | null = null;
-const riseForFit = (): Promise<RiseTrackData> => (riseOnce ??= riseTrackData());
+export const riseForFit = (): Promise<RiseTrackData> => (riseOnce ??= riseTrackData());
 
 /** Where a RISE lap's 98th-percentile wheel force sits once fitted: the game's own cars' (0.57-0.62) */
 export const FFB_P98_TARGET = 0.6;
