@@ -59,6 +59,10 @@ export interface AiPitOrder {
   repairS: number;
   /** A stop for the weather's tyres alone (ai-weather-tyres.ts): called off if the call goes, and made in place of the next required one */
   weather?: boolean;
+  /** Fuel to load at this stop in refuelling eras (kg; undefined = no refuelling) */
+  refuelKg?: number;
+  /** Minimum stationary box time needed for refuelling (s; undefined = tyre change only) */
+  refuelTimeS?: number;
 }
 
 export interface AiPitPose {
@@ -186,7 +190,7 @@ export class AiPitRun {
         this.laneM = stopAt;
         this.speedMs = 0;
         this.phase = "service";
-        this.serviceTotalS = this.serviceLeftS = Math.max(tyreChangeS(this.rng), this.order.repairS);
+        this.serviceTotalS = this.serviceLeftS = Math.max(tyreChangeS(this.rng), this.order.repairS, this.order.refuelTimeS ?? 0);
         return { pose: this.poseAt(this.laneM), serviced, release: false };
       }
     } else {

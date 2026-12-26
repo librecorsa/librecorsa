@@ -120,6 +120,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.convert-lines": "device",
   // The player's own rules while a challenge or a career round has its own (LibreCorsaSimulator.tsx): put back on this device
   "librecorsa.ownRules": "device",
+  // F1 career overhaul saves (src/career/persistence.ts): kept on this device only so older tabs never tombstone it
+  "lc.f1CareerSave": "device",
   // UI state
   "lc.mfd": "device",
   // The MFD's three pit stop plans (tyres and repair each)

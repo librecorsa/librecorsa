@@ -1302,6 +1302,12 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         ]
       : []),
     {
+      id: "f1Career",
+      label: "F1 Career",
+      icon: "garage" as const,
+      run: () => window.location.assign(withBasePath("/f1-career")),
+    } satisfies MenuItem,
+    {
       id: "multiplayer",
       label: t("multiplayer"),
       icon: "multiplayer" as const,

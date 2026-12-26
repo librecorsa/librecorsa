@@ -47,6 +47,7 @@ export const STORAGE_KEYS: readonly { key: string; holds: string }[] = [
   { key: "librecorsa.raceHistory", holds: "race history" },
   { key: "librecorsa.driverStats", holds: "driver totals: time driven, distance and races" },
   { key: "librecorsa.career", holds: "careers" },
+  { key: "lc.f1CareerSave", holds: "F1 career overhaul saves (this device)" },
   { key: "librecorsa.streetBests", holds: "free roam: best speed per speed trap and best time per sprint, per car" },
   { key: "librecorsa.tvCameras.<circuit>", holds: "own trackside cameras for replays, per circuit" },
   { key: "librecorsa.supportPrompt", holds: "the note after a drive: when it last showed and what it named" },
