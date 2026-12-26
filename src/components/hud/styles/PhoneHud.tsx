@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl/react";
 import type { CarTelemetry, PlayerDamageStatus, TireCompound } from "@/types/f1";
 import { PHONE_MAP_WIDTH, phoneHudLayout } from "@/lib/settings/phone-hud";
 import { useTouchFrame } from "../touch-frame";
+import { usePress } from "../press";
 import styles from "./PhoneHud.module.css";
 import { CompoundGlyph } from "@/components/ui/badges/CompoundBadge";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -65,8 +66,11 @@ function usePhoneWords() {
   const tb = useTranslations("hudStyles.blade");
   const tf = useTranslations("hudStyles.f1Like");
   const parts = useTranslations("hudStyles.parts");
+  const tm = useTranslations("hud.mfd");
   return useMemo(
     () => ({
+      openSheet: tm("open"),
+      closeSheet: tm("close"),
       timing: tx("timing"),
       outLap: untimedLapWord(tx("outLap")),
       /** "Lap 3" on a circuit, "Run 3" on a hill climb */
@@ -86,7 +90,7 @@ function usePhoneWords() {
       damage: formatOnce((pct: number) => tf("damage", { pct })),
       invalid: parts("invalid"),
     }),
-    [tx, tb, tf, parts],
+    [tx, tb, tf, parts, tm],
   );
 }
 
@@ -247,7 +251,7 @@ const PhoneTyres: React.FC<{ t: CarTelemetry; compound: TireCompound; w: PhoneWo
  * leaving the road and both thumb zones clear. Flags stay in the common notice column in either orientation. */
 export const PhoneHud: React.FC<HudDesignProps> = ({
   t, deltaS, revRange, scale = 1, touch = false, lapInvalid, compound = "medium",
-  phoneLayout = phoneHudLayout(844, 390, scale, touch), map, phoneMap,
+  phoneLayout = phoneHudLayout(844, 390, scale, touch), map, phoneMap, tyreTap,
 }) => {
   const { k, leftTop, menuStep, leftScale, tyreLeft, tyreTop, inset, dashTop, columns } = phoneLayout;
   // Where there is no room the map is not drawn, unless the player has put it somewhere else in the layout editor
@@ -269,6 +273,7 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
   const w = usePhoneWords();
   const lap = useDisplayLap(t);
   const status = phoneStatus(t);
+  const tyrePress = usePress(() => tyreTap?.toggle());
   const gearFields: readonly HotField[] = [
     { to: "attr:data-shift", read: (c) => shiftOf(c.t.rpm) ? "" : null },
     { to: "text", read: (c) => gearLabel(c.t.gear) },
@@ -315,6 +320,22 @@ export const PhoneHud: React.FC<HudDesignProps> = ({
             style={{ left: tyreLeft, top: topOf(tyreTop, "center left"), ...anchor(leftScale, "center left"), transformOrigin: "top left" }}
           >
             <PhoneTyres t={t} compound={compound} w={w} s={status} />
+            {tyreTap ? (
+              <button
+                type="button"
+                data-tyre-tap=""
+                aria-label={tyreTap.open ? w.closeSheet : w.openSheet}
+                aria-expanded={tyreTap.open}
+                className={styles.tyreTap}
+                // At the smallest HUD size the panel is 29 px tall: the press reaches past it to 44
+                style={{ top: Math.min(0, (42 - 44 / leftScale) / 2), bottom: Math.min(0, (42 - 44 / leftScale) / 2) }}
+                {...tyrePress}
+              >
+                <span className={styles.tyreMark} style={{ top: `calc(50% - 11px)` }}>
+                  <Icon name={tyreTap.open ? "close" : "options"} size="xs" className="size-2.5" />
+                </span>
+              </button>
+            ) : null}
           </div>
         ) : null}
 

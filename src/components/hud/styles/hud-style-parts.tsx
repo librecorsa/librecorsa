@@ -128,6 +128,8 @@ export interface HudDesignProps {
   phoneLayout?: import("@/lib/settings/phone-hud").PhoneHudLayout;
   /** The Phone HUD's track map, between the speed and the lap clock (off by default) */
   phoneMap?: boolean;
+  /** A touch player's Phone HUD: a tap on the tyre panel opens and closes the pit and car sheet (TouchMfd.tsx) */
+  tyreTap?: { open: boolean; toggle: () => void };
   /** Short circuit code for the tower header */
   trackCode?: string;
   /** Wheel force meter, when the in-race HUD has one */

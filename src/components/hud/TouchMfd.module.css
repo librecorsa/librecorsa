@@ -1,0 +1,111 @@
+/* The touch player's pit and car sheet: hard plates, every target 44 px (TouchMfd.tsx) */
+.sheet {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  border-radius: 8px;
+  color: var(--color-lc-chalk);
+  background: color-mix(in srgb, var(--color-lc-void) 92%, transparent);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18), 0 6px 18px rgb(0 0 0 / .45);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tabs .tap {
+  flex: 1;
+}
+
+.tap {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgb(255 255 255 / .1);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.05;
+  text-align: center;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tap:active {
+  background: rgb(255 255 255 / .28);
+}
+
+.tap[aria-disabled] {
+  opacity: .35;
+}
+
+.tap.tab {
+  color: var(--color-lc-void);
+  background: var(--color-lc-chalk);
+}
+
+.tap.called {
+  color: var(--color-lc-void);
+  background: var(--color-lc-volt);
+}
+
+.tap.on {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .6);
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  height: 44px;
+}
+
+.value {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1;
+}
+
+.value small {
+  color: var(--color-lc-fog);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.value b {
+  font-size: 15px;
+}
+
+/* How long it stays */
+.drain {
+  position: absolute;
+  inset-inline: 8px;
+  bottom: 1px;
+  height: 2px;
+  transform-origin: left;
+  background: rgb(255 255 255 / .55);
+  animation: drain linear forwards;
+}
+
+@keyframes drain {
+  to {
+    transform: scaleX(0);
+  }
+}
