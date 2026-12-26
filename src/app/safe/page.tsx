@@ -7,12 +7,12 @@ import { withBasePath } from "@/lib/base-path";
 import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME, SITE_URL, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 
+const TITLE = "Is LibreCorsa Safe? Official Site Verification";
 const DESCRIPTION =
-  "Is LibreCorsa safe? Yes—when you play on librecorsa.org, the only official site. Zero ads, zero pop-ups, zero trackers, and no browser install required. Avoid unofficial domains.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "Is LibreCorsa safe? Yes, when you play on librecorsa.org, the only official site. No ads, pop-ups or third-party trackers, nothing to install. Avoid unofficial domains.";
 
 export const metadata: Metadata = {
-  title: "Is LibreCorsa Safe? Official Site Verification",
+  title: { absolute: TITLE },
   description: DESCRIPTION,
   keywords: [
     "is librecorsa safe",
@@ -26,14 +26,14 @@ export const metadata: Metadata = {
     type: "website",
     url: "/safe",
     siteName: SITE_NAME,
-    title: `Is ${SITE_NAME} Safe? | ${SITE_NAME}`,
+    title: TITLE,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
-    title: `Is ${SITE_NAME} Safe? | ${SITE_NAME}`,
+    title: TITLE,
     description: DESCRIPTION,
   },
 };
@@ -106,7 +106,7 @@ export default function SafePage() {
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Official verification page · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Official verification page
         </p>
       </SiteIntro>
 

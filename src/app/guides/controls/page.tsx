@@ -8,8 +8,7 @@ import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "LibreCorsa controls guide: WASD and Arrows keyboard bindings, mouse steering, Xbox and PlayStation controllers, DualSense adaptive triggers, mobile touch/tilt, and assists.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "LibreCorsa controls guide: WASD and arrow keys, mouse steering, Xbox and PlayStation controllers, DualSense adaptive triggers, mobile touch and tilt, and assists.";
 
 export const metadata: Metadata = {
   title: "Controls Guide",
@@ -96,9 +95,6 @@ export default function ControlsGuidePage() {
             Full controls reference
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="keyboard" title="Keyboard & mouse steering">

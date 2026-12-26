@@ -8,25 +8,24 @@ import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "How LibreCorsa simulates 2026 F1-style rules on the LC26 Prototype: Z-Mode and X-Mode active aero, Low Grip rear-flap lockouts, 350 kW MGU-K taper, 4 MJ battery, Overtake Mode, and wet tyres.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "2026 F1-style rules on LibreCorsa's LC26 Prototype: Z and X mode active aero, Low Grip lockouts, 350 kW MGU-K taper, 4 MJ battery, Overtake Mode and wet tyres.";
 
 export const metadata: Metadata = {
-  title: "2026 F1 Active Aero & Hybrid Rules Guide",
+  title: "2026 F1-Style Active Aero & Hybrid Rules Guide",
   description: DESCRIPTION,
   alternates: { canonical: "/guides/2026-f1-rules" },
   openGraph: {
     type: "article",
     url: "/guides/2026-f1-rules",
     siteName: SITE_NAME,
-    title: `2026 F1 Rules Guide | ${SITE_NAME}`,
+    title: `2026 F1-Style Rules Guide | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
-    title: `2026 F1 Rules Guide | ${SITE_NAME}`,
+    title: `2026 F1-Style Rules Guide | ${SITE_NAME}`,
     description: DESCRIPTION,
   },
 };
@@ -80,7 +79,7 @@ export default function Rules2026GuidePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
 
-      <SiteIntro title="2026 F1 active aero & hybrid rules">
+      <SiteIntro title="2026 F1-style active aero & hybrid rules">
         <p className={LEAD}>
           The LC26 Prototype brings 2026-style open-wheel regulations into {SITE_NAME}: active aero{" "}
           <strong>Z-Mode / X-Mode</strong>, a <strong>350 kW MGU-K</strong> with a <strong>4 MJ</strong> battery window,{" "}
@@ -91,12 +90,11 @@ export default function Rules2026GuidePage() {
             Drive the LC26 Prototype
           </Button>
           <Button href="/f1-browser-game" variant="secondary" size="lg">
-            F1 browser game
+            F1-style browser game
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Independent open-source simulator, unaffiliated with Formula 1 or the FIA · Updated{" "}
-          <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Independent open-source simulator, unaffiliated with Formula 1 or the FIA
         </p>
       </SiteIntro>
 
@@ -180,7 +178,7 @@ export default function Rules2026GuidePage() {
       <SiteSection id="more" title="Related pages">
         <p className={READ}>
           <Link href="/f1-browser-game" className={TEXT_LINK}>
-            F1 browser game
+            F1-style browser game
           </Link>
           {" · "}
           <Link href="/cars/lc26" className={TEXT_LINK}>

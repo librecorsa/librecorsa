@@ -19,7 +19,6 @@ const CLASS_COUNT = CAR_CLASSES.filter((k) => CARS.some((c) => c.classId === k.i
 const TITLE = "Free Browser Racing Game, No Download";
 const FULL_TITLE = `${TITLE} | ${SITE_NAME}`;
 const DESCRIPTION = browserRacingDescription(CARS.length, CIRCUIT_COUNT);
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",
   width: 1200,
@@ -124,7 +123,7 @@ export default function BrowserRacingSimulatorPage() {
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Official site: librecorsa.org · Free and ad-free · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Official site: librecorsa.org · Free and ad-free
         </p>
       </SiteIntro>
 
@@ -228,7 +227,7 @@ export default function BrowserRacingSimulatorPage() {
       <SiteSection id="more" title="Explore more">
         <p className={READ}>
           <Link href="/f1-browser-game" className={TEXT_LINK}>
-            F1 browser game
+            F1-style browser game
           </Link>
           {" · "}
           <Link href="/open-source-racing-sim" className={TEXT_LINK}>

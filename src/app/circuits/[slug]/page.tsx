@@ -15,7 +15,6 @@ import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } f
 
 export const dynamicParams = false;
 
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 const km = (m: number) => `${(m / 1000).toFixed(2)} km`;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const TH = "lc-lbl py-2 pe-4 text-start font-semibold";
@@ -160,7 +159,7 @@ export default async function CircuitDetailPage({
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Free in your browser on librecorsa.org · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Free in your browser on librecorsa.org
         </p>
       </SiteIntro>
 

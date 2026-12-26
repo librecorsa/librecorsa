@@ -8,8 +8,7 @@ import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Improve FPS and fix black screens in LibreCorsa: enable hardware acceleration, pick the right quality preset (Low to WebGPU Ultra), tune Automatic quality, and cap mobile frame rate.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "Raise FPS and fix black screens in LibreCorsa: hardware acceleration, quality presets from Low to WebGPU Ultra, Automatic quality and the mobile frame rate cap.";
 
 export const metadata: Metadata = {
   title: "Performance & FPS Guide",
@@ -93,9 +92,6 @@ export default function PerformanceFpsGuidePage() {
             Full performance guide
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="basics" title="Essential checks">

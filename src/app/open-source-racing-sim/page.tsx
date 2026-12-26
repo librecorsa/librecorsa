@@ -8,7 +8,6 @@ import { DOCS_URL, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
   "LibreCorsa is a free, open-source racing simulator under AGPLv3 on GitHub. Zero ads, zero paywalls, local modding & livery pipeline, and full 500 Hz browser physics.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",
   width: 1200,
@@ -115,7 +114,7 @@ export default function OpenSourceRacingSimPage() {
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Engine licence: AGPLv3 · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Engine licence: AGPLv3
         </p>
       </SiteIntro>
 
@@ -189,7 +188,7 @@ export default function OpenSourceRacingSimPage() {
           </Link>
           {" · "}
           <Link href="/f1-browser-game" className={TEXT_LINK}>
-            F1 browser game
+            F1-style browser game
           </Link>
           {" · "}
           <Link href="/support" className={TEXT_LINK}>

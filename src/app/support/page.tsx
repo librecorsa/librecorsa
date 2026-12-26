@@ -10,7 +10,6 @@ import { supportModders, worksLine, type ModderRole, type SupportModder } from "
 // Where the title menu's and the home page's Donate lead: a note from me with my tip link, then the modders
 // whose circuits and cars the game is built on, each with their own donation link
 const DESCRIPTION = "Support LibreCorsa and the modders who made its circuits and cars.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   title: "Support",
@@ -124,9 +123,6 @@ export default function SupportPage() {
           </p>
         </OutsideStore>
         <p className="lc-body m-0 pt-2 text-lc-row-lg text-lc-slate">Alp</p>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </article>
 
       <OutsideStore>

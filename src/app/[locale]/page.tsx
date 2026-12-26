@@ -11,8 +11,6 @@ import { DOCS_URL, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const dynamicParams = false;
 
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
-
 const OG_LOCALE: Record<LocalizedSlug, string> = {
   es: "es_ES",
   pt: "pt_BR",
@@ -152,8 +150,7 @@ export default async function LocalizedLandingPage({
             </Button>
           </div>
           <p className="lc-hint m-0 text-lc-caption">
-            <span dir="ltr">librecorsa.org</span> ·{" "}
-            <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+            <span dir="ltr">librecorsa.org</span>
           </p>
         </SiteIntro>
 

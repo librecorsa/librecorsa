@@ -9,7 +9,6 @@ import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
   "Guides for LibreCorsa: keyboard, controller, and touch controls, force-feedback wheel setup, performance & FPS tuning, and 2026 F1 active aero & hybrid rules.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   title: "Guides",
@@ -49,7 +48,7 @@ const GUIDES = [
   },
   {
     href: "/guides/2026-f1-rules",
-    title: "2026 F1 active aero & hybrid rules",
+    title: "2026 F1-style active aero & hybrid rules",
     summary: "How the LC26 Prototype models Z-Mode and X-Mode Straight Mode, Low Grip rear-flap lockouts, 350 kW MGU-K taper, 4 MJ battery, Overtake Mode, and Boost.",
   },
 ] as const;
@@ -89,9 +88,6 @@ export default function GuidesHubPage() {
             Full documentation
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="guides" title="Start here">

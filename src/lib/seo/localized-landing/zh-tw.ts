@@ -5,7 +5,7 @@ const landing: LocalizedLanding = {
   hreflang: "zh-Hant",
   appLocale: "zh-Hant",
   nativeName: "繁體中文",
-  metaTitle: "LibreCorsa — 免費瀏覽器模擬賽車與 F1 風格網頁遊戲",
+  metaTitle: "LibreCorsa：免費瀏覽器模擬賽車與 F1 風格網頁遊戲",
   metaDescription:
     "免安裝、零廣告的免費開源（GNU AGPL v3.0）瀏覽器模擬賽車。搭載 500 Hz 物理引擎、方向盤力回饋、線上多人賽事，打開 WebGL2 瀏覽器即可開跑。",
   h1: "免安裝的免費開源瀏覽器模擬賽車",

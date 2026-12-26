@@ -8,8 +8,7 @@ import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Set up force-feedback steering wheels in LibreCorsa: browser WebHID in Chrome or Edge, local Windows DirectInput bridge, MOZA R9 and PXN V99 status, calibration, and safety checks.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "Set up a force-feedback wheel in LibreCorsa: WebHID in Chrome or Edge, the Windows DirectInput bridge, MOZA R9 and PXN V99 status, calibration and safety checks.";
 
 export const metadata: Metadata = {
   title: "Force-Feedback Wheels Guide",
@@ -93,9 +92,6 @@ export default function ForceFeedbackWheelsGuidePage() {
             Wheel compatibility table
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="setup" title="Quick WebHID setup (Chrome or Edge)">

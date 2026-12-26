@@ -12,7 +12,6 @@ const TITLE = "F1-Style Browser Game, Free & Unofficial";
 const FULL_TITLE = `${TITLE} | ${SITE_NAME}`;
 const DESCRIPTION =
   "Drive F1-style open-wheel cars free in your browser: active aero on 2026 rules, DRS on 2025 rules. Unofficial, not affiliated with Formula 1 or the FIA.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
@@ -119,7 +118,7 @@ export default function F1BrowserGamePage() {
         </div>
         <p className="lc-hint m-0 text-lc-caption">
           Disclaimer: {SITE_NAME} is an independent open-source simulator, unaffiliated with Formula 1, the FIA, any
-          team, or any circuit. Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>.
+          team, or any circuit.
         </p>
       </SiteIntro>
 
@@ -162,7 +161,7 @@ export default function F1BrowserGamePage() {
 
       <SiteSection id="physics" title="500 Hz physics, active aero & hybrid rules">
         <p className={READ}>
-          Unlike arcade F1 browser games, {SITE_NAME} steps its vehicle dynamics at 500 Hz so weight transfer, kerb
+          Unlike arcade F1-style browser games, {SITE_NAME} steps its vehicle dynamics at 500 Hz so weight transfer, kerb
           strikes, braking lock-ups, and tyre temperatures respond accurately across every corner.
         </p>
         <ul className="lc-body m-0 flex max-w-[68ch] list-disc flex-col gap-2.5 ps-5 leading-[1.6] marker:text-lc-dim">

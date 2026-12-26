@@ -5,7 +5,7 @@ const landing: LocalizedLanding = {
   hreflang: "ko",
   appLocale: "ko",
   nativeName: "한국어",
-  metaTitle: "리브레코르사(LibreCorsa) — 무료 브라우저 레이싱 시뮬레이터·F1 스타일 게임",
+  metaTitle: "리브레코르사(LibreCorsa): 무료 브라우저 레이싱 시뮬레이터·F1 스타일 게임",
   metaDescription:
     "설치 없이 광고 제로로 즐기는 오픈소스(GNU AGPL v3.0) 브라우저 레이싱 시뮬레이터 리브레코르사. 500 Hz 물리 엔진, 포스 피드백 휠, 무료 F1 스타일 오픈휠, 온라인 멀티플레이를 지원합니다.",
   h1: "설치 없이 즐기는 무료 브라우저 레이싱 시뮬레이터",

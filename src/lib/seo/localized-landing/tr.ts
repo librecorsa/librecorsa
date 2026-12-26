@@ -5,9 +5,9 @@ const landing: LocalizedLanding = {
   hreflang: "tr",
   appLocale: "tr",
   nativeName: "Türkçe",
-  metaTitle: "LibreCorsa — Ücretsiz Tarayıcı Yarış Simülatörü ve F1 Tarzı Oyun",
+  metaTitle: "LibreCorsa: Ücretsiz Tarayıcı Yarış Simülatörü ve F1 Tarzı Oyun",
   metaDescription:
-    "Kurulumsuz, reklamsız, açık kaynak (GNU AGPL v3.0) tarayıcı yarış simülatörü. 500 Hz fizik, force feedback direksiyon desteği, ücretsiz F1 tarzı araçlar ve çevrimiçi yarışlar.",
+    "Kurulumsuz, reklamsız, açık kaynak (AGPL v3.0) tarayıcı yarış simülatörü. 500 Hz fizik, force feedback direksiyon, ücretsiz F1 tarzı araçlar ve çevrimiçi yarışlar.",
   h1: "Ücretsiz ve açık kaynak tarayıcı yarış simülatörü",
   lead: "LibreCorsa; kurulum gerektirmeden doğrudan WebGL2 destekli tarayıcında açılan, tamamen ücretsiz ve reklamsız bir yarış simülatörüdür. 500 Hz fizik motoru, direksiyon force feedback desteği ve 15 dakikada bir başlayan çevrimiçi yarışlarla gerçek simülasyon deneyimini her yerde yaşa.",
   playCta: "Tarayıcıda sür",
