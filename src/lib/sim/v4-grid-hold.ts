@@ -20,7 +20,11 @@ export type V4GridHoldMode = "free" | "frozen" | "held";
 
 type Inputs = Partial<ControlInputs>;
 
-/** Every input V4's command is written from (v4-session-adapter.ts: `steerOf`, `inputFlagsOf`, `writeCommand`) */
+/**
+ * Every input V4's command is written from (v4-session-adapter.ts: `steerOf`, `inputFlagsOf`, `writeCommand`) but the
+ * gears: a pinned car stays in the first gear it was put down in, as the game's own does (not stepped while frozen, its
+ * shifts off while held). Gear up is the clutch of a manual start with none bound, and drivers reach for it early
+ */
 const COMMAND_KEYS = [
   "throttle",
   "brake",
@@ -33,10 +37,6 @@ const COMMAND_KEYS = [
   "steerRight",
   "steerRim",
   "clutchBound",
-  "shiftUp",
-  "shiftDown",
-  "neutral",
-  "selectGear",
   "toggleXMode",
   "overtake",
   "manualOverride",
@@ -71,7 +71,7 @@ export class V4GridHold {
     }
     if (!this.pinned) return inputs;
     const out = this.out;
-    // Each frame's own (a gear press not left over to repeat)
+    // Each frame's own (a press not left over to repeat)
     for (let i = 0; i < COMMAND_KEYS.length; i++) {
       const k = COMMAND_KEYS[i];
       out[k] = inputs[k];

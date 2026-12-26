@@ -15,6 +15,7 @@
  *  3. A manual start with no clutch bound (every keyboard, controller and wheel until one is), the gears by hand and the
  *     clutch automatic: Gear up held is the clutch (drive-session.ts `startClutch`). Held past the lights it keeps the
  *     car on its spot, let go it takes the car away as a bound clutch does; let go before them, it is a jump start
+ *  4. The gears stay put on the grid: a press before the lights is no shift, as the game's own car had it
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -66,9 +67,9 @@ type Inputs = Partial<ControlInputs>;
   check("1. frozen: the pit limiter's bit carried in the pinned copy", hold.inputsFor({ throttle: 1, pitLimiter: true }, "frozen", 0, true).pitLimiter === true && hold.inputsFor({ throttle: 1 }, "frozen", 0, true).pitLimiter === undefined);
   check("1. held, in neutral with the throttle up: kept", (hold.inputsFor({ throttle: 0.8, clutch: 0 }, "held", 0, false), hold.pinned));
   check("1. held, moving (gone early): the driver's, a lift does not stop it", (hold.inputsFor({ throttle: 0, clutch: 0 }, "held", 3, true), !hold.pinned));
-  hold.inputsFor({ throttle: 1, clutch: 0, selectGear: 1 }, "frozen", 0, false);
+  hold.inputsFor({ throttle: 1, clutch: 0, overtake: true }, "frozen", 0, false);
   const after = hold.inputsFor({ throttle: 1, clutch: 0 }, "frozen", 0, false);
-  check("1. a key the inputs dropped is not left over (a gear press does not repeat)", after.selectGear === undefined);
+  check("1. a key the inputs dropped is not left over (a press does not repeat)", after.overtake === undefined);
   const g = globalThis as { gc?: () => void };
   const steady: Inputs = { throttle: 0.5, brake: 0, clutch: 0, analogSteer: 0 };
   for (let i = 0; i < 50_000; i++) hold.inputsFor(steady, (i & 1) === 0 ? "frozen" : "held", 0, true);
@@ -206,6 +207,14 @@ for (const grade of [0.03, 0.1]) {
   check("3. let go 1 s after the lights: it goes, as a bound clutch does to the bit", byGearUp.movedM > 20 && byGearUp.kmh > 40 && byGearUp.movedM === byClutch.movedM && byGearUp.kmh === byClutch.kmh, `${fmt(byGearUp)} / ${fmt(byClutch)}`);
   const jump = standing(0.0005, start(1, false), byHand);
   check("3. let go 2 s before the lights: it goes (race control's jump start)", jump.movedM > byGearUp.movedM, fmt(jump));
+
+  // 4. The gears before the lights
+  for (const mode of ["frozen", "held"] as const)
+    for (const key of ["shiftUp", "shiftDown", "neutral", "selectGear"] as const) {
+      const press: Inputs = { throttle: 0, brake: 0, clutchBound: false, clutch: 1, [key]: key === "selectGear" ? -1 : true };
+      const r = standing(0.0005, (t) => [t % 1 < 0.05 && t < 4 ? press : { ...off, clutch: 1 }, mode], byHand);
+      check(`4. ${mode}, ${key} pressed four times: still in first, on its spot`, r.gear === 1 && Math.abs(r.movedM) < 0.01, fmt(r));
+    }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 grid hold checks passed.`);
   process.exit(failures ? 1 : 0);
