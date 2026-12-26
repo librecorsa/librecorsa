@@ -8,6 +8,7 @@
       "On a controller, the GT3s, GTEs and most other cars steer as they did when the new physics came out: full stick under braking can slide the rear again. The cars that swung or spun with the stick held over, the MP4-13 and the Formula Renault 3.5 among them, keep the new limit.",
       "In races, DRS now waits for the leader's two laps and opens only within a second of the car ahead, and a yellow flag closes DRS and Overtake, for the AI too. Online races follow the same rules.",
       "The career's LC26 targets were too easy at nine circuits and are right now, and the AI qualifies the LC26, LC25 and Formula Renault 3.5 at the pace it really has.",
+      "At Monaco, AI races with the Oreca, Ligier, Vanwall, Audi R8 or GT-R no longer jam at the hairpin. AI cars that need it get more steering lock there, as real teams fit for Monaco. Your car is unchanged.",
       "A hit on a banked barrier, at Daytona for one, no longer throws the car over the wall.",
       "Laps faster than 324 km/h on average count now, so the Daytona oval's board is open again below 44.5 seconds.",
       "On Low, the glow round a setting sun now fades with the sky.",
@@ -15,8 +16,8 @@
       "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 36,
-    "lastSha": "a6a8bf7297cead2cd25e71617db23575ac8ea520"
+    "commits": 41,
+    "lastSha": "17aabe199fd0f7e5b07c2c415f1ea2963a44802d"
   },
   {
     "date": "2026-12-25",
