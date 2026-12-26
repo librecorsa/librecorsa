@@ -114,7 +114,9 @@ function Venue({ v }: { v: CircuitVenue }) {
 export default function CircuitsPage() {
   return (
     <SitePage>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList).replace(/</g, "\\u003c") }} />
+      {LIST.length ? (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList).replace(/</g, "\\u003c") }} />
+      ) : null}
       <SiteIntro title={COPY.heading}>
         <p className={LEAD}>
           {CIRCUITS.length} circuits ({LAYOUTS} layouts) and {HILL_CLIMBS.length} hill climbs, free to drive in your

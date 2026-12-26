@@ -47,13 +47,16 @@ check(
     tracks.heading === `${circuits.length} circuits and ${hillClimbs} hill climbs in LibreCorsa`,
   `${tracks.title} | ${tracks.description} | ${tracks.heading}`,
 );
-// What a clone lists: the test pad alone
-const bare = circuitsCopy(["test_pad"], 0);
-check(
-  "/circuits: a build without the hosted circuits names none",
-  !/Nordschleife|Monaco|Daytona|Sebring|Road America|hill climb/.test(`${bare.title} ${bare.description} ${bare.heading}`),
-  `${bare.title} | ${bare.description} | ${bare.heading}`,
-);
+// What a clone lists: nothing in a production build, the test pad alone under `npm run dev`
+for (const listed of [[], ["test_pad"]]) {
+  const bare = circuitsCopy(listed, 0);
+  const text = `${bare.title} | ${bare.description} | ${bare.heading}`;
+  check(
+    `/circuits: a build with ${listed.length ? "the test pad alone" : "no circuit"} names no circuit it lacks`,
+    !/Nordschleife|Monaco|Daytona|Sebring|Road America|hill climb|\b0 /.test(text),
+    text,
+  );
+}
 
 const cars = carsCopy(CARS.length);
 check("/cars: counts come from the list", cars.title.startsWith(`${CARS.length} `) && cars.description.startsWith(`All ${CARS.length} cars`));

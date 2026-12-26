@@ -16,9 +16,16 @@ const count = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one
 const andList = (names: readonly string[]): string =>
   names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "");
 
-/** /circuits: `circuitIds` are the listed venues that aren't hill climbs */
+/** /circuits: `circuitIds` are the listed venues that aren't hill climbs. A clone's production build lists none */
 export function circuitsCopy(circuitIds: readonly string[], hillClimbs: number) {
   const n = circuitIds.length;
+  if (!n) {
+    return {
+      title: "Circuits",
+      description: "The circuits of LibreCorsa, the free browser racing sim, are played on librecorsa.org.",
+      heading: "Circuits in LibreCorsa",
+    };
+  }
   const named = FEATURED_CIRCUITS.filter((c) => circuitIds.includes(c.id));
   const inTitle = named.flatMap((c) => (c.title ? [c.title] : []));
   const rest = n - named.length;
