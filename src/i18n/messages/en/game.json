@@ -984,6 +984,7 @@
     "ghostedRace": "Ghosted for this race",
     "probationDetail": "A new driver's first {races} online races are ghosted",
     "safetyGhostDetail": "Safety rating too low: clean races will restore it",
+    "safetyGhostTarget": "Safety rating {rating} of {line}. About {races, plural, one {# clean race} other {# clean races}} to go.",
     "openingLapGhost": "Lap 1: no contact",
     "openingLapGhostDetail": "Cars pass through each other until lap 2",
     "openingLapGhostDetailKm": "Cars pass through each other for the first {km} km",

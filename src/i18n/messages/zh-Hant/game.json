@@ -984,6 +984,7 @@
     "ghostedRace": "本場比賽為幽靈模式",
     "probationDetail": "新車手的前 {races} 場線上比賽為幽靈模式",
     "safetyGhostDetail": "安全評分過低：乾淨的比賽能讓它回升",
+    "safetyGhostTarget": "安全評分 {rating}/{line}。大約還需 {races, plural, other {# 場}}乾淨的比賽。",
     "openingLapGhost": "第 1 圈：無碰撞",
     "openingLapGhostDetail": "第 2 圈開始前車輛會互相穿透",
     "openingLapGhostDetailKm": "前 {km} 公里車輛會互相穿透",

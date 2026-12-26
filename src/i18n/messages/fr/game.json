@@ -984,6 +984,7 @@
     "ghostedRace": "Mode fantôme pour cette course",
     "probationDetail": "Les {races} premières courses en ligne d’un nouveau pilote se font en mode fantôme",
     "safetyGhostDetail": "Note de sécurité trop basse : des courses propres la font remonter",
+    "safetyGhostTarget": "Note de sécurité {rating} sur {line}. Encore environ {races, plural, one {# course propre} other {# courses propres}}.",
     "openingLapGhost": "Tour 1 : pas de contact",
     "openingLapGhostDetail": "Les voitures se traversent jusqu’au tour 2",
     "openingLapGhostDetailKm": "Les voitures se traversent sur les {km} premiers km",

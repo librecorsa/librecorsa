@@ -984,6 +984,7 @@
     "ghostedRace": "Chế độ bóng ma trong cuộc đua này",
     "probationDetail": "{races} cuộc đua trực tuyến đầu tiên của tay đua mới ở chế độ bóng ma",
     "safetyGhostDetail": "Đánh giá an toàn quá thấp: các cuộc đua sạch sẽ giúp nâng lại",
+    "safetyGhostTarget": "Đánh giá an toàn {rating}/{line}. Còn khoảng {races, plural, other {# cuộc đua sạch}} nữa.",
     "openingLapGhost": "Vòng 1: không va chạm",
     "openingLapGhostDetail": "Các xe đi xuyên qua nhau cho đến vòng 2",
     "openingLapGhostDetailKm": "Các xe đi xuyên qua nhau trong {km} km đầu tiên",

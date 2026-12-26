@@ -984,6 +984,7 @@
     "ghostedRace": "في وضع الشبح في هذا السباق",
     "probationDetail": "أول {races} سباقات عبر الإنترنت للسائق الجديد تكون في وضع الشبح",
     "safetyGhostDetail": "تقييم السلامة منخفض جدًا: السباقات النظيفة تعيده",
+    "safetyGhostTarget": "تقييم السلامة {rating} من {line}. تبقّى نحو {races, plural, zero {# سباق نظيف} one {سباق نظيف واحد} two {سباقين نظيفين} few {# سباقات نظيفة} many {# سباقًا نظيفًا} other {# سباق نظيف}}.",
     "openingLapGhost": "اللفة 1: دون تلامس",
     "openingLapGhostDetail": "تمرّ السيارات عبر بعضها حتى اللفة 2",
     "openingLapGhostDetailKm": "تمرّ السيارات عبر بعضها في أول {km} km",

@@ -984,6 +984,7 @@
     "ghostedRace": "Modalità ghost in questa gara",
     "probationDetail": "Le prime {races} gare online di un nuovo pilota sono in modalità ghost",
     "safetyGhostDetail": "Valutazione di sicurezza troppo bassa: gare pulite la fanno risalire",
+    "safetyGhostTarget": "Valutazione di sicurezza {rating} su {line}. {races, plural, one {Manca circa # gara pulita} other {Mancano circa # gare pulite}}.",
     "openingLapGhost": "Giro 1: nessun contatto",
     "openingLapGhostDetail": "Le auto si attraversano fino al giro 2",
     "openingLapGhostDetailKm": "Le auto si attraversano per i primi {km} km",
