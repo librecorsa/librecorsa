@@ -12,6 +12,9 @@
  *     - held, on the throttle with the clutch out from the start: kept (a release is wanted first)
  *     - held, clutch in and revving, then pedals off: kept
  *     - held, then the clutch let out with the throttle up: it goes
+ *  3. A manual start with no clutch bound (every keyboard, controller and wheel until one is), the gears by hand and the
+ *     clutch automatic: Gear up held is the clutch (drive-session.ts `startClutch`). Held past the lights it keeps the
+ *     car on its spot, let go it takes the car away as a bound clutch does; let go before them, it is a jump start
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -85,16 +88,17 @@ interface Glue {
 }
 let glue: Glue;
 
-const AIDS = (() => {
+const aidsOf = (autoShift: boolean, autoClutch: boolean): string => {
   const dials = VEHICLE_MODELS["amg-gt3"].simProfile!.assistDials.semi_pro;
   return serializeDriverAidsJson(
     "amg-gt3",
     { ...DEFAULT_PLAYER_SETTINGS, assistPreset: "semi_pro" },
     { tcLevel: dials.tcLevel, tc2Level: dials.tc2Level, tcSlipAngleLevel: dials.tcSlipAngleLevel ?? 0, absLevel: dials.absLevel },
-    true,
-    true
+    autoShift,
+    autoClutch
   );
-})();
+};
+const AIDS = aidsOf(true, true);
 
 /** A plane rising `grade` along +Z through the origin */
 function slope(grade: number): THREE.Group {
@@ -124,12 +128,12 @@ interface Result {
 }
 
 /** 10 s from rest in first gear; `script(t)` the driver's pedals and the session's hold at t */
-function standing(grade: number, script: (t: number) => [Inputs, V4GridHoldMode]): Result {
+function standing(grade: number, script: (t: number) => [Inputs, V4GridHoldMode], aids = AIDS): Result {
   const world = new glue.WasmSimWorld();
   const root = slope(grade);
   world.load_track_lctg(encodeTrackCollider(TrackColliderQuery.fromTrackRoot(root).toBuffers()));
   world.load_walls_lctw(encodeTrackWalls(TrackWallQuery.fromTrackRoot(root).toBuffers()));
-  world.set_driver_aids!(0, AIDS);
+  world.set_driver_aids!(0, aids);
   world.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0, 0, 0, 0, 0);
   const image = new Uint8Array(SAB_TOTAL_BYTES);
   const dv = new DataView(image.buffer);
@@ -182,6 +186,26 @@ for (const grade of [0.03, 0.1]) {
   const away = standing(grade, (t) => [t < 3 ? { throttle: 0.5, brake: 0, clutch: 1 } : { throttle: 0.8, brake: 0, clutch: 0 }, "held"]);
   check(`2. ${pct}, held, then the clutch let out with the throttle up: it goes`, away.movedM > 5 && away.kmh > 10, fmt(away));
 }
+
+  // 3. Gear up as the clutch: the lights go out at 3 s
+  const LIGHTS_S = 3;
+  const RELEASE_S = 0.4;
+  /** The frame's inputs with the start's clutch let go at `releaseS`, worked by a bound control or by Gear up */
+  const start = (releaseS: number, clutchBound: boolean) => (t: number): [Inputs, V4GridHoldMode] => {
+    const clutch = t < releaseS ? 1 : Math.max(0, 1 - (t - releaseS) / RELEASE_S);
+    return [{ throttle: 0.7, brake: 0, clutchBound, ...(clutch > 0 ? { clutch } : {}) }, t < LIGHTS_S ? "held" : "free"];
+  };
+  const byHand = aidsOf(false, true);
+  for (const bound of [false, true]) {
+    const who = bound ? "a bound clutch, Auto clutch on" : "Gear up as the clutch";
+    const kept = standing(0.0005, start(Infinity, bound), byHand);
+    check(`3. ${who}, held 6.8 s past the lights: the car waits for the driver`, Math.abs(kept.movedM) < 0.01 && Math.abs(kept.kmh) < 0.05 && kept.gear === 1, fmt(kept));
+  }
+  const byGearUp = standing(0.0005, start(4, false), byHand);
+  const byClutch = standing(0.0005, start(4, true), byHand);
+  check("3. let go 1 s after the lights: it goes, as a bound clutch does to the bit", byGearUp.movedM > 20 && byGearUp.kmh > 40 && byGearUp.movedM === byClutch.movedM && byGearUp.kmh === byClutch.kmh, `${fmt(byGearUp)} / ${fmt(byClutch)}`);
+  const jump = standing(0.0005, start(1, false), byHand);
+  check("3. let go 2 s before the lights: it goes (race control's jump start)", jump.movedM > byGearUp.movedM, fmt(jump));
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 grid hold checks passed.`);
   process.exit(failures ? 1 : 0);

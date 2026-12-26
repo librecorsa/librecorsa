@@ -37,12 +37,12 @@
  * (asphalt.ts): the circuit's samples are baked once into the flux's lap coordinates, and the road takes the flux in
  * while the sim publishes sectors (the asphalt's weight is 0 until then, and on WebGL nothing is made).
  *
- * Inputs: pedals, the steer (the rim's or stick's, else the keys'), clutch and handbrake when bound, and the
- * buttons. The sim takes buttons as held and finds the presses itself, and its worker folds waiting commands into
- * the newest, so a one-frame press (gear up, the aero flap, Overtake) is kept in every command until the sim has read
- * one that carries it. In copy mode (no SharedArrayBuffer) the worker reads its own copy of each command and the page
- * never sees `cmd_read_seq` move, but each command is a message of its own there and none is folded: a press is held
- * `PRESS_HOLD_MS` there. Over a shared buffer it is held as long as the sim takes to read it.
+ * Inputs: pedals, the steer (the rim's or stick's, else the keys'), the clutch when it is worked, the handbrake when
+ * bound, and the buttons. The sim takes buttons as held and finds the presses itself, and its worker folds waiting
+ * commands into the newest, so a one-frame press (gear up, the aero flap, Overtake) is kept in every command until the
+ * sim has read one that carries it. In copy mode (no SharedArrayBuffer) the worker reads its own copy of each command
+ * and the page never sees `cmd_read_seq` move, but each command is a message of its own there and none is folded: a
+ * press is held `PRESS_HOLD_MS` there. Over a shared buffer it is held as long as the sim takes to read it.
  *
  * No static three.js import: poses are written into the caller's vectors.
  */
@@ -346,7 +346,9 @@ export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
   if (inputs.overtake) f |= INPUT_FLAG.OVERTAKE;
   if (inputs.manualOverride) f |= INPUT_FLAG.MANUAL_OVERRIDE;
   if (inputs.steerRim) f |= INPUT_FLAG.STEER_RIM;
-  if (inputs.clutchBound && inputs.clutch !== undefined) f |= INPUT_FLAG.CLUTCH_BOUND;
+  // The clutch counts whatever works it. With none bound, `clutchBound` false only leaves the car on its automatic clutch
+  // (the driver layer's `auto_clutch`), and Gear up held as a manual start's clutch still opens it, as on the game's own car
+  if (inputs.clutch !== undefined) f |= INPUT_FLAG.CLUTCH_BOUND;
   if (inputs.handbrake !== undefined) f |= INPUT_FLAG.HANDBRAKE_BOUND;
   if (inputs.pitLimiter) f |= INPUT_FLAG.PIT_LIMITER;
   return f;
