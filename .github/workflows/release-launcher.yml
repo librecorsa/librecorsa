@@ -372,7 +372,18 @@ jobs:
         shell: bash
         run: node launcher/build.mjs --archive-only --only windows-amd64 --version "$VERSION" $TEST_BUILD_FLAG
 
-      # The program a test build's zip holds starts here, and says it is one
+      # The zip as it is, not in another zip
+      - name: Upload the zip (test build)
+        if: inputs.test_build
+        uses: actions/upload-artifact@v7
+        with:
+          path: launcher/dist/LibreCorsa-Test-${{ env.VERSION }}-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      # The program in that zip starts here, and says it is a test build. After the upload, so the zip is there to try
+      # whatever this finds
       - name: Check the program (test build)
         if: inputs.test_build
         shell: pwsh
@@ -383,16 +394,6 @@ jobs:
           $want = "LibreCorsa launcher $env:VERSION (test build)"
           if ($said -ne $want) { throw "the program says '$said', not '$want'" }
           $said
-
-      # The zip as it is, not in another zip
-      - name: Upload the zip (test build)
-        if: inputs.test_build
-        uses: actions/upload-artifact@v7
-        with:
-          path: launcher/dist/LibreCorsa-Test-${{ env.VERSION }}-win-x64.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
 
       # The app is notarised before it is packed, and its ticket stapled to it (Contents/CodeResources), so the .zip and
       # the .dmg both hold an app macOS opens without asking, offline too, and an update (which unpacks the .zip) puts
