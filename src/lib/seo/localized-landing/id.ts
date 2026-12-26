@@ -5,9 +5,9 @@ const landing: LocalizedLanding = {
   hreflang: "id",
   appLocale: "id",
   nativeName: "Bahasa Indonesia",
-  metaTitle: "LibreCorsa — Simulator balap browser gratis & open source",
+  metaTitle: "LibreCorsa: Simulator balap browser gratis & open source",
   metaDescription:
-    "Mainkan LibreCorsa, simulator balap browser dengan fisika 500 Hz, game F1 gratis di browser, open source AGPL v3.0, dan bebas iklan. Hanya resmi di librecorsa.org.",
+    "Mainkan LibreCorsa, simulator balap browser dengan fisika 500 Hz, game ala F1 gratis di browser, open source AGPL v3.0, dan bebas iklan. Hanya resmi di librecorsa.org.",
   h1: "LibreCorsa: simulator balap browser gratis",
   lead: "Simulator balap gratis dan open source yang langsung berjalan di browser dengan fisika 500 Hz, tanpa instalasi wajib dan tanpa iklan. Kendarai mobil formula bergaya F1, GT3, prototipe, hingga klasik dengan setir force feedback, kontroler, keyboard, sentuh, atau VR WebXR eksperimental.",
   playCta: "Main di browser",
@@ -19,7 +19,7 @@ const landing: LocalizedLanding = {
       body: "Mesin fisika 500 Hz menghitung suhu dan keausan ban, downforce aerodinamika, sistem hibrida, serta cuaca hujan dinamis langsung di browser WebGL2. Tersedia juga aplikasi native untuk desktop (Windows, macOS, Linux) dan Android.",
     },
     {
-      title: "Game F1 gratis di browser & mode lengkap",
+      title: "Game ala F1 gratis di browser & mode lengkap",
       body: "Nikmati latihan tunggal, balapan AI, time trial, dan mode karier. Untuk mabar online, kamu bisa membuat room privat hingga 16 pemain atau ikut balapan terjadwal setiap 15 menit.",
     },
     {
@@ -44,7 +44,7 @@ const landing: LocalizedLanding = {
       a: "Tidak perlu. Buka librecorsa.org di browser modern yang mendukung WebGL2 dan kamu bisa langsung turun ke trek. Kalau ingin bermain offline atau memasang mod lokal, aplikasi desktop dan Android tersedia di librecorsa.org/download.",
     },
     {
-      q: "Apakah ini benar-benar game F1 gratis di browser tanpa iklan?",
+      q: "Apakah ini benar-benar game ala F1 gratis di browser tanpa iklan?",
       a: "Ya. Semua mobil, sirkuit, dan balapan online bisa dimainkan gratis tanpa iklan atau langganan. LibreCorsa merupakan proyek independen yang tidak terafiliasi dengan Formula 1, FIA, maupun tim atau produsen mobil mana pun.",
     },
     {

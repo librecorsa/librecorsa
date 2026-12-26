@@ -28,6 +28,7 @@
     "sections": "Bereiche",
     "skip": "Zum Inhalt springen",
     "heading": "LibreCorsa: kostenloser Open-Source-Rennsimulator im Browser",
+    "siteSentence": "Kostenloses Open-Source-Simracing im Browser: Formelautos, GT3, Prototypen und Straßenautos, 500-Hz-Physik, KI- und Online-Rennen, Lenkräder. Ohne Installation und Werbung.",
     "drive": "Fahren",
     "prompts": {
       "move": "Bewegen",
@@ -143,7 +144,9 @@
         "faq": "FAQ",
         "privacy": "Datenschutz",
         "terms": "Nutzungsbedingungen",
-        "support": "Spenden"
+        "support": "Spenden",
+        "f1Style": "Browserspiel im F1-Stil",
+        "browserGame": "Browser-Rennspiel"
       }
     },
     "facts": {

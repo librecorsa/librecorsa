@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
 import { CAR_CLASSES, CARS } from "@/lib/cars/car-registry";
+import { browserRacingDescription } from "@/lib/seo/catalogue-copy";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
 
@@ -15,9 +16,9 @@ const HILL_CLIMB_COUNT = CIRCUIT_VENUES.filter(isHillClimb).length;
 const LAYOUT_COUNT = CIRCUIT_VENUES.filter((v) => !isHillClimb(v)).reduce((n, v) => n + v.layouts.length, 0);
 const CLASS_COUNT = CAR_CLASSES.filter((k) => CARS.some((c) => c.classId === k.id)).length;
 
-const DESCRIPTION =
-  "A free online browser racing simulator with 500 Hz physics, dynamic rain, AI races, scheduled 15-minute multiplayer races, and wheel force feedback. No install required.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+const TITLE = "Free Browser Racing Game, No Download";
+const FULL_TITLE = `${TITLE} | ${SITE_NAME}`;
+const DESCRIPTION = browserRacingDescription(CARS.length, CIRCUIT_COUNT);
 const SHARE_IMAGE = {
   url: "/opengraph-image.jpg",
   width: 1200,
@@ -26,7 +27,7 @@ const SHARE_IMAGE = {
 };
 
 export const metadata: Metadata = {
-  title: "Browser Racing Simulator",
+  title: TITLE,
   description: DESCRIPTION,
   keywords: [
     "browser racing simulator",
@@ -40,14 +41,14 @@ export const metadata: Metadata = {
     type: "website",
     url: "/browser-racing-simulator",
     siteName: SITE_NAME,
-    title: `Browser Racing Simulator | ${SITE_NAME}`,
+    title: FULL_TITLE,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
-    title: `Browser Racing Simulator | ${SITE_NAME}`,
+    title: FULL_TITLE,
     description: DESCRIPTION,
     images: [SHARE_IMAGE],
   },
@@ -79,9 +80,8 @@ const jsonLd = {
       "@type": "WebPage",
       "@id": `${SITE_URL}/browser-racing-simulator#webpage`,
       url: `${SITE_URL}/browser-racing-simulator`,
-      name: `Browser Racing Simulator | ${SITE_NAME}`,
+      name: FULL_TITLE,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {
@@ -108,7 +108,7 @@ export default function BrowserRacingSimulatorPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
 
-      <SiteIntro title="Online browser racing simulator">
+      <SiteIntro title="Free browser racing game with sim physics">
         <p className={LEAD}>
           {SITE_NAME} brings full 500 Hz sim racing into a web browser tab—no multi-gigabyte download, no subscription,
           and no ads. Drive single-seaters, GT racers, endurance prototypes, classics, and road cars against AI or real
@@ -123,7 +123,7 @@ export default function BrowserRacingSimulatorPage() {
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Official site: librecorsa.org · Free and ad-free · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Official site: librecorsa.org · Free and ad-free
         </p>
       </SiteIntro>
 
@@ -227,7 +227,7 @@ export default function BrowserRacingSimulatorPage() {
       <SiteSection id="more" title="Explore more">
         <p className={READ}>
           <Link href="/f1-browser-game" className={TEXT_LINK}>
-            F1 browser game
+            F1-style browser game
           </Link>
           {" · "}
           <Link href="/open-source-racing-sim" className={TEXT_LINK}>

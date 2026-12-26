@@ -4,7 +4,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://librecorsa
 export const SITE_NAME = "LibreCorsa";
 export const SITE_TITLE = "LibreCorsa: Free Open-Source Browser Racing Simulator";
 export const SITE_DESCRIPTION =
-  "Free, open-source sim racing in your browser. 500 Hz physics, open-wheelers, GT3s, prototypes, road cars and karts, dynamic rain, AI and online racing, and wheel force feedback. No install required.";
+  "Free, open-source browser sim racing: formula cars, GT3s, prototypes and road cars, 500 Hz physics, AI and online races, wheel support. No install, no ads.";
 export const REPO_URL = "https://github.com/librecorsa/librecorsa";
 /** Where a rights holder asks for an asset to be credited, corrected or removed */
 export const TAKEDOWN_URL = `${REPO_URL}/issues/new?template=takedown-request.yml`;

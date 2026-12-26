@@ -4,11 +4,11 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
   "Guides for LibreCorsa: keyboard, controller, and touch controls, force-feedback wheel setup, performance & FPS tuning, and 2026 F1 active aero & hybrid rules.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   title: "Guides",
@@ -21,6 +21,7 @@ export const metadata: Metadata = {
     title: `Guides | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
@@ -47,7 +48,7 @@ const GUIDES = [
   },
   {
     href: "/guides/2026-f1-rules",
-    title: "2026 F1 active aero & hybrid rules",
+    title: "2026 F1-style active aero & hybrid rules",
     summary: "How the LC26 Prototype models Z-Mode and X-Mode Straight Mode, Low Grip rear-flap lockouts, 350 kW MGU-K taper, 4 MJ battery, Overtake Mode, and Boost.",
   },
 ] as const;
@@ -61,7 +62,6 @@ const jsonLd = {
       url: `${SITE_URL}/guides`,
       name: `Guides | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
   ],
@@ -88,9 +88,6 @@ export default function GuidesHubPage() {
             Full documentation
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="guides" title="Start here">

@@ -11,8 +11,6 @@ import { DOCS_URL, REPO_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const dynamicParams = false;
 
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
-
 const OG_LOCALE: Record<LocalizedSlug, string> = {
   es: "es_ES",
   pt: "pt_BR",
@@ -87,34 +85,15 @@ export default async function LocalizedLandingPage({
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": ["VideoGame", "SoftwareApplication", "WebApplication"],
-        "@id": `${pageUrl}#game`,
-        name: SITE_NAME,
-        url: pageUrl,
-        description: entry.metaDescription,
-        inLanguage: entry.hreflang,
-        image: `${SITE_URL}/opengraph-image.jpg`,
-        applicationCategory: "GameApplication",
-        genre: ["Racing", "Simulation", "Sim racing"],
-        gamePlatform: "Web browser",
-        operatingSystem: "Any (runs in a WebGL2 browser)",
-        playMode: ["SinglePlayer", "MultiPlayer"],
-        isAccessibleForFree: true,
-        dateModified: LAST_MODIFIED,
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-        license: "https://www.gnu.org/licenses/agpl-3.0.html",
-        codeRepository: REPO_URL,
-      },
-      {
         "@type": "WebPage",
         "@id": `${pageUrl}#webpage`,
         url: pageUrl,
         name: entry.metaTitle,
         description: entry.metaDescription,
         inLanguage: entry.hreflang,
-        dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
-        mainEntity: { "@id": `${pageUrl}#game` },
+        // The one game, described by the root layout
+        mainEntity: { "@id": `${SITE_URL}/#game` },
       },
       {
         "@type": "FAQPage",
@@ -171,8 +150,7 @@ export default async function LocalizedLandingPage({
             </Button>
           </div>
           <p className="lc-hint m-0 text-lc-caption">
-            <span dir="ltr">librecorsa.org</span> ·{" "}
-            <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+            <span dir="ltr">librecorsa.org</span>
           </p>
         </SiteIntro>
 

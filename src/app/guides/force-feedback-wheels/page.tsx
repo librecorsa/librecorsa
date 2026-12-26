@@ -4,11 +4,11 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Set up force-feedback steering wheels in LibreCorsa: browser WebHID in Chrome or Edge, local Windows DirectInput bridge, MOZA R9 and PXN V99 status, calibration, and safety checks.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "Set up a force-feedback wheel in LibreCorsa: WebHID in Chrome or Edge, the Windows DirectInput bridge, MOZA R9 and PXN V99 status, calibration and safety checks.";
 
 export const metadata: Metadata = {
   title: "Force-Feedback Wheels Guide",
@@ -21,6 +21,7 @@ export const metadata: Metadata = {
     title: `Force-Feedback Wheels Guide | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
@@ -53,7 +54,6 @@ const jsonLd = {
       headline: "Force-Feedback Wheels Setup Guide",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/force-feedback-wheels`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },
@@ -92,9 +92,6 @@ export default function ForceFeedbackWheelsGuidePage() {
             Wheel compatibility table
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="setup" title="Quick WebHID setup (Chrome or Edge)">

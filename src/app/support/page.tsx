@@ -3,19 +3,19 @@ import Link from "next/link";
 import { READ, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { SupportButton } from "@/components/SupportButton";
 import { DonateButton, ModderName, ModderPicture, ModdersDisclosure, MonthlyButton, OutsideStore, PlayLink, SupporterBadgeSection, SupporterThanks, SupportGoal } from "@/components/support/support-parts";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { CONTACT_EMAIL, SITE_NAME, SITE_URL, SUPPORT_URL } from "@/lib/site";
 import { supportModders, worksLine, type ModderRole, type SupportModder } from "@/lib/support-page";
 
 // Where the title menu's and the home page's Donate lead: a note from me with my tip link, then the modders
 // whose circuits and cars the game is built on, each with their own donation link
 const DESCRIPTION = "Support LibreCorsa and the modders who made its circuits and cars.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   title: "Support",
   description: DESCRIPTION,
   alternates: { canonical: "/support" },
-  openGraph: { type: "website", url: "/support", siteName: SITE_NAME, title: `Support | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/support", siteName: SITE_NAME, title: `Support | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary", title: `Support | ${SITE_NAME}`, description: DESCRIPTION },
 };
 
@@ -53,7 +53,6 @@ const supportJsonLd = {
       url: `${SITE_URL}/support`,
       name: `Support | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
       potentialAction: {
         "@type": "DonateAction",
@@ -124,9 +123,6 @@ export default function SupportPage() {
           </p>
         </OutsideStore>
         <p className="lc-body m-0 pt-2 text-lc-row-lg text-lc-slate">Alp</p>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </article>
 
       <OutsideStore>

@@ -32,7 +32,7 @@ LibreCorsa runs directly in modern browsers on desktop and mobile with no instal
 - [Download](https://librecorsa.org/download): Official desktop (Windows, macOS, Linux) and Android apps.
 - [Stats](https://librecorsa.org/stats): Public aggregate driving, leaderboard, and online race statistics.
 - [Is LibreCorsa Safe?](https://librecorsa.org/safe): Which domain is official, and what to do if a page shows pop-ups.
-- [F1 Browser Game](https://librecorsa.org/f1-browser-game): Open-wheel browser racing overview (independent fan project, unaffiliated with Formula 1 or the FIA).
+- [F1-style browser game](https://librecorsa.org/f1-browser-game): Open-wheel browser racing overview (independent fan project, unaffiliated with Formula 1 or the FIA).
 - [Browser Racing Simulator](https://librecorsa.org/browser-racing-simulator): Overview of the 500 Hz physics, weather, AI, online racing, and wheel FFB features.
 - [Open Source Racing Sim](https://librecorsa.org/open-source-racing-sim): AGPLv3 source code, zero-ads model, modding pipeline, and asset licensing distinction.
 - [About](https://librecorsa.org/about): Project background and credits.

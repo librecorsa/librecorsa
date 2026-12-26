@@ -4,11 +4,11 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Improve FPS and fix black screens in LibreCorsa: enable hardware acceleration, pick the right quality preset (Low to WebGPU Ultra), tune Automatic quality, and cap mobile frame rate.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "Raise FPS and fix black screens in LibreCorsa: hardware acceleration, quality presets from Low to WebGPU Ultra, Automatic quality and the mobile frame rate cap.";
 
 export const metadata: Metadata = {
   title: "Performance & FPS Guide",
@@ -21,6 +21,7 @@ export const metadata: Metadata = {
     title: `Performance & FPS Guide | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
@@ -53,7 +54,6 @@ const jsonLd = {
       headline: "Performance & FPS Tuning Guide",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/performance-fps`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },
@@ -92,9 +92,6 @@ export default function PerformanceFpsGuidePage() {
             Full performance guide
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="basics" title="Essential checks">

@@ -28,6 +28,7 @@
     "sections": "섹션",
     "skip": "본문으로 건너뛰기",
     "heading": "LibreCorsa: 브라우저에서 즐기는 무료 오픈 소스 레이싱 시뮬레이터",
+    "siteSentence": "무료 오픈 소스 브라우저 심 레이싱: 포뮬러, GT3, 프로토타입, 로드카, 500 Hz 물리, AI 및 온라인 레이스, 휠 지원. 설치도 광고도 없습니다.",
     "drive": "주행",
     "prompts": {
       "move": "이동",
@@ -143,7 +144,9 @@
         "faq": "FAQ",
         "privacy": "개인정보 처리방침",
         "terms": "이용약관",
-        "support": "후원하기"
+        "support": "후원하기",
+        "f1Style": "F1 스타일 브라우저 게임",
+        "browserGame": "브라우저 레이싱 게임"
       }
     },
     "facts": {

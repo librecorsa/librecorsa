@@ -2,16 +2,27 @@ import type { Metadata } from "next";
 import { DeviceCheck } from "@/components/home/DeviceCheck";
 import { HomeDownloads } from "@/components/home/HomeDownloads";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
-import { DOCS_URL, SITE_NAME } from "@/lib/site";
+import { artifactHref, DESKTOP_RELEASE, PLATFORM_DOWNLOADS } from "@/lib/downloads";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
+import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
+const TITLE = "Download for Windows, Mac, Linux & Android";
 const DESCRIPTION =
-  "Download LibreCorsa for Windows, macOS, Linux, and Android. Play the free, open-source 500 Hz racing simulator offline with mod support on desktop, or full screen on Android.";
+  "Free apps for Windows, macOS, Linux and Android. The desktop app adds offline play and mods, and on Windows force feedback for wheels the browser can't drive.";
 
-const SHARE_IMAGE = {
-  url: "/opengraph-image.jpg",
-  width: 1200,
-  height: 630,
-  alt: "A LibreCorsa open-wheeler on the start-finish straight of the Rwanda International Circuit",
+// The desktop app, from the release the buttons below download (src/lib/downloads.ts)
+const DESKTOP_PLATFORMS = PLATFORM_DOWNLOADS.filter((p) => p.release === DESKTOP_RELEASE);
+const DESKTOP_APP = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "@id": `${SITE_URL}/download#desktop-app`,
+  name: `${SITE_NAME} desktop app`,
+  url: `${SITE_URL}/download`,
+  applicationCategory: "GameApplication",
+  operatingSystem: DESKTOP_PLATFORMS.map((p) => p.name).join(", "),
+  softwareVersion: DESKTOP_RELEASE.version,
+  downloadUrl: DESKTOP_PLATFORMS.flatMap((p) => p.artifacts.map((a) => artifactHref(a, p.release))),
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
 
 const DESKTOP_SPECS = [
@@ -72,21 +83,21 @@ const MOBILE_SPECS = [
 ] as const;
 
 export const metadata: Metadata = {
-  title: "Download",
+  title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/download" },
   openGraph: {
     type: "website",
     url: "/download",
     siteName: SITE_NAME,
-    title: `Download | ${SITE_NAME}`,
+    title: `${TITLE} | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
-    title: `Download | ${SITE_NAME}`,
+    title: `${TITLE} | ${SITE_NAME}`,
     description: DESCRIPTION,
     images: [SHARE_IMAGE],
   },
@@ -95,10 +106,13 @@ export const metadata: Metadata = {
 export default function DownloadPage() {
   return (
     <SitePage>
+      {DESKTOP_RELEASE.published ? (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(DESKTOP_APP).replace(/</g, "\\u003c") }} />
+      ) : null}
       <SiteIntro title="Download LibreCorsa">
         <p className={LEAD}>
-          Get the desktop app for offline play and mod support, install the full-screen Android app, or play straight in
-          your browser.
+          Get the desktop app for offline play, mods and, on Windows, force feedback for wheels the browser can&rsquo;t
+          drive. There&rsquo;s a full-screen Android app too, or play straight in your browser.
         </p>
       </SiteIntro>
 

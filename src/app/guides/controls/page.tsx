@@ -4,11 +4,11 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "LibreCorsa controls guide: WASD and Arrows keyboard bindings, mouse steering, Xbox and PlayStation controllers, DualSense adaptive triggers, mobile touch/tilt, and assists.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
+  "LibreCorsa controls guide: WASD and arrow keys, mouse steering, Xbox and PlayStation controllers, DualSense adaptive triggers, mobile touch and tilt, and assists.";
 
 export const metadata: Metadata = {
   title: "Controls Guide",
@@ -21,6 +21,7 @@ export const metadata: Metadata = {
     title: `Controls Guide | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",
@@ -53,7 +54,6 @@ const jsonLd = {
       headline: "Controls Guide: Keyboard, Controller & Touch",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/controls`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },
@@ -95,9 +95,6 @@ export default function ControlsGuidePage() {
             Full controls reference
           </Button>
         </div>
-        <p className="lc-hint m-0 text-lc-caption">
-          Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
-        </p>
       </SiteIntro>
 
       <SiteSection id="keyboard" title="Keyboard & mouse steering">

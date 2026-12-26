@@ -49,7 +49,6 @@ const chakraPetch = localFont({
 });
 
 const BUILD_ID = buildIdFromEnv();
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -97,7 +96,6 @@ export const metadata: Metadata = {
   // Also carries the static FoundPlay listing verification meta tag (zero JS / cookies / tracking).
   other: {
     ...(BUILD_ID ? { "lc-build": BUILD_ID } : {}),
-    "article:modified_time": LAST_MODIFIED,
     "foundplay-verify": "foundplay-verify-60258591c2f56076",
   },
   // Metadata URLs don't get a base path on their own
@@ -164,7 +162,6 @@ const WEBSITE = {
   url: `${SITE_URL}/`,
   description: SITE_DESCRIPTION,
   inLanguage: "en",
-  dateModified: LAST_MODIFIED,
   publisher: { "@id": AUTHOR["@id"] },
   about: { "@id": `${SITE_URL}/#game` },
 };
@@ -181,17 +178,25 @@ const GAME = {
   operatingSystem: "Any (runs in a WebGL2 browser)",
   playMode: ["SinglePlayer", "MultiPlayer"],
   isAccessibleForFree: true,
-  dateModified: LAST_MODIFIED,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-  license: "https://www.gnu.org/licenses/agpl-3.0.html",
-  codeRepository: REPO_URL,
   subjectOf: SUBJECT_OF,
   // The subreddit and Discord too, so search ties official community spaces to this site rather than copycats
   sameAs: [REPO_URL, DOCS_URL, SUBREDDIT_URL, DISCORD_URL],
   author: { "@id": AUTHOR["@id"] },
   publisher: { "@id": AUTHOR["@id"] },
 };
-const jsonLd = { "@context": "https://schema.org", "@graph": [WEBSITE, GAME, AUTHOR] };
+// The licence and the repository are the code's, not the game's: the AGPL doesn't cover the cars, circuits or sounds
+const SOURCE = {
+  "@type": "SoftwareSourceCode",
+  "@id": `${SITE_URL}/#source`,
+  name: `${SITE_NAME} source code`,
+  url: REPO_URL,
+  codeRepository: REPO_URL,
+  license: "https://www.gnu.org/licenses/agpl-3.0.html",
+  targetProduct: { "@id": GAME["@id"] },
+  author: { "@id": AUTHOR["@id"] },
+};
+const jsonLd = { "@context": "https://schema.org", "@graph": [WEBSITE, GAME, SOURCE, AUTHOR] };
 
 export default function RootLayout({
   children,

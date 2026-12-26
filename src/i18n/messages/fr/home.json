@@ -28,6 +28,7 @@
     "sections": "Sections",
     "skip": "Passer au contenu",
     "heading": "LibreCorsa : simulateur de course gratuit et open source dans votre navigateur",
+    "siteSentence": "Simracing gratuit et open source dans le navigateur : monoplaces, GT3, prototypes et voitures de route, physique à 500 Hz, courses IA et en ligne, volants. Sans installation ni pub.",
     "drive": "Conduire",
     "prompts": {
       "move": "Déplacer",
@@ -143,7 +144,9 @@
         "faq": "FAQ",
         "privacy": "Confidentialité",
         "terms": "Conditions",
-        "support": "Faire un don"
+        "support": "Faire un don",
+        "f1Style": "Jeu par navigateur façon F1",
+        "browserGame": "Jeu de course par navigateur"
       }
     },
     "facts": {

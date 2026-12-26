@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { CONTACT_EMAIL, REPO_URL, SITE_NAME, TAKEDOWN_URL } from "@/lib/site";
 
 // Plain-language terms for librecorsa.org, its online features and the apps.
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   title: "Terms",
   description: DESCRIPTION,
   alternates: { canonical: "/terms" },
-  openGraph: { type: "website", url: "/terms", siteName: SITE_NAME, title: `Terms | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/terms", siteName: SITE_NAME, title: `Terms | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary", title: `Terms | ${SITE_NAME}`, description: DESCRIPTION },
 };
 

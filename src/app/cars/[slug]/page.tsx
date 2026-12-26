@@ -17,8 +17,6 @@ import { CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-regi
 
 export const dynamicParams = false;
 
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
-
 export function generateStaticParams() {
   return CARS.length ? CARS.map((c) => ({ slug: c.id })) : [{ slug: "hosted-only" }];
 }
@@ -132,7 +130,6 @@ export default async function CarDetailPage({
         url: pageUrl,
         name: `${car.title} (${car.year}) | ${SITE_NAME}`,
         description: `Drive the ${car.title} (${car.year}) in ${SITE_NAME} with 500 Hz browser physics.`,
-        dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
       },
       {
@@ -176,7 +173,7 @@ export default async function CarDetailPage({
           </Button>
         </div>
         <p className="lc-hint m-0 text-lc-caption">
-          Free in your browser on librecorsa.org · Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>
+          Free in your browser on librecorsa.org
         </p>
       </SiteIntro>
 

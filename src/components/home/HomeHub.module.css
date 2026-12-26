@@ -238,6 +238,28 @@
   display: none;
 }
 
+/* The home page's foot where there is no prompt bar (under 64rem, and on touch screens without a pad): a sentence about
+   the game and the site's pages, under the tiles' own screenful */
+.homeFoot {
+  display: none;
+  container-type: inline-size;
+  margin-top: var(--gap);
+  padding-top: 12px;
+  border-top: 1px solid var(--color-lc-line);
+}
+
+@media (pointer: coarse) {
+  .homeFootTouch {
+    display: block;
+  }
+}
+
+@media (width < 64rem) {
+  .homeFoot {
+    display: block;
+  }
+}
+
 @container (width < 460px) {
   .pace > :last-child {
     display: none;
@@ -292,6 +314,7 @@
     border-radius: var(--radius-lc-row);
     padding: 4px 2px;
     overflow-wrap: anywhere;
+    hyphens: auto;
   }
   .dock button[aria-current] {
     background: var(--color-lc-line);

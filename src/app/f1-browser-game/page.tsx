@@ -5,20 +5,15 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
 import { CARS, OPEN_WHEEL_CLASSES, carClass, carOvertakingRules } from "@/lib/cars/car-registry";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
+const TITLE = "F1-Style Browser Game, Free & Unofficial";
+const FULL_TITLE = `${TITLE} | ${SITE_NAME}`;
 const DESCRIPTION =
-  "Play an F1-style browser game and online open-wheel racing simulator free with no download. 500 Hz physics, active aero, DRS, hybrid power, and wheel force feedback.";
-const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
-const SHARE_IMAGE = {
-  url: "/opengraph-image.jpg",
-  width: 1200,
-  height: 630,
-  alt: "A LibreCorsa open-wheeler on the start-finish straight of RISE Motordrome",
-};
-
+  "Drive F1-style open-wheel cars free in your browser: active aero on 2026 rules, DRS on 2025 rules. Unofficial, not affiliated with Formula 1 or the FIA.";
 export const metadata: Metadata = {
-  title: "F1 Browser Game",
+  title: TITLE,
   description: DESCRIPTION,
   keywords: [
     "f1 browser game",
@@ -32,14 +27,14 @@ export const metadata: Metadata = {
     type: "website",
     url: "/f1-browser-game",
     siteName: SITE_NAME,
-    title: `F1 Browser Game | ${SITE_NAME}`,
+    title: FULL_TITLE,
     description: DESCRIPTION,
     locale: "en_US",
     images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
-    title: `F1 Browser Game | ${SITE_NAME}`,
+    title: FULL_TITLE,
     description: DESCRIPTION,
     images: [SHARE_IMAGE],
   },
@@ -71,9 +66,8 @@ const jsonLd = {
       "@type": "WebPage",
       "@id": `${SITE_URL}/f1-browser-game#webpage`,
       url: `${SITE_URL}/f1-browser-game`,
-      name: `F1 Browser Game | ${SITE_NAME}`,
+      name: FULL_TITLE,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {
@@ -124,7 +118,7 @@ export default function F1BrowserGamePage() {
         </div>
         <p className="lc-hint m-0 text-lc-caption">
           Disclaimer: {SITE_NAME} is an independent open-source simulator, unaffiliated with Formula 1, the FIA, any
-          team, or any circuit. Updated <time dateTime={LAST_MODIFIED}>{LAST_MODIFIED}</time>.
+          team, or any circuit.
         </p>
       </SiteIntro>
 
@@ -167,7 +161,7 @@ export default function F1BrowserGamePage() {
 
       <SiteSection id="physics" title="500 Hz physics, active aero & hybrid rules">
         <p className={READ}>
-          Unlike arcade F1 browser games, {SITE_NAME} steps its vehicle dynamics at 500 Hz so weight transfer, kerb
+          Unlike arcade F1-style browser games, {SITE_NAME} steps its vehicle dynamics at 500 Hz so weight transfer, kerb
           strikes, braking lock-ups, and tyre temperatures respond accurately across every corner.
         </p>
         <ul className="lc-body m-0 flex max-w-[68ch] list-disc flex-col gap-2.5 ps-5 leading-[1.6] marker:text-lc-dim">

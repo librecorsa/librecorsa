@@ -5,9 +5,9 @@ const landing: LocalizedLanding = {
   hreflang: "vi",
   appLocale: "vi",
   nativeName: "Tiếng Việt",
-  metaTitle: "LibreCorsa — Trình mô phỏng đua xe trình duyệt miễn phí, mã nguồn mở",
+  metaTitle: "LibreCorsa: Trình mô phỏng đua xe trình duyệt miễn phí, mã nguồn mở",
   metaDescription:
-    "Chơi trình mô phỏng đua xe miễn phí ngay trên trình duyệt WebGL2, không cần cài đặt, không quảng cáo. Vật lý 500 Hz, mã nguồn mở (GNU AGPL v3.0), hỗ trợ vô lăng phản hồi lực và đua trực tuyến.",
+    "Mô phỏng đua xe miễn phí trên trình duyệt WebGL2, không cần cài đặt, không quảng cáo. Vật lý 500 Hz, mã nguồn mở AGPL v3.0, vô lăng phản hồi lực, đua trực tuyến.",
   h1: "Trình mô phỏng đua xe trình duyệt miễn phí và mã nguồn mở",
   lead: "LibreCorsa chạy trực tiếp trên thẻ trình duyệt WebGL2 mà không cần cài đặt và hoàn toàn không có quảng cáo. Trải nghiệm vật lý 500 Hz, vô lăng phản hồi lực (FFB) cùng các cuộc đua trực tuyến cố định mỗi 15 phút.",
   playCta: "Lái trên trình duyệt",

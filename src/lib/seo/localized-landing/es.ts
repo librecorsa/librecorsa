@@ -5,9 +5,9 @@ const landing: LocalizedLanding = {
   hreflang: "es",
   appLocale: "es",
   nativeName: "Español",
-  metaTitle: "LibreCorsa — Simulador de carreras en navegador gratis y de código abierto",
+  metaTitle: "LibreCorsa: Simulador de carreras en navegador gratis y de código abierto",
   metaDescription:
-    "Juega a LibreCorsa, el simulador de carreras en navegador con física a 500 Hz, juego F1 gratis en navegador, código abierto AGPL v3.0 y sin anuncios. Conduce al instante en librecorsa.org.",
+    "Juega a LibreCorsa: simulador de carreras gratis en el navegador, monoplazas estilo F1, física a 500 Hz, código abierto AGPL v3.0 y sin anuncios. En librecorsa.org.",
   h1: "LibreCorsa: simulador de carreras en navegador",
   lead: "Un simulador de carreras gratis y de código abierto que corre directo en tu navegador con física a 500 Hz, sin descargas obligatorias y sin anuncios. Disfruta de monoplazas estilo F1, GT3, prototipos y clásicos con volante force feedback, gamepad, teclado, controles táctiles o VR WebXR experimental.",
   playCta: "Jugar en el navegador",
@@ -19,7 +19,7 @@ const landing: LocalizedLanding = {
       body: "El motor simula temperatura y desgaste de neumáticos, aerodinámica, sistemas híbridos y clima dinámico a 500 Hz dentro de cualquier navegador compatible con WebGL2. Además, tienes apps nativas para escritorio (Windows, macOS y Linux) y Android.",
     },
     {
-      title: "Juego F1 gratis y todos los modos",
+      title: "Juego estilo F1 gratis y todos los modos",
       body: "Corre en práctica libre para un jugador, carreras con IA, contrarreloj y modo carrera. En línea puedes crear salas privadas de hasta 16 jugadores o entrar en carreras programadas cada 15 minutos con clasificación mundial.",
     },
     {
@@ -44,7 +44,7 @@ const landing: LocalizedLanding = {
       a: "No. Puedes abrir librecorsa.org en cualquier navegador moderno compatible con WebGL2 y empezar a conducir al instante. Si prefieres jugar sin conexión o usar mods locales, también hay apps gratuitas para escritorio y Android en librecorsa.org/download.",
     },
     {
-      q: "¿Es realmente un juego F1 gratis y sin anuncios?",
+      q: "¿Es realmente un juego estilo F1 gratis y sin anuncios?",
       a: "Sí. Todos los autos, circuitos y modos en línea son gratuitos y no hay anuncios ni suscripciones. LibreCorsa es un proyecto independiente sin relación con la Formula 1, la FIA ni ninguna escudería o marca automotriz.",
     },
     {
