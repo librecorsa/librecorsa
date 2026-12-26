@@ -76,7 +76,9 @@ export default function AboutPage() {
 
       <SiteSection id="maker" title="Behind the project">
         <p className={READ}>
-          {SITE_NAME} is built by a solo developer. The source code lives on{" "}
+          {SITE_NAME} is made by Alp Yalay, a solo developer, as a side project. It&apos;s free for good: there are no ads,
+          no paid content and no paid tiers. Donations pay for the servers and support development without unlocking
+          anything in the game. The source code lives on{" "}
           <a href={REPO_URL} className={TEXT_LINK}>
             GitHub
           </a>
