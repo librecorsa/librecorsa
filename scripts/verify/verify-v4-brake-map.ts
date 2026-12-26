@@ -113,7 +113,8 @@ check('the car and its setup are all the curve is made from, and it is made agai
   const source = fs.readFileSync(path.join(ROOT, 'src/lib/input/v4-brake-map.ts'), 'utf8');
   assert.deepEqual([...source.matchAll(/^import .* from "(.*)";$/gm)].map((m) => m[1]).sort(), ['./pad-brake', './v4-brake-map-table']);
   const call = /v4PadBrake\.of\(([^;]*)\)\s*: null;/.exec(session)?.[1];
-  assert.equal(call, 'vehicleNow, v4EffectiveChassis().brakePowerPct, physics.telemetry.liveTuner?.brakeBiasPct');
+  // (a mod's car with physics of its own is no model the table has: the standard curve)
+  assert.equal(call, 'ownNow ? "" : vehicleNow, v4EffectiveChassis().brakePowerPct, physics.telemetry.liveTuner?.brakeBiasPct');
   const c = new CarBrakeCurve();
   const a = c.of('amg-gt3', 0, 64);
   assert.equal(c.of('amg-gt3', 0, 64), a);

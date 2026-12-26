@@ -364,9 +364,11 @@ export class V4AiField extends AiOpponentField {
    * on every device and in the wet; never the TS car's lap, another engine's burn. In 2.5 mm of water at RISE eight of
    * nine cars measured burn 8 to 44 % less than their row, the CAT04 14 % more, which the margin and the lap in hand
    * cover for some 25 laps. V4 is asked for no lap of its own (`measure_lap`): it drives one in the worker that steps
-   * the race, which stood still for it, 4 s and more on a fast laptop
+   * the race, which stood still for it, 4 s and more on a fast laptop. A car on physics of its own (a mod's) has no row
+   * there: its measured lap goes, which burns by the file's own fuel flow, the one V4 has of it
    */
   protected override raceFuelLapOf(sim: SimulatorCar): RaceFuelLap | null {
+    if (sim.ownPhysics) return super.raceFuelLapOf(sim);
     const lapM = this.v4Track.totalLengthM;
     return v4TableFuelLap(sim.vehicleId, lapM, checkedLapS(sim.vehicleId, lapM));
   }

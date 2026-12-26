@@ -479,6 +479,7 @@
   "simulator.nameNotChanged": "Changing the driver name failed (no reason given by the server).",
   "simulator.carChangedTo": "Short notice (toast) at the bottom of the screen: the player picked another car in the car browser and left it without pressing Choose car, so the game took that car for them. {name} is the car's name.",
   "simulator.racingLineHeld": "Short notice at the top of the screen when the player presses the racing line key (or its pad button or the pause menu switch) in a private room whose host has set the racing line for everyone (off, or braking zones only): the key does nothing there.",
+  "simulator.ownPhysicsRefused": "Notice as a mod car goes on track: the simulation refused the physics file its mod came with, so the car drives with the physics of the game's car it is based on. {car}: the mod car's name; {model}: the name of the game's car.",
   "simulator.setupLoadFailed": "Notice after trying another driver's car setup from the lap board. {driver}: the driver's name.",
   "simulator.setupMissing": "Notice: that driver's lap has no car setup saved with it. {driver}: the driver's name.",
   "simulator.trialEndedForRace": "Notice when the player joins a multiplayer race or room during a time trial: the trial's low fuel and its fixed dials end, and the car goes back to the player's own garage setup.",

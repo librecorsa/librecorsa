@@ -46,6 +46,7 @@ use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCod
 use sha2::{Digest, Sha256};
 
 mod field;
+mod limits;
 mod pit;
 mod remote;
 mod settled;
@@ -214,6 +215,8 @@ pub struct CarSlot {
     pub last_steer: f64,
     /// The car's place on the grid (`0..MAX_GRID_CARS`; 0 is the player's): contact pairs run in this order.
     pub car_index: u8,
+    /// The `vehicle_code` it was spawned as.
+    pub vehicle_code: u32,
     /// Distance driven since the spawn (m): the car's place along the lap on a road with no AI track.
     pub odometer_m: f64,
     /// The car's lap times on the AI track (the HUD's; nothing in the physics reads them).
@@ -304,6 +307,7 @@ impl CarSlot {
             clear_behind: true,
             last_steer: 0.0,
             car_index: 0,
+            vehicle_code: 0,
             odometer_m: 0.0,
             lap: LapClock::default(),
             wall_hit: None,
@@ -708,6 +712,9 @@ pub struct SimWorld {
     /// Each registered code's car id (its envelope's `carId`), for [`crate::v4_calibration`], and how its tyres are
     /// built where the envelope says (`tyreConstruction`).
     car_ids: Vec<(u32, Option<String>, Option<TyreConstruction>)>,
+    /// The measured limits of registered cars with no table ([`limits`]), and how many were measured.
+    own_limits: Vec<limits::OwnLimits>,
+    own_limits_measured: u64,
     /// Whether each grid place's fuel burns (kept for a car spawned later).
     fuel_use: [bool; MAX_GRID_CARS],
     /// The session's realism (`setSimRealism`), on every car.
@@ -782,6 +789,8 @@ impl SimWorld {
             overtaking: [OvertakingRules::None; MAX_GRID_CARS],
             fuel_flows: Vec::new(),
             car_ids: Vec::new(),
+            own_limits: Vec::new(),
+            own_limits_measured: 0,
             fuel_use: [false; MAX_GRID_CARS],
             realism: FULL_REALISM,
             weather: [None; MAX_GRID_CARS],
@@ -2284,6 +2293,7 @@ impl SimWorld {
     /// string or its `tyreConstruction` not one of the four. The car registered before stays.
     pub fn register_car_config_json(&mut self, vehicle_code: u32, json: &str) -> Result<(), WorldError> {
         let (config, garage, fuel, car_id, construction) = registered_car_of_json(json)?;
+        self.forget_own_limits(vehicle_code);
         match self.fuel_flows.iter_mut().find(|(c, _)| *c == vehicle_code) {
             Some(entry) => entry.1 = fuel,
             None => self.fuel_flows.push((vehicle_code, fuel)),
@@ -2406,6 +2416,7 @@ impl SimWorld {
         {
             slot.car_index = idx as u8;
         }
+        slot.vehicle_code = vehicle_code;
         slot.garage = Some(g);
         // V4's own flow for a measured car, else the profile's (the registration's, or the built-in's)
         let v4_flow = if slot.vehicle.model == PhysicsModel::V4 { car_id.as_deref().and_then(crate::v4_calibration::fuel_flow) } else { None };

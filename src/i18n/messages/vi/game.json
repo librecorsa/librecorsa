@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "WebGPU của mức Siêu cao chưa chạy được trên Firefox, nên đang dùng mức Cao",
     "slowDevice": "Thiết bị này không theo kịp nhiều xe như vậy. Giảm đồ họa có thể giúp ích.",
     "slowDeviceCustom": "Thiết bị này không theo kịp nhiều xe như vậy. Hãy đua với ít xe hơn.",
+    "ownPhysicsRefused": "{car}: không dùng được tệp vật lý riêng của mod này. Xe chạy bằng mô hình vật lý của {model}.",
     "preparingLights": "Đang chuẩn bị ánh sáng cho điều kiện mới…",
     "preparingCar": "Đang chuẩn bị xe…",
     "preparingGraphics": "Đang chuẩn bị đồ họa mới…",

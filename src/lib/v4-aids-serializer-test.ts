@@ -9,15 +9,20 @@
  *  4. The chassis setup V4's car gets in each mode (the garage's, a time trial's, a fixed trial's, a fixed race's).
  *  5. The cockpit dials as V4's live controls: every finite dial, the ERS mode only where V4 takes it, no bias on a car
  *     without one.
+ *  6. A converted car's own physics: no model id with them, its own config, toe, diff, fuel, aids and brake share, and how
+ *     its base's tyres are built, by the table lc-ai has.
  *
  * Run: npx tsx src/lib/v4-aids-serializer-test.ts
  */
+import { readFileSync } from "node:fs";
 import { CARS } from "./cars/car-registry";
 import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_PLAYER_SETTINGS } from "./settings/player-settings";
 import { CHASSIS_LIMITS, DEFAULT_CHASSIS_SETUP } from "./sim/car-setup";
 import { DEFAULT_DEVICE_ASSIST_TUNING, deviceAssistTuning, steeringAssistSettings, V4_KEYBOARD_SELF_STEER } from "./sim/steering-assist";
-import { VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import { MOD_PHYSICS_FORMAT, modSimProfile } from "./mods/mod-physics";
+import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
+import { carConfigToJson, isModVehicleCode, modVehicleCodeOf, MOD_VEHICLE_CODES_FROM, VEHICLE_CODES, vehicleModelOfCode } from "./sim/transport/vehicle-codes";
 import {
   aidsVehicle,
   DRIVER_AIDS_VERSION,
@@ -27,6 +32,8 @@ import {
   serializeCarConfigEnvelopeJson,
   serializeDriverAidsJson,
   serializeLiveControlsJson,
+  V4_TYRE_CONSTRUCTION,
+  v4BrakeFrontShare,
   type DriverAidsJson,
   type GarageTablesJson,
 } from "./v4-aids-serializer";
@@ -262,6 +269,50 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   check("5. none of the four on an older build, every other dial as before", !["brakeMigrationPct", "motorDeployKw", "regenKw", "driveMode"].some((k) => k in older) && older.engineMap === 2 && older.ersMode === "BAL", JSON.stringify(older));
   const bare = fresh(7, { ...motor, motorDeployKw: null, regenKw: null, driveModes: [], driveMode: 0 } as LiveTunerState);
   check("5. a car without the motor's dials or drive modes sends none", !["motorDeployKw", "regenKw", "driveMode"].some((k) => k in bare) && bare.brakeMigrationPct === 4, JSON.stringify(bare));
+}
+
+// 6. A converted car: its own physics on a base
+{
+  const base = VEHICLE_MODELS["f12026-car"].simProfile!;
+  const made = modSimProfile(
+    base,
+    { format: MOD_PHYSICS_FORMAT, profile: { steerRatio: 9.5, config: { chassis: { totalMassKg: 746 }, brakes: { front_bias: 0.61 } } } },
+    "mod:pack/car"
+  );
+  if (!made.ok) throw new Error(made.errors.join("; "));
+  const own: CarSimProfile = { ...made.profile, staticToeDeg: { front: 0.1, rear: -0.2 } };
+  const e = JSON.parse(serializeCarConfigEnvelopeJson("f12026-car", own)) as Record<string, unknown> & { garage: GarageTablesJson };
+  check("6. a converted car goes with no model id", !("carId" in e) && Object.keys(e).join() === "config,garage,fuel,tyreConstruction", Object.keys(e).join());
+  check("6. ... on its own config, byte for byte", serializeCarConfigEnvelopeJson("f12026-car", own).startsWith(`{\n"config": ${carConfigToJson(own.config)},\n`) && own.config.chassis.totalMassKg === 746);
+  const g = garageTables("f12026-car");
+  check(
+    "6. ... its own static toe, on its base's garage",
+    JSON.stringify(e.garage) === JSON.stringify({ ...g, static_toe_deg: [0.1, -0.2] }) && nonFinite(e) === null,
+    JSON.stringify(e.garage)
+  );
+  check("6. ... and how its base's tyres are built", e.tyreConstruction === "f1Slick");
+  const gt = VEHICLE_MODELS["amg-gt3"].simProfile!;
+  const onGt = JSON.parse(serializeCarConfigEnvelopeJson("amg-gt3", gt)) as { fuel: Record<string, unknown>; tyreConstruction?: string };
+  check("6. on a GT3's radial slicks none is named; its fuel flow is its profile's", onGt.tyreConstruction === undefined && onGt.fuel.fuelFlowKgS === gt.fuelFlowKgS && gt.fuelFlowKgS !== undefined, JSON.stringify(onGt.fuel));
+  check("6. the brake share is its own, not what V4 brakes its base with", v4BrakeFrontShare("f12026-car", own) === 0.61 && v4BrakeFrontShare("f12026-car") === 0.565);
+  const aids = JSON.parse(serializeDriverAidsJson("f12026-car", DEFAULT_PLAYER_SETTINGS, { tcLevel: 1, tc2Level: 1, tcSlipAngleLevel: 0, absLevel: 0 }, true, true, null, own)) as DriverAidsJson;
+  check("6. the driver layer steers its own ratio", aids.steering.steer_ratio === 9.5 && aids.vehicle === "f12026-car", String(aids.steering.steer_ratio));
+  const [codeA, codeB] = [modVehicleCodeOf(own), modVehicleCodeOf(made.profile)];
+  check("6. its code is its own: not another car's on the same base, the same each time", codeA !== codeB && modVehicleCodeOf(own) === codeA && modVehicleCodeOf(made.profile) === codeB, `${codeA} ${codeB}`);
+  check(
+    "6. ... names no model, clear of the models' table, and a u32 the sim's wire holds",
+    [codeA, codeB].every((c) => isModVehicleCode(c) && vehicleModelOfCode(c) === null && c <= 0xffff_ffff) && Object.values(VEHICLE_CODES).every((c) => !isModVehicleCode(c)) && MOD_VEHICLE_CODES_FROM > 1e6,
+    `${codeA} ${codeB}`
+  );
+
+  // lc-ai's `tyre_construction`: the arms of its match, by name
+  const rust = readFileSync(new URL("../../crates/lc-ai/src/v4_calibration.rs", import.meta.url), "utf8");
+  const arms = /pub fn tyre_construction\(car_id[\s\S]*?\n\}/.exec(rust)?.[0] ?? "";
+  const theirs = Object.fromEntries(
+    [...arms.matchAll(/((?:"[\w-]+"(?: \| )?)+) => TyreConstruction::(\w+)/g)].flatMap(([, ids, kind]) => [...ids.matchAll(/"([\w-]+)"/g)].map(([, id]) => [id, kind[0].toLowerCase() + kind.slice(1)]))
+  );
+  const sorted = (o: object) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+  check("6. the table of how tyres are built is lc-ai's", Object.keys(theirs).length > 10 && sorted(theirs) === sorted(V4_TYRE_CONSTRUCTION), sorted(theirs));
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 aids serializer checks passed.`);

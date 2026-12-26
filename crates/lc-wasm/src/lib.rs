@@ -402,6 +402,15 @@ impl WasmSimWorld {
         self.world.measure_lap(vehicle_code, line_id, json).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// The limits V4's driver plans on in a registered car with no car id (a converted car's): `{}` measures them, about
+    /// a second's work, and what it returns given back takes them as they are (`SimWorld::car_limits_json`).
+    ///
+    /// # Errors
+    /// No car registered under the code, a car with a car id (V4 has its limits), or limits that are none.
+    pub fn car_limits_json(&mut self, vehicle_code: u32, json: &str) -> Result<String, JsValue> {
+        self.world.car_limits_json(vehicle_code, json).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Grid place `car_idx`'s car driven by an autonomous driver on line `line_id` (0: the AI track's centre), its plan
     /// on the car's measured limits (`SimWorld::enable_ai_driver_on_line`): `{skill?, aggression?, lineOffsetM?, lookS?,
     /// gripScale?}`, as text.

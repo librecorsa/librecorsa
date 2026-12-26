@@ -76,6 +76,10 @@ export const V4_PAD_REAR_LIMIT_FIELD = "pad_rear_limit";
  *
  * The LC26 comes to rest without it, and swings only with 20 of its rear wing's 25 clicks down taken; with it, a driver
  * who floors the throttle with the traction control off is caught at 7°, where the car should spin.
+ *
+ * A car on physics of its own (a mod's) always has it, as V4 gives a car it is told nothing of: nobody has measured it.
+ * Of nine converted and hand-made ones an old F1 car swung 16° and a hatchback 16° without, 0.6° and 2.4° with it, and
+ * the seven others, which hold a turn without, go as they did.
  */
 export const V4_PAD_REAR_LIMIT_CARS: ReadonlySet<VehicleModelId> = new Set<VehicleModelId>([
   "lamborghini-diablo-se30-jota", // spins at 220 km/h -> 1.0

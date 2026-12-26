@@ -311,6 +311,9 @@ const POSITIVE_KEYS: ReadonlySet<string> = new Set([
   "ERS_MAX_CHARGE",
   // The wheel's force divides by what its full force stands for
   "ffbReferenceNm",
+  // V4's discs heat up by what they weigh
+  "diameterMm",
+  "thicknessMm",
 ]);
 const mustStayPositive = (path: string): boolean => POSITIVE_KEYS.has(keyOf(path)) || /\.inertia\./.test(path) || /[Mm]ass(Kg)?$/.test(keyOf(path));
 
@@ -470,6 +473,18 @@ function profileProblems(profile: Record<string, unknown>): string[] {
   return problems;
 }
 
+/**
+ * On a base the garage picks a gear set for (`gearSets`), every setup puts one of the base's over the gearbox: a patch
+ * that changes the gears but not the sets would drive on the base's. Its own gears are then the one set
+ */
+function withOwnGears(config: CarSimProfile["config"], patch: unknown): CarSimProfile["config"] {
+  if (!config.gearSets?.length || !isRecord(patch) || Object.hasOwn(patch, "gearSets") || !isRecord(patch.gearbox)) return config;
+  const gears = patch.gearbox;
+  if (!["ratios", "reverse", "finalDrive"].some((key) => Object.hasOwn(gears, key))) return config;
+  const { ratios, reverse, finalDrive } = config.gearbox;
+  return { ...config, gearSets: [{ label: "Own", ratios, reverse, finalDrive }] };
+}
+
 export type ModPhysicsResult = { ok: true; profile: CarSimProfile } | { ok: false; errors: string[] };
 
 /**
@@ -503,6 +518,7 @@ export function modSimProfile(base: CarSimProfile, file: unknown, id: string, bo
   }
   if (!problems.length) problems.push(...profileProblems(out));
   if (problems.length) return { ok: false, errors: problems.slice(0, MAX_PROBLEMS) };
+  out.config = withOwnGears(out.config as CarSimProfile["config"], patch.config);
   out.id = id;
   // It drives as the base model everywhere but its own plans: setups, fuel, wing steps, AI, HUD
   out.model = (base.model ?? base.id) as CarSimProfile["model"];

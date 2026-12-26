@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "Ultra'nın WebGPU'su henüz Firefox'ta çalışmıyor, bu yüzden Yüksek kullanılıyor",
     "slowDevice": "Bu cihaz bu kadar araca yetişemiyor. Grafikleri düşürmek yardımcı olabilir.",
     "slowDeviceCustom": "Bu cihaz bu kadar araca yetişemiyor. Daha az araçla yarışın.",
+    "ownPhysicsRefused": "{car}: bu modun kendi fizik dosyası kullanılamadı. Araç, {model} fiziğiyle çalışıyor.",
     "preparingLights": "Işıklar yeni koşullar için hazırlanıyor…",
     "preparingCar": "Araç hazırlanıyor…",
     "preparingGraphics": "Yeni grafikler hazırlanıyor…",

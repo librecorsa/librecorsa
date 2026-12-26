@@ -546,7 +546,7 @@ export const EngineersGarage: React.FC<
     if (x === "aeroPackage") {
       // What the packages do to this car's wings, in numbers (the rest of its aero is the same in each); a car whose
       // packages are all one has no choice to show
-      const profile = vehicleModelSpec(car.physics).simProfile;
+      const profile = car.simProfile ?? vehicleModelSpec(car.physics).simProfile;
       if (profile && hasOneAeroPackage(profile.aeroPackagesDeg)) return null;
       const pkg = profile?.aeroPackagesDeg;
       const hasLow = !pkg || pkg.low_downforce[0] !== pkg.balanced[0] || pkg.low_downforce[1] !== pkg.balanced[1];

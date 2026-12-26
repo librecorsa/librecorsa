@@ -1178,6 +1178,7 @@
     "webgpuFirefox": "Le WebGPU d'Ultra ne fonctionne pas encore sur Firefox : Élevée est utilisé",
     "slowDevice": "Cet appareil ne suit pas avec autant de voitures. Baisser les graphismes peut aider.",
     "slowDeviceCustom": "Cet appareil ne suit pas avec autant de voitures. Courez avec moins de voitures.",
+    "ownPhysicsRefused": "{car} : le fichier de physique de ce mod n’a pas pu être utilisé. La voiture roule avec la physique de la {model}.",
     "preparingLights": "Préparation de l'éclairage pour les nouvelles conditions…",
     "preparingCar": "Préparation de la voiture…",
     "preparingGraphics": "Préparation des nouveaux graphismes…",

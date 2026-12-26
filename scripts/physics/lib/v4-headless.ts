@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
-import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
+import { createVehicleSim } from '../../../src/lib/cars/vehicle-models';
 import { createGroundHit, type TrackColliderQuery } from '../../../src/lib/sim/f12026-car/TrackColliderQuery';
 import type { SimulatorCar } from '../../../src/lib/sim/simulator-car';
 import { trackColliders } from '../../../src/lib/sim/track-colliders';
@@ -24,9 +24,10 @@ import {
   MAX_GRID_CARS,
   SimSharedHeader,
 } from '../../../src/lib/sim/transport/abi';
-import { isBuiltinVehicleCode, vehicleCodeOf } from '../../../src/lib/sim/transport/vehicle-codes';
+import type { CarSimProfile } from '../../../src/lib/sim/f12026-car/F12026CarSim';
+import { isBuiltinVehicleCode, modVehicleCodeOf, vehicleCodeOf } from '../../../src/lib/sim/transport/vehicle-codes';
 import { type BuiltTrackData, getActiveTrackData, planCheckFor, type RawTrackJson, setActiveTrack } from '../../../src/lib/track-data';
-import { v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
 import { serializeCarConfigEnvelopeJson } from '../../../src/lib/v4-aids-serializer';
 import { aiTrackJson, fieldLine } from '../../../src/lib/v4-field-link';
 import type { VehicleModelId } from '../../../src/types/f1';
@@ -40,6 +41,8 @@ interface World {
   spawn_car(car: number, code: number, x: number, y: number, z: number, yaw: number, speedMs: number): void;
   step_500hz(sab: Uint8Array, steps: number): number;
   register_car_config_json(code: number, json: string): void;
+  car_limits_json(code: number, json: string): string;
+  set_driver_aids(car: number, json: string): void;
   load_track_lctg(bytes: Uint8Array): void;
   load_walls_lctw(bytes: Uint8Array): void;
   load_ai_track_json(json: string): void;
@@ -47,6 +50,7 @@ interface World {
   enable_ai_driver(car: number, line: number, json: string): void;
   set_car_fuel(car: number, kg: number, burns: boolean): void;
   set_damage_level(car: number, level: string): void;
+  state_sha256_hex(): string;
 }
 
 export const loadGlueFiles = { js: 'public/wasm/st/lc-sim-st.js', wasm: 'public/wasm/st/lc-sim-st_bg.wasm' };
@@ -110,9 +114,9 @@ export interface StartPoint {
 }
 
 /** The TS car as the page holds it at a start: what V4's car is spawned at (v4-session-adapter.ts) */
-export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean): { car: SimulatorCar; start: StartPoint } {
+export function startOf(c: Circuit, vehicle: VehicleModelId, flying: boolean, own?: CarSimProfile | null): { car: SimulatorCar; start: StartPoint } {
   c.activate();
-  const car = VEHICLE_MODELS[vehicle].createSim(c.track, c.root);
+  const car = createVehicleSim(vehicle, c.track, c.root, undefined, own ?? undefined);
   car.resetToStartGrid(flying);
   const f = new THREE.Vector3(0, 0, 1).applyQuaternion(car.worldQuaternion);
   const p = car.worldPosition;
@@ -187,14 +191,22 @@ export class V4Car {
 
   /**
    * `vehicle` alone on `circuit` (null: an endless flat pad), spawned at `start`. `driver`: V4's AI driver on the
-   * circuit's line at that skill; else raw pedals (`step`)
+   * circuit's line at that skill; else raw pedals (`step`). `own`: the physics of its own the car runs, made on `vehicle`
+   * (a mod car's), registered and measured as the page does it (v4-own-cars.ts). `aids`: its driver layer
+   * (`serializeDriverAidsJson`). `registered`: what a page registered (envelopes by code), and the code to spawn, in
+   * place of `vehicle`'s own
    */
-  static async create(vehicle: VehicleModelId, circuit: Circuit | null, start: Omit<StartPoint, 's'>, opts: { driver?: { skill: number; aggression: number }; line?: 'f1' | 'road' | string; fuelKg?: number; walls?: Uint8Array; damage?: 'off' | 'full' } = {}): Promise<V4Car> {
+  static async create(vehicle: VehicleModelId, circuit: Circuit | null, start: Omit<StartPoint, 's'>, opts: { driver?: { skill: number; aggression: number }; line?: 'f1' | 'road' | string; fuelKg?: number; walls?: Uint8Array; damage?: 'off' | 'full'; own?: CarSimProfile | null; aids?: string; registered?: { code: number; configs: ReadonlyMap<number, string> } } = {}): Promise<V4Car> {
     circuit?.activate();
     const { WasmSimWorld } = await loadGlue();
     const world = new WasmSimWorld();
-    const code = vehicleCodeOf(vehicle);
-    if (!isBuiltinVehicleCode(code)) world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle));
+    const own = opts.own ?? null;
+    const code = opts.registered?.code ?? (own ? modVehicleCodeOf(own) : vehicleCodeOf(vehicle));
+    if (opts.registered) opts.registered.configs.forEach((json, c) => world.register_car_config_json(c, json));
+    else if (own) {
+      world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle, own));
+      if (opts.driver) world.car_limits_json(code, '{}');
+    } else if (!isBuiltinVehicleCode(code)) world.register_car_config_json(code, serializeCarConfigEnvelopeJson(vehicle));
     if (circuit) {
       world.load_track_lctg(circuit.lctg);
       world.load_walls_lctw(circuit.lctw);
@@ -206,9 +218,10 @@ export class V4Car {
       const line = (opts.line ?? 'f1') as Parameters<typeof fieldLine>[1];
       world.load_ai_track_json(circuit.aiJson);
       world.load_ai_line(1, fieldLine(circuit.track, line));
-      const grip = v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
+      const grip = own ? OWN_PHYSICS_PLAN_GRIP : v4PlanGrip(vehicle, circuit.id, planCheckFor(vehicle, line));
       world.enable_ai_driver(0, 1, JSON.stringify({ ...opts.driver, ...(grip !== undefined ? { gripScale: grip } : {}) }));
     }
+    if (opts.aids !== undefined) world.set_driver_aids(0, opts.aids);
     if (opts.damage) world.set_damage_level(0, opts.damage);
     if (opts.fuelKg !== undefined) world.set_car_fuel(0, opts.fuelKg, false);
     return new V4Car(world);
@@ -250,6 +263,11 @@ export class V4Car {
       wallS: dv.getFloat32(h + HudFrame.f.wall_contact_s.offset, true),
       terminal: (dv.getUint32(h + HudFrame.f.damage_flags.offset, true) & HUD_DAMAGE_FLAG.TERMINAL) !== 0,
     };
+  }
+
+  /** The sim's whole state, as a digest */
+  digest(): string {
+    return this.world.state_sha256_hex();
   }
 
   free(): void {

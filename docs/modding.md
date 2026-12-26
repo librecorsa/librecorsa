@@ -271,7 +271,7 @@ The patch file contains only the fields you want to override from the base model
 }
 ```
 
-The patched profile runs in the exact same 500 Hz simulation worker as built-in cars, matching the structure of `*_SIM_PROFILE` and `*Config.ts` under `src/lib/sim/*/`. Patches are validated against strict safety invariants (`src/lib/mods/mod-physics.ts`):
+The patched profile runs on the same physics as the built-in cars (V4, 500 Hz), for you and for AI drivers in the car. See [What a patched car drives on](#what-a-patched-car-drives-on) for what comes from your file and what stays the base model's. The file matches the structure of `*_SIM_PROFILE` and `*Config.ts` under `src/lib/sim/*/`. Patches are validated against strict safety invariants (`src/lib/mods/mod-physics.ts`):
 
 - **Existing keys and types only:** Every patched key must already exist in the base profile and keep the same value type (numbers stay numbers, arrays stay arrays, objects merge recursively).
 - **Positive divisor guardrails:** Any parameter the simulation divides by must remain strictly greater than `0` when the base value is positive, including masses, inertias (the engine's too), wheelbase, track widths, centre-of-gravity height, wheel radius and width, gear ratios, redline, shift points, steering lock, a tyre's peak slip ratio (`slip_ratio_limit`), a turbo's spool times and reference rpm, fuel work constants (`brakeThermalEfficiency`, `lowerHeatingValueMJPerKg`), and the wheel's full force (`ffbReferenceNm`). Other fields may be `0` (to disable a component) or negative (such as positions or camber angles).
@@ -313,9 +313,29 @@ The patched profile runs in the exact same 500 Hz simulation worker as built-in 
   - It creates a single `KERS` mode driven by `CONTROLLER`, disabled whenever brake pedal input exceeds `0.01`. Without a controller, only the boost button deploys it (the AI presses it too). From `VERSION` 3, `HAS_BUTTON_OVERRIDE` lets the button override a controller, and `MAX_KJ_PER_LAP` sets the lap ration.
   - `DISCHARGE_TIME` controls drain; braking alone recharges it at `CHARGE_K` ÷ (`brakes.ini MAX_TORQUE` × `BRAKE_LEVEL`) of full charge per joule of half the brakes' work.
 
-If a patch violates any rule, contains a typo, or uses the wrong type, that car is skipped (the rest of the package still loads) and the **Mods** panel pinpoints the failing field path. Updating `gearbox.gears.redline_rpm` automatically adjusts audio pitch scaling and the shift warning beep. Garage setup ranges, AI profiles, and HUD layouts remain inherited from the base model.
+If a patch violates any rule, contains a typo, or uses the wrong type, that car is skipped (the rest of the package still loads) and the **Mods** panel pinpoints the failing field path. If a patch passes these checks and the simulation still can't use it as the car goes on track, the car drives on its base model's physics and a notice on screen names both cars. The reason is in the browser's console.
 
-All base vehicle models support physics patches except `lc26` and `lc25`.
+All base vehicle models support physics patches.
+
+#### What a patched car drives on
+
+From the patched profile, base values where your patch gives none:
+
+- **The whole car:** mass, engine and turbo, gearbox, differentials, brakes and their balance, tyre data, suspension, aero, hybrid or electric drive, static toe, and fuel consumption.
+- **The driver aids and the wheel:** TC and ABS levels and dials, `steerRatio`, and how far the steering wheel turns (twice `maxRoadWheelDeg` × `steerRatio`, once your patch changes either).
+- **Read from it elsewhere:** the braking line and target speed (from `speedProfile`), the sound's pitch, the shift beep, the telemetry output's limiter and gears, and the garage's aero package figures.
+- **The AI's limits:** the simulation measures the car's own grip, braking, and acceleration at every speed once, as it first goes on track (about a second), and the AI and the autopilot plan on that. The AI drives such a car with a little more in hand than the game's own.
+
+From the base model, whatever your patch says:
+
+- Garage setup ranges, steps, and the fuel tank's size.
+- The kind of tyre: how the carcass of a radial slick, a bias-ply slick, a Formula 1 slick, or a treaded tyre bends.
+- HUD layout, rev-light range, and the class and rules a race puts the car under.
+
+Two things to know when you fit a patch:
+
+- **The game's own cars carry corrections that your car doesn't get.** Many built-in cars are fitted to measured data inside the simulation (tyre warm-up, inertias, brake torque, drag, and more), by the car's id. A patched car drives on its file alone, so one with an empty patch isn't exactly its base: it can be a few percent quicker or slower. The controller's brake pedal uses the general curve too, not one fitted to a car.
+- **Gears on a base with gear sets.** Some bases (such as `amg-gt3`, `lc-gt3`, `lc-lmdh`, `oreca-07`, and `mclaren-mp4-13`) have several gear sets in the garage (`gearSets`), and the chosen set replaces `gearbox.ratios`, `reverse`, and `finalDrive`. A patch that changes any of these three without its own `gearSets` gets one set made of its own gears.
 
 #### Physics patch field guide
 
@@ -328,7 +348,7 @@ Every patch overrides fields on `CarSimProfile` (`profile.*`, defined in `src/li
 | `profile.config.engine` | `powerCurve`, `coastCurve`, `throttleResponseCurve`, `idleRpm`, `inertia`, `limiterCutS`, optional `torqueResponseS` (`rise`, `fall`), `outputPowerCap.curve`, `ramAirGainPerKPa`, `airDensitySensitivity` | `powerCurve`: `[[rpm, kW], …]` steady-state crank power (strictly rising RPM); `coastCurve`: `[[rpm, Nm], …]` overrun braking magnitude; `throttleResponseCurve`: `[[pedal, plate], …]` on `0..1`; `inertia` in kg·m²; times in s |
 | `profile.config.engine.turbo` | `maxBoost`, `referenceRpm`, `gamma`, `spoolUpS`, `spoolRefRpm`, `spoolDownS`, `displayMaxBoostBar`, `throttleInBoostLaw` | On bases that define `engine.turbo` (e.g. `porsche-934-rsr`, `nissan-r33-jgtc`, `nissan-r32-jtcc`, `lc-lmdh`, `f12026-car`), overrides merge field by field (including `throttleInBoostLaw` even if the base omits it). On other bases, provide a full turbo object (all fields except optional `throttleInBoostLaw`). Torque scales with `1 + boost`; `spoolUpS`, `spoolDownS` (s), `referenceRpm`, and `spoolRefRpm` (rpm) must stay `> 0` |
 | `profile.config.gearbox` | `ratios`, `reverse`, `finalDrive`, `efficiency`, `shiftTimeS`, `downshiftTimeS`, `shiftTorqueFraction`, `upshiftCutS`, `upshiftNeutralS`, `gears` (`redline_rpm`, `upshift_rpm`, `downshift_rpm`, `brake_downshift_rpm`) | `ratios` is the forward gear list (variable length, all `> 0`); `efficiency` is `0..1`; shift durations in s; RPM values `> 0` |
-| `profile.config.brakes` | `maxTorqueNm`, `front_bias`, `ebbStep`, `brakeByWire`, `discMaterial`, `handbrakeTorqueNm` | `maxTorqueNm` is total brake torque (Nm) before the `front_bias` (`0..1`) split; `discMaterial` is `"carbon-ceramic"`, `"endurance-carbon"`, or `"endurance-steel"` |
+| `profile.config.brakes` | `maxTorqueNm`, `front_bias`, `ebbStep`, `brakeByWire`, `discMaterial`, `discGeometry` (`front` / `rear`: `diameterMm`, `thicknessMm`, `vented`, `duct`), `handbrakeTorqueNm` | `maxTorqueNm` is total brake torque (Nm) before the `front_bias` (`0..1`) split; `discMaterial` is `"carbon-ceramic"`, `"endurance-carbon"`, or `"endurance-steel"`; `discGeometry` can be set on bases that define it (such as `vw-scirocco-gtx`, `liana`, `nissan-r32-jtcc`): sizes in mm (`> 0`), `vented` whether the disc has vanes, `duct` its cooling air (`0` none). A disc too small for the car's weight and speed fades |
 | `profile.config.tyreCompounds.<compound>` | `front` / `rear` (`width`, `radius`, `rimRadius`, `verticalRateScale`), `modelData` (`Dy0`, `Dx0`, `lsExpY`, `lsExpX`, `Fz0`, `friction_limit_angle`, `slip_ratio_limit`, `rollingResistance`, `verticalDamping`), `thermalData` (`thermalPerformanceCurve`, `optimalTempC`), `pressureData` (`optimalPsi`, `coldRefC`, `pressureSpringCurve`), `camberData` (`camberGain`, `dcamber0`, `dcamber1`), `rearOverride` | Replace `<compound>` with a key present on the base car (for example `PhysicsTyreCompound_GT3_Soft` or `PhysicsTyreCompound_Road_Street`, matched by `compoundSlots`). Lengths in m, `Fz0` in N, angles in deg, temperatures in °C, pressures in psi |
 | `profile.config.suspensions` | `front` / `rear` (`staticCamber`, `springs.wheel_rate`, `arb`, `droopTravel`, `rollCentreHeight`, `bumpStop` `{ range, rate, progression }`, `heave` `{ rate, gap, packerGap, packerRate }`, `hardpoints`), `dampers_controller.front` / `.rear` (`base`, `heave`, `roll`, `pitch` with `slow_bump`, `fast_bump`, `slow_rebound`, `fast_rebound`, plus `fastThresholdMs`) | Spring and ARB rates in N/m, damping in Ns/m, travel and heights in m, camber in deg, damper knee in m/s, `hardpoints` as `[x, y, z]` m triples |
 | `profile.config.aero` | `front_lift`, `rear_lift`, `drag`, `front_target_height`, `rear_target_height`, `airDensity`, `wings` (per element: `area`, `positionZ`, `angleDeg`, `lutAOA_CL`, `lutAOA_CD`, `lutGH_CL_mult`, `lutGH_CD_mult`), `rhMap` (`clA`, `cdA`, `frontRh`, `rearRh`, `cl`, `cd`, `balance`) | Lift/drag terms are coefficient × area in m², heights and positions in m, `airDensity` in kg/m³; `rhMap` is present on map-aero base cars (`lc-lmdh`, `f12026-car`) |
@@ -472,6 +492,6 @@ Catalogues distribute data packages only; nothing in a package is ever executed.
 Mod packages cannot:
 
 - Add physics features outside what LibreCorsa's vehicle simulation already models (patches tune existing parameters rather than adding new physics subsystems).
-- Define custom garage setup ranges, AI behaviour tables, or custom HUD layouts (inherited from the base car).
+- Define custom garage setup ranges, AI behaviour, or custom HUD layouts (inherited from the base car).
 - Replace or override built-in circuits, cars, or liveries (mods are strictly additive).
 - Execute scripts, shaders, or any other code.

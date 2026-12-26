@@ -100,6 +100,7 @@ const MEMBERS: Record<keyof SimulatorCar, MemberKind> = {
   contactYawInertiaKgM2: "local",
   contactBox: "local",
   brakingGuide: "local",
+  ownPhysics: "local",
   vehicleId: "local",
   racingLineId: "local",
   overtakingRules: "local",

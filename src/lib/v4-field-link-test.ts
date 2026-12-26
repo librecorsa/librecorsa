@@ -9,11 +9,17 @@
 import { readFileSync } from "node:fs";
 import { getActiveTrackData, planCheckFor, setActiveTrack, type AiPlanCheck, type RawTrackJson } from "./track-data";
 import type { V4FieldCar } from "./sim/v4-field-car";
-import { v4PlanGrip } from "./sim/v4-plan-grip";
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import { LINE_MOVE_STEP_M, V4_LINE_MOVES } from "./sim/v4-line-moves";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
+import { modVehicleCodeOf, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
+import { VEHICLE_MODELS } from "./cars/vehicle-models";
+import { MOD_PHYSICS_FORMAT, modSimProfile } from "./mods/mod-physics";
+import { serializeCarConfigEnvelopeJson } from "./v4-aids-serializer";
+import type { VehicleModelId } from "@/types/f1";
 import type { SimBackend } from "./sim/transport/select-transport";
 import { newV4SessionState, type V4SessionState } from "./v4-session-inputs";
 import { CarStatusEntry, FieldCommand, FieldCommandView, FieldFrame, IncidentEntry, MAX_GRID_CARS, SAB_FIELD_CMD_OFFSET, SimSharedBufferView } from "./sim/transport/abi";
@@ -34,7 +40,7 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track, backend?: SimBackend) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | string | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track, backend?: SimBackend) {
   const calls: string[] = [];
   /** `settle_ahead`'s places, a call each, and what V4 answers (how many are still to settle) */
   const ahead: number[][] = [];
@@ -49,6 +55,9 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   /** What happens in V4 on the way: as a spawn is asked for, once V4 has the new car, as its driver goes on */
   const during: { asked?: (slot: number) => void; spawned?: (slot: number) => void; driver?: (slot: number) => void; ahead?: (places: number[]) => number } = {};
   const warned: string[] = [];
+  /** The cars registered (code, envelope), and the code each grid place's car was last spawned by */
+  const registered = new Map<number, string>();
+  const spawnCodes: number[] = [];
   /** What each driver was told (`enable_ai_driver`, `set_ai_driver_json`): its place and the json */
   const drivers: [number, string][] = [];
   /** What the AI cars were told of the session (a sim with "session") */
@@ -57,6 +66,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   const view = SimSharedBufferView.create(false);
   let commands = 0;
   const controller = {
+    failed: null,
+    disposed: false,
     transport: {
       view,
       backend,
@@ -99,11 +110,14 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
       inputs.push(m);
       return true;
     },
-    async registerCarConfigJson(code: number) {
+    async registerCarConfigJson(code: number, json: string) {
       calls.push(`register(${code})`);
+      if (refuses.has(`register(${code})`)) throw new Error("bad config");
+      registered.set(code, json);
     },
-    async spawnCar(slot: number, _code: number, pose: { x: number; z: number; yawRad: number; speedMs: number }) {
+    async spawnCar(slot: number, code: number, pose: { x: number; z: number; yawRad: number; speedMs: number }) {
       calls.push(`spawn(${slot})`);
+      spawnCodes[slot] = code;
       poses.push({ slot, x: pose.x, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
       during.asked?.(slot);
       await Promise.resolve();
@@ -112,7 +126,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, ahead, poses, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
+  return { calls, registered, spawnCodes, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, ahead, poses, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -849,6 +863,20 @@ async function main(): Promise<void> {
       refused.link.drivePlayer(auto, 1);
       await settle();
     }
+    // A converted car: on what V4 measured of it, none of its base's own figures; and none measured, no driver
+    const measured = rig(has, new Set(), {}, { carPlan: "measured" });
+    measured.link.drivePlayer({ ...auto, vehicle: "bmw-m1-procar" }, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    const told = measured.drivers.map(([, json]) => json).join();
+    check("13c. a converted car V4 has measured: driven, at a careful share of its grip", measured.link.drivesPlayer(1) && (JSON.parse(told) as { gripScale?: number }).gripScale === OWN_PHYSICS_PLAN_GRIP, told);
+    measured.link.dispose();
+    const none = rig(has, new Set(), {}, { carPlan: "none" });
+    for (let k = 0; k < 4; k++) {
+      none.link.drivePlayer(auto, 1);
+      await settle();
+    }
+    check("13c. one V4 couldn't measure stays the player's: V4 is asked nothing", none.calls.length === 0 && !none.link.drivesPlayer(1), none.calls.join());
+    none.link.dispose();
     check("13b. refused: asked once, not every frame", refused.calls.filter((c) => c.startsWith("enable_ai_driver")).length === 1 && !refused.link.drivesPlayer(1), refused.calls.join());
     refused.link.dispose();
   }
@@ -1150,6 +1178,73 @@ async function main(): Promise<void> {
     const plain = await put(3, car(100));
     check("22. a car that says no spot is put where it is", plain.x === track.getSampleAtDistance(100).position.x, JSON.stringify(plain));
     link.dispose();
+  }
+
+  // 23. Cars on physics of their own (a mod's): each in V4 on its own, beside the model they are made on, and driven on
+  // what V4 measured of it
+  {
+    const base = VEHICLE_MODELS["bmw-m1-procar"].simProfile!;
+    const make = (modId: string, totalMassKg: number): CarSimProfile => {
+      const r = modSimProfile(base, { format: MOD_PHYSICS_FORMAT, profile: { config: { chassis: { totalMassKg } } } }, modId);
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.profile;
+    };
+    const [a, b] = [make("mod:a", 1100), make("mod:b", 1300)];
+    const has = new Set([...ALL, "car_limits_json"]);
+    const on = (s: number, ownPhysics: CarSimProfile | null, vehicleId: VehicleModelId = "bmw-m1-procar") => ({ ...car(s), vehicleId, ownPhysics }) as unknown as V4FieldCar;
+    const codes = { a: modVehicleCodeOf(a), b: modVehicleCodeOf(b), base: VEHICLE_CODES["bmw-m1-procar"] };
+    const seat = async (link: V4FieldLink) => {
+      link.place(1, on(100, a));
+      link.place(2, on(120, b));
+      link.place(3, on(140, null));
+      link.place(4, on(160, a));
+      link.place(5, car(180));
+      for (let k = 0; k < 60; k++) await settle();
+    };
+    const lim = { car_limits_json: "{}" };
+    const { link, spawnCodes, registered, drivers, calls } = rig(has, new Set(), lim);
+    await seat(link);
+    check("23. two mods, the car they are made on and a built-in one in one field, each its own car", spawnCodes.slice(1).join() === [codes.a, codes.b, codes.base, codes.a, 1].join(), spawnCodes.join());
+    check(
+      "23. each registered from its own physics, once",
+      registered.get(codes.a) === serializeCarConfigEnvelopeJson("bmw-m1-procar", a) &&
+        registered.get(codes.b) === serializeCarConfigEnvelopeJson("bmw-m1-procar", b) &&
+        registered.get(codes.base) === serializeCarConfigEnvelopeJson("bmw-m1-procar") &&
+        calls.filter((c) => c === `register(${codes.a})`).length === 1,
+      calls.join()
+    );
+    check("23. ...and measured before it is spawned", calls.indexOf(`car_limits_json(${codes.a})`) > calls.indexOf(`register(${codes.a})`) && calls.indexOf(`car_limits_json(${codes.a})`) < calls.indexOf("spawn(1)"), calls.join());
+    const grip = new Map(drivers.map(([slot, json]) => [slot, (JSON.parse(json) as { gripScale?: number }).gripScale]));
+    const model = v4PlanGrip("bmw-m1-procar", track.id, planCheckFor("bmw-m1-procar", "gt3"));
+    check("23. a mod's driver takes a careful share of what was measured, not its base's figure", grip.get(1) === OWN_PHYSICS_PLAN_GRIP && grip.get(2) === OWN_PHYSICS_PLAN_GRIP && grip.get(3) === model && model !== OWN_PHYSICS_PLAN_GRIP, JSON.stringify([...grip]));
+    link.dispose();
+
+    // Put on one spot, a mod does not take over its base's first place there, nor another mod's
+    const spots = rig(has, new Set(), lim);
+    const at = (own: CarSimProfile | null, x: number) => ({ ...on(100, own), worldPosition: { x, y: 0, z: 50 }, placedOn: { x: 10, z: 50, yawRad: 0, speedMs: 0 } }) as unknown as V4FieldCar;
+    for (const [slot, own, x] of [[1, a, 10.00001], [2, b, 10.00002], [3, null, 10.00003]] as const) {
+      spots.link.place(slot, at(own, x));
+      for (let k = 0; k < 20; k++) await settle();
+    }
+    check("23. a spot is remembered for each car on its own", spots.poses.map((p) => p.x).join() === "10.00001,10.00002,10.00003", JSON.stringify(spots.poses));
+    spots.link.dispose();
+
+    // Settled ahead of the spawns under the codes they are spawned by
+    const mt = rig(has, new Set(), lim, {}, track, "wasm-mt");
+    await seat(mt.link);
+    const seats = mt.ahead[0] ?? [];
+    check("23. settled ahead under its own code", [0, 6, 12, 18, 24].map((k) => seats[k + 1]).join() === [codes.a, codes.b, codes.base, codes.a, 1].join(), seats.join());
+    mt.link.dispose();
+
+    // Physics V4 refuses, or a sim that can't measure them: the field drives the model, never on an F1 car's limits
+    const refused = rig(has, new Set([`register(${codes.a})`]), lim);
+    await seat(refused.link);
+    check("23. physics V4 refuses: its base, on its base's figures, and said once", refused.spawnCodes[1] === codes.base && refused.spawnCodes[4] === codes.base && refused.spawnCodes[2] === codes.b && refused.warned.filter((w) => w.includes("mod:a's own physics")).length === 1, `${refused.spawnCodes.join()} ${refused.warned.join(" | ")}`);
+    refused.link.dispose();
+    const old = rig(ALL, new Set(), {});
+    await seat(old.link);
+    check("23. a sim that can't measure a car: its base drives", old.spawnCodes.slice(1).join() === [codes.base, codes.base, codes.base, codes.base, 1].join(), old.spawnCodes.join());
+    old.link.dispose();
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
