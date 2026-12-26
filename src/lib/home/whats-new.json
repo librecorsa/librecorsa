@@ -14,10 +14,13 @@
       "On Low, the glow round a setting sun now fades with the sky.",
       "Gyro steering works past 90 degrees, with up to 180 for full lock, and keeps full lock with the steering assist off.",
       "The HUD's clutch bar now reads the right way round: empty with the pedal up.",
+      "Manual launch works again with no clutch bound: hold Gear up on the grid and let go when the lights go out. The gear buttons no longer change gear before then.",
+      "In a replay, the first lap has its running clock and its lap time.",
+      "In AI races your car's damage shows again, the pit crew repairs it, and a wrecked car is out of the race.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 41,
-    "lastSha": "17aabe199fd0f7e5b07c2c415f1ea2963a44802d"
+    "commits": 46,
+    "lastSha": "5e932ca8bb4f270408ac9c5e71df7a35568cf943"
   },
   {
     "date": "2026-12-25",
