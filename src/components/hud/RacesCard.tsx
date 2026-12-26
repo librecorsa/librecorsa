@@ -18,7 +18,9 @@ import { challengeAt } from "@/lib/net/weekly-challenge";
 import { startTypeForClass, vehicleClassOf } from "@/lib/net/wire";
 import { raceStartSuffix } from "@/lib/sim/race-setup";
 import type { ScheduledRaceStatus } from "@/lib/sim/multiplayer-sync";
-import { Button, Card, Skeleton } from "@/components/ui";
+import { safetyExitNote, type SafetyExit } from "@/lib/net/safety-rating";
+import { TRACKS } from "@/lib/track-registry";
+import { Button, Card, Skeleton, Well } from "@/components/ui";
 import { Badge, StatusDot } from "@/components/ui/Badge";
 import { PositionBadge } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
@@ -48,6 +50,8 @@ export interface RacesCardProps {
   /** The split of the race this player is in, and how many it seats (its lobby's; absent from an older server) */
   split?: number;
   seats?: number;
+  /** On the safety ghost: what takes this player off it, as the race server said it to them */
+  safetyExit?: SafetyExit;
   /**
    * What a race holds every car to (its week's assists and realism, the setup, the track), for the race shown (null
    * before the schedule is read): said before the grid
@@ -94,6 +98,7 @@ export const RacesCard: React.FC<RacesCardProps> = ({
   entrants,
   split,
   seats,
+  safetyExit,
   rulesOf,
   driverName,
   onJoin,
@@ -102,6 +107,7 @@ export const RacesCard: React.FC<RacesCardProps> = ({
 }) => {
   const tx = useTranslations("hud.racesCard");
   const rx = useTranslations("hud.raceRules");
+  const gx = useTranslations("game.raceControl");
   const format = useFormatter();
   const storeBuild = useStoreBuild();
   // The countdown ticks every second
@@ -142,6 +148,9 @@ export const RacesCard: React.FC<RacesCardProps> = ({
   const results = useRaceResults(driverName, entry.state);
   const alone = entered && entrants.length <= 1;
   const canJoin = shown === null || available(shown);
+  // On the safety ghost: the rating, the one that takes it off and about how many clean races of this one's distance
+  const lengthM = shown ? TRACKS.find((t) => t.id === shown.trackId)?.lengthM : undefined;
+  const exitNote = entered && shown && lengthM ? safetyExitNote(safetyExit, (shown.laps * lengthM) / 1000) : null;
   // The list: the races after the one entered while in one, else the next ones
   const listed = (entered ? upcoming.filter((r) => r.startsMs !== null && r.startsMs > startsMs) : upcoming).slice(0, LISTED_RACES);
 
@@ -183,6 +192,16 @@ export const RacesCard: React.FC<RacesCardProps> = ({
             ))}
           </ul>
           {seats !== undefined ? <SeatsLine split={split ?? 1} count={entrants.length} seats={seats} /> : null}
+          {exitNote ? (
+            <Well className="flex items-start gap-2 px-3.5 py-2.5">
+              <Icon name="warning" className="mt-px text-lc-caution" />
+              <span className="flex flex-col gap-0.5 text-lc-ui-sm leading-snug">
+                {/* Alone, the race is run against the AI: nobody to be a ghost to */}
+                {alone ? null : <span className="font-medium text-lc-caution">{gx("ghostedRace")}</span>}
+                <span className="text-lc-slate">{gx("safetyGhostTarget", exitNote)}</span>
+              </span>
+            </Well>
+          ) : null}
           <p className="lc-hint m-0">{tx(alone ? "enteredAlone" : "entered")}</p>
           {/* Waiting is time on track: the race takes the car to its grid half a minute before the lights (#13) */}
           {onPractise && !racing ? <p className="lc-hint m-0">{tx("practiseHint")}</p> : null}

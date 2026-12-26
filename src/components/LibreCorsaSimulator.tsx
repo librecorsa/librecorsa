@@ -4709,6 +4709,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   entrants: inScheduledRace ? (lobby?.players ?? []).map((p) => ({ id: p.peerId, name: p.name, code: p.code, me: p.peerId === localPeerId })) : [],
                   split: inScheduledRace ? lobby?.split : undefined,
                   seats: inScheduledRace ? lobby?.seats : undefined,
+                  safetyExit: inScheduledRace ? lobby?.players.find((p) => p.peerId === localPeerId)?.safetyExit : undefined,
                   rulesOf: (race) => withRaceAids(raceRulesOf(race), race?.vehicle),
                   driverName: settings.profile.name,
                   onJoin: handleJoinRace,
