@@ -1609,7 +1609,8 @@
       "bottom-left": "En bas à gauche",
       "bottom-center": "En bas au centre",
       "bottom-right": "En bas à droite",
-      "performance": "Indicateur de performances"
+      "performance": "Indicateur de performances",
+      "track-map": "Carte du circuit"
     },
     "touchParts": {
       "steer": "Direction",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Revenir aux caméras du circuit ?",
     "resetText": "Vos caméras pour ce circuit seront supprimées. Enregistrez-les d’abord dans un fichier pour les garder.",
     "openFailed": "Ce fichier ne contient aucune caméra utilisable sur ce circuit."
+  },
+  "phoneMap": {
+    "label": "Carte du circuit",
+    "hint": "Une petite carte entre la vitesse et le chrono, quand il y a la place."
   }
 }

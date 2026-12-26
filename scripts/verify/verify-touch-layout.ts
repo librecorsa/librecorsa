@@ -5,10 +5,18 @@
  * area too), nothing overlaps the other cluster, the Phone HUD's panels, the overlay's own buttons or tilt's readout;
  * a 13-inch and an 11-inch tablet get the full 150 % with every driving button an F1 car shows; the distance and
  * height run as far as they can and no further; and the three settings are saved, clamped and kept on the device.
+ * The Phone HUD's track map (off by default) sits between the dash and the clock or gives way, and its dots move with
+ * no render. The pit and car sheet the tyre panel opens keeps off every control and panel, and in headless Chromium
+ * (where there is one): a second finger opens it and chooses while a thumb stays down on a pedal, and it shuts.
  *
  *   node scripts/verify/run-verify.mjs touch-layout
  */
+import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { phoneHudLayout } from '../../src/lib/settings/phone-hud';
+import { TOUCH_MFD_SIZE, noticesBesideSheet, placeTouchMfd } from '../../src/lib/input/touch-mfd';
 import {
   TOUCH_CHROME,
   TOUCH_NOTE_MIN,
@@ -923,8 +931,281 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   check('wheel layout renders a square wheel bottom-left without overlap', wb.w === wb.h && wb.w === 128 && wb.x === 16, round(wb));
 }
 
-if (failures.length) {
-  console.error(`\n${failures.length} check(s) failed`);
-  process.exit(1);
+// ---- The Phone HUD's track map
+
+/** A phone held sideways as the HUD sees it: the frame left by a notch and the home indicator */
+const SIDEWAYS = [
+  { name: '844x390 with a notch', w: 750, h: 390, safeH: 369 },
+  { name: '740x360', w: 740, h: 360, safeH: 360 },
+  { name: '915x412', w: 915, h: 412, safeH: 412 },
+];
+{
+  const issues: string[] = [];
+  for (const s of SIDEWAYS) {
+    const hud = phoneHudLayout(s.w, s.h, 1, true, s.safeH);
+    if (!hud.map) {
+      issues.push(`${s.name}: no map at 100 %`);
+      continue;
+    }
+    const map: Box = { x: s.w / 2 + hud.map.offset, y: hud.dashTop, w: hud.map.width * hud.k, h: 58 * hud.k };
+    const [position, tyres, dash, clock] = phoneHudKeepOuts(s.w, s.safeH, NO_SAFE, 1);
+    const on = [position, tyres, dash, clock].filter((panel) => overlaps(map, panel));
+    if (on.length || map.w < 96 || map.y + map.h > hud.noticeTop) issues.push(`${s.name}: ${round(map)} on ${on.map(round).join(' ')}, notices from ${hud.noticeTop}`);
+  }
+  check('track map: between the dash and the lap clock, over no panel, above the notices', issues.length === 0, issues.join(' | '));
+  check(
+    'track map: gives way where 96 px are not free (150 % on the smaller phones) and in portrait',
+    !phoneHudLayout(750, 390, 1.5, true, 369).map && !phoneHudLayout(740, 360, 1.5, true).map && !phoneHudLayout(390, 844, 1, true, 763).map,
+  );
+  check('track map: off until the player turns it on', parsePlayerSettings({}).hud.phoneMap === false && parsePlayerSettings({ hud: { phoneMap: true } }).hud.phoneMap === true);
 }
-console.log('\nAll touch layout checks passed.');
+
+// ---- The pit and car sheet: where it goes
+
+{
+  const issues: string[] = [];
+  let placed = 0;
+  let none = 0;
+  for (const screen of SCREENS) {
+    for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
+      for (const tilt of [false, true]) {
+        for (const car of [F1, PLAIN]) {
+          for (const hudScale of [1, 1.5]) {
+            for (const [size, inset, lift] of [[1, 0, 0], [TOUCH_SIZE_MAX, 0, 0], [1, 1, 0.5]]) {
+              const c: Case = { ...screen, layout, tilt, car, hudScale, size, inset, lift };
+              const input = inputOf(c);
+              const frame = { w: screen.width - (screen.safe?.left ?? 0) - (screen.safe?.right ?? 0), h: screen.height - (screen.safe?.top ?? 0) - (screen.safe?.bottom ?? 0) };
+              const controls = [TOUCH_CHROME, ...fitTouchLayout(input).items.map((it) => it.box)];
+              const [position, tyres, dash, clock] = phoneHudKeepOuts(screen.width, screen.height, screen.safe ?? NO_SAFE, hudScale);
+              const box = placeTouchMfd(frame, tyres, [position, dash, clock, ...controls]);
+              const at = `${screen.name} ${layout}${tilt ? ' tilt' : ''} hud ${hudScale} controls ${size}/${inset}/${lift}`;
+              if (!box) {
+                none++;
+                if (size === 1 && inset === 0) issues.push(`${at}: nowhere to go`);
+                continue;
+              }
+              placed++;
+              const on = [tyres, position, dash, clock, ...controls].filter((o) => overlaps(box, o));
+              if (on.length || box.x < 0 || box.y < 0 || box.x + box.w > frame.w || box.y + box.h > frame.h) issues.push(`${at}: ${round(box)} on ${on.map(round).join(' ')}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  check(`sheet: over no control, panel or the tyres (${placed} placements, ${none} with no room), always room at the default controls`, issues.length === 0 && placed > 400, issues.slice(0, 3).join(' | '));
+  const sheet: Box = { x: 156, y: 64, ...TOUCH_MFD_SIZE };
+  const beside = noticesBesideSheet({ x: 375, width: 402, top: 76 }, sheet);
+  check('sheet: the notices it would cover move beside it', beside.x - beside.width / 2 >= sheet.x + sheet.w && beside.x + beside.width / 2 <= 576 && beside.top === 76 && beside.width >= 200, `${beside.x} ${beside.width}`);
+  check('sheet: notices clear of it stay', noticesBesideSheet({ x: 457, width: 328, top: 76 }, { x: 153, y: 112, w: 136, h: 196 }).width === 328);
+  const under = noticesBesideSheet({ x: 300, width: 300, top: 76 }, { x: 250, y: 64, w: 136, h: 196 });
+  check('sheet: with too little width beside it, the notices go under it', under.top >= 64 + 196 && under.width === 300);
+}
+
+/** Chromium for the checks that need a real page: Playwright's own, else a system one */
+function headlessChrome(): string | null {
+  if (process.env.LC_VERIFY_CHROME) return existsSync(process.env.LC_VERIFY_CHROME) ? process.env.LC_VERIFY_CHROME : null;
+  for (const cache of [join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')]) {
+    if (!existsSync(cache)) continue;
+    for (const build of readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse()) {
+      for (const rel of ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux64/chrome', 'chrome-linux/chrome']) {
+        if (existsSync(join(cache, build, rel))) return join(cache, build, rel);
+      }
+    }
+  }
+  return ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => existsSync(p)) ?? null;
+}
+
+/** The sheet itself with a pedal beside it, on a touch screen: two fingers, the taps the player would make */
+async function sheetInABrowser(exe: string): Promise<void> {
+  const root = join(__dirname, '../..');
+  const { build } = await import('esbuild');
+  const { chromium } = await import('playwright-core');
+  const bundle = await build({
+    stdin: {
+      contents: `
+        import React from "react";
+        import { createRoot } from "react-dom/client";
+        import { I18nProvider } from "@/i18n/I18nProvider";
+        import { TouchMfdSheet, useTouchMfd } from "@/components/hud/TouchMfd";
+        import { usePress } from "@/components/hud/press";
+        window.__asked = [];
+        window.__pedal = [];
+        const note = (e) => window.__pedal.push(e.type);
+        const start = {
+          pit: { strategy: { nextCompound: "medium", boxRequested: false, repairDamage: true }, compounds: ["soft", "medium", "hard"], damage: 0 },
+          liveTuner: { brakeBiasPct: 56.5, tcLevel: 4, absLevel: 3, absAllowed: true, hasErs: false, motorDeployKw: null, motorDeployStepsKw: [], regenKw: null, regenStepsKw: [], hasTcSlipAngle: false, hasCockpitDiff: false },
+        };
+        function Page() {
+          const frame = React.useRef(null);
+          const [t, setT] = React.useState(start);
+          const [offered, setOffered] = React.useState(true);
+          const mfd = useTouchMfd(frame, offered);
+          window.__offer = setOffered;
+          const tyrePress = usePress(mfd.toggle);
+          const ask = (part, patch) => {
+            window.__asked.push(patch);
+            setT((was) => ({ ...was, [part]: part === "pit" ? { ...was.pit, strategy: { ...was.pit.strategy, ...patch } } : { ...was.liveTuner, ...patch } }));
+          };
+          return (
+            <div ref={frame} style={{ position: "fixed", inset: 0 }}>
+              <div style={{ position: "absolute", left: 16, top: 111, width: 132, height: 42 }}>
+                <button data-tyre-tap="" style={{ position: "absolute", inset: 0 }} {...tyrePress} />
+              </div>
+              <div data-touch-controls="" style={{ position: "fixed", inset: 0, pointerEvents: "none" }}>
+                <div id="pedal" style={{ position: "absolute", right: 16, bottom: 20, width: 88, height: 120, pointerEvents: "auto", touchAction: "none" }}
+                  onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); note(e); }} onPointerMove={note} onPointerUp={note} onPointerCancel={note} onLostPointerCapture={note} />
+              </div>
+              <TouchMfdSheet mfd={mfd} t={t} onPit={(p) => ask("pit", p)} onTune={(p) => ask("liveTuner", p)} />
+            </div>
+          );
+        }
+        createRoot(document.getElementById("root")).render(<I18nProvider><Page /></I18nProvider>);
+      `,
+      resolveDir: root,
+      loader: 'tsx',
+    },
+    bundle: true,
+    format: 'iife',
+    jsx: 'automatic',
+    write: false,
+    outfile: 'sheet.js',
+    tsconfig: join(root, 'tsconfig.json'),
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
+    logLevel: 'error',
+  });
+  const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 750, height: 369 }, hasTouch: true, isMobile: true })).newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.clock.install();
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="root"></div>');
+    await page.addStyleTag({ content: `button{border:0;padding:0;margin:0}${bundle.outputFiles.find((f) => f.path.endsWith('.css'))!.text}` });
+    await page.addScriptTag({ content: bundle.outputFiles.find((f) => f.path.endsWith('.js'))!.text });
+    await page.waitForSelector('[data-tyre-tap]');
+    const cdp = await page.context().newCDPSession(page);
+    type Point = { x: number; y: number; id: number };
+    const fingers = async (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Point[]) => {
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await page.waitForTimeout(60);
+    };
+    const middle = async (selector: string) => {
+      const b = (await page.locator(selector).boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    /** One finger down and up */
+    const tap = async (at: string | { x: number; y: number }) => {
+      await fingers('touchStart', [{ ...(typeof at === 'string' ? await middle(at) : at), id: 1 }]);
+      await fingers('touchEnd', []);
+    };
+    const open = async () => (await page.locator('[data-touch-mfd]').count()) === 1;
+    const asked = () => page.evaluate(() => JSON.stringify((window as unknown as { __asked: object[] }).__asked.splice(0)));
+    const heard = () => page.evaluate(() => (window as unknown as { __pedal: string[] }).__pedal.splice(0));
+    const button = (name: string) => `[data-touch-mfd] button:has-text("${name}")`;
+    const labelled = (name: string) => `[data-touch-mfd] button[aria-label="${name}"]`;
+
+    // A thumb on the pedal, and more fingers beside it (this browser lifts them only all together)
+    const down: Point[] = [{ x: 690, y: 290, id: 1 }];
+    const alsoPress = async (selector: string) => {
+      down.push({ ...(await middle(selector)), id: down.length + 1 });
+      await fingers('touchStart', down);
+    };
+    await fingers('touchStart', down);
+    await alsoPress('[data-tyre-tap]');
+    check('sheet: a second finger on the tyre panel opens it, the other thumb on a pedal', await open());
+    const small = await page.$$eval('[data-touch-mfd] button', (all) => all.map((b) => b.getBoundingClientRect()).filter((r) => r.width < 43.5 || r.height < 43.5).length);
+    check('sheet: every button 44 px or more', small === 0, `${small} smaller`);
+    await alsoPress(button('Box this lap'));
+    const boxed = await asked();
+    check('sheet: its press calls the box, with no click to wait for', boxed === '[{"boxRequested":true}]' && (await page.locator(button('Boxing')).count()) === 1, boxed);
+    down[0] = { ...down[0], y: down[0].y - 20 };
+    await fingers('touchMove', down);
+    const pedal = await heard();
+    check('sheet: the thumb kept its pedal: no cancel, no lost capture, and it still moves', pedal[0] === 'pointerdown' && pedal.at(-1) === 'pointermove' && !pedal.some((e) => /cancel|lost|up/.test(e)), pedal.join(' '));
+    await fingers('touchEnd', []);
+
+    await tap(labelled('Next tyres +'));
+    await tap(button('Repair'));
+    const pitted = await asked();
+    check('sheet: tyres and repair reach the strategy', pitted === '[{"nextCompound":"hard"},{"repairDamage":false}]', pitted);
+    await tap(button('Car'));
+    await tap(labelled('Brake bias +'));
+    await tap(labelled('Traction control −'));
+    await tap(labelled('ABS +'));
+    const tuned = await asked();
+    check('sheet: brake bias, TC and ABS reach the car', tuned === '[{"brakeBiasPct":57},{"tcLevel":3},{"absLevel":4}]', tuned);
+    await tap('[data-tyre-tap]');
+    check('sheet: a second tap on the tyre panel shuts it', !(await open()));
+    await tap('[data-tyre-tap]');
+    await tap({ x: 400, y: 340 });
+    check('sheet: a tap on the road shuts it', !(await open()));
+    await tap('[data-tyre-tap]');
+    await tap({ x: 690, y: 290 });
+    check('sheet: a press on a driving control leaves it open', await open());
+    await page.clock.fastForward(5500);
+    const stays = await open();
+    await page.clock.fastForward(1000);
+    await page.waitForTimeout(30);
+    check('sheet: 6 s after the last touch it shuts by itself', stays && !(await open()));
+    await tap('[data-tyre-tap]');
+    await page.evaluate(() => (window as unknown as { __offer: (v: boolean) => void }).__offer(false));
+    await page.waitForTimeout(30);
+    check('sheet: it goes when the drive does (paused, a replay)', !(await open()));
+    check('sheet: no page errors', errors.length === 0, errors.join(' | '));
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The map as the Phone HUD draws it, and its dots moved without a render */
+async function mapDrawn(): Promise<void> {
+  // The layouts reach a CSS module that only a bundler loads; under tsx it only has to resolve to something
+  const req = createRequire(join(__dirname, 'verify-touch-layout.ts'));
+  (req as unknown as { extensions: Record<string, (m: { exports: unknown }) => void> }).extensions['.css'] = (m) => {
+    m.exports = { default: {} };
+  };
+  const React = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { I18nProvider } = await import('../../src/i18n/I18nProvider');
+  const { PhoneHud } = await import('../../src/components/hud/styles/PhoneHud');
+  const { movePhoneMapDots } = await import('../../src/components/hud/styles/PhoneMap');
+  const points = Array.from({ length: 40 }, (_, i) => [500 + 500 * Math.cos((i / 40) * 2 * Math.PI), 250 + 250 * Math.sin((i / 40) * 2 * Math.PI)] as [number, number]);
+  const map = { w: 1000, h: 500, points, path: 'M0 0Z', sectorPaths: ['', '', ''] as [string, string, string], lengthM: 4000, unitsPerM: 1, originX: 0, originZ: 0 };
+  const car = (trackProgress: number, peers: { peerId: string; trackDistanceM: number; teamColorHex: string }[] = []) =>
+    ({ speedKmh: 200, rpm: 9000, gear: 5, tireTempsC: [90, 90, 90, 90], tireWearPct: [1, 1, 1, 1], trackProgress, currentLapTimeMs: 1000, lastLapTimeMs: null, bestLapTimeMs: null, lapCount: 1, ersBatteryPercent: 50, mgukPowerKw: 0, peers }) as never;
+  const draw = (phoneMap: boolean, scale = 1) =>
+    renderToStaticMarkup(
+      React.createElement(I18nProvider, null, React.createElement(PhoneHud as never, { t: car(0), deltaS: null, map, revRange: [8000, 9000], touch: true, phoneMap, phoneLayout: phoneHudLayout(750, 390, scale, true, 369) } as never)),
+    );
+  check('track map: drawn when on and there is room, never a keep-out for the controls', /data-phone-map="" data-touch-ignore=""/.test(draw(true)) && !draw(false).includes('data-phone-map') && !draw(true, 1.5).includes('data-phone-map'));
+  let writes = 0;
+  const dot = (key: string) => {
+    const attrs: Record<string, string> = { 'data-car': key };
+    return { attrs, getAttribute: (n: string) => attrs[n] ?? null, setAttribute: (n: string, v: string) => { attrs[n] = v; writes++; } };
+  };
+  const rival = { peerId: 'p1', trackDistanceM: 2000, teamColorHex: '#fff' };
+  const dots = [dot('p1'), dot('')];
+  const moved = movePhoneMapDots(dots, map, car(0, [rival]));
+  const first = dots.map((d) => d.attrs.transform);
+  movePhoneMapDots(dots, map, car(0, [rival]));
+  const still = writes === 2;
+  movePhoneMapDots(dots, map, car(0.25, [rival]));
+  check('track map: each dot where its car is, written only when it moves', moved && first[0] === 'translate(0 250)' && first[1] === 'translate(1000 250)' && still && dots[1].attrs.transform === 'translate(500 500)' && writes === 3, `${first.join(' ')} ${dots[1].attrs.transform} ${writes}`);
+  check('track map: a car come or gone is drawn again', !movePhoneMapDots(dots, map, car(0.25)) && !movePhoneMapDots(dots, map, car(0.25, [{ ...rival, peerId: 'p2' }])));
+}
+
+void (async () => {
+  await mapDrawn();
+  const exe = headlessChrome();
+  if (exe) await sheetInABrowser(exe);
+  else console.log('SKIP  sheet: no Chromium here');
+  if (failures.length) {
+    console.error(`\n${failures.length} check(s) failed`);
+    process.exit(1);
+  }
+  console.log('\nAll touch layout checks passed.');
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

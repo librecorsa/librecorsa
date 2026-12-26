@@ -230,6 +230,35 @@
   color: var(--color-lc-loss);
 }
 
+.map {
+  position: absolute;
+  height: 58px;
+  padding: 3px 5px;
+}
+
+/* The tyre panel as a button, and the mark on its edge that says so */
+.tyreTap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tyreMark {
+  position: absolute;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--color-lc-void);
+  background: var(--color-lc-volt);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .35);
+}
+
 .status {
   display: flex;
   align-items: center;

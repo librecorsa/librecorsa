@@ -90,6 +90,8 @@ import { DamageAlert, useDamageAlert } from "./hud/DamageAlert";
 import { ReplayLayer, type ReplayLayerProps } from "./hud/ReplayLayer";
 import type { ReplayCarView } from "@/lib/sim/replay-view";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
+import { TouchMfdSheet, useTouchMfd } from "./hud/TouchMfd";
+import { noticesBesideSheet } from "@/lib/input/touch-mfd";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
 import { ACTIVE_TRACK_ID } from "@/lib/track-data";
@@ -802,6 +804,13 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const coarsePointer = useCoarsePointer();
   const menuShown = coarsePointer && !touch && !editMode;
   const phoneLayout = usePhoneHudLayout(hudRootRef, phone, scale, touch, menuShown);
+  // A touch player has no MFD: the Phone HUD's tyre panel opens a small pit and car sheet, while driving
+  const sheetOffered = phone && touch && hudMode === "live" && !hudHidden && !props.watch &&
+    Boolean((telemetry.pit && props.onChangePitStrategy) || (telemetry.liveTuner && props.onChangeLiveTuner));
+  const touchMfd = useTouchMfd(hudRootRef, sheetOffered);
+  const noticePlace = phoneLayout && touchMfd.box
+    ? noticesBesideSheet({ x: touchMfd.frameW / 2, width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop }, touchMfd.box)
+    : null;
   // A style's own top-centre group (under the virtual mirror when that is up): the notices start below it
   const topClearance = phone
     ? 0
@@ -943,6 +952,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           trackCode={trackInfo.country.slice(0, 3).toUpperCase()}
           ffb={props.ffbMeter ? <FfbMeter {...props.ffbMeter} /> : null}
           mfd={phone || touch ? undefined : mfdNode}
+          phoneMap={hud?.phoneMap === true}
+          tyreTap={sheetOffered ? { open: touchMfd.box !== null, toggle: touchMfd.toggle } : undefined}
           channels={phone || touch ? undefined : channelsNode}
           touch={touch}
           topInset={mirrorTop ?? undefined}
@@ -975,6 +986,10 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           {weatherNode}
         </div>
       )}
+
+      {touchMfd.box ? (
+        <TouchMfdSheet mfd={touchMfd} t={telemetry} source={liveSource} onPit={props.onChangePitStrategy} onTune={props.onChangeLiveTuner} />
+      ) : null}
 
       {/* The race's broadcast: driver cards and the battle strip, in an offline AI race (a career round's named by its
           context); kept mounted through a pause so it loses nothing, shown on the live HUD only. Not on a phone's
@@ -1014,7 +1029,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         className="absolute top-4 left-1/2 w-max max-w-[calc(100cqw-2rem)] -translate-x-1/2"
         style={
           phoneLayout
-            ? { top: phoneLayout.noticeTop, maxWidth: phoneLayout.noticeWidth / phoneLayout.noticeScale }
+            ? { top: noticePlace?.top ?? phoneLayout.noticeTop, left: noticePlace?.x, maxWidth: (noticePlace?.width ?? phoneLayout.noticeWidth) / phoneLayout.noticeScale }
             : mirrorTop !== null
             ? { top: `calc(${mirrorTop + Math.round(topClearance * scale)}px - env(safe-area-inset-top, 0px))` }
             : topClearance

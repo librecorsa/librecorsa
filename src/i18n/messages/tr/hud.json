@@ -1609,7 +1609,8 @@
       "bottom-left": "Sol alt",
       "bottom-center": "Orta alt",
       "bottom-right": "Sağ alt",
-      "performance": "Performans göstergesi"
+      "performance": "Performans göstergesi",
+      "track-map": "Pist haritası"
     },
     "touchParts": {
       "steer": "Direksiyon",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Pistin kameralarına dönülsün mü?",
     "resetText": "Bu pist için yaptığın kameralar silinir. Saklamak istersen önce dosyaya kaydet.",
     "openFailed": "Bu dosyada bu pistin kullanabileceği kamera yok."
+  },
+  "phoneMap": {
+    "label": "Pist haritası",
+    "hint": "Hız ile tur süresi arasında küçük bir harita; yer varsa gösterilir."
   }
 }

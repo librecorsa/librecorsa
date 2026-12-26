@@ -1609,7 +1609,8 @@
       "bottom-left": "In basso a sinistra",
       "bottom-center": "In basso al centro",
       "bottom-right": "In basso a destra",
-      "performance": "Indicatore delle prestazioni"
+      "performance": "Indicatore delle prestazioni",
+      "track-map": "Mappa del circuito"
     },
     "touchParts": {
       "steer": "Sterzo",
@@ -2321,5 +2322,9 @@
     "resetTitle": "Tornare alle camere del circuito?",
     "resetText": "Le tue camere per questo circuito verranno eliminate. Salvale prima in un file per conservarle.",
     "openFailed": "Quel file non ha camere utilizzabili su questo circuito."
+  },
+  "phoneMap": {
+    "label": "Mappa del circuito",
+    "hint": "Una piccola mappa tra la velocità e il cronometro, dove c’è spazio."
   }
 }

@@ -39,6 +39,7 @@ import {
   inputTrace,
   towerGaps,
   mapMode,
+  phoneMap,
   splitGaps,
   mfdAutoCollapse,
   hudSize,
@@ -227,7 +228,7 @@ function HudPlacementCard({ phone }: { phone: boolean }) {
   );
 }
 
-export const INSTRUMENT_ROWS = [mirror, radar, playerNames, mapMode, mfdAutoCollapse];
+export const INSTRUMENT_ROWS = [mirror, radar, playerNames, mapMode, phoneMap, mfdAutoCollapse];
 export const TIMING_ROWS = [deltaBar, lapSummary, towerGaps, splitGaps, boardWidget, inputTrace, engineeringTelemetry];
 export const NOTICE_ROWS = [noticeSize, raceMessages, raceEventCards];
 export const PRESENTATION_ROWS = [preRaceShow, fullPodium];

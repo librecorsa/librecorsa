@@ -21,7 +21,7 @@ import { FinalLapNotice } from "@/components/hud/FinalLapNotice";
 import { GridLaunchTip, StartClock } from "@/components/hud/StartCountdown";
 import { StartLights } from "@/components/hud/StartLights";
 import { startView } from "@/lib/sim/start-reminder";
-import type { PitStrategyState } from "@/types/f1";
+import type { LiveTunerPatch, PitStrategyState } from "@/types/f1";
 import { cleanHudLayoutParts, HUD_PART_IDS, type HudLayoutParts } from "@/lib/settings/hud-parts";
 import { useLapDeltaTracker } from "@/components/hud/useLapDelta";
 import { HudRunProvider } from "@/components/hud/styles/third-party-parts";
@@ -57,6 +57,8 @@ import { RaceIncidentFeed } from "@/components/hud/RaceIncidentFeed";
 import { PitStopOverlay } from "@/components/hud/PitStopOverlay";
 import type { LapSummaryData } from "@/lib/sim/lap-types";
 import { TouchControls, type TouchCarState } from "@/components/hud/TouchControls";
+import { TouchMfdSheet, useTouchMfd } from "@/components/hud/TouchMfd";
+import { noticesBesideSheet } from "@/lib/input/touch-mfd";
 import { TOUCH_LAYOUTS, TOUCH_OPACITY_MIN, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
 import { parseTouchParts, type TouchLayoutParts, type TouchParts } from "@/lib/settings/touch-parts";
 
@@ -93,6 +95,8 @@ interface HarnessQuery {
   mfd: boolean;
   extras: boolean;
   map: "full" | "local";
+  /** `phonemap=1`: the Phone HUD's track map, between the dash and the clock */
+  phoneMap: boolean;
   chrome: boolean;
   /** HUD size (Settings > Display > HUD size), 0.75..1.5 */
   size: number;
@@ -291,6 +295,7 @@ function readQuery(): HarnessQuery {
     mfdOpen: readMfdOpen(q.get("mfd")),
     extras: q.get("extras") === "1",
     map: q.get("map") === "local" ? "local" : "full",
+    phoneMap: q.get("phonemap") === "1",
     chrome: q.get("chrome") !== "0",
     size: Math.max(0.75, Math.min(1.5, Number(q.get("size") ?? 1) || 1)),
     parts: readParts(q.get("parts")),
@@ -480,6 +485,12 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   // As F1TelemetryHud does: the layout's corner groups read the parts while they render (`anchor`)
   setActiveHudParts(parts, query.edit);
   const phoneLayout = usePhoneHudLayout(frameRef, phone, zoom * query.size, Boolean(query.touch));
+  // A touch player's pit and car sheet, opened from the tyre panel as in the game; its choices stick on the page
+  const touchMfd = useTouchMfd(frameRef, phone && Boolean(query.touch));
+  const [tuned, setTuned] = useState<LiveTunerPatch>({});
+  const noticePlace = phoneLayout && touchMfd.box
+    ? noticesBesideSheet({ x: touchMfd.frameW / 2, width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop }, touchMfd.box)
+    : null;
   // As F1TelemetryHud does: the notices under the Phone HUD drop their blur and take its glass
   useEffect(() => {
     if (!phone) return;
@@ -531,6 +542,8 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             revRange={revRangeOf(fixture.t)}
             scale={zoom * query.size}
             phoneLayout={phoneLayout}
+            phoneMap={query.phoneMap}
+            tyreTap={phone && query.touch ? { open: touchMfd.box !== null, toggle: touchMfd.toggle } : undefined}
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}
@@ -551,11 +564,19 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             limiterKey="L"
           />
         </HudRunProvider>
+        {touchMfd.box ? (
+          <TouchMfdSheet
+            mfd={touchMfd}
+            t={t.liveTuner ? { ...t, liveTuner: { ...t.liveTuner, ...tuned } } : t}
+            onPit={onChangePitStrategy}
+            onTune={(patch) => setTuned((was) => ({ ...was, ...patch }))}
+          />
+        ) : null}
         {/* The top centre's race notices, where the in-race HUD stacks them under the layout's own group */}
         <div
           data-touch-ignore=""
           className="absolute left-1/2 w-max max-w-[calc(100cqw-2rem)] -translate-x-1/2"
-          style={phoneLayout ? { top: phoneLayout.noticeTop, maxWidth: phoneLayout.noticeWidth / phoneLayout.noticeScale } : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
+          style={phoneLayout ? { top: noticePlace?.top ?? phoneLayout.noticeTop, left: noticePlace?.x, maxWidth: (noticePlace?.width ?? phoneLayout.noticeWidth) / phoneLayout.noticeScale } : { top: 16 + Math.round((style.options.topClearanceFor?.(undefined) ?? style.options.topClearance ?? 0) * zoom * query.size) }}
         >
           <div className={`flex flex-col items-center ${phone ? "gap-1" : "gap-2"}`} style={phoneLayout ? { transformOrigin: "top center", transform: `scale(${phoneLayout.noticeScale})` } : anchor(zoom * query.size, "top center")}>
             {onFreeRoamMap() ? <StreetEventsHud compact={phoneSized} /> : null}
