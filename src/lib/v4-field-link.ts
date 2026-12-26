@@ -21,6 +21,7 @@ import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
 import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
 import type { AiErsIntent } from "./sim/ai-racecraft";
+import { CONE_LANE_EDGES, coneLaneRangeAt } from "./sim/cone-lanes";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { v4LineMoveAt } from "./sim/v4-line-moves";
@@ -950,7 +951,7 @@ export class V4FieldLink implements V4FieldPort {
 
   private async sendAiTrackOnce(drive: V4DriveController): Promise<void> {
     this.aiTrack = "lacking";
-    if (!(await this.call(drive, "load_ai_track_json", [aiTrackJson(this.track)]))) return;
+    if (!(await this.call(drive, "load_ai_track_json", [fieldTrackJson(this.track)]))) return;
     if (!(await this.call(drive, "load_ai_line", [FIELD_LINE_ID, fieldLine(this.track, this.lineId ?? "f1")]))) return;
     this.aiTrack = "sent";
     const lane = this.track.pitLane;
@@ -1112,38 +1113,54 @@ function smoothestMove(lo: Float64Array, hi: Float64Array): Float64Array {
 }
 
 /**
- * The road V4 gets at its `n` samples where the circuit's drawn road ends short of the track data's: how far each side
- * is cut in from the track data's edge (m, 0 where it isn't); null on every other circuit
+ * The road V4 gets at its `n` samples where the circuit's drawn road ends short of the track data's, or (for its drivers:
+ * `lanes`) the course is the lane between cones (cone-lanes.ts): how far each side is cut in from the track data's edge
+ * (m, 0 where it isn't); null on every other circuit
  */
-function drawnRoadCuts(track: BuiltTrackData, n: number): { left: Float64Array; right: Float64Array } | null {
-  if (!track.id || !Object.hasOwn(DRAWN_ROAD_EDGES, track.id)) return null;
+function roadCuts(track: BuiltTrackData, n: number, lanes: boolean): { left: Float64Array; right: Float64Array } | null {
+  const cones = lanes && Object.hasOwn(CONE_LANE_EDGES, track.id ?? "");
+  if (!cones && !Object.hasOwn(DRAWN_ROAD_EDGES, track.id ?? "")) return null;
   const L = track.totalLengthM;
   const left = new Float64Array(n);
   const right = new Float64Array(n);
+  const room = cones ? 0 : DRAWN_EDGE_ROOM_M;
   for (let i = 0; i < n; i++) {
     // (the deepest cut within half a sample: the edge is finer than V4's samples)
     for (const d of [-0.5, 0, 0.5]) {
       const s = (((i + d) * L) / n + L) % L;
       const half = track.getSampleAtDistance(s).width / 2;
-      const range = drawnRoadRangeAt(track.id, s, L, half);
+      const range = cones ? coneLaneRangeAt(track.id, s, L) : drawnRoadRangeAt(track.id, s, L, half);
       if (!range) continue;
-      if (range[0] > -half) left[i] = Math.max(left[i], range[0] + half + DRAWN_EDGE_ROOM_M);
-      if (range[1] < half) right[i] = Math.max(right[i], half - range[1] + DRAWN_EDGE_ROOM_M);
+      if (range[0] > -half) left[i] = Math.max(left[i], range[0] + half + room);
+      if (range[1] < half) right[i] = Math.max(right[i], half - range[1] + room);
     }
   }
-  return { left: easedOver(left), right: easedOver(right) };
+  // (a lane winds from side to side with its cones: eased over 40 m, it would close)
+  return cones ? { left, right } : { left: easedOver(left), right: easedOver(right) };
 }
 
 /**
  * The circuit as V4's AI track (`load_ai_track_json`, lc-ai `AiTrack::from_track_data_json`): its length and evenly
  * spaced centre-line samples (position, width, banking, kerbs), as the TS AI track samples it (ai-track.ts). Where the
- * drawn road ends short of the track data's (`drawnRoadCuts`), the sample is the middle of the road left, at its width,
- * with no kerb on the cut side
+ * drawn road ends short of the track data's (`roadCuts`), the sample is the middle of the road left, at its width, with
+ * no kerb on the cut side
  */
 export function aiTrackJson(track: BuiltTrackData): string {
+  return trackJson(track, false);
+}
+
+/**
+ * `aiTrackJson` for V4's drivers, on `fieldLine`: between cones their road is the lane. A player's car alone is placed on
+ * the whole road there (`lapTrack`): from the lane's middle it would read the road's rubber elsewhere, and grip by it
+ */
+export function fieldTrackJson(track: BuiltTrackData): string {
+  return trackJson(track, true);
+}
+
+function trackJson(track: BuiltTrackData, lanes: boolean): string {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
-  const cuts = drawnRoadCuts(track, n);
+  const cuts = roadCuts(track, n, lanes);
   const samples: { p: [number, number, number]; w: number; b: number; kL?: 1; kR?: 1 }[] = [];
   for (let i = 0; i < n; i++) {
     const s = track.getSampleAtDistance((i * L) / n);
@@ -1164,13 +1181,13 @@ export function aiTrackJson(track: BuiltTrackData): string {
 
 /**
  * The field's racing line for V4's driver (`load_ai_line`): `[s0, n0, s1, n1, …]`, m along the lap and m right of the
- * centre of V4's AI track (`aiTrackJson`). Where the circuit's line asks too much of a car on V4, it is moved
+ * centre of V4's AI track (`fieldTrackJson`). Where the circuit's line asks too much of a car on V4, it is moved
  * (v4-line-moves.ts); where the drawn road is cut short, the line is moved inside it, the move eased in and out
  */
 export function fieldLine(track: BuiltTrackData, line: RacingLineId): Float64Array {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
-  const cuts = drawnRoadCuts(track, n);
+  const cuts = roadCuts(track, n, true);
   const out = new Float64Array(n * 2);
   // The move the line may make at each sample: enough to be inside a cut side, never nearer an uncut one than the line
   // was or the margin allows

@@ -28,7 +28,7 @@ import { isBuiltinVehicleCode, vehicleCodeOf } from '../../../src/lib/sim/transp
 import { type BuiltTrackData, getActiveTrackData, planCheckFor, type RawTrackJson, setActiveTrack } from '../../../src/lib/track-data';
 import { v4PlanGrip } from '../../../src/lib/sim/v4-plan-grip';
 import { serializeCarConfigEnvelopeJson } from '../../../src/lib/v4-aids-serializer';
-import { aiTrackJson, fieldLine } from '../../../src/lib/v4-field-link';
+import { fieldLine, fieldTrackJson } from '../../../src/lib/v4-field-link';
 import type { VehicleModelId } from '../../../src/types/f1';
 import { loadGlbGeometry, trackModelFiles } from '../../lib/glb-geometry';
 import { hasFile } from '../../lib/hosted-files';
@@ -94,7 +94,7 @@ export function loadCircuit(id: string): Circuit | null {
     ground,
     lctg: encodeTrackCollider(ground.toBuffers()),
     lctw: encodeTrackWalls(walls.toBuffers()),
-    aiJson: aiTrackJson(track),
+    aiJson: fieldTrackJson(track),
     activate: () => setActiveTrack(id, raw),
   };
 }

@@ -11,7 +11,8 @@ import { getActiveTrackData, planCheckFor, setActiveTrack, type AiPlanCheck, typ
 import type { V4FieldCar } from "./sim/v4-field-car";
 import { v4PlanGrip } from "./sim/v4-plan-grip";
 import type { V4DriveController } from "./v4-drive-controller";
-import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import { aiTrackJson, fieldLine, fieldTrackJson, V4FieldLink, type V4FieldSession } from "./v4-field-link";
+import { CONE_LANE_EDGES, coneLaneRangeAt } from "./sim/cone-lanes";
 import { LINE_MOVE_STEP_M, V4_LINE_MOVES } from "./sim/v4-line-moves";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 import type { SimBackend } from "./sim/transport/select-transport";
@@ -346,6 +347,7 @@ async function main(): Promise<void> {
     const j = JSON.parse(aiTrackJson(track)) as { metadata: { lengthMeters: number }; samples: { p: number[]; w: number }[] };
     check("6. the AI track: the lap's length, a sample every ~5 m", Math.abs(j.metadata.lengthMeters - track.totalLengthM) < 1e-9 && Math.abs(track.totalLengthM / j.samples.length - 5) < 0.1, `${j.samples.length}`);
     check("6. every sample finite, a road width", j.samples.every((s) => s.p.every(Number.isFinite) && s.w > 3));
+    check("6. the drivers' road is the same where no cones mark a lane", fieldTrackJson(track) === aiTrackJson(track));
     const line = fieldLine(track, "gt3");
     let ok = line.length === j.samples.length * 2;
     for (let i = 1; ok && i < line.length / 2; i++) ok = line[i * 2] > line[i * 2 - 2] && Number.isFinite(line[i * 2 + 1]);
@@ -382,6 +384,30 @@ async function main(): Promise<void> {
       check(`6b. ${id}: no stretch on a line this check doesn't drive`, stretches.every((st) => st.line !== "road"));
       check(`6b. ${id}: the road cars' line, the GT3s' there, moved with it`, at(id, "road").join() === at(id, "gt3").join());
     }
+  }
+
+  // 6b2. A course laid out in cones (cone-lanes.ts): V4's road is the lane between them, and the line keeps a car's middle
+  // in it (this circuit's own line, on each such circuit's lane)
+  for (const laneId of Object.keys(CONE_LANE_EDGES)) {
+    const coned = Object.assign(Object.create(track) as typeof track, { id: laneId });
+    const L = coned.totalLengthM;
+    const { samples } = JSON.parse(fieldTrackJson(coned)) as { samples: { p: [number, number, number]; w: number }[] };
+    let past = -Infinity;
+    let narrow = Infinity;
+    let line = -Infinity;
+    const offsets = fieldLine(coned, "gt3");
+    samples.forEach(({ p, w }, i) => {
+      const s = (i * L) / samples.length;
+      const at = coned.getSampleAtDistance(s);
+      const [lo, hi] = coneLaneRangeAt(laneId, s, L)!;
+      const middle = (p[0] - at.position.x) * at.binormal.x + (p[1] - at.position.y) * at.binormal.y + (p[2] - at.position.z) * at.binormal.z;
+      past = Math.max(past, lo - (middle - w / 2), middle + w / 2 - hi);
+      narrow = Math.min(narrow, w);
+      line = Math.max(line, Math.abs(offsets[i * 2 + 1]) - w / 2);
+    });
+    check(`6b2. ${laneId}: V4's road ends at the cones`, past < 1e-6 && narrow > 2.2, `${past.toFixed(3)} m past them, ${narrow.toFixed(2)} m wide at the narrowest`);
+    check(`6b2. ${laneId}: the line stays 1.1 m inside them`, line <= -1.1 + 1e-6, `${line.toFixed(3)} m`);
+    check(`6b2. ${laneId}: a player's car alone is placed on the whole road`, aiTrackJson(coned) === aiTrackJson(track));
   }
 
   // 6c. The grip a driver plans on (v4-plan-grip.ts): a car's cap holds over the circuit's own figure, others keep theirs
