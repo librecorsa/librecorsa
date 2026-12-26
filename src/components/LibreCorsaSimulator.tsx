@@ -2798,6 +2798,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       }),
     [session, tx, career.driving]
   );
+  // A mod car whose own physics V4 won't take drives on its base's: said by name, never done in silence
+  useEffect(
+    () =>
+      session?.onOwnPhysicsRefused((car, model) => {
+        const text = tx("ownPhysicsRefused", { car, model });
+        notify({ id: `own-physics-refused:${car}`, tone: "caution", title: wrapping(text), announce: text, duration: 12000, driving: true });
+      }),
+    [session, tx]
+  );
   const firefoxUltraToldRef = useRef(false);
   useEffect(() => {
     if (!session || !assetsReady || loadingVisible) return;

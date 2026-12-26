@@ -235,7 +235,7 @@ export interface V4PlayOptions {
   onSabHud?: (hud: SabHudRuntime | null) => void;
   /** V4 will not drive this session: it could not start or set the car up, stopped, or the circuit has no road for it. Told once */
   onUnavailable?: (kind: "failed" | "circuit", why: string) => void;
-  /** V4 would not take the car's own physics (a mod's), and drives it on its model's. Told as the car goes in */
+  /** V4 would not take the own physics of a car (a mod's), the player's or an AI car's, and drives it on its model's. Told once a car */
   onOwnRefused?: (own: CarSimProfile, why: string) => void;
   /** Told each step of the sim's start (v4-start-wait.ts) */
   onStart?: V4DriveStartOptions["onStart"];
@@ -408,8 +408,6 @@ export class V4PlaySession {
   private registered = new Set<number>();
   /** V4 has measured what its driver may plan the spawned car's own physics on */
   private ownPlanned = false;
-  /** A car whose own physics V4 would not take: it drives on its model's, and the player is told (`onOwnRefused`) */
-  private refusedOwn: CarSimProfile | null = null;
   private respawnWanted = false;
   /** The circuit's load: sent once, by `preload()` or the first configure (`loadTrackOnce`) */
   private trackLoad: Promise<void> | null = null;
@@ -494,6 +492,9 @@ export class V4PlaySession {
   ) {
     this.camProxy = new V4CameraCar(drive);
     this.visual.contactSource = opts.carContact ?? null;
+    V4OwnCars.of(drive, log).onRefused = (own, why) => {
+      if (!this.disposed) opts.onOwnRefused?.(own, why);
+    };
   }
 
   get controller(): V4DriveController {
@@ -1270,7 +1271,7 @@ export class V4PlaySession {
 
   /** The physics of its own V4 runs `car` on (null: its model's, as where V4 would not take the car's own) */
   private ownOf(car: V4PlayCar): CarSimProfile | null {
-    return car.own && car.own !== this.refusedOwn ? car.own : null;
+    return car.own && !this.refused(car.own) ? car.own : null;
   }
 
   /** `car` is another than the one spawned: another model, or a converted car's other physics */
@@ -1280,7 +1281,7 @@ export class V4PlaySession {
 
   /** V4 would not take `own`: the car it belongs to drives on its model's physics */
   refused(own: CarSimProfile | null | undefined): boolean {
-    return own != null && own === this.refusedOwn;
+    return own != null && V4OwnCars.of(this.drive, this.log).refusal(own) !== null;
   }
 
   /** The config of the car spawned: its own physics', else its model's */
@@ -1295,18 +1296,14 @@ export class V4PlaySession {
 
   /**
    * The code V4 has `own` under, registered and measured the first time (v4-own-cars.ts). Null where V4 won't take the
-   * physics: the car then drives on its model's, which the page says to the player
+   * physics: the car then drives on its model's, which the page says to the player (`onOwnRefused`)
    */
   private async registerOwn(vehicle: VehicleModelId, own: CarSimProfile): Promise<number | null> {
     const cars = V4OwnCars.of(this.drive, this.log);
     const before = cars.registrations;
     const car = await cars.register(vehicle, own);
     this.stats.registrations += cars.registrations - before;
-    if (car === null) {
-      this.refusedOwn = own;
-      if (!this.disposed) this.opts.onOwnRefused?.(own, cars.refusal(own) ?? "");
-      return null;
-    }
+    if (car === null) return null;
     this.ownPlanned = car.planned;
     return car.code;
   }

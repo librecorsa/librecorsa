@@ -808,6 +808,11 @@ const ownProfile = (car: CarId, vehicle: VehicleModelId) => {
   const def = carById(car);
   return def.physics === vehicle ? def.simProfile : undefined;
 };
+/** The name of the car a mod's physics are of (`CarSimProfile.id`: the car's own id and its package's version) */
+const ownPhysicsCar = (own: CarSimProfile): string => {
+  const id = own.id.replace(/@[^@]*$/, "");
+  return isCarId(id) ? carById(id).title : id;
+};
 /**
  * Runs `fn` when the browser is idle (Safari has no requestIdleCallback: a timer instead, `fallbackDelayMs` from now,
  * a frame by default). Returns a cancel function that clears the scheduled idle callback or timer.
@@ -1274,6 +1279,11 @@ export class DriveSession {
   readonly onLapCompleted: (listener: (summary: LapSummaryData, recording: LapRecording) => void) => () => void;
   /** Calls `listener` once, when an AI race has run behind the real clock for a while (sim-pace-watch.ts); returns the unsubscribe */
   readonly onSlowDevice: (listener: () => void) => () => void;
+  /**
+   * Calls `listener` with a mod car whose own physics V4 won't take (the player's as it goes in, or one of the field's)
+   * and the car whose physics it drives on instead, by name; returns the unsubscribe
+   */
+  readonly onOwnPhysicsRefused: (listener: (car: string, model: string) => void) => () => void;
   /** Where the player is: loading, the title menu, the setup screens or driving (the menus film the car orbiting) */
   readonly setPhase: (phase: AppPhase) => void;
   /** Whether the loading screen is heading to the menus/showroom (true) or waiting to go straight out on track (false) */
@@ -1603,6 +1613,11 @@ export class DriveSession {
     this.onSlowDevice = (listener) => {
       slowDeviceListeners.add(listener);
       return () => slowDeviceListeners.delete(listener);
+    };
+    const refusedListeners = new Set<(car: string, model: string) => void>();
+    this.onOwnPhysicsRefused = (listener) => {
+      refusedListeners.add(listener);
+      return () => refusedListeners.delete(listener);
     };
     /** The player car's dry autopilot pace, which the weather scales each frame */
     let autopilotPace: { car: unknown; pace: number } = { car: null, pace: 1 };
@@ -2387,10 +2402,20 @@ export class DriveSession {
     const v4Requested = v4PhysicsRequested(window.location.search);
     /** The converted car's own physics the player's car runs (null: its model's), the same for V4's car */
     let ownNow: CarSimProfile | null = null;
+    /** The own physics V4 would not take: their cars are their model's, on the page as in V4 */
+    const refusedByV4 = new WeakSet<CarSimProfile>();
+    const tellRefused = (own: CarSimProfile) => {
+      const model = own.model === undefined ? "" : carForVehicle(own.model).title;
+      for (const listener of refusedListeners) listener(ownPhysicsCar(own), model);
+    };
     const createCar = (vehicle: VehicleModelId, prev: SimulatorCar | null, carId: CarId = carIdNow): SimulatorCar => {
       // A body that is not its vehicle model's own brings its own outline for the barriers
       const bodyPlan = carById(carId).bodyPlan;
-      const profile = ownProfile(carId, vehicle);
+      let profile = ownProfile(carId, vehicle);
+      if (profile && refusedByV4.has(profile)) {
+        tellRefused(profile);
+        profile = undefined;
+      }
       ownNow = profile ?? null;
       const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
@@ -2972,6 +2997,15 @@ export class DriveSession {
             },
             onSabHud: tellV4Hud,
             onUnavailable: (kind, why) => v4Wait.lost(kind, why),
+            // The car drives on its model's physics then: so do its driver aids, its pedal curve and its dials
+            onOwnRefused: (own) => {
+              refusedByV4.add(own);
+              if (own === ownNow) {
+                ownNow = null;
+                physics.useV4Brakes?.(v4BrakeFrontShare(vehicleNow));
+              }
+              tellRefused(own);
+            },
             onStart: (note) => v4Wait.heard(note),
             abandoned: () => disposed,
             lineBusy: () => assetProgress.arriving(),
@@ -9528,6 +9562,7 @@ export class DriveSession {
       // Night or rain picked in the menu pauses the drive while the lights compile (compileForRelight): it waits that out
       const quickMenuWaits = this.snapshot.preparingLights && quickMenu.isOpen();
       const carPads = quickMenuInput && !quickMenuWaits ? quickMenuInput.before(pads, settings, nowMs, quickMenuAllowed) : pads;
+      deviceInput.ownLockDeg = wheelFfb.ownLockDeg = ownWheelLockDeg(ownNow);
       const device = deviceInput.read(
         vrPad ? [...carPads, vrPad] : carPads,
         settings,
@@ -9562,7 +9597,6 @@ export class DriveSession {
       // the replay pauses with it; in the menus it waits for the car, unless by then the wheel is back (or unbound) or
       // the player has picked another device to drive with.
       if (device.wheelLost) wheelLostPending = true;
-      deviceInput.ownLockDeg = wheelFfb.ownLockDeg = ownWheelLockDeg(ownNow);
       else if (wheelLostPending) {
         const w = settingsNow.wheel;
         const missing = w.steer !== null && !areBoundWheelDevicesPresent(pads, w);
@@ -11185,7 +11219,7 @@ export class DriveSession {
           car: vehicleNow,
           track: trackId,
           maxRpm: vehicleModelSpec(vehicleNow).telemetryMaxRpm,
-          ...telemetryCarFigures(vehicleNow, carById(carIdNow).simProfile),
+          ...telemetryCarFigures(vehicleNow, ownNow ?? undefined),
           yawRateRadS: outPose && Number.isFinite(outPose.yawRate) ? -outPose.yawRate : physics.yawRateRadS,
           pitchRad: outAngles.pitchRad,
           rollRad: outAngles.rollRad,
@@ -12804,7 +12838,7 @@ export class DriveSession {
         cueDrsAvail = drsAvail;
         cueDrsOpen = drsOpen;
         // A mod car's physics file may move the limiter
-        const limiter = carById(carIdNow).simProfile?.config.gearbox.gears.redline_rpm ?? vehicleModelSpec(vehicleNow).limiterRpm;
+        const limiter = ownNow?.config.gearbox.gears.redline_rpm ?? vehicleModelSpec(vehicleNow).limiterRpm;
         if (tc.gear !== cueGear || tc.rpm < limiter - 600) {
           cueGear = tc.gear;
           cueShiftArmed = true;

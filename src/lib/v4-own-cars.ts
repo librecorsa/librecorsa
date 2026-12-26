@@ -33,6 +33,8 @@ const sims = new WeakMap<V4DriveController, V4OwnCars>();
 export class V4OwnCars {
   private readonly cars = new WeakMap<CarSimProfile, Promise<V4OwnCar | null>>();
   private readonly refusals = new WeakMap<CarSimProfile, string>();
+  /** Told once of each car V4 would not take, the player's or the field's, so the player can be */
+  onRefused: ((own: CarSimProfile, why: string) => void) | null = null;
   /** Cars registered here, for a headless check */
   registrations = 0;
 
@@ -75,8 +77,10 @@ export class V4OwnCars {
       await drive.registerCarConfigJson(code, serializeCarConfigEnvelopeJson(vehicle, own));
     } catch (err) {
       if (drive.failed !== null || drive.disposed) throw err;
-      this.refusals.set(own, err instanceof Error ? err.message : String(err));
+      const why = err instanceof Error ? err.message : String(err);
+      this.refusals.set(own, why);
       log.warn(`[sim] V4 would not take ${own.id}'s own physics; it drives on ${vehicle}'s:`, err);
+      this.onRefused?.(own, why);
       return null;
     }
     this.registrations++;
