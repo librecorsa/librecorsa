@@ -55,7 +55,6 @@ const jsonLd = {
       headline: "2026 F1 Active Aero & Hybrid Rules in LibreCorsa",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/2026-f1-rules`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },

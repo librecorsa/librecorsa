@@ -66,7 +66,6 @@ const jsonLd = {
       url: `${SITE_URL}/safe`,
       name: `Is ${SITE_NAME} Safe? | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {

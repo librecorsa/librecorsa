@@ -132,7 +132,6 @@ export default async function CarDetailPage({
         url: pageUrl,
         name: `${car.title} (${car.year}) | ${SITE_NAME}`,
         description: `Drive the ${car.title} (${car.year}) in ${SITE_NAME} with 500 Hz browser physics.`,
-        dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
       },
       {

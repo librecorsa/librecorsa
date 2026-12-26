@@ -83,7 +83,6 @@ const jsonLd = {
       url: `${SITE_URL}/browser-racing-simulator`,
       name: FULL_TITLE,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {

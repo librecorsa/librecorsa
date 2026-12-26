@@ -55,7 +55,6 @@ const jsonLd = {
       headline: "Controls Guide: Keyboard, Controller & Touch",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/controls`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },

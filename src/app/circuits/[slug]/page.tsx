@@ -116,7 +116,6 @@ export default async function CircuitDetailPage({
         url: pageUrl,
         name: `${venue.name} | ${SITE_NAME}`,
         description: `Drive ${venue.name} (${venue.city}, ${venue.country}) in ${SITE_NAME} with 500 Hz browser physics.`,
-        dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
       },
       {

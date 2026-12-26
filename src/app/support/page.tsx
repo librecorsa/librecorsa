@@ -54,7 +54,6 @@ const supportJsonLd = {
       url: `${SITE_URL}/support`,
       name: `Support | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
       potentialAction: {
         "@type": "DonateAction",

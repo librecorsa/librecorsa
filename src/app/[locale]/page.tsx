@@ -93,7 +93,6 @@ export default async function LocalizedLandingPage({
         name: entry.metaTitle,
         description: entry.metaDescription,
         inLanguage: entry.hreflang,
-        dateModified: LAST_MODIFIED,
         isPartOf: { "@id": `${SITE_URL}/#website` },
         // The one game, described by the root layout
         mainEntity: { "@id": `${SITE_URL}/#game` },

@@ -55,7 +55,6 @@ const jsonLd = {
       headline: "Performance & FPS Tuning Guide",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/performance-fps`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },

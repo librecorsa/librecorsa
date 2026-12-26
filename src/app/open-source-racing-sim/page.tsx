@@ -72,7 +72,6 @@ const jsonLd = {
       url: `${SITE_URL}/open-source-racing-sim`,
       name: `Open-Source Racing Simulator | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {

@@ -63,7 +63,6 @@ const jsonLd = {
       url: `${SITE_URL}/guides`,
       name: `Guides | ${SITE_NAME}`,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
   ],

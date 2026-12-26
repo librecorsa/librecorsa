@@ -69,7 +69,6 @@ const jsonLd = {
       url: `${SITE_URL}/f1-browser-game`,
       name: FULL_TITLE,
       description: DESCRIPTION,
-      dateModified: LAST_MODIFIED,
       isPartOf: { "@id": `${SITE_URL}/#website` },
     },
     {

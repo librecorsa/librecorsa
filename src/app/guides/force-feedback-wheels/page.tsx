@@ -55,7 +55,6 @@ const jsonLd = {
       headline: "Force-Feedback Wheels Setup Guide",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/force-feedback-wheels`,
-      dateModified: LAST_MODIFIED,
       inLanguage: "en",
       author: { "@id": `${SITE_URL}/#author` },
       publisher: { "@id": `${SITE_URL}/#author` },
