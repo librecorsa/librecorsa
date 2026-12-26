@@ -17,10 +17,11 @@
       "Manual launch works again with no clutch bound: hold Gear up on the grid and let go when the lights go out. The gear buttons no longer change gear before then.",
       "In a replay, the first lap has its running clock and its lap time.",
       "In AI races your car's damage shows again, the pit crew repairs it, and a wrecked car is out of the race.",
+      "The safety rating is easier to win back: a car on the ghost comes off it at 30 the first time and 40 after that, clean races count in full, and the lobby says about how many you still need.",
       "I changed the force feedback setup for the Thrustmaster T150 and TMX in Chrome on Windows. I couldn't try it on one, so tell me if it's wrong."
     ],
-    "commits": 46,
-    "lastSha": "5e932ca8bb4f270408ac9c5e71df7a35568cf943"
+    "commits": 85,
+    "lastSha": "1e61d7857772a8a407e5a6680977a2b091f4f774"
   },
   {
     "date": "2026-12-25",
