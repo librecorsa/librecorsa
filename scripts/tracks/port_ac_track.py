@@ -7523,6 +7523,9 @@ def build_from_sources(tid, cfg, args, src):
     data['metadata']['mesh']['roadMaterials'] = sorted(road_mat_names)
     # The sim fits these surfaces to the road at load and caps the block-modelled kerbs (TrackColliderQuery.ts)
     data['metadata']['mesh']['conformSurfaces'] = True
+    if cfg.get('barrierMeshes'):
+        # drawn barriers past the one wall a side the colliders hold, such as the far side of the pit lane
+        data['metadata']['mesh']['barrierMeshes'] = list(cfg['barrierMeshes'])
     if cfg.get('scanRunoff'):
         # the run-off, gravel and grass are the mod's own heights from the road's edge (collider_meshes'
         # blend_surfaces): the sim leaves them as they are rather than fitting them to the road's plane
@@ -7698,6 +7701,8 @@ def build_from_sources(tid, cfg, args, src):
             skip=dead if p2p else None,
             road_twist_m=cfg.get('roadTwistM'),
             pit_lane_xz=pit_lane_xz,
+            grass_window=float(cfg.get('grassWindowM', 2.0)),
+            verge_step=cfg.get('vergeStepM'),
         )
         if cfg.get('offroadOverRoad'):
             extra = offroad_over_road(extra, soup, road_set, off, xz, rgt2, width, ds)

@@ -43,6 +43,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Valencia Street Circuit (`public/tracks/valencia/`) | Valencia Street Circuit Revival by **gonzaluigi** (Used with permission) |
   | Sebring International Raceway (`public/tracks/sebring/`) | Sebring 2021 v1.2 by **MadBrain** ([PayPal](https://www.paypal.com/donate?hosted_button_id=8GVWVWLED9UUL)) (Used with permission) |
   | Daytona International Speedway (`public/tracks/daytona/`, `public/tracks/daytona_oval/`) | Daytona by **joaozinfilipin373** (Used with permission) |
+  | Interlagos (`public/tracks/interlagos/`) | The circuit model by **pigjao** (CC BY-SA 4.0); layout data © OpenStreetMap contributors (ODbL), heights and ground colour from Prefeitura de São Paulo's 2017 survey (GeoSampa, CC BY-SA 4.0) |
   | Lusail International Circuit (`public/tracks/lusail/`) | Losail 2023 v1.4 by **chilenaoexiste** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) and **Lucho** (LFT rFactor Tracks) (Used with the authors' permission) |
   | Korea International Circuit (`public/tracks/korea/`, `public/tracks/korea_national/`, `public/tracks/korea_short/`) | Korea 2024 v1.2 by **chilenaoexiste** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) and **macci dESIGN** (Used with the authors' permission) |
   | Hokkaido SpeedWorld (`public/tracks/hokkaido/`, `public/tracks/hokkaido_east/`, `public/tracks/hokkaido_west/`) | Hokkaido SpeedWorld v1.0 by **chilenaoexiste** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)), a fictional circuit designed by **Browners055** (Used with permission) |
@@ -454,6 +455,10 @@ Each circuit below is created by **Nukedrop** ([https://www.patreon.com/cw/nuked
 #### Hokkaido SpeedWorld (`public/tracks/hokkaido/`, `public/tracks/hokkaido_east/`, `public/tracks/hokkaido_west/`)
 
 * `"Hokkaido SpeedWorld"` v1.0 by **[chilenaoexiste](https://www.overtake.gg/members/chilenaoexiste.913634/)** ([PayPal](https://www.paypal.com/donate/?hosted_button_id=SR4P8Q2KYJBJ6)) (`hokkaido`, the Grand Prix circuit, and `hokkaido_east` and `hokkaido_west`, its East and West circuits), used with permission: a fictional circuit designed by **Browners055** and built by chilenaoexiste, as the mod credits them. Converted the same way as the Mitja Bonca circuits (`scripts/tracks/port_ac_track.py`), each layout with its own kerbs, lines and timing gates, its 3D modelled kerbs kept as modelled, and its painted strips past the kerbs, its run-off fill and the kart track beside the pits driven as run-off. Its marshals and pit crew are omitted.
+
+#### Interlagos (`public/tracks/interlagos/`)
+
+* `"Interlagos"` by **pigjao** (`interlagos`, the Grand Prix layout), licensed under [Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/). Made from code in Blender for LibreCorsa, not converted from another game, and built with `scripts/tracks/build_blender_track.py`. Its layout comes from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/). Its heights and ground colour come from the *Mapa 3D Digital da Cidade* (LiDAR, 2017) of the Prefeitura de São Paulo, through [GeoSampa](https://geosampa.prefeitura.sp.gov.br/), whose data the city licenses under [CC BY-SA 4.0](https://prefeitura.sp.gov.br/web/licenciamento/w/licen%C3%A7a-para-uso-de-dados-do-geosampa).
 
 ### Surface detail textures (`public/surface/`)
 
