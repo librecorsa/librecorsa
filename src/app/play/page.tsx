@@ -3,6 +3,7 @@ import { TrackGate } from "@/components/TrackGate";
 import { AccountDialogs } from "@/components/account/AccountDialogs";
 import { OfficialSiteGate } from "@/components/OfficialSiteGate";
 import { NoBrowserTranslate } from "@/components/NoBrowserTranslate";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { SITE_NAME } from "@/lib/site";
 
 const TITLE = "Play LibreCorsa: Online Racing Simulator, No Download";
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: "/play" },
-  openGraph: { type: "website", url: "/play", siteName: SITE_NAME, title: TITLE, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/play", siteName: SITE_NAME, title: TITLE, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 

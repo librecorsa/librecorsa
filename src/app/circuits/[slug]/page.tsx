@@ -9,6 +9,7 @@ import { withBasePath } from "@/lib/base-path";
 import { CARS, type CarDefinition } from "@/lib/cars/car-registry";
 import { homeQualityText } from "@/lib/home/quality";
 import { trackModelSource } from "@/lib/model-source";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_FAQ_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
 
@@ -64,6 +65,7 @@ export async function generateMetadata({
       title: `${venue.name} | ${SITE_NAME}`,
       description,
       locale: "en_US",
+      images: [SHARE_IMAGE],
     },
     twitter: {
       card: "summary_large_image",

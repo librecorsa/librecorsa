@@ -12,6 +12,7 @@ import { homeQualityText } from "@/lib/home/quality";
 import { carModelSource } from "@/lib/model-source";
 import { carsCopy } from "@/lib/seo/catalogue-copy";
 import { classSentence } from "@/lib/seo/class-sentences";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME } from "@/lib/site";
 
 // Every listed car as a page that reads without any script, for search engines and anyone without the game running:
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
   title: COPY.title,
   description: COPY.description,
   alternates: { canonical: "/cars" },
-  openGraph: { type: "website", url: "/cars", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US" },
+  openGraph: { type: "website", url: "/cars", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary_large_image", title: FULL_TITLE, description: COPY.description },
 };
 

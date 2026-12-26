@@ -3,6 +3,7 @@ import Link from "next/link";
 import { READ, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { SupportButton } from "@/components/SupportButton";
 import { DonateButton, ModderName, ModderPicture, ModdersDisclosure, MonthlyButton, OutsideStore, PlayLink, SupporterBadgeSection, SupporterThanks, SupportGoal } from "@/components/support/support-parts";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { CONTACT_EMAIL, SITE_NAME, SITE_URL, SUPPORT_URL } from "@/lib/site";
 import { supportModders, worksLine, type ModderRole, type SupportModder } from "@/lib/support-page";
 
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
   title: "Support",
   description: DESCRIPTION,
   alternates: { canonical: "/support" },
-  openGraph: { type: "website", url: "/support", siteName: SITE_NAME, title: `Support | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/support", siteName: SITE_NAME, title: `Support | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary", title: `Support | ${SITE_NAME}`, description: DESCRIPTION },
 };
 

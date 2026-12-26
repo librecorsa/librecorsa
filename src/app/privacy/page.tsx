@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { CONTACT_EMAIL, REPO_URL, SITE_NAME } from "@/lib/site";
 
 // What the site keeps about the people who play it. Every statement here follows from the code: the browser's own
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   title: "Privacy",
   description: DESCRIPTION,
   alternates: { canonical: "/privacy" },
-  openGraph: { type: "website", url: "/privacy", siteName: SITE_NAME, title: `Privacy | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/privacy", siteName: SITE_NAME, title: `Privacy | ${SITE_NAME}`, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary", title: `Privacy | ${SITE_NAME}`, description: DESCRIPTION },
 };
 

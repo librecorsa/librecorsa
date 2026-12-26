@@ -4,6 +4,7 @@ import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/compo
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME, SITE_URL, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 
 const DESCRIPTION =
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
     title: `Is ${SITE_NAME} Safe? | ${SITE_NAME}`,
     description: DESCRIPTION,
     locale: "en_US",
+    images: [SHARE_IMAGE],
   },
   twitter: {
     card: "summary",

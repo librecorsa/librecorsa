@@ -6,6 +6,7 @@ import { withBasePath } from "@/lib/base-path";
 import { homeQualityText } from "@/lib/home/quality";
 import { trackModelSource } from "@/lib/model-source";
 import { circuitsCopy } from "@/lib/seo/catalogue-copy";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_FAQ_URL, SITE_NAME } from "@/lib/site";
 import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
 
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
   title: COPY.title,
   description: COPY.description,
   alternates: { canonical: "/circuits" },
-  openGraph: { type: "website", url: "/circuits", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US" },
+  openGraph: { type: "website", url: "/circuits", siteName: SITE_NAME, title: FULL_TITLE, description: COPY.description, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary_large_image", title: FULL_TITLE, description: COPY.description },
 };
 

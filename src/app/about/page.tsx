@@ -4,6 +4,7 @@ import { GAME_FACTS } from "@/components/home/home-data";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
 import { PoweredByLibreCorsa } from "@/components/ui/PoweredByLibreCorsa";
 import enHome from "@/i18n/messages/en/home.json";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { CONTACT_EMAIL, DISCORD_NAME, DISCORD_URL, DOCS_URL, REPO_URL, SITE_NAME } from "@/lib/site";
 
 // What LibreCorsa is and what signing in is for, as a page that reads the same without running any script: the home
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: "/about" },
-  openGraph: { type: "website", url: "/about", siteName: SITE_NAME, title: TITLE, description: DESCRIPTION, locale: "en_US" },
+  openGraph: { type: "website", url: "/about", siteName: SITE_NAME, title: TITLE, description: DESCRIPTION, locale: "en_US", images: [SHARE_IMAGE] },
   twitter: { card: "summary", title: TITLE, description: DESCRIPTION },
 };
 

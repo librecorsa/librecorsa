@@ -2,18 +2,12 @@ import type { Metadata } from "next";
 import { DeviceCheck } from "@/components/home/DeviceCheck";
 import { HomeDownloads } from "@/components/home/HomeDownloads";
 import { LEAD, READ, SiteIntro, SitePage, SiteSection, TEXT_LINK } from "@/components/home/SitePage";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME } from "@/lib/site";
 
 const TITLE = "Download for Windows, Mac, Linux & Android";
 const DESCRIPTION =
   "Free apps for Windows, macOS, Linux and Android. The desktop app adds offline play and mods, and on Windows force feedback for wheels the browser can't drive.";
-
-const SHARE_IMAGE = {
-  url: "/opengraph-image.jpg",
-  width: 1200,
-  height: 630,
-  alt: "A LibreCorsa open-wheeler on the start-finish straight of the Rwanda International Circuit",
-};
 
 const DESKTOP_SPECS = [
   {

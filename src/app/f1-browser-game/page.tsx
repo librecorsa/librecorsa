@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/icons";
 import { withBasePath } from "@/lib/base-path";
 import { CARS, OPEN_WHEEL_CLASSES, carClass, carOvertakingRules } from "@/lib/cars/car-registry";
+import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_CONTROLS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const TITLE = "F1-Style Browser Game, Free & Unofficial";
@@ -12,13 +13,6 @@ const FULL_TITLE = `${TITLE} | ${SITE_NAME}`;
 const DESCRIPTION =
   "Drive F1-style open-wheel cars free in your browser: active aero on 2026 rules, DRS on 2025 rules. Unofficial, not affiliated with Formula 1 or the FIA.";
 const LAST_MODIFIED = new Date().toISOString().slice(0, 10);
-const SHARE_IMAGE = {
-  url: "/opengraph-image.jpg",
-  width: 1200,
-  height: 630,
-  alt: "A LibreCorsa open-wheeler on the start-finish straight of RISE Motordrome",
-};
-
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
