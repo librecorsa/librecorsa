@@ -224,6 +224,8 @@ export interface FfbMeterState {
 }
 
 export class WheelFfbClient {
+  /** The lock of the car driven, where it is not its model's (`ownWheelLockDeg`) */
+  ownLockDeg: number | null = null;
   /** Alternative force output (the WebHID driver); when set and WebHID FFB is on, forces go there instead of the bridge */
   hidSink: ((force: number) => void) | null = null;
   /** Linked WebHID driver (for hardware damper forwarding) */
@@ -435,7 +437,7 @@ export class WheelFfbClient {
             wheel.steer && steerPad
               ? wheelRimAngleDeg(steerPad.axes[wheel.steer.axis] ?? wheel.steer.center, wheel.steer, steeringAxis(wheel.rotationDeg).rotationDeg)
               : null,
-          carLockDeg: carWheelLockDeg(vehicle, wheel.steerLockPerCar),
+          carLockDeg: carWheelLockDeg(vehicle, wheel.steerLockPerCar, this.ownLockDeg),
           hwDamper,
           vehicle,
         }),
@@ -509,7 +511,7 @@ export class WheelFfbClient {
     const link = this.worker;
     if (!link) return null;
     const drive = wheelSettings.ffbEnabled && !(wheelSettings.hidFfb && this.hidSink !== null && this.hidOwner === "page");
-    const carLockDeg = carWheelLockDeg(vehicle, wheelSettings.steerLockPerCar);
+    const carLockDeg = carWheelLockDeg(vehicle, wheelSettings.steerLockPerCar, this.ownLockDeg);
     const hidOpts: FfbHidOptions | undefined =
       this.hidOwner === "worker"
         ? {

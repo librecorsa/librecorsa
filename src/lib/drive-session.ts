@@ -55,7 +55,8 @@ import { setCabinBacklight } from "@/lib/render/cabin-backlight";
 import { carTyreCompounds, createVehicleSim, switchedCarCompound, vehicleModelSpec } from "@/lib/cars/vehicle-models";
 import type { CarSoundSource } from "@/lib/sim/CarAudio";
 import { nominalGearRpm, OpponentAudio } from "@/lib/sim/opponent-audio";
-import { carById, carForVehicle, carOvertakingRules, portedSkinFor, type CarId } from "@/lib/cars/car-registry";
+import { ownWheelLockDeg } from "@/lib/cars/own-wheel-lock";
+import { carById, carForVehicle, carOvertakingRules, isCarId, portedSkinFor, type CarId } from "@/lib/cars/car-registry";
 import { isModContentId } from "@/lib/mods/mod-manifest";
 import { carSkinFor, subscribeCarSkins } from "@/lib/cars/car-skins";
 import { trackGeometryKey } from "@/lib/sim/ghost-align";
@@ -2188,11 +2189,12 @@ export class DriveSession {
     this.startQualifying = (field, minutes) => {
       if (disposed) return;
       this.setRace({ kind: "practice" });
-      // The plan check on the line this car drives here (the road cars' own, where it passed theirs)
-      const check = planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
+      // The plan check on the line this car drives here (the road cars' own, where it passed theirs). Both laps are the
+      // model's: a car on physics of its own drives its own reference
+      const check = ownNow ? undefined : planCheckFor(vehicleNow, physics.racingLineId ?? "f1");
       let ref: NonNullable<typeof quali>["ref"];
       // (V4's lap where the table has one, else the plan's. V4 isn't asked to drive one now: its worker steps this car)
-      const v4RefS = v4LapS(track.id, vehicleNow);
+      const v4RefS = ownNow ? undefined : v4LapS(track.id, vehicleNow);
       if (v4RefS && v4RefS > 0) {
         // V4's AI driver alone at full pace: the grid from V4's pace
         ref = { lapMs: Math.round(v4RefS * 1000), base: AUTOPILOT_REF_BASE, car: null, lap0: 0, simS: 0 };
@@ -4348,7 +4350,7 @@ export class DriveSession {
             chassis: rigConfig.chassis,
             bodyLength: bodyLengthOf(car),
             // the rim on screen turns with the player's own (its lock is the player's when they set one)
-            steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
+            steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar, ownWheelLockDeg(def.simProfile)) / 2,
             floor: staticFloorOf(rigConfig),
             // every GT3 uses the AMG GT3's onboard and chase views, framed on its own steering wheel and front axle;
             // LC-LMDH uses an opened-up cockpit anchor clear of its low carbon roof visor
@@ -4378,7 +4380,7 @@ export class DriveSession {
                 ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}),
                 shadowTwin: !prepared && drawnNow().shadowTwins,
                 // the rim on screen turns with the player's own, as a ported car's
-                steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar) / 2,
+                steerLockDeg: carWheelLockDeg(def.physics, settings.wheel.steerLockPerCar, ownWheelLockDeg(def.simProfile)) / 2,
               }
             );
       rig.setLivery(livery);
@@ -9560,6 +9562,7 @@ export class DriveSession {
       // the replay pauses with it; in the menus it waits for the car, unless by then the wheel is back (or unbound) or
       // the player has picked another device to drive with.
       if (device.wheelLost) wheelLostPending = true;
+      deviceInput.ownLockDeg = wheelFfb.ownLockDeg = ownWheelLockDeg(ownNow);
       else if (wheelLostPending) {
         const w = settingsNow.wheel;
         const missing = w.steer !== null && !areBoundWheelDevicesPresent(pads, w);

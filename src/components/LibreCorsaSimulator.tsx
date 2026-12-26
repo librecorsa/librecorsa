@@ -18,6 +18,7 @@ import { CARS, carById, carClass, carForVehicle, carsForClassRule, isCarId, list
 import { parseModContentId } from "@/lib/mods/mod-manifest";
 import { alignGhostToTrack } from "@/lib/sim/ghost-align";
 import { carPhysics, carTakesPhysicsSwitch, subscribeF1ModPhysics } from "@/lib/cars/f1-mod-physics";
+import { ownWheelLockDeg } from "@/lib/cars/own-wheel-lock";
 import { type ChassisSetup, DEFAULT_CHASSIS_SETUP, saveChassisSetup } from "@/lib/sim/car-setup";
 import { TrackEnvironment } from "@/lib/sim/track-environment";
 import { presetChosen } from "@/lib/sim/player-aids";
@@ -4849,7 +4850,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         onJoinLink={handleJoinLink}
         wheelRange={
           (phase === "loading" || phase === "driving") && settings.device === "wheel" && settings.wheel.steer !== null
-            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar), playerDeg: settings.wheel.rotationDeg }
+            ? { carLockDeg: carWheelLockDeg(vehicleModel, settings.wheel.steerLockPerCar, ownWheelLockDeg(carById(carId).simProfile)), playerDeg: settings.wheel.rotationDeg }
             : null
         }
         telemetryDrive={telemetryDriveFor({

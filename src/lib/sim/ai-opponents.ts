@@ -83,7 +83,7 @@ import { RaceIncidents } from '@/lib/sim/race-incidents';
 import { YellowPassJudge, type PassCar, type YellowLevel } from '@/lib/sim/yellow-passes';
 import { BlueFlagJudge, blueFlagYieldTarget, type BlueFlagCar } from '@/lib/sim/blue-flags';
 import { VSC_MAX_SPEED_MS, VSC_PACE_SHARE, VscController, vscReferenceSpeedMs } from '@/lib/sim/vsc';
-import { ownPaceFor, ownSpeedAt, type OwnPace } from '@/lib/sim/own-pace';
+import { ownPaceFor, ownPaceOfGuide, ownSpeedAt, type OwnPace } from '@/lib/sim/own-pace';
 import { finalLapsAt, raceTimeLimitS, TIMED_RACE_MAX_LAPS, timedRaceLapEstimate } from '@/lib/sim/race-length';
 import {
   leadInLaps,
@@ -4924,11 +4924,14 @@ export class AiOpponentField implements AiRace {
   /** Each car's own pace (`ownPace`), looked up once per car (a car's model and line never change) */
   private readonly ownPaceOf = new WeakMap<SimulatorCar, OwnPace | null>();
 
-  /** A car's own pace round the lap (own-pace.ts): its model's plan on its line. Null on a point-to-point road */
+  /**
+   * A car's own pace round the lap (own-pace.ts): its model's plan on its line, or a mod's own where it brings physics
+   * of its own. Null on a point-to-point road
+   */
   private ownPace(sim: SimulatorCar): OwnPace | null {
     let pace = this.ownPaceOf.get(sim);
     if (pace !== undefined) return pace;
-    pace = ownPaceFor(this.track, sim.vehicleId, sim.racingLineId ?? 'f1');
+    pace = (sim.ownPhysics ? ownPaceOfGuide(this.track, sim.brakingGuide) : null) ?? ownPaceFor(this.track, sim.vehicleId, sim.racingLineId ?? 'f1');
     this.ownPaceOf.set(sim, pace);
     return pace;
   }

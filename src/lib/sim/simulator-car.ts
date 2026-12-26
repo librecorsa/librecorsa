@@ -32,6 +32,7 @@ import {
 import type { SteeringAssistSettings, SteeringSource } from './steering-assist';
 import type { BrakingGuide } from './speed-profile';
 import type { ContactBox } from './contact-box';
+import type { CarSimProfile } from './f12026-car/F12026CarSim';
 
 /** Per-wheel state used by the skid marks / smoke, multiplayer and AI peers. Order FR, FL, RR, RL. */
 export type SimulatorWheel = Pick<
@@ -153,6 +154,8 @@ export interface SimulatorCar {
   readonly contactBox?: ContactBox;
   /** The car's own braking guidance for the braking line (absent / null: the circuit's LC26 profile) */
   readonly brakingGuide?: BrakingGuide | null;
+  /** The physics of its own the car runs (a mod car's physics file); null / absent on its model's */
+  readonly ownPhysics?: CarSimProfile | null;
 
   /** Track distance (m) and signed offset from the centreline (m, + right); writable to move the car */
   sMeters: number;

@@ -12,7 +12,7 @@ import { hazardPaceProfile } from '@/lib/sim/ai-racecraft';
 import { aiTrackFor, sampleGrid } from '@/lib/sim/ai/ai-track';
 import { driveLineOf, makeDrivePlan } from '@/lib/sim/ai/drive-plan';
 import { carLimitsFor, GGV_TABLES } from '@/lib/sim/ai/ggv';
-import { aiLineOffsetM } from '@/lib/sim/speed-profile';
+import { aiLineOffsetM, type BrakingGuide, sampleProfile } from '@/lib/sim/speed-profile';
 import { racingLineFor, type BuiltTrackData } from '@/lib/track-data';
 import type { RacingLineId, VehicleModelId } from '@/types/f1';
 
@@ -46,6 +46,20 @@ export function ownPaceFor(track: BuiltTrackData, vehicle: VehicleModelId | unde
     byModel.set(key, pace);
   }
   return pace;
+}
+
+/**
+ * The own pace of a car with physics of its own (a mod's): its braking guide's (solved from its profile's planning
+ * model), since its model's plan is of another car. Null without a planning model
+ */
+export function ownPaceOfGuide(track: BuiltTrackData, guide: BrakingGuide | null | undefined): OwnPace | null {
+  const car = guide?.car;
+  if (!guide || !car || track.pointToPoint) return null;
+  const t = aiTrackFor(track);
+  const expected = Float64Array.from({ length: t.n }, (_, i) => sampleProfile(guide.speedMs, i * t.ds, track.totalLengthM));
+  // The lighter of what its brakes and its tyres' own weight give, with no downforce: eased enough
+  const brakingMs2 = Math.min(car.maxBrakeForceN / car.massKg, car.muLong * 9.81);
+  return { expected, hazard: hazardPaceProfile(expected, t.ds, () => brakingMs2), ds: t.ds };
 }
 
 /** `pace`'s speed at lap distance `s` (m/s); `hazard`: the eased one */
