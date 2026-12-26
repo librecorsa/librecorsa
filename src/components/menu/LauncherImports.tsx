@@ -827,7 +827,8 @@ export const LauncherImports: React.FC<LauncherImportsProps> = ({ onConverted, o
           {tx("title")}
         </h3>
         <span className="flex flex-wrap items-center gap-2">
-          {tools?.state === "ready" && !running && state?.converter.available ? (
+          {/* A launcher from before 0.6.0 refuses the repair, and names no feature for it: "options" came in the same release */}
+          {tools?.state === "ready" && !running && state?.converter.available && launcherHas(state, "options") ? (
             <Button
               size="sm"
               variant="ghost"
