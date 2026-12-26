@@ -11,7 +11,8 @@
  * A lap's row also gives V4's time beside the circuit's plan lap (the physics before V4), where it has one.
  *
  * `--pairs file --out rows.jsonl [--shard 1/4]`: the laps of a list of "circuit car" strings instead (a JSON array), one
- * row appended as each is driven; laps already in the file on this revision are not driven again.
+ * row appended as each is driven; laps already in the file on this revision are not driven again. `--pairs all`: every
+ * listed car on every circuit with a lap (no hill climb or free roam), the list the lap table is rebuilt from.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { checkLap } from '../../cloudflare/api/lap-check';
@@ -40,8 +41,10 @@ const HILL_CARS = opt('hill-cars')?.split(',');
 const JSON_OUT = opt('json');
 /** 500 Hz steps between two readings: about a frame */
 const BATCH = 8;
-/** Longest a run may take before it counts as not finished (s of the sim's clock) */
+/** Longest a run may take before it counts as not finished (s of the sim's clock); longer on a circuit so long that a slow car's run-up and lap take more (the Nordschleife) */
 const MAX_RUN_S = 600;
+const SLOWEST_RUN_MS = 20;
+const maxRunS = (c: Circuit) => Math.max(MAX_RUN_S, c.track.totalLengthM / SLOWEST_RUN_MS);
 
 let revision = 0;
 
@@ -65,7 +68,7 @@ async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRec
   let offAtM: number | null = null;
   let wallAtM: number | null = null;
   try {
-    for (let t = 0; t < MAX_RUN_S; t += BATCH * STEP_S) {
+    for (let t = 0; t < maxRunS(c); t += BATCH * STEP_S) {
       const p = car.step(BATCH);
       // (with the speed: a hill climb's run counts only from a car at rest at its line)
       clock.update(p.t, p.s, p.speedKmh / 3.6);
@@ -145,6 +148,13 @@ async function lapRow(vehicle: VehicleModelId, c: Circuit): Promise<object> {
   };
 }
 
+/** Every listed car's physics on every circuit that has a lap: what `--pairs all` drives */
+function everyPair(): string[] {
+  const index = JSON.parse(readFileSync('public/tracks/index.json', 'utf8')) as { id: string; type?: string }[];
+  const vehicles = [...new Set(CARS.map((c) => c.physics))];
+  return index.filter((t) => t.type !== 'hillclimb' && t.type !== 'freeroam').flatMap((t) => vehicles.map((v) => `${t.id} ${v}`)).sort();
+}
+
 async function pairs(file: string, out: string): Promise<void> {
   const [shard, shards] = (opt('shard') ?? '1/1').split('/').map(Number);
   const done = new Set(
@@ -152,7 +162,8 @@ async function pairs(file: string, out: string): Promise<void> {
       ? readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.revision === revision).map((r) => `${r.track} ${r.car}`)
       : []
   );
-  const all = (JSON.parse(readFileSync(file, 'utf8')) as string[]).filter((_, i) => i % shards === shard - 1).filter((p) => !done.has(p));
+  const listed = file === 'all' ? everyPair() : (JSON.parse(readFileSync(file, 'utf8')) as string[]);
+  const all = listed.filter((_, i) => i % shards === shard - 1).filter((p) => !done.has(p));
   let circuit: Circuit | null = null;
   let loaded = '';
   for (const [i, pair] of all.entries()) {
@@ -200,7 +211,7 @@ async function main(): Promise<void> {
       try {
         const run = await drive(vehicle, c);
         if (!run) {
-          console.log(`NONE  ${vehicle.padEnd(28)} ${c.id}: no lap in ${MAX_RUN_S} s`);
+          console.log(`NONE  ${vehicle.padEnd(28)} ${c.id}: no lap in ${maxRunS(c).toFixed(0)} s`);
           rows.push({ car: vehicle, run: c.id, lapMs: null });
           continue;
         }
