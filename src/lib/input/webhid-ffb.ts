@@ -42,7 +42,6 @@ import {
   isThrustmasterBridgeOnly,
   isThrustmasterPidWheel,
   THRUSTMASTER_NAMES,
-  THRUSTMASTER_PID_PRODUCT_IDS,
   THRUSTMASTER_STARTUP_PRODUCT_IDS,
   THRUSTMASTER_VENDOR_ID,
   THRUSTMASTER_WHEELS,
@@ -935,11 +934,11 @@ export const GENERIC_PID_PROFILE: PidProfile = {
 /**
  * The HID PID reports Thrustmaster's Windows driver adds for the T150 (B677) and TMX (B67F); the wheel itself only
  * declares reports 2, 7, 10 and 20. Set Effect goes out with X alone in the Axes Enable mask and Direction Enable
- * cleared (byte 2 = 0x40), as the TS-PC turned with under the same driver. No T150 report settles the byte yet: 0x20
- * (25 Nov) and 0x60 (30 Nov) left the rim still (#144), but both went out with the PID spec's selector order (see
- * {@link PID_QUIRKS}), under which Start reaches the wheel as Stop. The wheel's own effect commit, as the Windows
- * driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver). Create New Effect gets a short
- * settle pause before PID Block Load is read.
+ * cleared (byte 2 = 0x40), as the TS-PC turned with under the same driver. A T150 works with it too, now that it gets
+ * the driver's selector order (#144, 26 Dec 2026); 0x20 (25 Nov) and 0x60 (30 Nov) left its rim still, but both went
+ * out with the PID spec's order (see {@link PID_QUIRKS}), under which Start reaches the wheel as Stop. The wheel's own
+ * effect commit, as the Windows driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver).
+ * Create New Effect gets a short settle pause before PID Block Load is read.
  */
 export const THRUSTMASTER_PID_PROFILE: PidProfile = {
   noTriggerButton: 0,
@@ -952,15 +951,17 @@ export const THRUSTMASTER_PID_PROFILE: PidProfile = {
 };
 
 /**
- * The PID selector order of the descriptor Thrustmaster's Windows driver (2.11.57) gives the TS-PC Racer (B689): the
- * order Windows' HID parser (HidP_SetUsages) encodes each usage in on that wheel, measured 21 Dec 2026. Effect
- * Operation 1 is Stop there, not Start, and Device Control 1 is Reset, not Enable Actuators: with the PID spec's order
- * the page's Start was a Stop, every write was accepted and the rim never moved. Replaying the page's sequence through
- * Windows' HID API with these values turned it, right then left. The effect types swap Sine and Triangle; Block Load
- * is the spec's.
+ * The PID selector order of the descriptor Thrustmaster's Windows driver (2.11.57) gives its wheels: the order Windows'
+ * HID parser (HidP_SetUsages) encodes each usage in, measured on a TS-PC Racer under its own id (B689, 21 Dec 2026) and
+ * in Advanced Mode (B696, 26 Dec 2026). Effect Operation 1 is Stop there, not Start, and Device Control 1 is Reset, not
+ * Enable Actuators: with the PID spec's order the page's Start was a Stop, every write was accepted and the wheel never
+ * moved. Replaying the page's sequence through Windows' HID API with these values turned it (B689), right then left.
+ * The effect types swap Sine and Triangle; Block Load is the spec's. The whole range gets it: Chrome lists a T150's PID
+ * reports and selectors as it does the TS-PC's, and that wheel was limp with the spec's order and works with this one
+ * (its owner in #144, 26 Dec 2026). Not measured on another model.
  */
-const THRUSTMASTER_TS_PC_SELECTOR_ORDER: SelectorOrder = {
-  name: "Thrustmaster TS-PC Racer",
+const THRUSTMASTER_WINDOWS_SELECTOR_ORDER: SelectorOrder = {
+  name: "Thrustmaster Windows driver",
   usages: [
     0x26, 0x30, 0x32, 0x31, 0x33, 0x34, 0x40, 0x41, // Effect Type: Constant, Square, Triangle, Sine, Saw Up / Down, Spring, Damper
     0x7b, 0x79, 0x7a, // Effect Operation: Stop, Start, Start Solo
@@ -999,25 +1000,9 @@ export const PID_QUIRKS: readonly {
   },
   {
     vendorId: THRUSTMASTER_VENDOR_ID,
-    productId: 0xb689,
-    name: "Thrustmaster TS-PC Racer",
-    profile: THRUSTMASTER_PID_PROFILE,
-    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
-  },
-  // The T150 and TMX (#144): the TS-PC's selector order, inferred and not measured on either wheel. Chrome lists the
-  // T150's selector arrays item for item as it lists the TS-PC's, that order reversed; the TMX shares the T150's PID
-  // reports, though no listing from one has been seen
-  ...THRUSTMASTER_PID_PRODUCT_IDS.map((productId) => ({
-    vendorId: THRUSTMASTER_VENDOR_ID,
-    productId,
-    name: "Thrustmaster T150 / TMX",
-    profile: THRUSTMASTER_PID_PROFILE,
-    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
-  })),
-  {
-    vendorId: THRUSTMASTER_VENDOR_ID,
     name: "Thrustmaster",
     profile: THRUSTMASTER_PID_PROFILE,
+    selectorOrder: THRUSTMASTER_WINDOWS_SELECTOR_ORDER,
   },
 ];
 
