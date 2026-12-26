@@ -188,6 +188,17 @@ async function main(): Promise<void> {
     link.dispose();
   }
 
+  // 4c. The player's damage is the session's readout of V4's car 0 (the field takes it as its record of the player's car)
+  {
+    const verdict = { front: 0.5 } as unknown as ReturnType<V4FieldLink["playerDamage"]>;
+    const { link } = rig(ALL, new Set(), {}, { damageStatus: () => verdict });
+    check("4c. the field's readout of car 0 is the session's", link.playerDamage() === verdict);
+    link.dispose();
+    const without = rig(ALL);
+    check("4c. none without one", without.link.playerDamage() === null);
+    without.link.dispose();
+  }
+
   // 5. A sim without the field's AI line (build 8): cars spawned, no driver, none put back; the missing call told once
   {
     const { calls, link } = rig(new Set(["load_ai_track_json"]));

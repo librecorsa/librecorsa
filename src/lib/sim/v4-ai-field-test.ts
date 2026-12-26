@@ -6,7 +6,8 @@
  * would step no race meanwhile), and a race longer than a tank burns none and says so; no car
  * V4 holds or that has no driver is put back by the marshals; a race's start waits, no time passing, until V4 has its
  * cars, and starts without one V4 refused or stopped answering about; a car out on an empty tank is out of fuel, not damaged; and a flashback goes back to V4's newest snapshot at or
- * before the moment, in a ring of one a second then one every 15 s, with the field's own state. On a fake link and RISE Motordrome's track data
+ * before the moment, in a ring of one a second then one every 15 s, with the field's own state; and the player's damage is
+ * V4's verdict on car 0. On a fake link and RISE Motordrome's track data
  * (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync, readdirSync } from "node:fs";
@@ -22,6 +23,7 @@ import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from 
 import { V4_FUEL_TABLE_MARGIN, v4TableFuelLap } from "./v4-race-fuel";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "./v4-field-car";
 import { V4SimClock } from "./v4-sim-clock";
+import type { PlayerDamageStatus } from "@/types/f1";
 
 let failures = 0;
 let checks = 0;
@@ -840,6 +842,107 @@ function raceFuel(): void {
     for (const s of w.slots) w.take(s);
     check("19. restarted while it waits: waits anew, its 10 s from the start again, no car lost", Math.abs(waited - 9) < 0.02 && !w.frame() && w.gone() === "", `${waited} ${w.gone()}`);
   }
+}
+
+// 20. The player's damage in a V4 race is V4's verdict on car 0: the readout, the feed, the crew's repair, a flashback,
+// the retirement and its reason, and the results; nothing the field's own passes would add
+{
+  const r = rig(3, 140);
+  const mine: PlayerDamageStatus = { front: 0, rear: 0, left: 0, right: 0, suspension: [0, 0, 0, 0], punctured: [false, false, false, false], overall: 0, terminal: false, steerPull: null };
+  const asNew = () => Object.assign(mine, { front: 0, rear: 0, left: 0, right: 0, suspension: [0, 0, 0, 0], punctured: [false, false, false, false], overall: 0, terminal: false, steerPull: null });
+  r.link.playerDamage = () => mine;
+  const { field } = r;
+  field.damageLevel = "full";
+  type Me = { isPlayer: boolean; code: string; retired: boolean; retiredReason: string | null; damage: { pristine: boolean; front: number } };
+  const me = () => (field as unknown as { cars: Me[] }).cars.find((c) => c.isPlayer)!;
+  const run = (seconds: number) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) field.update(1 / 60);
+  };
+  const hits = () => field.incidents.filter((e) => e.kind === "damage" && e.isPlayer) as { report: { zone: string; puncture: boolean; terminal: boolean }; source: string }[];
+  const race = () => {
+    field.startRace(true);
+    run(8);
+  };
+
+  mine.front = 0.4;
+  field.startRace(true);
+  run(8);
+  check("20. a damaged readout from before the start is not this race's", field.status().damage === undefined && me().damage.pristine && !me().retired);
+  asNew();
+  run(2);
+  Object.assign(mine, { front: 0.5, suspension: [0, 0.3, 0, 0], overall: 0.4, steerPull: "left" });
+  field.update(1 / 60);
+  const shown = field.status().damage;
+  check("20. V4's damage is the readout's, pull and all", shown?.front === 0.5 && shown.suspension[1] === 0.3 && shown.steerPull === "left" && Math.abs(shown.overall - 0.4) < 1e-9, JSON.stringify(shown));
+  check("20. and one damage incident: the part it took, off a wall", hits().length === 1 && hits()[0].report.zone === "front" && hits()[0].source === "wall", JSON.stringify(hits()));
+  field.update(1 / 60);
+  check("20. the same verdict again says nothing", hits().length === 0);
+  mine.front = 0.53;
+  field.update(1 / 60);
+  check("20. nor a scrape's next rise: one hit", hits().length === 0 && field.status().damage?.front === 0.53, JSON.stringify(hits()));
+  run(1.2);
+  mine.front = 0.6;
+  field.update(1 / 60);
+  check("20. the next hit is told", hits().length === 1, JSON.stringify(hits()));
+
+  field.repairPlayerDamage();
+  field.update(1 / 60);
+  check("20. the crew's repair holds while V4's frames still show the damage", field.status().damage === undefined, JSON.stringify(field.status().damage));
+  asNew();
+  field.update(1 / 60);
+  check("20. and after V4 shows the car repaired", field.status().damage === undefined && hits().length === 0);
+  mine.rear = 0.3;
+  field.update(1 / 60);
+  field.repairPlayerDamage();
+  run(1.2);
+  check("20. a repair V4 did not make shows again", field.status().damage?.rear === 0.3, JSON.stringify(field.status().damage));
+  asNew();
+  field.update(1 / 60);
+
+  run(3);
+  mine.left = 0.6;
+  run(2);
+  field.restoreField([], field.flashbackRewindS(3)!);
+  field.update(1 / 60);
+  check("20. a flashback to before the hit: as it was, while V4's frames catch up", field.status().damage === undefined, JSON.stringify(field.status().damage));
+  asNew();
+  run(1.2);
+  check("20. and after", field.status().damage === undefined && hits().length === 0);
+
+  const box = { x: 0, z: 0, fwdX: 0, fwdZ: 1 };
+  (field as unknown as { afterContact(car: Me, b: object, before: null, impactMs: number, cx: number, cz: number): void }).afterContact(me(), box, null, 20, 0, 2);
+  check("20. the field's own contact pass leaves the player's car to V4", me().damage.pristine);
+
+  r.link.onIncident?.(0, 1, 0, 3, 30, 100);
+  Object.assign(mine, { front: 1, overall: 1, terminal: true });
+  field.update(1 / 60);
+  const out = field.incidents.some((e) => e.kind === "retired" && e.isPlayer);
+  check("20. V4 has the car out after a knock: the player retired (collision), the race over", me().retired && me().retiredReason === "collision" && out && phaseOf(field) === "finished", `${me().retired} ${me().retiredReason} ${phaseOf(field)}`);
+  const row = field.report().cars.find((c) => c.isPlayer)!;
+  check("20. and so are the results", row.retired === true && field.status().damage?.terminal === true, JSON.stringify([row.retired, field.status().damage?.terminal]));
+
+  field.startRace(true);
+  run(8);
+  check("20. a new race: as new, the last race's readout not taken", field.status().damage === undefined && me().damage.pristine && !me().retired);
+  asNew();
+  run(2);
+  Object.assign(mine, { right: 1, overall: 1, terminal: true });
+  field.update(1 / 60);
+  check("20. out into a wall: wall_impact", me().retiredReason === "wall_impact", String(me().retiredReason));
+  asNew();
+  race();
+  run(2);
+  Object.assign(mine, { suspension: [1, 0, 0, 0], overall: 1, terminal: true });
+  field.update(1 / 60);
+  check("20. a wheel torn off: suspension", me().retiredReason === "suspension", String(me().retiredReason));
+
+  asNew();
+  race();
+  run(2);
+  (me() as unknown as { clock: { finishTimeS: number } }).clock.finishTimeS = 100;
+  Object.assign(mine, { front: 1, overall: 1, terminal: true });
+  field.update(1 / 60);
+  check("20. past the flag the result stands", !me().retired && me().damage.pristine, `${me().retired}`);
 }
 
 raceFuel();
