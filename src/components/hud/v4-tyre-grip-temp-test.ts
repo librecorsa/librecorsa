@@ -177,7 +177,7 @@ const inWindow = (tC: number, w: Window) => tC >= w[0] && tC <= w[1];
   check(`every car V4 drives (${ids.length}): brush tyres, its compounds agreeing with what the HUD is given`, ids.length >= 30 && odd.length === 0, odd.slice(0, 3).join(" | "));
   check(
     "the page gives the HUD the driven car's tyres",
-    /hud\.setTyreGrip\(v4HudTyreGrip\(this\.spawnedVehicle \?\? this\.opts\.car\(\)\.vehicle\)\);/.test(adapter)
+    /hud\.setTyreGrip\(this\.spawnedVehicle !== null \? v4HudTyreGrip\(this\.spawnedVehicle, this\.spawnedOwn\) : v4HudTyreGrip\(car\.vehicle, this\.ownOf\(car\)\)\);/.test(adapter)
   );
 }
 

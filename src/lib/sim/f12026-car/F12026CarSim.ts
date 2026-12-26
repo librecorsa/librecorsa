@@ -1876,6 +1876,10 @@ export class F12026CarSim implements SimulatorCar {
   public get vehicleId(): import('@/types/f1').VehicleModelId {
     return this.profile.model ?? (this.profile.id as import('@/types/f1').VehicleModelId);
   }
+  /** The physics of its own the car runs (a mod car's physics file: mods/mod-physics.ts), null on its model's */
+  public get ownPhysics(): CarSimProfile | null {
+    return this.profile.model !== undefined ? this.profile : null;
+  }
   public get racingLineId(): RacingLineId {
     return this.line;
   }

@@ -63,7 +63,7 @@ import type { TrackFluxFactory } from "./render/v4-session-hook";
 import { v4FieldRequested, v4PhysicsRequested } from "./sim/v4-realism";
 import { parseV4SimOverride, V4DriveController, type V4DriveStartOptions } from "./v4-drive-controller";
 import { DEFAULT_BASE_TRACK_TEMP_C, PRESS_HOLD_MS, inputFlagsOf, serializeCarConfigJson, steerOf, V4PlaySession, yawOfQuaternion, type V4WebGPUKit } from "./v4-session-adapter";
-import { carConfigToJson, MOD_VEHICLE_CODE, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
+import { carConfigToJson, modVehicleCodeOf, VEHICLE_CODES } from "./sim/transport/vehicle-codes";
 import { VEHICLE_MODELS } from "./cars/vehicle-models";
 import { MOD_PHYSICS_FORMAT, modSimProfile } from "./mods/mod-physics";
 import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
@@ -1340,6 +1340,7 @@ async function main(): Promise<void> {
       };
       const [a, b] = [make("mod:a", 1100), make("mod:b", 1300)];
       const limits = '{"speedsMs":[10,60]}';
+      const [codeA, codeB] = [modVehicleCodeOf(a), modVehicleCodeOf(b)];
       type Answer = { applied: boolean; result: unknown };
       const withCalls = (stub: StubDrive, answer: () => Answer = () => ({ applied: true, result: limits })): StubDrive =>
         Object.assign(stub, {
@@ -1359,19 +1360,19 @@ async function main(): Promise<void> {
         return s8.calls.splice(0).filter((c) => !c.startsWith("track") && !c.startsWith("start")).join();
       };
       const first = await go();
-      check("6d. a converted car: its own physics registered, measured, set up on its base's sheet and spawned", first === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:{},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, first);
-      check("6d. ... with the envelope of its own physics, for V4's driver to plan on what was measured", s8.jsons.get(MOD_VEHICLE_CODE) === serializeCarConfigEnvelopeJson("vw-scirocco-gtx", a) && v48.carPlan === "measured" && v48.ready);
+      check("6d. a converted car: its own physics registered, measured, set up on its base's sheet and spawned", first === `register:${codeA},limits:${codeA}:{},setup:0:vw-scirocco-gtx,spawn:0:${codeA}`, first);
+      check("6d. ... with the envelope of its own physics, for V4's driver to plan on what was measured", s8.jsons.get(codeA) === serializeCarConfigEnvelopeJson("vw-scirocco-gtx", a) && v48.carPlan === "measured" && v48.ready);
       check("6d. the same car: nothing sent again", (await go()) === "");
       car.own = b;
       const second = await go();
-      check("6d. another converted car on the same base is a new car", second === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:{},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, second);
+      check("6d. another converted car on the same base is a new car, under a code of its own", codeB !== codeA && second === `register:${codeB},limits:${codeB}:{},setup:0:vw-scirocco-gtx,spawn:0:${codeB}`, second);
       car.own = null;
       const model = await go();
       const code = VEHICLE_CODES["vw-scirocco-gtx"];
       check("6d. ... and the base itself is another, under its own code", model === `register:${code},setup:0:vw-scirocco-gtx,spawn:0:${code}` && v48.carPlan === "model", model);
       car.own = a;
       const back = await go();
-      check("6d. back in the first: what V4 measured of it is given back, not measured again", back === `register:${MOD_VEHICLE_CODE},limits:${MOD_VEHICLE_CODE}:${limits},setup:0:vw-scirocco-gtx,spawn:0:${MOD_VEHICLE_CODE}`, back);
+      check("6d. back in the first: V4 has it, and spawns it", back === `setup:0:vw-scirocco-gtx,spawn:0:${codeA}` && v48.carPlan === "measured", back);
       await v48.dispose();
 
       // A sim without the call: the car drives, with no driver of V4's for it
@@ -1379,21 +1380,23 @@ async function main(): Promise<void> {
       const v49 = (await mk(s9, { vehicle: "vw-scirocco-gtx", chassis, own: b } as typeof car, { ground, walls: null }))!;
       v49.frame({}, 1 / 60, 0);
       await settle();
-      check("6d. a sim that can't measure it: spawned all the same, no plan for a driver", v49.ready && v49.carPlan === "none" && s9.calls.includes(`spawn:0:${MOD_VEHICLE_CODE}`), s9.calls.join());
+      check("6d. another sim is given what V4 measured of it, and one that can't take that spawns it all the same, with no plan for a driver", v49.ready && v49.carPlan === "none" && s9.calls.includes(`limits:${codeB}:${limits}`) && s9.calls.includes(`spawn:0:${codeB}`), s9.calls.join());
       await v49.dispose();
 
       // Physics V4 refuses: the car on its base's, as said in the log, and not asked again
       const s10 = withCalls(new StubDrive());
-      s10.failOn = `register:${MOD_VEHICLE_CODE}`;
+      const c = make("mod:c", 900);
+      s10.failOn = `register:${modVehicleCodeOf(c)}`;
+      const refused: string[] = [];
       const said: unknown[] = [];
-      const v410 = (await mk(s10, { vehicle: "vw-scirocco-gtx", chassis, own: make("mod:c", 900) } as typeof car, { ground, walls: null }, [], { log: { info: () => undefined, warn: (...m: unknown[]) => void said.push(m[0]) } }))!;
+      const v410 = (await mk(s10, { vehicle: "vw-scirocco-gtx", chassis, own: c } as typeof car, { ground, walls: null }, [], { onOwnRefused: (o: CarSimProfile) => void refused.push(o.id), log: { info: () => undefined, warn: (...m: unknown[]) => void said.push(m[0]) } }))!;
       for (let k = 0; k < 3; k++) {
         v410.frame({}, 1 / 60, 17 * k);
         await settle();
       }
       check(
-        "6d. physics V4 refuses: it drives on its base's, said once",
-        v410.ready && v410.failed === null && v410.carPlan === "model" && s10.calls.filter((c) => c.startsWith("spawn")).join() === `spawn:0:${code}` && said.filter((m) => /own physics/.test(String(m))).length === 1,
+        "6d. physics V4 refuses: it drives on its base's, and the page is told, once",
+        v410.ready && v410.failed === null && v410.carPlan === "model" && s10.calls.filter((c) => c.startsWith("spawn")).join() === `spawn:0:${code}` && said.filter((m) => /own physics/.test(String(m))).length === 1 && refused.join() === "mod:c" && v410.refused(c) && !v410.refused(a),
         `${s10.calls.join()} ${said.join()}`
       );
       await v410.dispose();

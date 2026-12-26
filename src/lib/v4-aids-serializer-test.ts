@@ -22,7 +22,7 @@ import { CHASSIS_LIMITS, DEFAULT_CHASSIS_SETUP } from "./sim/car-setup";
 import { DEFAULT_DEVICE_ASSIST_TUNING, deviceAssistTuning, steeringAssistSettings, V4_KEYBOARD_SELF_STEER } from "./sim/steering-assist";
 import { MOD_PHYSICS_FORMAT, modSimProfile } from "./mods/mod-physics";
 import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
-import { carConfigToJson, MOD_VEHICLE_CODE, VEHICLE_CODES, vehicleModelOfCode } from "./sim/transport/vehicle-codes";
+import { carConfigToJson, isModVehicleCode, modVehicleCodeOf, MOD_VEHICLE_CODES_FROM, VEHICLE_CODES, vehicleModelOfCode } from "./sim/transport/vehicle-codes";
 import {
   aidsVehicle,
   DRIVER_AIDS_VERSION,
@@ -297,7 +297,13 @@ const GARAGE_KEYS = ["wing_click_deg", "fuel_default_kg", "fuel_min_kg", "fuel_m
   check("6. the brake share is its own, not what V4 brakes its base with", v4BrakeFrontShare("f12026-car", own) === 0.61 && v4BrakeFrontShare("f12026-car") === 0.565);
   const aids = JSON.parse(serializeDriverAidsJson("f12026-car", DEFAULT_PLAYER_SETTINGS, { tcLevel: 1, tc2Level: 1, tcSlipAngleLevel: 0, absLevel: 0 }, true, true, null, own)) as DriverAidsJson;
   check("6. the driver layer steers its own ratio", aids.steering.steer_ratio === 9.5 && aids.vehicle === "f12026-car", String(aids.steering.steer_ratio));
-  check("6. its code names no model, and stands clear of the models' own", vehicleModelOfCode(MOD_VEHICLE_CODE) === null && MOD_VEHICLE_CODE > Math.max(...Object.values(VEHICLE_CODES)) + 500);
+  const [codeA, codeB] = [modVehicleCodeOf(own), modVehicleCodeOf(made.profile)];
+  check("6. its code is its own: not another car's on the same base, the same each time", codeA !== codeB && modVehicleCodeOf(own) === codeA && modVehicleCodeOf(made.profile) === codeB, `${codeA} ${codeB}`);
+  check(
+    "6. ... names no model, clear of the models' table, and a u32 the sim's wire holds",
+    [codeA, codeB].every((c) => isModVehicleCode(c) && vehicleModelOfCode(c) === null && c <= 0xffff_ffff) && Object.values(VEHICLE_CODES).every((c) => !isModVehicleCode(c)) && MOD_VEHICLE_CODES_FROM > 1e6,
+    `${codeA} ${codeB}`
+  );
 
   // lc-ai's `tyre_construction`: the arms of its match, by name
   const rust = readFileSync(new URL("../../crates/lc-ai/src/v4_calibration.rs", import.meta.url), "utf8");

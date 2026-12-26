@@ -6,7 +6,8 @@
  * Mercedes-AMG GT3 Evo. Every other car is registered from its JSON at run time before it is spawned, under the code
  * here. The table is append-only: a code, once given, is never moved or reused (the native sidecar and saved replays
  * may hold it), and a new car takes the next free code. It is a literal `Record` over `VehicleModelId`, so a car added
- * to the type does not compile until it has a code.
+ * to the type does not compile until it has a code. A car with physics of its own (a mod's) has no place in it: it gets
+ * a code of its own while the page runs, from `MOD_VEHICLE_CODES_FROM` up (`modVehicleCodeOf`).
  *
  * `carConfigToJson` writes a config exactly as the exporter that made `crates/lc-sim/data/*.json` does
  * (`crates/lc-sim/tests/oracle/gen_sim.mts`): keys in the object's order, numbers as JavaScript prints them (they
@@ -63,10 +64,30 @@ export const VEHICLE_CODES: Readonly<Record<VehicleModelId, number>> = Object.fr
 });
 
 /**
- * The code a converted car goes by: one with physics of its own, which no model above has. Only the player drives one,
- * so one code does, registered again for each such car. Kept clear of the table, which grows by the next free code
+ * The first code of the range for cars with physics of their own (a mod car's physics file, a converted car): given out
+ * while the page runs, one to each such physics (`modVehicleCodeOf`), never kept anywhere. The table above grows by the
+ * next free number from 36 and can never come near it
  */
-export const MOD_VEHICLE_CODE = 1000;
+export const MOD_VEHICLE_CODES_FROM = 0x4000_0000;
+
+const modCodes = new WeakMap<object, number>();
+let nextModCode = MOD_VEHICLE_CODES_FROM;
+
+/**
+ * The code the physics `own` goes by: its own as long as the page runs, never another's before or after it. So a mod and
+ * the car it is made on, or two mods on one car, are different cars to the sim, in one race too
+ */
+export function modVehicleCodeOf(own: object): number {
+  let code = modCodes.get(own);
+  if (code === undefined) {
+    code = nextModCode++;
+    modCodes.set(own, code);
+  }
+  return code;
+}
+
+/** `code` is of the range for cars with physics of their own */
+export const isModVehicleCode = (code: number): boolean => code >= MOD_VEHICLE_CODES_FROM;
 
 const MODEL_OF_CODE: ReadonlyMap<number, VehicleModelId> = new Map(
   (Object.keys(VEHICLE_CODES) as VehicleModelId[]).map((id) => [VEHICLE_CODES[id], id] as const)
