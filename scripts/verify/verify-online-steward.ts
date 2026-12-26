@@ -463,12 +463,12 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
   check('ghosts: unrated or under 3 races is probation; rated, not', safetyGhostReason(undefined, on) === 'probation' && safetyGhostReason(st(70, 2), on) === 'probation' && safetyGhostReason(st(70, 3), on) === null);
   check('ghosts: under the line, or kept on, is the safety ghost (before probation)', safetyGhostReason(st(15, 1), on) === 'safety' && safetyGhostReason(st(25, 9, true, 1), on) === 'safety' && safetyGhostReason(st(25, 9), on) === null);
   check('ghosts: each switch alone', safetyGhostReason(st(15), { safety: false, probation: true }) === null && safetyGhostReason(undefined, { safety: true, probation: false }) === null);
-  check('ghosts: the exit line rises 10 a time, to 60', ghostExitLine(1) === 30 && ghostExitLine(2) === 40 && ghostExitLine(9) === 60);
+  check('ghosts: the exit line is 30 the first time, 40 every time after', ghostExitLine(1) === 30 && ghostExitLine(2) === 40 && ghostExitLine(9) === 40);
   const dropped = nextSafetyStanding(st(30), crash, on);
   check('ghosts: falling under the line puts a driver on it, counted once', dropped.ghosted && dropped.ghostCount === 1 && dropped.sr < 20, JSON.stringify(dropped));
   const kept = nextSafetyStanding(st(25, 10, true, 1), clean, on);
   check('ghosts: on it, a clean race over 20 but under 30 keeps it on', kept.ghosted && kept.ghostCount === 1 && kept.sr > 25 && kept.sr < 30, JSON.stringify(kept));
-  check('ghosts: on it, a race earns half the climb from distance alone', kept.sr - 25 < (nextSafetyRating(25, clean) - 25) / 2, `${kept.sr}`);
+  check('ghosts: on it, a race earns the full climb from distance alone', kept.sr === nextSafetyRating(25, { ...clean, closeKm: 0 }) && kept.sr < nextSafetyRating(25, clean), `${kept.sr}`);
   const off = nextSafetyStanding(st(29.9, 10, true, 1), { km: 200, closeKm: 0, points: 0 }, on);
   check('ghosts: back over the exit line comes off it, the count kept', !off.ghosted && off.ghostCount === 1 && off.sr >= 30, JSON.stringify(off));
   const again = nextSafetyStanding(st(22, 10, false, 1), crash, on);

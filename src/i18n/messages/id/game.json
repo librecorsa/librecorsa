@@ -984,6 +984,7 @@
     "ghostedRace": "Mode ghost di balapan ini",
     "probationDetail": "{races} balapan online pertama pembalap baru memakai mode ghost",
     "safetyGhostDetail": "Skor keselamatan terlalu rendah: balapan bersih menaikkannya kembali",
+    "safetyGhostTarget": "Skor keselamatan {rating} dari {line}. Sekitar {races, plural, other {# balapan bersih}} lagi.",
     "openingLapGhost": "Lap 1: tanpa kontak",
     "openingLapGhostDetail": "Mobil saling menembus hingga lap 2",
     "openingLapGhostDetailKm": "Mobil saling menembus selama {km} km pertama",

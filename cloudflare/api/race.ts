@@ -36,9 +36,9 @@
  * game from before them drops their calls, and still gets their penalty in the result. Incidents go to the log in batches (INCIDENT_WRITE_MS).
  * The safety rating (src/lib/net/safety-rating.ts) is counted at the final result, once per race and driver, for the
  * drivers who proved their key (`identify`). The ghosts (safety-rating.ts), each behind a switch: with SAFETY_GHOSTS
- * "on" and race control enforcing, a driver on the safety ghost (under the ghost line, until back over a line that
- * rises each time) races as a ghost; with SAFETY_PROBATION "on", so does a driver with fewer than three rated races or
- * no proven key. A lone entrant races nobody, so is never ghosted.
+ * "on" and race control enforcing, a driver on the safety ghost (under the ghost line, until back over its exit line)
+ * races as a ghost, and their own copy of the lobby says what takes them off it; with SAFETY_PROBATION "on", so does a
+ * driver with fewer than three rated races or no proven key. A lone entrant races nobody, so is never ghosted.
  *
  * Sockets come through the Worker (GET /api/races/next, or /api/races/<n> to get back into a race under way), which
  * works out the slot from its own clock and passes it on in the query; nobody reaches this object directly.
@@ -65,7 +65,7 @@ import { raceSeatsOn, MAX_CARS } from "../../src/lib/net/grid-slots";
 import { SERVER_RELAY_INTERVAL_MS, StateRelay } from "../../src/lib/net/state-relay";
 import { RaceSteward, type StewardConfig, type StewardIncident, type StewardSnapshot } from "../../src/lib/net/steward/race-steward";
 import type { StewardCall, StewardCallKind } from "../../src/lib/net/wire";
-import { nextSafetyStanding, safetyGhostReason, SR_START, type GhostSwitches, type SafetyStanding } from "../../src/lib/net/safety-rating";
+import { nextSafetyStanding, safetyExit, safetyGhostReason, SR_START, type GhostSwitches, type SafetyStanding } from "../../src/lib/net/safety-rating";
 import { accountsOfKeys } from "./name-proof";
 import { PAIR_HEADER, SPILL_HEADER, SPILL_STATUS, splitOf, splitRaceId, storedSplitRaceId } from "../../src/lib/net/race-splits";
 import {
@@ -518,7 +518,10 @@ export class RaceServer {
     );
     // The lobby first: it names this server as the host, which the game needs before it trusts the clock pongs
     if (restored) await this.broadcastLobby();
-    else send(ws, this.lobbyMessage({ ...meta, pair: meta.pair }, race));
+    else {
+      const lobby = this.lobby({ ...meta, pair: meta.pair }, race);
+      send(ws, this.ownLobbyText(lobby, ws) ?? this.lobbyText(lobby));
+    }
     // Back in a race that has finishers: the result as it stands
     const book = race ? await this.getBook() : null;
     if (book && book.firstFinishMs !== null) send(ws, this.resultText(book));
@@ -579,7 +582,7 @@ export class RaceServer {
     }));
   }
 
-  private lobbyMessage(meta: Meta & { pair: ScheduledRace }, race: RaceStartInfo | null, gone?: ServerSocket): string {
+  private lobby(meta: Meta & { pair: ScheduledRace }, race: RaceStartInfo | null, gone?: ServerSocket): LobbyState {
     const pair = meta.pair;
     const carClass = vehicleClassOf(pair.vehicle);
     const lobby: LobbyState = {
@@ -601,14 +604,27 @@ export class RaceServer {
       split: meta.split ?? 1,
       seats: this.seats(meta),
     };
+    return lobby;
+  }
+
+  private lobbyText(lobby: LobbyState): string {
     return JSON.stringify({ ctl: { type: "lobby", lobby }, from: RACE_SERVER_ID });
+  }
+
+  /** A driver on the safety ghost hears one thing more, on their own entry: what takes them off it. Null: no one else's */
+  private ownLobbyText(lobby: LobbyState, ws: ServerSocket): string | null {
+    const who = entrantOf(ws);
+    const exit = who ? safetyExit(who.standing, this.ghostSwitches()) : null;
+    if (!who || !exit) return null;
+    return this.lobbyText({ ...lobby, players: lobby.players.map((p) => (p.peerId === who.peer ? { ...p, safetyExit: exit } : p)) });
   }
 
   private async broadcastLobby(gone?: ServerSocket): Promise<void> {
     const meta = await this.getMeta();
     if (!meta?.pair) return;
-    const text = this.lobbyMessage({ ...meta, pair: meta.pair }, await this.getRace(), gone);
-    for (const ws of this.sockets(gone)) send(ws, text);
+    const lobby = this.lobby({ ...meta, pair: meta.pair }, await this.getRace(), gone);
+    const text = this.lobbyText(lobby);
+    for (const ws of this.sockets(gone)) send(ws, this.ownLobbyText(lobby, ws) ?? text);
   }
 
   private withinRate(ws: ServerSocket, kind: "state" | "control", nowMs: number): boolean {
@@ -1057,13 +1073,15 @@ export class RaceServer {
       for (const peer of peers) {
         const identity = ids.get(keys[peer])!;
         if (seen.has(identity) || counted.has(identity)) continue;
-        const race = steward.safety(peer, book.reports[peer]?.tl ?? 0);
+        const before = current.get(identity);
+        // The safety ghost's flags move only where the table has them
+        const ghosts = { ...on, safety: on.safety && current.ghostColumns === true };
+        // On the safety ghost the car's track-limits strikes cost nothing: only what race control itself counted
+        const race = steward.safety(peer, safetyGhostReason(before, ghosts) === "safety" ? 0 : (book.reports[peer]?.tl ?? 0));
         // A car that hardly raced (left on the first lap's opening metres) says nothing either way
         if (!race || race.km < 0.2) continue;
         counted.add(identity);
-        const before = current.get(identity);
-        // The safety ghost's flags move only where the table has them
-        const next = nextSafetyStanding(before, race, { ...on, safety: on.safety && current.ghostColumns === true });
+        const next = nextSafetyStanding(before, race, ghosts);
         const srBefore = before?.sr ?? SR_START;
         writes.push(
           db
@@ -1293,6 +1311,15 @@ export class RaceServer {
     const on = this.ghostSwitches();
     if ((on.safety || on.probation) && entrants.length > 1) {
       const standings = await this.gridStandings(entrants.map((e) => e.peer));
+      // The lobby that follows the start speaks from the standings the grid was made with (the sockets' own are from
+      // when each car came in, and its last race may have been counted since)
+      if (standings) {
+        for (const ws of this.sockets()) {
+          const who = entrantOf(ws);
+          const standing = who ? standings.get(who.peer) : undefined;
+          if (who && standing) ws.serializeAttachment({ ...who, sr: Math.round(standing.sr * 10) / 10, standing } satisfies Entrant);
+        }
+      }
       const reasons = entrants
         .map((e) => [e.peer, safetyGhostReason(standings ? standings.get(e.peer) : e.standing, on)] as const)
         .filter(([, why]) => why !== null);

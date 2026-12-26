@@ -38,7 +38,7 @@ import {
 import { DAMAGE_LEVEL_LABELS, DAMAGE_LEVELS, type DamageLevel } from "@/lib/sim/car-damage";
 import { MP_PIT_STOPS, MP_RACING_LINE_RULES, WATCH_DELAYS_S, type MpRacingLineRule, type WatchDelayS } from "@/lib/net/wire";
 import { RULE_PRESET_HINTS, RULE_PRESET_LABELS, TRACK_LIMITS_CHOICE_LABELS, type TrackLimitsChoice } from "@/lib/sim/race-rules";
-import { safetyGrade } from "@/lib/net/safety-rating";
+import { safetyExitNote, safetyGrade } from "@/lib/net/safety-rating";
 import { RACE_START_MODE_HINTS, RACE_START_MODE_LABELS, RACE_START_MODES, type RaceStartMode } from "@/lib/sim/race-start";
 import { carClass, carClassesInUse } from "@/lib/cars/car-registry";
 import { getTrackInfo, isFreeRoamMap, TRACKS } from "@/lib/track-registry";
@@ -1270,6 +1270,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
       starting: state.startingInMs !== undefined,
       drivingAllowed: !vehicleBlocked,
     });
+    // On the safety ghost (the race server says it to this driver alone): what takes them off it, in clean races of this
+    // one's distance
+    const exitNote = safetyExitNote(
+      state.players.find((p) => p.peerId === localPeerId)?.safetyExit,
+      TRACKS.some((t) => t.id === settings.trackId) ? (settings.laps * getTrackInfo(settings.trackId).lengthM) / 1000 : 0,
+    );
     const effectiveStartBlocked =
       startBlocked ?? (vehicleBlocked ? tx("drivers.wrongCarStartBlocked", { class: requiredLabel }) : undefined);
     // What the host's Start begins: qualifying first in a private room that has it, else the race
@@ -1463,6 +1469,15 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
           context={lobbyBadgeContext}
         />
 
+        {exitNote ? (
+          <Well className="flex items-start gap-2 px-3.5 py-2.5">
+            <Icon name="warning" className="mt-px text-lc-caution" />
+            <span className="flex flex-col gap-0.5 text-lc-ui-sm leading-snug">
+              <span className="font-medium text-lc-caution">{tr("game.raceControl.ghostedRace")}</span>
+              <span className="text-lc-slate">{tr("game.raceControl.safetyGhostTarget", exitNote)}</span>
+            </span>
+          </Well>
+        ) : null}
         {/* On another circuit, or on the room's mod circuit in another version of its package (a different road) */}
         {trackMismatch || roomTrack !== "ok" ? (
           <Well className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5">

@@ -33,6 +33,7 @@ import {
   type ResultMessage,
 } from "@/lib/net/official-result";
 import { StewardClient } from "@/lib/net/steward/steward-client";
+import { safetyExitNote, type SafetyExit } from "@/lib/net/safety-rating";
 import { RaceSteward } from "@/lib/net/steward/race-steward";
 import type { StatePacketLike } from "@/lib/net/steward/car-history";
 import type { DirectorAction, FlagPenaltyWhy, RaceFlagKind, RaceFlagRequest, RaceFlagState, RejoinRecord, StewardCall } from "@/lib/net/wire";
@@ -698,8 +699,11 @@ export class MultiplayerRace {
     readonly localPeerId: string,
     private readonly identity: { name: string; code: string; color: string },
     roster: readonly { peerId: string; name: string; code: string; color: string }[],
-    /** `pitLane`: the circuit has one (without, no stop is asked for) */
-    options: { spectating?: boolean; pitLane?: boolean } = {}
+    /**
+     * `pitLane`: the circuit has one (without, no stop is asked for). `safetyExit`: what the lobby says takes this car
+     * off the safety ghost
+     */
+    options: { spectating?: boolean; pitLane?: boolean; safetyExit?: SafetyExit } = {}
   ) {
     this.spectating = options.spectating === true;
     this.locksAidsInYellow = roomLocksAidsInYellow("f1", start.rules?.preset);
@@ -713,6 +717,7 @@ export class MultiplayerRace {
     this.guard = start.collisions === "protected" ? new ContactGuard() : null;
     this.clearHold = ghostsOpeningLap(start.collisions) ? new ClearHold() : null;
     this.stewards = new StewardClient(localPeerId, start.ghostedPeers, start.probationPeers, this.spectating);
+    this.setSafetyExit(options.safetyExit);
     const damageLevel = start.rules?.damage ?? "off";
     this.damage = damageLevel !== "off" ? new CarDamage(damageLevel, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M) : null;
     this.present = new Set(roster.map((p) => p.peerId));
@@ -1517,6 +1522,11 @@ export class MultiplayerRace {
     if (!next) return null;
     this.setRaceFlag(next);
     return next;
+  }
+
+  /** What takes this car off the safety ghost, from the race server's lobby: its ghost notice says it */
+  setSafetyExit(exit: SafetyExit | undefined): void {
+    this.stewards.exitNote = safetyExitNote(exit, (this.start.laps * this.lapLengthM) / 1000);
   }
 
   /** The race's flag, from the host's lobby (or this host's own director) */

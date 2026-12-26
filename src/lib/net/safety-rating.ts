@@ -11,8 +11,10 @@
  *
  * The ghosts of the open races (race.ts, each behind a switch):
  *  - the safety ghost (SAFETY_GHOSTS): a driver whose rating falls under SR_GHOST_LINE races as a ghost until it is back
- *    over a line that rises each time they are put on it (`ghostExitLine`). On it, a race earns half the climb, from
- *    its distance alone, so getting off it takes clean races, more of them each time;
+ *    over `ghostExitLine` (30 the first time, 40 every time after). On it, a race earns the climb from its distance
+ *    alone (driving through cars proves nothing about racing close to them), and its track-limits strikes cost
+ *    nothing: only what race control itself counts does (sent to the pits, removed, wrong way). The driver, and no one
+ *    else, is told the line and about how many clean races it is away (`safetyExit`);
  *  - probation (SAFETY_PROBATION): a driver with fewer than PROBATION_RACES rated races, or who never proved a driver
  *    key, races as a ghost. A fresh key is a fresh driver, so a new key doesn't wipe a ghost away.
  *
@@ -27,9 +29,7 @@ export const MAX_RACE_CHANGE = 15;
 export const SR_GHOST_LINE = 20;
 /** Each time on the safety ghost, the rating it takes to come off it rises by this much, to at most SR_GHOST_EXIT_MAX */
 export const SR_GHOST_EXIT_STEP = 10;
-export const SR_GHOST_EXIT_MAX = 60;
-/** The share of the climb a race earns while on the safety ghost */
-export const GHOST_GAIN_SHARE = 0.5;
+export const SR_GHOST_EXIT_MAX = 40;
 /** A new driver's open races raced as a ghost (probation) */
 export const PROBATION_RACES = 3;
 
@@ -72,11 +72,11 @@ export interface RaceSafety {
   points: number;
 }
 
-/** The rating after a race; `ghosted`: raced on the safety ghost (half the climb, from the distance alone) */
+/** The rating after a race; `ghosted`: raced on the safety ghost (the climb from the distance alone) */
 export function nextSafetyRating(sr: number, race: RaceSafety, ghosted = false): number {
   const from = Number.isFinite(sr) ? Math.max(0, Math.min(SR_MAX, sr)) : SR_START;
   const exposure = Math.max(0, race.km) + (ghosted ? 0 : Math.max(0, race.closeKm));
-  const gain = GAIN_PER_KM * exposure * (1 - from / SR_MAX) * (ghosted ? GHOST_GAIN_SHARE : 1);
+  const gain = GAIN_PER_KM * exposure * (1 - from / SR_MAX);
   const loss = LOSS_PER_POINT * Math.max(0, race.points);
   const change = Math.max(-MAX_RACE_CHANGE, Math.min(MAX_RACE_CHANGE, gain - loss));
   return Math.round(Math.max(0, Math.min(SR_MAX, from + change)) * 100) / 100;
@@ -100,8 +100,12 @@ export interface GhostSwitches {
 
 export type SafetyGhostReason = 'safety' | 'probation';
 
-/** On the safety ghost: kept on, or (a rating that fell under the line some other way, a report's penalty) under it */
-const onSafetyGhost = (s: SafetyStanding): boolean => s.ghosted || s.sr < SR_GHOST_LINE;
+/**
+ * On the safety ghost: under the line that takes them off it, or, without the flag, under the ghost line (a rating that
+ * fell some other way, a report's penalty). The flag alone keeps nobody on: a line that has come down lets them off at
+ * their next start
+ */
+const onSafetyGhost = (s: SafetyStanding): boolean => s.sr < (s.ghosted ? ghostExitLine(s.ghostCount) : SR_GHOST_LINE);
 
 /**
  * Why a driver races an open race as a ghost, or null. `standing` undefined: a driver race control has not rated, or
@@ -110,6 +114,36 @@ const onSafetyGhost = (s: SafetyStanding): boolean => s.ghosted || s.sr < SR_GHO
 export function safetyGhostReason(standing: SafetyStanding | undefined, on: GhostSwitches): SafetyGhostReason | null {
   if (on.safety && standing && onSafetyGhost(standing)) return 'safety';
   if (on.probation && (!standing || standing.races < PROBATION_RACES)) return 'probation';
+  return null;
+}
+
+/** What a driver on the safety ghost is told of their exit: the rating they have and the one that takes them off it */
+export interface SafetyExit {
+  sr: number;
+  line: number;
+}
+
+/** The driver's exit from the safety ghost, or null while they are not on it (or it is switched off) */
+export function safetyExit(standing: SafetyStanding | undefined, on: GhostSwitches): SafetyExit | null {
+  if (!standing || safetyGhostReason(standing, on) !== 'safety') return null;
+  // Without the flag, this race puts them on it once more
+  return { sr: standing.sr, line: ghostExitLine(standing.ghosted ? standing.ghostCount : standing.ghostCount + 1) };
+}
+
+/**
+ * The numbers of "Safety rating 27 of 40. About 4 clean races to go.": clean races of `km`, counted with
+ * nextSafetyRating itself. Null without an exit, or when such races never get there (no distance)
+ */
+export function safetyExitNote(exit: SafetyExit | undefined, km: number): { rating: number; line: number; races: number } | null {
+  if (!exit) return null;
+  let sr = exit.sr;
+  for (let races = 1; races <= 999; races++) {
+    const next = nextSafetyRating(sr, { km, closeKm: 0, points: 0 }, true);
+    if (!(next > sr)) break;
+    // (rounded down: 39.9 must not read "40 of 40")
+    if (next >= exit.line) return { rating: Math.floor(exit.sr), line: exit.line, races };
+    sr = next;
+  }
   return null;
 }
 

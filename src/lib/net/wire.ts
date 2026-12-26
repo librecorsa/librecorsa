@@ -19,6 +19,7 @@ import {
 import type { RulePresetId, TrackLimitsChoice } from '../sim/race-rules';
 import type { DamageLevel } from '../sim/car-damage';
 import type { CarClassId } from '../cars/car-registry';
+import type { SafetyExit } from './safety-rating';
 import { isRaceMinutes, TIMED_RACE_MAX_LAPS } from '../sim/race-length';
 import { entryFields } from './entry-list';
 import { type CityHit, sanitizeCityHit } from './traffic-codec';
@@ -376,6 +377,8 @@ export interface LobbyPlayer {
   isHost: boolean;
   /** Safety rating (0-100, src/lib/net/safety-rating.ts): the race server's lobby only, for a driver it knows */
   sr?: number;
+  /** On the safety ghost: what takes them off it. The race server says it to that driver alone, on their own entry */
+  safetyExit?: SafetyExit;
   /** Watching, not driving: never on a grid (a private room's spectator, or its host running the race from outside) */
   spectator?: true;
   /** The host made this member a race director: its calls and flags go through the host (a host always is one) */
@@ -906,6 +909,13 @@ const relayRtt = (v: unknown): number | undefined =>
 const finite = (v: unknown, lo: number, hi: number): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null;
 const COLLISION_MODES: readonly CollisionMode[] = ['on', 'ghost_lap1', 'off', 'protected'];
+function safetyExitFields(v: unknown): { safetyExit?: SafetyExit } {
+  if (!v || typeof v !== 'object') return {};
+  const e = v as Record<string, unknown>;
+  const sr = finite(e.sr, 0, 100);
+  const line = finite(e.line, 0, 100);
+  return sr !== null && line !== null ? { safetyExit: { sr, line } } : {};
+}
 const version = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6 ? v : undefined);
 // Every class id, kept by the compiler: a class added to the registry fails here until it is listed (no value import:
 // the Worker loads this file without the car registry)
@@ -1328,6 +1338,7 @@ export function sanitizeLobby(v: unknown): LobbyState | null {
             ready: q.ready === true,
             isHost: q.isHost === true,
             ...(finite(q.sr, 0, 100) !== null ? { sr: Math.round((q.sr as number) * 10) / 10 } : {}),
+            ...safetyExitFields(q.safetyExit),
             ...(q.spectator === true ? { spectator: true as const } : {}),
             ...(q.director === true ? { director: true as const } : {}),
             ...entryFields({ number: q.number as string, team: q.team as string }),

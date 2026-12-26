@@ -1642,7 +1642,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       // Not on its grid: watching it (a spectator, a host running it from outside, a member who came in after the start,
       // a scheduled race's car its server made the grid without)
       const spectating = watchesMpRace(start, mp.localPeerId, watch);
-      const race = new MultiplayerRace(start, track.totalLengthM, mp.localPeerId, profile, roster, { spectating, pitLane: track.pitLane != null });
+      const safetyExit = mp.lobby?.players.find((p) => p.peerId === mp.localPeerId)?.safetyExit;
+      const race = new MultiplayerRace(start, track.totalLengthM, mp.localPeerId, profile, roster, { spectating, pitLane: track.pitLane != null, safetyExit });
       race.setRaceFlag(mp.lobby?.raceFlag);
       // Taken up after the lights (a reload, or a spectator coming in late): race control's calls so far come again,
       // and a car on the grid waits off the road for the host's record of it (onRaceResume)
@@ -3014,6 +3015,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         session.keptRaceBook()?.setPresent(present, retired);
         // The race director's flag over the race (the host's own is set as it shows it)
         mpRaceOf(session.race)?.setRaceFlag(l.raceFlag);
+        // The lobby after a start says it from the standing the grid was made with
+        mpRaceOf(session.race)?.setSafetyExit(l.players.find((p) => p.peerId === mp.localPeerId)?.safetyExit);
       }
       if (!l) {
         setRoomConditions(null);

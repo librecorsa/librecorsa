@@ -984,6 +984,7 @@
     "ghostedRace": "このレースはゴースト化",
     "probationDetail": "新規ドライバーの初回{races}レースはゴースト化されます",
     "safetyGhostDetail": "安全レーティング低下中: クリーンレースで回復",
+    "safetyGhostTarget": "安全レーティング {rating}/{line}。クリーンレースあと約{races, plural, other {#回}}。",
     "openingLapGhost": "1周目: 接触なし",
     "openingLapGhostDetail": "2周目まで車両はすり抜けます",
     "openingLapGhostDetailKm": "最初の{km} kmは車両がすり抜けます",

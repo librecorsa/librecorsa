@@ -984,6 +984,7 @@
     "ghostedRace": "In diesem Rennen als Ghost",
     "probationDetail": "Die ersten {races} Online-Rennen eines neuen Fahrers laufen als Ghost",
     "safetyGhostDetail": "Sicherheitswertung zu niedrig: saubere Rennen bringen sie zurück",
+    "safetyGhostTarget": "Sicherheitswertung {rating} von {line}. Noch etwa {races, plural, one {# sauberes Rennen} other {# saubere Rennen}}.",
     "openingLapGhost": "Runde 1: kein Kontakt",
     "openingLapGhostDetail": "Bis Runde 2 fahren die Autos durcheinander hindurch",
     "openingLapGhostDetailKm": "Auf den ersten {km} km fahren die Autos durcheinander hindurch",

@@ -12,7 +12,7 @@ import { text as tx } from '../../text';
 import type { RaceControlFeedMessage } from '../../../types/f1';
 import type { StewardCall } from '../wire';
 import { RACE_GHOST_S } from './race-steward';
-import { PROBATION_RACES } from '../safety-rating';
+import { PROBATION_RACES, type safetyExitNote } from '../safety-rating';
 import { MISSED_STOP_S } from './mandatory-stops';
 
 /** A message stays on the feed this long (s); a warning with a countdown, until its time is up */
@@ -42,6 +42,8 @@ export class StewardClient {
 
   /** Why the player's own car is ghosted for the whole race, if it is */
   private readonly selfGhost: 'probation' | 'safety' | null;
+  /** On the safety ghost: what takes this car off it, as the race server said it; null: not known */
+  exitNote: ReturnType<typeof safetyExitNote> = null;
 
   /**
    * `seeAll`: a spectator or a race director, who has no car of its own: every car's calls are on its feed, by car
@@ -114,7 +116,12 @@ export class StewardClient {
         id: 99_999,
         kind: 'info',
         text: tx('game.raceControl.ghostedRace'),
-        detail: this.selfGhost === 'probation' ? tx('game.raceControl.probationDetail', { races: PROBATION_RACES }) : tx('game.raceControl.safetyGhostDetail'),
+        detail:
+          this.selfGhost === 'probation'
+            ? tx('game.raceControl.probationDetail', { races: PROBATION_RACES })
+            : this.exitNote
+              ? tx('game.raceControl.safetyGhostTarget', this.exitNote)
+              : tx('game.raceControl.safetyGhostDetail'),
       });
     }
     for (let i = this.shown.length - 1; i >= 0; i--) {

@@ -99,6 +99,12 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 - The open-races card tracks **This week's top drivers** (top five by wins, then podiums) alongside your personal record (races, wins, podiums, and best finish).
 - Results count toward your standings only when your client proves ownership of your driver name with its driver key. Finishing an open race under an unclaimed name claims it for your key, just like posting your first lap. Racing under a name held by someone else does not count for you.
 
+### Safety rating
+
+Drivers in the open races have a safety rating from 0 to 100, shown in the lobby and on their profile with a letter from A to E. It starts at 50. After each race it climbs with the distance you drive (distance close to another car counts twice), more slowly the higher it is, and falls with incidents: contact, being sent to the pits or taken out by race control, and track-limits strikes. One race moves it by 15 at most.
+
+Under 20 you race as a ghost, which no car can touch, until your rating is back to **30** the first time and **40** every time after. While you are a ghost the rating climbs with your distance alone, and track-limits strikes cost nothing; what race control counts itself still does. The lobby and the notice at the start tell you your rating, the one you need and about how many clean races that is. Only you see that.
+
 ## Lap boards
 
 ### Browsing boards

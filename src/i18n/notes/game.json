@@ -389,6 +389,7 @@
   "raceControl.reasonContact": "Why the penalty: the driver kept making contact with other cars (several warnings).",
   "raceControl.ghosted": "After causing a collision, the player's car becomes a 'ghost' for {seconds} seconds: it passes through the other cars and can't hit them.",
   "raceControl.ghostedDetail": "Under 'Ghosted for {seconds} s': explains what being a ghost means.",
+  "raceControl.safetyGhostTarget": "Told only to a driver racing open races as a ghost for a low safety rating: {rating} is theirs, {line} the rating that gets them off it, {races} about how many races without incidents that takes.",
   "raceControl.openingLapGhost": "Online race control message at the start of a race: on the first lap the cars can't touch each other (they pass through each other like ghosts), so nobody can be crashed into at the first corners. Keep it short.",
   "raceControl.openingLapGhostDetail": "Under 'Lap 1: no contact': contact between cars comes back once they start their second lap.",
   "raceControl.openingLapGhostDetailKm": "Under 'Lap 1: no contact' on a very long circuit: the cars pass through each other only for the first {km} kilometres (a number, e.g. 6), not the whole first lap.",

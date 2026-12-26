@@ -984,6 +984,7 @@
     "ghostedRace": "Bu yarışta hayalet modundasın",
     "probationDetail": "Yeni bir sürücünün ilk {races} çevrim içi yarışı hayalet modunda geçer",
     "safetyGhostDetail": "Güvenlik puanı çok düşük: temiz yarışlar onu geri getirir",
+    "safetyGhostTarget": "Güvenlik puanı {rating}, gereken {line}. Yaklaşık {races, plural, one {# temiz yarış} other {# temiz yarış}} kaldı.",
     "openingLapGhost": "1. tur: temas yok",
     "openingLapGhostDetail": "Araçlar 2. tura kadar birbirinin içinden geçer",
     "openingLapGhostDetailKm": "Araçlar ilk {km} km boyunca birbirinin içinden geçer",

@@ -984,6 +984,7 @@
     "ghostedRace": "이번 레이스는 고스트 모드",
     "probationDetail": "신규 드라이버의 첫 {races}회 온라인 레이스는 고스트 모드입니다",
     "safetyGhostDetail": "안전 레이팅이 너무 낮습니다: 깨끗한 레이스로 회복하세요",
+    "safetyGhostTarget": "안전 레이팅 {rating}/{line}. 깨끗한 레이스 약 {races, plural, other {#회}} 남았습니다.",
     "openingLapGhost": "1랩: 충돌 없음",
     "openingLapGhostDetail": "2랩까지 차량끼리 서로 통과합니다",
     "openingLapGhostDetailKm": "처음 {km}km 동안 차량끼리 서로 통과합니다",
