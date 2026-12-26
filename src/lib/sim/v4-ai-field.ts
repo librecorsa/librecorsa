@@ -15,7 +15,8 @@
  * (clock, timing, flags, damage, its pit bookkeeping, kept with each snapshot) goes back to the same moment.
  */
 import type { BuiltTrackData } from "@/lib/track-data";
-import type { CarTelemetry, DnfReason, TireCompound } from "@/types/f1";
+import type { CarTelemetry, DnfReason, PlayerDamageStatus, TireCompound } from "@/types/f1";
+import type { CarDamage, TerminalDamageReason } from "./car-damage";
 import type { RaceFuelLap } from "./race-fuel";
 import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
 import { aiSkillModifiers } from "./ai-tuning";
@@ -47,6 +48,8 @@ export interface V4FieldLinkLike {
   readonly carFuelKg: Float32Array;
   /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
   retire(slot: number): void;
+  /** Car 0's damage as V4 judges it (refilled in place: read at once); null without a frame of it */
+  playerDamage?(): Readonly<PlayerDamageStatus> | null;
   /** Each contact V4 records (car a, car b: 255 a wall, kind 0 car to car, …), once */
   onIncident: ((carA: number, carB: number, kind: number, severity: number, impactMs: number, trackSM: number) => void) | null;
   /** Cars are still on their way into V4 (they go one after another). Absent: never */
@@ -143,7 +146,6 @@ interface V4PitCar extends FieldCarView {
   pitRun: unknown;
   pitBox: number;
   rng: () => number;
-  damage: { pristine: boolean; overall: number; reset(): void };
   clock: { lapsDone: number };
   learner: { interrupt(): void } | null;
   biasM: number;
@@ -207,6 +209,31 @@ interface FieldCarView {
   removed: boolean;
   finishTimeS: number | null;
   control: { retire(): void; reset(): void; mode: string } | null;
+  damage: CarDamage;
+}
+
+/** A knock between cars this close before the damage showed is what did it, not a barrier (s of race time) */
+const CAR_KNOCK_S = 1;
+/** Rises of the player's damage this close together are one hit on the incident feed (s of race time) */
+const HIT_BURST_S = 1;
+/** ... told again when they add up to this: what race control counts as a consequence (race-incidents.ts) */
+const HIT_TOLD_AGAIN = 0.15;
+/** After a repair or a flashback V4's verdict is taken again, changed or not, once its frames have caught up (s) */
+const DAMAGE_RESYNC_S = 1;
+
+/** The verdict's figures in one order, to tell a new one from the one already taken (all 0: as new) */
+function damageFigures(v: Readonly<PlayerDamageStatus>, out: Float64Array): Float64Array {
+  out[0] = v.front;
+  out[1] = v.rear;
+  out[2] = v.left;
+  out[3] = v.right;
+  for (let i = 0; i < 4; i++) {
+    out[4 + i] = v.suspension[i];
+    out[8 + i] = v.punctured[i] ? 1 : 0;
+  }
+  out[12] = v.terminal ? 1 : 0;
+  out[13] = v.steerPull === "left" ? 1 : v.steerPull === "right" ? -1 : 0;
+  return out;
 }
 
 export class V4AiField extends AiOpponentField {
@@ -223,6 +250,17 @@ export class V4AiField extends AiOpponentField {
   private lastPhase = "";
   /** V4's car-to-car contacts since the field last told race control (grid places a, b and the closing speed) */
   private readonly v4Contacts: number[] = [];
+  /** V4's verdict on the player's car as last taken into its record (`damageFigures`); NaN: take the next one */
+  private readonly damageTaken = new Float64Array(14).fill(Number.NaN);
+  private readonly damageRead = new Float64Array(14);
+  /** V4 has shown car 0 as new since this race's start: a damaged readout before that is from before the start */
+  private damageArmed = false;
+  private damageResyncAtS = Infinity;
+  /** Race time of V4's last contact between the player's car and another (1 m/s or more) */
+  private playerKnockedAtS = -Infinity;
+  /** The hit the player's damage is rising with: its last rise (race time) and the rises added up */
+  private hitAtS = -Infinity;
+  private hitRise = 0;
   /** The snapshots V4 holds for flashback, by slot, and the next race second to save */
   private readonly snapshots: (V4Snapshot | null)[] = [];
   private nextSnapshotS = 0;
@@ -306,6 +344,10 @@ export class V4AiField extends AiOpponentField {
   override startRace(standing: boolean): void {
     this.guarded.length = 0;
     this.pitsDropped = false;
+    this.damageTaken.fill(Number.NaN);
+    this.damageArmed = false;
+    this.damageResyncAtS = Infinity;
+    this.playerKnockedAtS = this.hitAtS = -Infinity;
     this.link.setDamageLevel?.(this.damageLevel);
     super.startRace(standing);
     for (const c of this.pitCars) c.v4PitAsk = null;
@@ -617,6 +659,53 @@ export class V4AiField extends AiOpponentField {
       if (s && s.raceTimeS > snap.raceTimeS + 1e-6) this.snapshots[i] = null;
     }
     this.nextSnapshotS = Math.floor(snap.raceTimeS) + 1;
+    // (V4's world has the damage of then too; the field's own history gave the record)
+    this.damageResyncAtS = this.raceClockS + DAMAGE_RESYNC_S;
+    this.playerKnockedAtS = this.hitAtS = -Infinity;
+  }
+
+  /** The crew's repair: V4's car has the same stop (`servicePit`), and its verdict is taken again after it */
+  override repairPlayerDamage(): void {
+    super.repairPlayerDamage();
+    this.damageResyncAtS = this.raceClockS + DAMAGE_RESYNC_S;
+  }
+
+  /** V4 judges the player's car: what the field's own contact pass or the stand-in would add is not on the car */
+  protected override judgesDamageOf(car: { isPlayer: boolean }): boolean {
+    return !car.isPlayer || !this.link.playerDamage;
+  }
+
+  /**
+   * V4's verdict on car 0 into the field's record of the player's damage: the readout, the pit stop's repair, the
+   * retirement and the results read that record. A car past the flag keeps the record it took the flag with
+   */
+  private takeV4PlayerDamage(): void {
+    const verdict = this.inRoom ? null : this.link.playerDamage?.();
+    const me = this.fieldCars.find((c) => c.isPlayer);
+    if (!verdict || !me || me.finishTimeS !== null) return;
+    const read = damageFigures(verdict, this.damageRead);
+    if (!this.damageArmed) {
+      if (read.some((x) => x !== 0)) return;
+      this.damageArmed = true;
+    }
+    if (this.raceClockS >= this.damageResyncAtS) {
+      this.damageTaken.fill(Number.NaN);
+      this.damageResyncAtS = Infinity;
+    }
+    if (read.every((x, i) => x === this.damageTaken[i])) return;
+    this.damageTaken.set(read);
+    const byCar = this.raceClockS - this.playerKnockedAtS < CAR_KNOCK_S;
+    // (V4 gives no reason: a wheel torn off reads in the figures, else what hit it)
+    const reason: TerminalDamageReason = verdict.suspension.some((s) => s >= 1) ? "suspension" : byCar ? "collision" : "wall_impact";
+    const report = me.damage.take(verdict, reason);
+    if (!report) return;
+    // (a scrape raises it frame after frame: one hit, not one a frame)
+    const fresh = this.raceClockS - this.hitAtS >= HIT_BURST_S;
+    const before = fresh ? 0 : this.hitRise;
+    this.hitAtS = this.raceClockS;
+    this.hitRise = before + report.severity;
+    if (!fresh && !report.terminal && !report.puncture && !(before < HIT_TOLD_AGAIN && this.hitRise >= HIT_TOLD_AGAIN)) return;
+    this.incidents.push({ kind: "damage", code: me.code, isPlayer: true, report: { ...report, severity: this.hitRise }, source: byCar ? "car" : "wall" });
   }
 
   /**
@@ -655,6 +744,12 @@ export class V4AiField extends AiOpponentField {
   protected override outsideContacts(): void {
     this.takeV4Retirements();
     for (const e of this.incidents) if (e.kind === "contact") this.contactCheck.field++;
+    this.tellV4Contacts();
+    // (after the contacts: a knock this frame is why the damage is there. `observeDamage` retires the car next)
+    this.takeV4PlayerDamage();
+  }
+
+  private tellV4Contacts(): void {
     const q = this.v4Contacts;
     if (q.length === 0) return;
     const cars = this.fieldCars;
@@ -663,6 +758,7 @@ export class V4AiField extends AiOpponentField {
       const a = indexOf(q[i]);
       const b = indexOf(q[i + 1]);
       if (a < 0 || b < 0) continue;
+      if ((cars[a].isPlayer || cars[b].isPlayer) && q[i + 2] >= 1) this.playerKnockedAtS = this.raceClockS;
       this.reportOutsideContact(a, b, q[i + 2]);
       this.contactCheck.told++;
     }

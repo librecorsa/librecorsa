@@ -19,7 +19,7 @@
  */
 import { planCheckFor, type BuiltTrackData } from "@/lib/track-data";
 import type { PitLaneModel } from "./sim/pit/pit-lane";
-import type { RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
+import type { PlayerDamageStatus, RacingLineId, TireCompound, VehicleModelId } from "@/types/f1";
 import type { AiErsIntent } from "./sim/ai-racecraft";
 import { CONE_LANE_EDGES, coneLaneRangeAt } from "./sim/cone-lanes";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
@@ -65,6 +65,8 @@ export interface V4FieldSession {
   readonly carPoseLive: boolean;
   /** What V4's driver plans car 0 on (`V4PlaySession.carPlan`; not given: its model's limits) */
   readonly carPlan?: V4CarPlan;
+  /** Car 0's damage as V4 judges it (`V4PlaySession.damageStatus`) */
+  damageStatus?(): PlayerDamageStatus | null;
 }
 
 /** The spacing of the AI line sent to V4 (m), as the TS AI track's (`AI_TRACK_DS`) */
@@ -422,6 +424,10 @@ export class V4FieldLink implements V4FieldPort {
         () => undefined
       );
     }
+  }
+
+  playerDamage(): PlayerDamageStatus | null {
+    return this.session()?.damageStatus?.() ?? null;
   }
 
   /** The race's damage level, for every AI car (told with the rest of its session) */

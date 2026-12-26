@@ -15,6 +15,7 @@
  * Wheel arrays are in the simulator's wheel order: FR, FL, RR, RL. Car frame: +X left, +Z forward (model axes).
  */
 import { text as t } from '@/lib/text';
+import type { PlayerDamageStatus } from '@/types/f1';
 import { CLEAN_AIR_WAKE_STATE, type AeroWakeState } from './aero-wake';
 
 export type DamageLevel = 'off' | 'reduced' | 'full';
@@ -317,6 +318,57 @@ export class CarDamage {
     return { severity, zone, puncture, terminal };
   }
 
+  /**
+   * Takes another model's verdict as this car's damage (V4's on the player's car): the same figures, the bent front
+   * wheels toed the way that gives the pull it says, `reason` what put the car out where the verdict has it out. What
+   * got worse by it, as `registerImpact` reports a hit; null when nothing did (the same damage, a repair, a rewind)
+   */
+  public take(v: Readonly<PlayerDamageStatus>, reason: TerminalDamageReason): DamageReport | null {
+    let zone: DamageZone = 'front';
+    let rise = 0;
+    for (const z of BODY_ZONES) {
+      if (v[z] - this[z] > rise) {
+        rise = v[z] - this[z];
+        zone = z;
+      }
+    }
+    let corner = -1;
+    let bent = 0;
+    let puncture = false;
+    for (let i = 0; i < 4; i++) {
+      if (v.suspension[i] - this.suspension[i] > bent) {
+        bent = v.suspension[i] - this.suspension[i];
+        corner = i;
+      }
+      if (v.punctured[i] && !this.punctured[i]) {
+        puncture = true;
+        if (corner < 0) corner = i;
+      }
+    }
+    if (rise === 0 && corner >= 0) zone = corner < 2 ? 'front' : 'rear';
+    const out = v.terminal && !this.terminal;
+
+    this.front = v.front;
+    this.rear = v.rear;
+    this.left = v.left;
+    this.right = v.right;
+    for (let i = 0; i < 4; i++) {
+      this.suspension[i] = v.suspension[i];
+      this.punctured[i] = v.punctured[i];
+    }
+    const pull = v.steerPull === 'left' ? 1 : v.steerPull === 'right' ? -1 : 0;
+    this.toeSign[0] = pull;
+    this.toeSign[1] = -pull;
+    this.toeSign[2] = this.toeSign[3] = 0;
+    if (!v.terminal) this.terminalReason = null;
+    else if (out) this.terminalReason = reason;
+    this.terminal = v.terminal;
+    this.dirty = true;
+    this.version++;
+    const severity = Math.max(rise, bent);
+    return severity >= 0.02 || puncture || out ? { severity, zone, puncture, terminal: out } : null;
+  }
+
   /** What the damage costs on the road now */
   public effects(): Readonly<CarDamageEffects> {
     if (!this.dirty) return this.cached;
@@ -336,6 +388,8 @@ export class CarDamage {
     return e;
   }
 }
+
+const BODY_ZONES = ['front', 'rear', 'left', 'right'] as const;
 
 function zoneOf(x: number, z: number, hl: number, hw: number): DamageZone {
   // Compare against the box's own proportions, so a hit near the nose corner counts as the front

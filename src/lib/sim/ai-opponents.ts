@@ -3143,7 +3143,7 @@ export class AiOpponentField implements AiRace {
     if (car.removed || car.pitRun) return;
     const sim = car.sim;
     const wall = sim.telemetry.f12026?.wallImpact;
-    if (wall && wall.atMs !== car.lastWallDamageMs) {
+    if (wall && wall.atMs !== car.lastWallDamageMs && this.judgesDamageOf(car)) {
       car.lastWallDamageMs = wall.atMs;
       if (wall.speedMs >= KNOCK_WALL_MS) car.control?.knock(this.controlState(car));
       const report = car.damage.registerImpact({ localX: wall.localX ?? 0, localZ: wall.localZ ?? CAR_LEN_M / 2, speedMs: wall.speedMs, source: 'wall' });
@@ -5373,9 +5373,23 @@ export class AiOpponentField implements AiRace {
         this.room.onHostContact?.(impactMs, local.x, local.z);
         return;
       }
+      if (!this.judgesDamageOf(car)) return;
       const report = car.damage.registerImpact({ localX: local.x, localZ: local.z, speedMs: impactMs, source: 'car' });
       if (report) this.incidents.push({ kind: 'damage', code: car.code, isPlayer: car.isPlayer, report, source: 'car' });
     }
+  }
+
+  /** The field drives a private room's AI cars (`startRoomRace`): the host's own car is the room race's to judge */
+  protected get inRoom(): boolean {
+    return this.room !== null;
+  }
+
+  /**
+   * Whether this field judges what a hit breaks on `car` (false: the sim that drives it does, and a subclass writes its
+   * verdict to the car's `damage`, which everything else reads)
+   */
+  protected judgesDamageOf(_car: { isPlayer: boolean }): boolean {
+    return true;
   }
 
   /**
