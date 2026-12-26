@@ -72,7 +72,7 @@
     // Online race control in the open races (cloudflare/api/race.ts): "log" judges and logs incidents for review in
     // /admin and applies nothing; "enforce" applies its penalties, ghosts, pit trips and removals; "off" runs none.
     // SAFETY_GHOSTS "on" (with STEWARD_MODE "enforce") races a driver under the safety rating's ghost line as a ghost
-    // until they climb back over a line that rises each time (needs D1 0019). SAFETY_PROBATION "on" races a new driver's
+    // until they climb back over their exit line (needs D1 0019). SAFETY_PROBATION "on" races a new driver's
     // first three open races (or a driver who never proved a key) as a ghost.
     // BLUE_FLAGS "on": race control warns, then gives 5 s to, a lapped car holding up the car lapping it, in "log" too
     "STEWARD_MODE": "enforce",

@@ -121,7 +121,7 @@ export interface Env {
   BLUE_FLAGS?: string;
   /**
    * "on" (with STEWARD_MODE "enforce"): a driver on the safety ghost (safety-rating.ts: under the ghost line, until back
-   * over a line that rises each time) races the open races as a ghost (default off)
+   * over its exit line) races the open races as a ghost (default off)
    */
   SAFETY_GHOSTS?: string;
   /** "on" (with race control not "off"): a new driver races their first three open races as a ghost (default off) */
