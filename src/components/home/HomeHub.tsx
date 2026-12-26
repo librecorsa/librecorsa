@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "use-intl/react";
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl/react";
 import { currentInputMode, useInputMode } from "@/components/menu/input-mode";
 import { focusables, focusOnHover, useBackHandler, useFocusNav } from "@/components/menu/useFocusNav";
 import { SourceChip } from "@/components/SourceChip";
@@ -20,7 +20,7 @@ import { countSupportPress } from "@/lib/support-press";
 import { BmcCodePanel } from "@/components/support/BmcCodePanel";
 import { useSavedInterfaceSettings, useUnits } from "@/lib/settings/ui-prefs";
 import { DISTANCE_LABEL, distanceIn, SPEED_LABEL, speedIn } from "@/lib/settings/units";
-import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_CONTROLS_URL, DOCS_FAQ_URL, DOCS_URL, REPO_URL, SITE_DESCRIPTION, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
+import { AUTHOR_LINKS, DISCORD_NAME, DISCORD_URL, DOCS_CONTROLS_URL, DOCS_FAQ_URL, DOCS_URL, REPO_URL, SUBREDDIT_NAME, SUBREDDIT_URL } from "@/lib/site";
 import { CODE_CONTRIBUTORS } from "@/lib/contributors";
 import { useStoreBuild } from "@/lib/use-store-build";
 import { APPLE_APP } from "@/lib/store-mode";
@@ -170,6 +170,32 @@ const NO_CAR_FILTERS: Record<CarFilterKey, string> = { class: "", physics: "", m
 /** The prompt bar's links: TEXT_LINK in slate, so they stay as quiet as the bar's own words */
 const BAR_LINK =
   "text-lc-slate no-underline transition-colors duration-lc-base hover:text-lc-chalk hover:underline focus-visible:text-lc-chalk";
+/** The foot's links under the home tiles: a touch brighter than the sentence over them */
+const FOOT_LINK =
+  "text-lc-fog no-underline transition-colors duration-lc-base hover:text-lc-chalk hover:underline focus-visible:text-lc-chalk";
+
+/**
+ * When the Home tab's footer row has no room for a link, by the width of the row itself (what the key prompts leave it),
+ * so it holds for a pad's longer prompts too. In the order they step aside, each for three lengths of link labels:
+ * short (en, ar, ko, zh), middling (ja, tr) and long (the rest). Circuits and Cars, tabs at the top, also stay off
+ * below 1600 px as in the other sections' row
+ */
+const HOME_ROW_DROP = {
+  faq: ["@max-[974px]:hidden", "@max-[1064px]:hidden", "@max-[1304px]:hidden"],
+  controls: ["@max-[936px]:hidden", "@max-[1026px]:hidden", "@max-[1264px]:hidden"],
+  circuits: ["@max-[872px]:hidden", "@max-[962px]:hidden", "@max-[1194px]:hidden"],
+  cars: ["@max-[812px]:hidden", "@max-[886px]:hidden", "@max-[1126px]:hidden"],
+  download: ["@max-[770px]:hidden", "@max-[834px]:hidden", "@max-[1078px]:hidden"],
+  about: ["@max-[696px]:hidden", "@max-[782px]:hidden", "@max-[1002px]:hidden"],
+  f1Style: ["@max-[646px]:hidden", "@max-[714px]:hidden", "@max-[930px]:hidden"],
+  browserGame: ["@max-[502px]:hidden", "@max-[580px]:hidden", "@max-[750px]:hidden"],
+} as const;
+
+/** Which of HOME_ROW_DROP's three a language takes: an unlisted one takes the long one, the safe side */
+const labelWidthOf = (locale: string): 0 | 1 | 2 => {
+  const language = locale.split("-")[0];
+  return ["en", "ar", "ko", "zh"].includes(language) ? 0 : ["ja", "tr"].includes(language) ? 1 : 2;
+};
 const EMPTY_LIVERIES: readonly HomeLivery[] = [];
 /** Default F1 livery id: matches car.thumb, so returning players on it don't need the liveries chunk on Home */
 const DEFAULT_F1_LIVERY_ID = "librecorsa";
@@ -198,17 +224,22 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
   const td = useTranslations("home.downloads");
   const tm = useTranslations("menu.title");
   const tc = useTranslations("common");
-  // The site's own pages, as quiet links for players and search engines: under the prompt bar's row, and after the home
-  // tiles where there is no bar. The App Store build has none (store-mode.ts)
+  // The site's own pages, as quiet links for players and search engines: at the end of the Home tab's footer row, and in
+  // the foot under the tiles where there is no bar. The App Store build has none (store-mode.ts)
   const pageLinks = APPLE_APP
     ? []
-    : [
-        [tx("about.links.f1Style"), withBasePath("/f1-browser-game")],
-        [tx("about.links.browserGame"), withBasePath("/browser-racing-simulator")],
-        [tx("tabs.download"), withBasePath("/download")],
-        [tx("tabs.about"), withBasePath("/about")],
-      ];
+    : ([
+        ["f1Style", tx("about.links.f1Style"), withBasePath("/f1-browser-game")],
+        ["browserGame", tx("about.links.browserGame"), withBasePath("/browser-racing-simulator")],
+        ["download", tx("tabs.download"), withBasePath("/download")],
+        ["about", tx("tabs.about"), withBasePath("/about")],
+      ] as const);
+  const labelWidth = labelWidthOf(useLocale());
   const [tab, setTab] = useState<Tab>("home");
+  const homeRow = tab === "home" && pageLinks.length > 0;
+  const drop = (link: keyof typeof HOME_ROW_DROP) => HOME_ROW_DROP[link][labelWidth];
+  // The foot's pairs: the two long labels of a long-worded language don't share a phone's line, so each takes a short one
+  const footLinks = labelWidth === 2 && pageLinks.length === 4 ? [pageLinks[0], pageLinks[2], pageLinks[1], pageLinks[3]] : pageLinks;
   const [layoutId, setLayoutId] = useState(data.defaultTrackId);
   const [carId, setCarId] = useState(data.defaultCarId);
   const { mode, family } = useInputMode();
@@ -498,9 +529,8 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
         </header>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* Read by screen readers and search engines */}
+          {/* The page's name for screen readers */}
           <h1 className="sr-only">{tx("heading")}</h1>
-          <p className="sr-only">{SITE_DESCRIPTION}</p>
           {/* pt-2: room for the cursor's ring round the top row, which the scrolling box would clip */}
           <div
             ref={panelRef}
@@ -655,13 +685,29 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
               </div>
             ) : null}
             {/* Below the tiles' own screenful, so they stay as they were; scrolled to, like any page's foot */}
-            {tab === "home" ? (
-              <div data-nav-skip="" className={cx(styles.pageLinks, !pad && styles.pageLinksTouch, "text-lc-caption font-medium")}>
-                {pageLinks.map(([label, href]) => (
-                  <a key={href} href={href} className={cx(BAR_LINK, "inline-flex min-h-11 items-center")}>
-                    {label}
-                  </a>
-                ))}
+            {tab === "home" && pageLinks.length > 0 ? (
+              <div data-nav-skip="" className={cx(styles.homeFoot, !pad && styles.homeFootTouch, "text-lc-caption")}>
+                <p className="m-0 max-w-[68ch] text-pretty text-lc-slate">{tx("siteSentence")}</p>
+                {/* The targets' own padding spaces them, so the first stays on the sentence's edge. Where one row can't hold
+                    all four they go two and two, none left on a line of its own, and each pair's words sit at the edge
+                    of their targets that faces the other pair: 44 px targets, lines as close as a paragraph's */}
+                <div className="-mt-3 flex flex-wrap font-medium @min-[440px]:mt-0">
+                  {footLinks.map(([id, label, href], index) => (
+                    <Fragment key={id}>
+                      {index === 2 ? <span aria-hidden className="basis-full @min-[440px]:hidden" /> : null}
+                      <a
+                        href={href}
+                        className={cx(
+                          FOOT_LINK,
+                          "inline-flex min-h-11 items-center pe-4",
+                          index < 2 ? "@max-[440px]:items-end @max-[440px]:pb-1" : "@max-[440px]:items-start @max-[440px]:pt-1",
+                        )}
+                      >
+                        {label}
+                      </a>
+                    </Fragment>
+                  ))}
+                </div>
               </div>
             ) : null}
 
@@ -1156,48 +1202,50 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
           {/* SignPath Foundation's terms want the words "Code signing policy" on the home page. The arrows and the pad
               pass over these; Tab reaches them. GitHub, the docs and the policy open in a new tab. This bar is in the
               page's HTML whatever section is open, so the docs pages players search for (FAQ, controls) are linked here */}
-          {/* Two rows in the height of little more than one (-my-1.5), so the tiles above keep theirs */}
-          <div data-nav-skip="" className="-my-1.5 flex min-w-0 flex-col items-end gap-y-1 text-lc-caption font-medium max-lg:hidden">
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-              {(
-                [
-                  ["GitHub", data.repoUrl, true, ""],
-                  // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
-                  [DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"],
-                  [tx("about.links.docs"), DOCS_URL, true, ""],
-                  // On screen only where they fit: narrower, they fold the key prompts beside them onto two rows (in French,
-                  // Spanish, Portuguese). They stay in the page for search engines
-                  [tx("about.links.faq"), DOCS_FAQ_URL, true, "max-[1366px]:hidden"],
-                  [tx("about.links.controls"), DOCS_CONTROLS_URL, true, "max-[1366px]:hidden"],
-                  [tx("tabs.circuits"), withBasePath("/circuits"), false, "max-[1600px]:hidden"],
-                  [tx("tabs.cars"), withBasePath("/cars"), false, "max-[1600px]:hidden"],
-                  [td("signingPolicy"), RELEASE_LINKS.codeSigningPolicyUrl, true, ""],
-                  [tm("stats"), withBasePath("/stats"), false, ""],
-                  [tm("privacy"), withBasePath("/privacy"), false, ""],
-                  [tm("terms"), withBasePath("/terms"), false, ""],
-                  [tm("press"), withBasePath("/press"), false, ""],
-                  ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
-                ] as const
-              ).map(([label, href, external, hideBelow]) => (
-                <a
-                  key={href}
-                  href={href}
-                  onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
-                  {...(external ? { target: "_blank", rel: "noopener" } : {})}
-                  className={cx(BAR_LINK, hideBelow)}
-                >
-                  {label}
-                  {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
-                </a>
-              ))}
-            </div>
-            <div className="flex flex-wrap justify-end gap-x-4 gap-y-2">
-              {pageLinks.map(([label, href]) => (
-                <a key={href} href={href} className={BAR_LINK}>
-                  {label}
-                </a>
-              ))}
-            </div>
+          {/* The Home tab's tiles lead to Press, Discord and Donate, so there the row leaves those out and ends with the
+              site's pages. It takes the room the key prompts leave, and its links step aside before it takes two lines */}
+          <div
+            data-nav-skip=""
+            className={cx(
+              "flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-lc-caption font-medium max-lg:hidden",
+              homeRow && "@container flex-1",
+            )}
+          >
+            {(
+              [
+                ["GitHub", data.repoUrl, true, ""],
+                // Hidden below 1152px, where it would fold the key prompts (Spanish, Portuguese, Indonesian): the tile is on screen
+                ...(homeRow ? [] : ([[DISCORD_NAME, DISCORD_URL, true, "max-[1152px]:hidden"]] as const)),
+                [tx("about.links.docs"), DOCS_URL, true, ""],
+                // On screen only where they fit: narrower, they fold the key prompts beside them onto two rows (in French,
+                // Spanish, Portuguese). They stay in the page for search engines
+                [tx("about.links.faq"), DOCS_FAQ_URL, true, homeRow ? drop("faq") : "max-[1366px]:hidden"],
+                [tx("about.links.controls"), DOCS_CONTROLS_URL, true, homeRow ? drop("controls") : "max-[1366px]:hidden"],
+                [tx("tabs.circuits"), withBasePath("/circuits"), false, cx("max-[1600px]:hidden", homeRow && drop("circuits"))],
+                [tx("tabs.cars"), withBasePath("/cars"), false, cx("max-[1600px]:hidden", homeRow && drop("cars"))],
+                [td("signingPolicy"), RELEASE_LINKS.codeSigningPolicyUrl, true, ""],
+                [tm("stats"), withBasePath("/stats"), false, ""],
+                [tm("privacy"), withBasePath("/privacy"), false, ""],
+                [tm("terms"), withBasePath("/terms"), false, ""],
+                ...(homeRow
+                  ? pageLinks.map(([id, label, href]) => [label, href, false, drop(id)] as const)
+                  : ([
+                      [tm("press"), withBasePath("/press"), false, ""],
+                      ...(storeBuild ? [] : ([[tx("about.links.support"), data.supportUrl, false, ""]] as const)),
+                    ] as const)),
+              ] as const
+            ).map(([label, href, external, hideBelow]) => (
+              <a
+                key={href}
+                href={href}
+                onClick={href === data.supportUrl ? () => countSupportPress("footer", "page") : undefined}
+                {...(external ? { target: "_blank", rel: "noopener" } : {})}
+                className={cx(BAR_LINK, hideBelow)}
+              >
+                {label}
+                {external ? <span className="sr-only"> {tc("newTab")}</span> : null}
+              </a>
+            ))}
           </div>
         </footer>
       </div>

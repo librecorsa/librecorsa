@@ -28,6 +28,7 @@
     "sections": "頁面分區",
     "skip": "跳至主要內容",
     "heading": "LibreCorsa：免費開源的瀏覽器模擬賽車遊戲",
+    "siteSentence": "免費開源的瀏覽器模擬賽車：方程式賽車、GT3、原型車與道路車款，500 Hz 物理模擬，AI 與線上賽事，支援方向盤。免安裝，無廣告。",
     "drive": "開始駕駛",
     "prompts": {
       "move": "移動",

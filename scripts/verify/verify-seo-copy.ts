@@ -5,6 +5,7 @@
  *
  *   NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/verify/verify-seo-copy.ts
  */
+import enHome from "../../src/i18n/messages/en/home.json";
 import { CAR_CLASSES, CARS } from "../../src/lib/cars/car-registry";
 import { browserRacingDescription, carsCopy, circuitsCopy } from "../../src/lib/seo/catalogue-copy";
 import { CLASS_SENTENCES, classSentence } from "../../src/lib/seo/class-sentences";
@@ -72,6 +73,9 @@ for (const [name, text] of [
 ]) {
   check(`${name}: description within 170 characters, no em dash`, text.length <= 170 && !text.includes("—"), `${text.length} characters`);
 }
+
+// The sentence the home page shows under its tiles is the meta description, in English
+check("home: the visible sentence is the description", enHome.hub.siteSentence === SITE_DESCRIPTION, enHome.hub.siteSentence);
 
 if (failed) process.exit(1);
 console.log("\nAll SEO copy checks passed");

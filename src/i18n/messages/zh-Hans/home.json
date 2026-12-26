@@ -28,6 +28,7 @@
     "sections": "页面分区",
     "skip": "跳至主要内容",
     "heading": "LibreCorsa：免费开源的浏览器模拟赛车游戏",
+    "siteSentence": "免费开源的浏览器模拟赛车：方程式赛车、GT3、原型车和公路车，500 Hz 物理模拟，AI 与线上比赛，支持方向盘。无需安装，没有广告。",
     "drive": "开始驾驶",
     "prompts": {
       "move": "移动",

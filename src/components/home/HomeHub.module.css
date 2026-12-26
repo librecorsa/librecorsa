@@ -238,34 +238,25 @@
   display: none;
 }
 
-/* The site's pages as quiet links where there is no prompt bar: under 64rem, and on touch screens without a pad */
-.pageLinks {
+/* The home page's foot where there is no prompt bar (under 64rem, and on touch screens without a pad): a sentence about
+   the game and the site's pages, under the tiles' own screenful */
+.homeFoot {
   display: none;
-  justify-content: center;
-  column-gap: 24px;
-  padding-top: 8px;
+  container-type: inline-size;
+  margin-top: var(--gap);
+  padding-top: 12px;
+  border-top: 1px solid var(--color-lc-line);
 }
 
 @media (pointer: coarse) {
-  .pageLinksTouch {
-    display: flex;
-    flex-wrap: wrap;
+  .homeFootTouch {
+    display: block;
   }
 }
 
 @media (width < 64rem) {
-  .pageLinks {
-    display: flex;
-    flex-wrap: wrap;
-  }
-}
-
-/* Two by two on a phone: one row leaves the last link on its own */
-@media (width < 40rem) {
-  .pageLinks {
-    display: grid;
-    grid-template-columns: repeat(2, auto);
-    justify-items: center;
+  .homeFoot {
+    display: block;
   }
 }
 
