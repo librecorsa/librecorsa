@@ -1,7 +1,7 @@
 /**
  * What drive-session.ts records into the replay (ReplayBuffer), without allocating per frame: the cars of each recorded
  * frame filled into the same objects every time, and the moments seen between recorded frames (a touch the AI field
- * reports for one step only, the player's contact counter, a wall hit, a new best lap) written as the buffer's events.
+ * reports for one step only, the player's contact counter, a wall hit, a lap time) written as the buffer's events.
  */
 import type { ReplayCarState } from "./lap-types";
 import type { ReplayBuffer } from "./replay-buffer";
@@ -82,12 +82,14 @@ export class ReplayMomentWatch {
   /** Cars the AI field reported touching another since the last recorded frame */
   private readonly touched = new Set<string>();
   private readonly bestMs = new Map<string, number>();
+  private lapCount: number | null = null;
   private contactSeq: number | null = null;
   private wallAtMs: number | null = null;
 
   reset(): void {
     this.touched.clear();
     this.bestMs.clear();
+    this.lapCount = null;
     this.contactSeq = null;
     this.wallAtMs = null;
   }
@@ -130,6 +132,16 @@ export class ReplayMomentWatch {
     if (!valid || ms >= was) return false;
     this.bestMs.set(id, ms);
     return true;
+  }
+
+  /**
+   * At a recorded frame: the player's lap count went up since the last one seen, with a time for the lap it ended (an
+   * out lap has the count of the lap after it). The first count seen is taken as it is
+   */
+  lapDone(lapCount: number, lastLapMs: number | null | undefined): boolean {
+    const was = this.lapCount;
+    this.lapCount = lapCount;
+    return was !== null && lapCount > was && typeof lastLapMs === "number" && lastLapMs > 0;
   }
 
   /**

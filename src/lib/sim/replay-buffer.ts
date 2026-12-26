@@ -71,11 +71,12 @@ const WHEEL_FX_SHIFT = 4;
 
 /**
  * A moment recorded beside the frames: a car touching another ('contact', `b` the other when known) or a wall
- * ('wall'), with the closing speed (m/s, 0 when not known); or a car's new best lap ('best', `value` its time in ms)
+ * ('wall'), with the closing speed (m/s, 0 when not known); a car's new best lap ('best', `value` its time in ms); or
+ * any lap the player finished in practice ('lap', the same)
  */
 export interface ReplayEvent {
   tS: number;
-  kind: "contact" | "wall" | "best";
+  kind: "contact" | "wall" | "best" | "lap";
   a: string;
   b?: string;
   value: number;
@@ -497,14 +498,14 @@ export class ReplayBuffer {
   }
 
   /**
-   * Records a contact, a wall hit or a best lap at session time `tS` (allocates only for a new moment). A contact of
+   * Records a contact, a wall hit or a lap time at session time `tS` (allocates only for a new moment). A contact of
    * the same two cars (or a wall hit of the same car) within a second of the last one is the same moment: its closing
    * speed is the harder of the two
    */
   pushEvent(tS: number, kind: ReplayEvent["kind"], a: string, b: string | undefined, value: number): void {
     if (!Number.isFinite(tS)) return;
     const log = this.eventLog;
-    if (kind !== "best") {
+    if (kind === "contact" || kind === "wall") {
       for (let i = log.length - 1; i >= 0; i--) {
         const e = log[i];
         if (tS - e.tS > EVENT_MERGE_S) break;

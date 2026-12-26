@@ -11849,6 +11849,10 @@ export class DriveSession {
           if (replayMoments.wallHit(wall?.atMs, wall?.speedMs ?? 0)) rp.buffer.pushEvent(replayClockS, "wall", "player", undefined, wall?.speedMs ?? 0);
           const ownBest = mpRace ? mpRace.lapClock.bestLapMs : (playerRow?.bestLapMs ?? t.bestLapTimeMs);
           if (replayMoments.bestLap("player", ownBest)) rp.buffer.pushEvent(replayClockS, "best", "player", undefined, ownBest ?? 0);
+          // In practice each lap's own time too, best or not (after a restart a slower one is no news, but has its time)
+          if (!mpRace && !playerRow && replayMoments.lapDone(t.lapCount, t.lastLapTimeMs)) {
+            rp.buffer.pushEvent(replayClockS, "lap", "player", undefined, t.lastLapTimeMs ?? 0);
+          }
           rp.buffer.pushPlayerDamage(replayClockS, physics.telemetry.race?.damage ?? physics.telemetry.practiceDamage);
           if (!this.snapshot.replayAvailable && rp.buffer.durationS >= 1) {
             this.publish({ replayAvailable: true });

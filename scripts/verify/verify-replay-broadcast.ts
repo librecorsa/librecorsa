@@ -2,8 +2,9 @@
  * The broadcast's timing and programme over a replay (src/lib/broadcast/{replay-timing,programme}.ts), on a made-up race
  * whose every distance is known: the running order, gaps against the exact answer, laps and their times, a pass, the pit
  * lane, a retirement, lapped cars, the finish in the order they cross the line, fastest laps; the same answers whichever
- * way the moment is reached; a practice run without race distances; which look suits which cars; and which lower third is
- * up when. Then the three looks drawn on a stand-in canvas at every moment of it, at three picture sizes.
+ * way the moment is reached; a practice run without race distances; the clock of a run's first lap and of a race's,
+ * recorded from the game's own lap clocks; which look suits which cars; and which lower third is up when. Then the three
+ * looks drawn on a stand-in canvas at every moment of it, at three picture sizes.
  *
  * Run: npx tsx scripts/verify/verify-replay-broadcast.ts
  */
@@ -12,7 +13,10 @@ import { ReplayTiming } from "../../src/lib/broadcast/replay-timing";
 import { DRIVER_S, gapMode, HoldClock, lowerThirdAt, packageFor, rowsAround, type BroadcastCar, type BroadcastEvent } from "../../src/lib/broadcast/programme";
 import { BroadcastPainter } from "../../src/components/hud/broadcast/painter";
 import type { BroadcastWords } from "../../src/components/hud/broadcast/scene";
+import { LapClock } from "../../src/lib/sim/race-session";
+import { V4LapClock } from "../../src/lib/sim/v4-lap-clock";
 import { MadeUpRace, type CarPlan } from "../lib/replay-race";
+import { MadeUpRun } from "../lib/replay-run";
 
 let passed = 0;
 let failed = 0;
@@ -150,6 +154,145 @@ function timeAtPass(): number {
   }
   const laps = (t: ReplayTiming) => t.boardAt(END_S - 1)!.rows.map((r) => `${r.id}+${r.lapsDown}${r.finished ? "f" : ""}`).join(" ");
   check("the same race over a rough connection", orders === 0 && gapOff < 0.12 && laps(rough) === laps(timing) && near(rough.wonS, timing.wonS, 0.06), `gaps at most ${(gapOff * 1000).toFixed(0)} ms off, won ${((rough.wonS - timing.wonS) * 1000).toFixed(0)} ms off`);
+}
+
+console.log("The first lap's clock");
+{
+  // 2,000 m at 50 m/s: a lap is 40 s
+  const circuit = { lapLengthM: LENGTH, sectorStartsM: [700, 1400] as const };
+  /**
+   * The replay's clock against the game's, at every frame recorded: the clock on a lap, none on an out lap; and each
+   * lap's time. `standInMs`: recorded after a flashback before V4 had its car again, which the game's clock leaves out
+   */
+  const same = (name: string, run: MadeUpRun, want: { laps: number[]; clocked: number; standInMs?: number }) => {
+    const read = new ReplayTiming(run.buffer, { lengthM: run.lengthM, finishM: run.finishM });
+    let off = 0;
+    let wrong = "";
+    let clocked = 0;
+    for (const f of run.shown) {
+      const c = read.lapClock("player", f.tS)!;
+      if (f.ms !== null) clocked++;
+      if ((c.currentMs === null) !== (f.ms === null) || c.lap !== f.lap) wrong ||= `at ${f.tS.toFixed(2)} s: lap ${c.lap} ${c.currentMs?.toFixed(0)}, the game's ${f.lap} ${f.ms?.toFixed(0)}`;
+      else if (f.ms !== null) off = Math.max(off, Math.abs(c.currentMs! - f.ms));
+    }
+    const times = run.ended.map((e) => ({ ...e, read: read.lapClock("player", e.tS + 0.3)! }));
+    const lapsRight = times.every((e) => e.read.lastMs === e.ms && near(e.read.lastAtS, e.tS, 0.1)) && JSON.stringify(run.ended.map((e) => Math.round(e.ms / 1000))) === JSON.stringify(want.laps);
+    check(name, wrong === "" && off < 5 + (want.standInMs ?? 0) && lapsRight && near(clocked / 20, want.clocked, 0.3), wrong || `${(clocked / 20).toFixed(1)} s with a clock, at most ${off.toFixed(1)} ms off, laps ${times.map((e) => e.read.lastMs?.toFixed(1)).join(", ")}`);
+    return read;
+  };
+  const flying = new MadeUpRun(new V4LapClock(circuit));
+  flying.start(1500.4);
+  flying.drive(50, 95);
+  const read = same("a flying lap has its clock and its time, from the line on", flying, { laps: [40, 40], clocked: 85 });
+  check("none on the lead-in", read.lapClock("player", 5)!.currentMs === null && read.lapClock("player", 5)!.lap === 0);
+  check("and the first is the fastest so far", near(read.fastestLaps[0]?.tS, 50, 0.1) && near(read.lapClock("player", 60)!.bestMs, 40000, 1e-6));
+
+  const standing = new MadeUpRun(new V4LapClock(circuit));
+  standing.start(1990.4);
+  standing.drive(0, 3);
+  standing.drive(25, 100);
+  same("a standing start", standing, { laps: [80], clocked: 99.6 });
+
+  // The lap count and the best lap are kept over a restart: the first lap here is no best, and has its time
+  const again = new MadeUpRun(new V4LapClock(circuit));
+  again.start(1800.4);
+  again.drive(50, 130);
+  again.start(1800.4);
+  again.drive(40, 115);
+  const restarted = same("a restart, on lap 4 and slower than before it", again, { laps: [50, 50], clocked: 110 });
+  check("counted on from the laps before", restarted.lapClock("player", 20)!.lap === 4 && again.buffer.events().every((e) => e.kind !== "best"));
+
+  // A flashback of 10 s on the first lap; the stand-in car is recorded, on a count of its own, until V4 has its car again
+  const back = new MadeUpRun(new V4LapClock(circuit));
+  back.start(1800.4);
+  back.drive(50, 30);
+  back.flashback(20, [{ lap: 7 }, { lap: 1, outLap: true }]);
+  back.drive(50, 40);
+  same("a flashback on the first lap: the clock goes on from then", back, { laps: [40], clocked: 56, standInMs: 150 });
+  const over = new MadeUpRun(new V4LapClock(circuit));
+  over.start(1800.4);
+  over.drive(50, 47);
+  over.flashback(38, [{ lap: 2 }]);
+  over.drive(50, 40);
+  same("one back over the line, to the lap before", over, { laps: [40], clocked: 74, standInMs: 100 });
+  const out = new MadeUpRun(new V4LapClock(circuit));
+  out.start(1500.4);
+  out.drive(50, 14);
+  out.flashback(6, []);
+  out.drive(50, 50);
+  same("and one to the out lap: the clock starts at the line again", out, { laps: [40], clocked: 46 });
+
+  // Backed over the line: that lap has no time, and the next has its clock from the line
+  const reversed = new MadeUpRun(new V4LapClock(circuit));
+  reversed.start(1800.4);
+  reversed.drive(50, 6);
+  reversed.drive(-25, 10);
+  reversed.drive(50, 50);
+  same("backed over the line, a lap starts afresh", reversed, { laps: [40], clocked: 53 });
+
+  // A recording that begins on a lap (the window's older end gone): no clock on it. Its time is known where the game gave one
+  const late = new MadeUpRun(new V4LapClock(circuit));
+  late.start(1800.4);
+  late.drive(50, 20);
+  late.forget();
+  late.drive(50, 80);
+  const mid = new ReplayTiming(late.buffer, { lengthM: LENGTH });
+  const [on, next] = [30, 50].map((t) => mid.lapClock("player", t)!);
+  check("a lap begun before the recording has no clock, but the time the game gave it", on.lap === 1 && on.currentMs === null && near(next.lastMs, 40000, 1e-6) && next.lap === 2 && near(next.currentMs, 6008, 5), `lap ${on.lap} ${on.currentMs}, then ${next.lastMs}`);
+
+  const hill = new MadeUpRun(new V4LapClock({ lapLengthM: 4800, sectorStartsM: [600, 1200], pointToPoint: { finishS: 1800, startBoxM: 12 } }), 4800, 1800);
+  hill.start(4790);
+  hill.drive(0, 3);
+  hill.drive(50, 45);
+  hill.start(4790);
+  hill.drive(0, 3);
+  hill.drive(45, 48);
+  const climbed = new ReplayTiming(hill.buffer, { lengthM: 4800, finishM: 1800 });
+  const [wait, half, top] = [2, 13.2222, 47].map((t) => climbed.lapClock("player", t)!);
+  check("a hill climb's run after a restart", wait.currentMs === null && near(half.currentMs, 10000, 5) && near(top.lastMs, 40000, 1e-6) && top.currentMs === top.lastMs, `${half.currentMs?.toFixed(1)}, ${top.lastMs?.toFixed(1)}`);
+}
+{
+  // A race whose cars answer the lights 0.31 s late and more; each car's laps from the game's own lap clock, best laps recorded as it has them
+  const slow = (after: number, v: number) => (t: number) => (t < after ? 0 : v);
+  const grid: CarPlan[] = [
+    { id: "player", grid: 8, speed: slow(0.35, 50) },
+    { id: "ai_B", grid: 24, speed: slow(0.31, 49) },
+    { id: "ai_C", grid: 40, speed: slow(0.4, 48) },
+  ];
+  const lit = new MadeUpRace(grid, LENGTH, LIGHTS_S, 130);
+  const clocks = (from: MadeUpRace, each: (id: string, clock: LapClock, tS: number, raceS: number) => void) => {
+    for (const { id } of from.plans) {
+      const clock = new LapClock(LENGTH, { interpolate: true });
+      const s = (t: number) => ((from.distOf(id, t) % LENGTH) + LENGTH) % LENGTH;
+      clock.reset(s(0));
+      for (let i = Math.round(LIGHTS_S * 100); i < 130 * 100; i++) {
+        clock.update(s(i / 100), i / 100 - LIGHTS_S, 99);
+        each(id, clock, i / 100, i / 100 - LIGHTS_S);
+      }
+    }
+  };
+  const truth = new Map<string, { tS: number; ms: number }[]>();
+  const given = lit.record();
+  const plain = lit.record();
+  clocks(lit, (id, clock, tS) => {
+    const laps = truth.get(id) ?? truth.set(id, []).get(id)!;
+    if (clock.lapsDone === laps.length) return;
+    const best = laps.length === 0 || clock.bestLapMs! < Math.min(...laps.map((l) => l.ms));
+    laps.push({ tS, ms: clock.lastLapMs! });
+    if (best) given.pushEvent(tS, "best", id, undefined, clock.bestLapMs!);
+  });
+  const read = new ReplayTiming(given, { lengthM: LENGTH });
+  const first = truth.get("player")![0];
+  check("a race's first lap runs from the lights, as the game's does", near(read.raceStartS, LIGHTS_S, 0.012) && near(read.lapClock("player", 25)!.currentMs, 20000, 12) && read.lapClock("player", 25)!.lap === 1, `${read.lapClock("player", 25)!.currentMs?.toFixed(0)} ms at 20 s`);
+  check("before the car is over the line too", near(read.lapClock("ai_C", 5.6)!.currentMs, 600, 12) && read.lapClock("ai_C", 5.6)!.lap === 1);
+  check("and not before the lights", read.lapClock("player", 4.9)!.currentMs === null && read.lapClock("player", 4.9)!.lap === 0);
+  check("its time is the game's", lit.ids.every((id) => read.lapClock(id, truth.get(id)![0].tS + 0.3)!.lastMs === truth.get(id)![0].ms) && read.boardAt(first.tS + 0.3)!.rows.find((r) => r.id === "player")!.lastLapMs === first.ms, `${first.ms} ms`);
+  const without = new ReplayTiming(plain, { lengthM: LENGTH });
+  check("without one, from the first car away", near(without.lapClock("player", 25)!.currentMs, 19690, 60) && near(without.lapClock("player", first.tS + 0.3)!.lastMs, first.ms - 310, 60), `${without.lapClock("player", 25)!.currentMs?.toFixed(0)} ms at 20 s`);
+  const joined = new ReplayBuffer();
+  for (let t = 20; t < 100; t += 1 / 20) joined.push(t, given.frameAt(t)!.cars.map((c) => ({ ...c })));
+  const half = new ReplayTiming(joined, { lengthM: LENGTH });
+  check("a race recorded from its middle has no clock on that lap", half.lapClock("player", 25)!.currentMs === null && half.lapClock("player", 25)!.lap === 1 && half.lapClock("player", 50)!.lastMs === null && near(half.lapClock("player", 60)!.currentMs, (60 - first.tS) * 1000, 15) && near(half.lapClock("player", 95)!.lastMs, 40000, 5), `then lap ${half.lapClock("player", 60)!.lap} at ${half.lapClock("player", 60)!.currentMs?.toFixed(0)} ms`);
 }
 
 // ── The programme ──
