@@ -42,6 +42,10 @@ import { SettingRow } from "@/components/ui/SettingRow";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Toggle } from "@/components/ui/Toggle";
 import { Icon } from "@/components/ui/icons/Icon";
+import { notify } from "@/components/ui/notifications";
+import { formatLapTime } from "@/components/hud/hud-format";
+import { withBasePath } from "@/lib/base-path";
+import { ghostLinkPath, isLapId } from "@/lib/net/ghost-link";
 import { filterBadgesForContext, type BadgeContext } from "@/lib/net/awards";
 import { DriverProfileModal } from "./DriverProfileModal";
 import { LapConditionBadges } from "./LapConditionBadges";
@@ -125,6 +129,48 @@ const RaceGhost: React.FC<{ onClick: () => void; label?: string; driver?: string
       aria-label={tx("raceGhostOf", { driver: driver ?? "" })}
       title={tx("raceGhost")}
       onClick={onClick}
+    />
+  );
+};
+
+/**
+ * The button that shares the player's own lap as a link (ghost-link.ts): whoever opens it drives the lap's circuit and
+ * car against its ghost. The system's share sheet where there is one (a phone), else the link copied
+ */
+const ShareLap: React.FC<{ entry: LeaderboardEntry; circuit: string; worded?: boolean }> = ({ entry, circuit, worded }) => {
+  const tx = useTranslations("board.online");
+  const time = formatLapTime(entry.lapTimeMs);
+  const share = async () => {
+    if (!entry.id) return;
+    const url = new URL(withBasePath(ghostLinkPath(entry.trackId, entry.vehicle, entry.id)), window.location.origin).toString();
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ text: tx("shareLapText", { time, circuit }), url });
+        return;
+      } catch (error) {
+        // Closed by the player: nothing more to do. A share the browser refused falls back to copying
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      notify({ key: "lap-link", tone: "success", title: tx("lapLinkCopied"), duration: 4000 });
+    } catch {
+      notify({ key: "lap-link", tone: "caution", title: tx("lapLinkFailed"), duration: 4000 });
+    }
+  };
+  return worded ? (
+    <Button size="sm" variant="secondary" icon={<Icon name="share" />} aria-label={tx("shareLapLabel", { time })} onClick={() => void share()}>
+      {tx("shareLap")}
+    </Button>
+  ) : (
+    <IconButton
+      size="sm"
+      variant="secondary"
+      icon={<Icon name="share" />}
+      aria-label={tx("shareLapLabel", { time })}
+      title={tx("shareLap")}
+      onClick={() => void share()}
     />
   );
 };
@@ -397,6 +443,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   const offset = shown?.offset ?? (page - 1) * BOARD_PAGE_SIZE;
   // Fetched here rather than in the table, so the key to them can sit in the filter row
   const fetchedBadges = useDriverBadges([...(shown?.entries ?? []).map((e) => e.name), ...(me ? [me.entry.name] : [])]);
+  const circuitNameOf = (id: string) => circuits.find((c) => c.id === id)?.label ?? id.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   const rows: BoardRow[] = (shown?.entries ?? []).map((e, i) => {
     const pos = offset + i + 1;
     const rowKey = e.id ?? `${e.code}-${e.recordedAt}-${pos}`;
@@ -405,6 +452,9 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       <ApplySetup driver={e.name} loading={applyingKey === rowKey} onClick={() => applySetup(e, rowKey)} />
     ) : null;
     const ghostBtn = ghostsHere ? <RaceGhost driver={e.name} onClick={() => onRaceGhost?.(e)} /> : null;
+    const mine = myKey !== "" && driverNameKey(e.name) === myKey;
+    // The player's own laps can be shared: a link that races their ghost (not a challenge's, whose rules the link can't carry)
+    const shareBtn = mine && !event && isLapId(e.id) ? <ShareLap entry={e} circuit={circuitNameOf(e.trackId)} /> : null;
     return {
       key: rowKey,
       rank: pos,
@@ -425,10 +475,11 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       lapMs: e.lapTimeMs,
       fastest: pos === 1,
       sectorsMs: e.sectorTimesMs,
-      mine: myKey !== "" && driverNameKey(e.name) === myKey,
+      mine,
       action:
-        setupBtn || ghostBtn ? (
+        setupBtn || ghostBtn || shareBtn ? (
           <span className="inline-flex items-center gap-1.5">
+            {shareBtn}
             {setupBtn}
             {ghostBtn}
           </span>
@@ -438,7 +489,6 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
 
   // The place above the player's: from the rows round their place, wherever the page is
   const ahead = me && shown?.near && me.pos > 1 ? (shown.near.entries[me.pos - 1 - shown.near.pos] ?? null) : null;
-  const circuitNameOf = (id: string) => circuits.find((c) => c.id === id)?.label ?? id.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
   const circuitName = circuitNameOf(circuit);
   /** The older board's name ("Physics V1") */
   const versionName = choice.label;
@@ -588,7 +638,14 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
           total={total}
           lapMs={me.entry.lapTimeMs}
           detail={me.pos === 1 ? tx("fastestOnBoard") : ahead ? behind(me.entry.lapTimeMs, ahead.lapTimeMs, ahead.name) : ""}
-          action={ahead && ghostsHere ? <RaceGhost onClick={() => onRaceGhost?.(ahead)} label={tx("raceGhostAhead")} /> : undefined}
+          action={
+            (ahead && ghostsHere) || (!event && isLapId(me.entry.id)) ? (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {!event && isLapId(me.entry.id) ? <ShareLap entry={me.entry} circuit={circuitName} worded /> : null}
+                {ahead && ghostsHere ? <RaceGhost onClick={() => onRaceGhost?.(ahead)} label={tx("raceGhostAhead")} /> : null}
+              </span>
+            ) : undefined
+          }
         />
       ) : null}
 

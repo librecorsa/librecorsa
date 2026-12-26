@@ -1155,6 +1155,8 @@
     "setupLoadFailed": "Couldn't load {driver}'s setup. Try again",
     "setupMissing": "No setup saved with {driver}'s lap",
     "setupApplied": "Applied {driver}'s setup ({summary})",
+    "linkedGhost": "Racing {driver}''s ghost: {time}",
+    "linkedGhostFailed": "Couldn''t load the shared lap. Driving without its ghost.",
     "keySaved": "Driver key saved. Anyone with this file can post laps as you.",
     "noKeyYet": "No driver key yet: your first lap upload creates one.",
     "keyImportedFor": "Driver key imported for {name}. Future uploads from this device will use it.",
