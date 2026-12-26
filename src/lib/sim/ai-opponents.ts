@@ -19,6 +19,7 @@ import { AI_PIT_MOVE_OVER_M, AI_PIT_TAKEOVER_BEFORE_M, AiPitRun, lanePassesLine,
 import { repairS } from '@/lib/sim/pit/pit-stop';
 import { AiWeatherTyres } from '@/lib/sim/pit/ai-weather-tyres';
 import type { PitLaneModel } from '@/lib/sim/pit/pit-lane';
+import type { CareerAiController, CareerAiTickOutput } from '@/lib/sim/career-ai-hooks';
 import { text as tx } from '@/lib/text';
 import { aiLineOffsetM, computeSpeedProfile, createLc26ProfileCarModel, withPlanningGrip } from '@/lib/sim/speed-profile';
 import { RacingLineDriver } from '@/lib/sim/ai-mpc';
@@ -656,6 +657,10 @@ export interface AiCarStats {
   marshalRecoveries: number;
   /** Places gained on the road (a car's own retirement or another's doesn't count) */
   passes: number;
+  /** On-track overtakes excluding pit-lane swaps */
+  onTrackPasses: number;
+  /** Micro-errors triggered by sustained pressure */
+  pressureMistakes: number;
   lapTimesMs: number[];
   /** Running position at each completed lap (1 = leading) */
   lapPositions: number[];
@@ -784,6 +789,8 @@ export interface AiFieldOptions {
    * few at a time); any missing are made here
    */
   peers?: readonly SimulatorCar[];
+  /** Optional Career Mode 3-layer AI controller (undefined in Quick Race) */
+  careerAi?: CareerAiController;
 }
 
 export type { AiGridOrder, PlayerGridSlot } from '@/lib/sim/race-setup';
@@ -1321,6 +1328,8 @@ const emptyStats = (): AiCarStats => ({
   spins: 0,
   marshalRecoveries: 0,
   passes: 0,
+  onTrackPasses: 0,
+  pressureMistakes: 0,
   lapTimesMs: [],
   lapPositions: [],
 });
@@ -1343,6 +1352,7 @@ export interface AiFieldReport {
     retired: boolean;
     penaltyS: number;
     damage: number;
+    pitStops: number;
   }[];
   /** Race control's messages over the race */
   raceControl: { kind: string; text: string; detail?: string; atS: number }[];
@@ -1525,6 +1535,8 @@ export class AiOpponentField implements AiRace {
    * contact the room's rules allow. Null in an AI race
    */
   private room: (RoomFieldOptions & { raceTimeS: number; flagOut: boolean; finalLaps: number | null }) | null = null;
+  private readonly careerAi: CareerAiController | null;
+  private careerStandingStart = false;
 
   constructor(
     private readonly track: BuiltTrackData,
@@ -1535,6 +1547,7 @@ export class AiOpponentField implements AiRace {
   ) {
     this.damageLevel = options.damage ?? 'reduced';
     this.localPlanner = options.localPlanner ?? false;
+    this.careerAi = options.careerAi ?? null;
     this.rc = { ...DEFAULT_RACECRAFT, ...(options.racecraft ?? {}) };
     this.gridOrder = options.gridOrder ?? 'pace';
     this.playerGrid = options.playerGrid ?? 'back';
@@ -2424,6 +2437,7 @@ export class AiOpponentField implements AiRace {
    */
   public startRace(standing: boolean): void {
     const L = this.track.totalLengthM;
+    this.careerStandingStart = standing;
     this.raceCount++;
     // A timed race: its laps estimated from the field's pace, for the pit plans and the stints (never a finish line)
     this.finalLaps = null;
@@ -2514,7 +2528,45 @@ export class AiOpponentField implements AiRace {
     // Fuel use: each car's load goes in on its grid spot (the placement above put the garage's back)
     this.playerRaceFuel = null;
     this.raceFuelState = undefined;
-    if (this.fuelUse) this.fillRaceFuel();
+    if (this.careerAi) {
+      const sampleCar = this.cars[0]?.sim;
+      const fuelLap = sampleCar ? this.raceFuelLapOf(sampleCar) : null;
+      const pitLaneLossS = this.pitLane
+        ? (() => {
+            const laneDist = Math.max(80, this.pitLane.rejoinM - this.pitLane.leaveM);
+            const limitMs = Math.max(10, this.pitLane.limitKmh / 3.6);
+            const trackDist = ((((this.pitLane.rejoinTrackS - this.pitLane.leaveTrackS) % L) + L) % L);
+            return clamp(laneDist / limitMs - trackDist / 55 + 4, 14, 30);
+          })()
+        : 22;
+      const plan = this.careerAi.onRaceStart({
+        standing,
+        raceCount: this.raceCount,
+        raceLaps: this.raceLaps,
+        hasPitLane: this.pitLane !== null,
+        pitLaneLossS,
+        fuelLap: fuelLap ? { kgPerLap: fuelLap.kgPerLap, tankKg: fuelLap.tankKg } : null,
+        cars: this.cars.map((c) => ({
+          code: c.code,
+          gridSlot: c.gridSlot,
+          isPlayer: c.isPlayer,
+          basePace: c.basePace,
+        })),
+      });
+      this.pitStopsRequired = plan.pitStopsRequired;
+      this.twoDryCompounds = plan.twoDryCompounds;
+      for (const car of this.cars) {
+        const cp = plan.perCar.get(car.code);
+        if (!cp) continue;
+        if (standing && car.ai && cp.launchReactS !== undefined) car.launchReactS = cp.launchReactS;
+        if (car.ai && this.pitLane) car.pitLaps = [...cp.pitLaps];
+        if (cp.startFuelKg !== null && cp.startFuelKg !== undefined) {
+          car.sim.setRaceFuel?.({ needKg: cp.startFuelKg, ownOffset: car.isPlayer });
+        }
+      }
+    } else if (this.fuelUse) {
+      this.fillRaceFuel();
+    }
     // Push the starting weather sample to every car and fit AI rain tyres BEFORE building Lap 1 drive plans,
     // so wet starts never build their initial plan on dry slicks or launch with stale waterMm = 0
     this.environment.update(0, this.allSims);
@@ -2556,6 +2608,7 @@ export class AiOpponentField implements AiRace {
     // Each car's own pace, built now rather than at its first hazard check mid-race (~10 ms a model)
     for (const car of this.cars) this.ownPace(car.sim);
     this.passOrder = [];
+    this.wasInPit.clear();
     this.passTimerS = 0;
     this.damageHistory.length = 0;
     this.lastDamageHistoryS = -Infinity;
@@ -2632,6 +2685,15 @@ export class AiOpponentField implements AiRace {
       const order = qualifyingOrder(all);
       order.forEach((e, i) => (e.car.gridSlot = i));
       this.qualiResults = order.map((e) => ({ code: e.car.label, isPlayer: e.car.isPlayer, lapMs: e.lapMs }));
+      return;
+    }
+    const customGrid = this.careerAi?.assignStartingGrid?.(
+      this.cars.map((c) => ({ code: c.label, isPlayer: c.isPlayer })),
+    );
+    if (customGrid) {
+      this.cars.forEach((c, idx) => {
+        c.gridSlot = customGrid.get(c.label) ?? idx;
+      });
       return;
     }
     const n = ai.length + (player ? 1 : 0);
@@ -2799,6 +2861,12 @@ export class AiOpponentField implements AiRace {
         if (out.speedCapMs < (sim.aiSpeedCapMs ?? Infinity)) sim.aiSpeedCapMs = out.speedCapMs;
         // Lights out: on the brakes until the driver reacts
         if (this.raceTimeS < car.launchReactS) sim.aiSpeedCapMs = 0;
+        if (this.careerAi && this.careerStandingStart && this.raceTimeS >= car.launchReactS && car.clock.lapsDone === 0 && car.distM < 350) {
+          const wPace = this.environment.weatherPaceScale(sim);
+          const wLevel = clamp((1 - wPace) / 0.25, 0, 1);
+          const lCap = this.careerAi.launchSpeedCapMs(car.code, this.raceTimeS, car.launchReactS, wLevel, car.clock.lapsDone, car.distM);
+          if (lCap < (sim.aiSpeedCapMs ?? Infinity)) sim.aiSpeedCapMs = lCap;
+        }
         // Rolling start green flag: keep holding formation pace until this driver reacts (no braking!)
         if (this.rollingPaceMs > 0 && this.raceTimeS < car.rollingGreenAtS) {
           sim.aiSpeedCapMs = Math.min(sim.aiSpeedCapMs ?? Infinity, this.rollingPaceMs);
@@ -2909,6 +2977,7 @@ export class AiOpponentField implements AiRace {
 
   /** Running order on the road a few times a second, for the passes made (retired cars are left out) */
   private passOrder: FieldCar[] = [];
+  private readonly wasInPit = new Set<string>();
   private passTimerS = 0;
   private countPasses(): void {
     if (this.rollingFormation) return;
@@ -2920,8 +2989,23 @@ export class AiOpponentField implements AiRace {
     if (prev.length === order.length) {
       for (let i = 0; i < order.length; i++) {
         const was = prev.indexOf(order[i]);
-        if (was > i) order[i].stats.passes += was - i;
+        if (was > i) {
+          const passer = order[i];
+          passer.stats.passes += was - i;
+          if (passer.pitRun === null && !this.wasInPit.has(passer.id)) {
+            for (let j = i + 1; j < order.length; j++) {
+              const other = order[j];
+              if (prev.indexOf(other) < was && other.pitRun === null && !this.wasInPit.has(other.id)) {
+                passer.stats.onTrackPasses++;
+              }
+            }
+          }
+        }
       }
+    }
+    this.wasInPit.clear();
+    for (const c of running) {
+      if (c.pitRun !== null) this.wasInPit.add(c.id);
     }
     this.passOrder = order;
   }
@@ -3366,6 +3450,8 @@ export class AiOpponentField implements AiRace {
       let attackerGap = Infinity;
       let rivalBehindGap = Infinity;
       let rivalBehindClosing = -Infinity;
+      let careerBehindGapM = Infinity;
+      let careerBehindClosingMs = 0;
       let anyAlongside = false;
       let alongsideAhead: FieldCar | null = null;
       let squeezedBy: FieldCar | null = null;
@@ -3473,6 +3559,11 @@ export class AiOpponentField implements AiRace {
           rivalBehindGap = -ds;
           rivalBehindClosing = closingOnMe;
         }
+        // Career AI tracks same-lap pursuers up to 95 m behind so >0.7s gap checks stay accurate at high straight speeds
+        if (this.careerAi && ds < 0 && ds > -95 && -ds < careerBehindGapM && Math.abs(other.distM - car.distM) < 0.5 * L) {
+          careerBehindGapM = -ds;
+          careerBehindClosingMs = closingOnMe;
+        }
         // Blue flag: a car a lap (or more) up, coming up behind (closest lapper within 110 m)
         if (ds < 0 && ds > -110 && -ds < lapperGap && other.distM > car.distM + 0.5 * L && !other.retired && other.finishTimeS === null) {
           lapper = other;
@@ -3552,6 +3643,63 @@ export class AiOpponentField implements AiRace {
       if (exitedCorner) craft.defendMoves = 0;
       craft.wasInCorner = inCorner;
       if (craft.commitSide !== 0 && wrapHalf(me.sMeters - craft.commitUntilS, L) > 0) craft.commitSide = 0;
+
+      const careerTick: CareerAiTickOutput | null =
+        !pilot && this.careerAi
+          ? (() => {
+              const temps = me.telemetry.tireTempsC;
+              const surfaceTempC = temps ? (temps[0] + temps[1] + temps[2] + temps[3]) / 4 : 95;
+              const cInsideRoom = ahead
+                ? insideSign > 0
+                  ? half - ahead.sim.lateralOffsetM
+                  : insideSign < 0
+                    ? ahead.sim.lateralOffsetM + half
+                    : Math.max(ahead.sim.lateralOffsetM + half, half - ahead.sim.lateralOffsetM)
+                : 0;
+              const cOutsideRoom = ahead
+                ? insideSign > 0
+                  ? ahead.sim.lateralOffsetM + half
+                  : insideSign < 0
+                    ? half - ahead.sim.lateralOffsetM
+                    : Math.min(ahead.sim.lateralOffsetM + half, half - ahead.sim.lateralOffsetM)
+                : 0;
+              return this.careerAi.evaluateTick({
+                code: car.code,
+                raceTimeS: this.raceTimeS,
+                lapsDone: car.clock.lapsDone,
+                lapsLeft: this.lapsLeft(car),
+                speedMs: me.vxMs,
+                gapAheadS: ahead ? aheadGap / Math.max(10, me.vxMs) : null,
+                gapBehindS: Number.isFinite(careerBehindGapM) ? careerBehindGapM / Math.max(10, me.vxMs) : null,
+                closingAheadMs: ahead ? me.vxMs - ahead.sim.vxMs : 0,
+                closingBehindMs: Number.isFinite(careerBehindGapM) ? careerBehindClosingMs : 0,
+                inCorner,
+                fastCorner: (inCorner || (Number.isFinite(distToCorner) && distToCorner < 90)) && me.vxMs > 38,
+                cornerAhead: insideSign !== 0 && Number.isFinite(distToCorner) && distToCorner < 280,
+                insideRoomM: cInsideRoom,
+                outsideRoomM: cOutsideRoom,
+                braking: me.telemetry.brake > 0.25,
+                soc: clamp((me.telemetry.ersBatteryPercent ?? 100) / 100, 0, 1),
+                fuelKg: me.telemetry.fuelKg ?? 50,
+                surfaceTempC,
+                tyreWearToCliff: me.tyreWearToCliff?.() ?? Math.max(0, ...(me.telemetry.tireWearPct ?? [0])) / 70,
+                wetLevel,
+                yellow,
+                racing: car.control?.racing !== false,
+                canRollMistake:
+                  !yellow &&
+                  car.clock.lapsDone >= 1 &&
+                  car.finishTimeS === null &&
+                  car.control?.racing !== false &&
+                  !car.activeMistake &&
+                  this.raceTimeS >= car.nextMistakeAtS,
+                insideSign: insideSign || Math.sign(kHere),
+              });
+            })()
+          : null;
+      const effAggression = careerTick ? clamp(this.aggressionOf(car) + careerTick.aggressionAdd, -1, 1) : this.aggressionOf(car);
+      const effDefend = careerTick ? clamp(defend + careerTick.defendAdd, 0, 1) : defend;
+      if (careerTick) minClosing -= 0.7 * careerTick.aggressionAdd;
 
       // Under the VSC or in a yellow no pass is started, except on a car slowed with an obvious problem (B5.12.2.c iv: a
       // hazard is passed as one, never `ahead`), off the circuit, or the player when they owe this car a place back
@@ -3693,6 +3841,13 @@ export class AiOpponentField implements AiRace {
             myLatM: me.lateralOffsetM,
             aheadLatM: aLat,
           });
+          if (careerTick && careerTick.attackSidePref !== 0 && craft.commitSide === 0 && craft.passTargetId !== ahead.id && insideSign !== 0) {
+            if (careerTick.attackSidePref === 1 && insideRoom >= passSpacing) {
+              side = insideSign > 0 ? 1 : -1;
+            } else if (careerTick.attackSidePref === -1 && outsideRoom >= passSpacing) {
+              side = insideSign > 0 ? -1 : 1;
+            }
+          }
           if (craft.passTargetId === ahead.id && craft.passSide !== 0) side = craft.passSide;
           if (craft.commitSide !== 0) side = craft.commitSide;
           const room = side > 0 ? roomRight : roomLeft;
@@ -3715,7 +3870,7 @@ export class AiOpponentField implements AiRace {
               distToCornerM: distToCorner,
               brakingZoneM: brakingZone,
               // A bold driver (and GT/touring classes) will finish the pass deeper into the braking zone
-              brakingShare: clamp(0.35 + 0.3 * Math.max(0, this.aggressionOf(car)) + classStyle.brakingShareAdd, 0.15, 0.85),
+              brakingShare: clamp(0.35 + 0.3 * Math.max(0, effAggression) + classStyle.brakingShareAdd, 0.15, 0.85),
               brakeGainM: itsZone - brakingZone,
             });
           const coolingDown = !owedToCar && this.rc.passCooldownS > 0 && craft.passRetryId === ahead.id && this.raceTimeS < craft.passRetryAtS;
@@ -3842,7 +3997,7 @@ export class AiOpponentField implements AiRace {
       const brakingNow = me.telemetry.brake >= 0.05;
       const wetLap1 = car.clock.lapsDone === 0 && wetLevel > 0.5;
       const cornerAheadForDef = defKAbs > 0.006 && defInsideSign !== 0 && distToDefCorner <= defLookM;
-      const canDefendEnv = (targetLat === null || onStartLane) && craft.passTargetId === null && defend > 0 && !inCorner && !lapper && !yellow && !corridorNoPass && !wetLap1 && roomFor === null && !anyAlongside;
+      const canDefendEnv = (targetLat === null || onStartLane) && craft.passTargetId === null && effDefend > 0 && !inCorner && !lapper && !yellow && !corridorNoPass && !wetLap1 && roomFor === null && !anyAlongside;
       const attackerClosing = attacker ? Math.max(0, attacker.sim.vxMs - me.vxMs) : 0;
       // Where the move would go, fixed when it starts so it never mirrors the attacker
       const chosenInside = cornerAheadForDef ? defInsideSign : insideSign;
@@ -3855,7 +4010,7 @@ export class AiOpponentField implements AiRace {
               halfRoadM: half,
               insideSign: chosenInside,
               defendReachM: this.rc.defendReachM,
-              defendStrength: defend,
+              defendStrength: effDefend,
               onStartLane,
             })
           : 0;
@@ -4097,27 +4252,36 @@ export class AiOpponentField implements AiRace {
         !car.activeMistake &&
         this.raceTimeS >= car.nextMistakeAtS
       ) {
-        const pressure = pressureFactor(rivalBehindGap, rivalBehindClosing);
-        if (pressure > 0.15) {
-          const ev = rollPressureMistake({
-            dt,
-            nowS: this.raceTimeS,
-            pressure,
-            consistency: clamp(T.params.consistency + car.consistencyBias, 0, 1),
-            skill: this.skillLevel,
-            inCorner,
-            approachingCorner: Number.isFinite(distToCorner) && distToCorner < 140,
-            braking: me.telemetry.brake > 0.25,
-            acceleratingExit: (exitedCorner || (inCorner && Math.abs(kHere) < 0.008)) && me.telemetry.throttle > 0.6 && me.telemetry.brake < 0.05,
-            speedMs: me.vxMs,
-            highDownforce: this.classId === 'f1-2026' || me.racingLineId === 'f1',
-            insideSign: insideSign || Math.sign(kHere),
-            rng: car.rng,
-          });
-          if (ev) {
-            car.activeMistake = ev;
+        if (this.careerAi) {
+          if (careerTick?.pressureError) {
+            car.activeMistake = { ...careerTick.pressureError, startedAtS: this.raceTimeS };
             car.nextMistakeAtS = this.raceTimeS + 14;
             car.stats.mistakes++;
+            car.stats.pressureMistakes++;
+          }
+        } else {
+          const pressure = pressureFactor(rivalBehindGap, rivalBehindClosing);
+          if (pressure > 0.15) {
+            const ev = rollPressureMistake({
+              dt,
+              nowS: this.raceTimeS,
+              pressure,
+              consistency: clamp(T.params.consistency + car.consistencyBias, 0, 1),
+              skill: this.skillLevel,
+              inCorner,
+              approachingCorner: Number.isFinite(distToCorner) && distToCorner < 140,
+              braking: me.telemetry.brake > 0.25,
+              acceleratingExit: (exitedCorner || (inCorner && Math.abs(kHere) < 0.008)) && me.telemetry.throttle > 0.6 && me.telemetry.brake < 0.05,
+              speedMs: me.vxMs,
+              highDownforce: this.classId === 'f1-2026' || me.racingLineId === 'f1',
+              insideSign: insideSign || Math.sign(kHere),
+              rng: car.rng,
+            });
+            if (ev) {
+              car.activeMistake = ev;
+              car.nextMistakeAtS = this.raceTimeS + 14;
+              car.stats.mistakes++;
+            }
           }
         }
       }
@@ -4210,7 +4374,7 @@ export class AiOpponentField implements AiRace {
       if (vscActive && this.rc.vscHold > 0) speedCap = Math.min(speedCap, this.vscPaceCapMs(this.ownSpeedMs(car)));
       // Making a pass stick: a little more into the corner (a later brake, more speed) once pulling alongside
       const passing = !noPass && craft.passTargetId !== null && ahead !== null && aheadGap < CAR_LEN_M * 1.6 && !passBlocked;
-      const attackPush = passing ? 1 + this.rc.attackPush * (1 + Math.max(0, this.aggressionOf(car))) : 1;
+      const attackPush = passing ? 1 + this.rc.attackPush * (1 + Math.max(0, effAggression)) : 1;
       // A car on a drive plan has its pace and the weather in the plan's grip already
       this.refreshPlan(car);
       if ('aiAssistedAids' in me) me.aiAssistedAids = this.rc.planAids > 0 && !!me.aiPlan && tracksOwnPlanChecks(me.vehicleId ?? '');
@@ -4227,14 +4391,15 @@ export class AiOpponentField implements AiRace {
       const pastReach = this.rc.alongsideReachM > 0 ? Math.max(0, Math.abs(car.biasM) - cornerReach) : 0;
       const planOffLine = me.aiPlan && this.rc.planOffLinePace > 0 && tracksOwnPlanChecks(me.vehicleId ?? '') ? 1 - this.rc.planOffLinePace * Math.abs(car.biasM) : 1;
       const offLine = (me.aiPlan ? planOffLine : 1 - 0.012 * Math.abs(car.biasM)) * (1 - 0.015 * pastReach);
-      me.aiPaceScale = Math.min(me.aiPlan ? 1.03 : 1.035, planned * attackPush * switchbackPaceMult) * offLine * dirtyAirPenalty * yellowLift * blueLift * mistakePaceMult;
-      this.driverPaceNow(car, attackPush * switchbackPaceMult * yellowLift * blueLift * mistakePaceMult);
+      const careerPaceMult = careerTick ? careerTick.paceMult : 1;
+      me.aiPaceScale = Math.min(me.aiPlan ? 1.03 : 1.035, planned * attackPush * switchbackPaceMult) * offLine * dirtyAirPenalty * yellowLift * blueLift * mistakePaceMult * careerPaceMult;
+      this.driverPaceNow(car, attackPush * switchbackPaceMult * yellowLift * blueLift * mistakePaceMult * careerPaceMult);
       me.aiSpeedCapMs = speedCap;
       me.aiTopSpeedOpen = yellowLift === 1 && blueLift === 1;
       // Tactical ERS / battery intent: conserve under yellow, low SoC, or clear air when depleted;
       // attack during battles after the opening lap (opening lap runs balanced deployment to keep starts clean)
       const ersBattleOk = car.clock.lapsDone >= 1;
-      const nextErsIntent = chooseAiErsIntent({
+      let nextErsIntent = chooseAiErsIntent({
         soc: clamp((me.telemetry.ersBatteryPercent ?? 100) / 100, 0, 1),
         attacking: ersBattleOk && (craft.passTargetId !== null || craft.switchbackTargetId !== null || (ahead !== null && aheadGap < 25)),
         defending: ersBattleOk && (car.defending || (attacker !== null && attackerGap < 25)),
@@ -4243,6 +4408,13 @@ export class AiOpponentField implements AiRace {
         prevIntent: craft.ersIntent,
         holdElapsedS: this.raceTimeS - craft.ersChangedAtS,
       });
+      if (careerTick) {
+        if (!careerTick.allowBoostSystems) {
+          nextErsIntent = 'balanced';
+        } else if (careerTick.ersIntent !== null) {
+          nextErsIntent = careerTick.ersIntent;
+        }
+      }
       if (nextErsIntent !== craft.ersIntent) {
         craft.ersIntent = nextErsIntent;
         craft.ersChangedAtS = this.raceTimeS;
@@ -5569,6 +5741,61 @@ export class AiOpponentField implements AiRace {
     if (!this.pitLane || !car.ai || car.pitRun || car.pitWant || car.finishTimeS !== null || car.retired) return;
     const lap = car.clock.lapsDone + 1;
     const left = this.lapsLeft(car);
+    if (this.careerAi) {
+      const running = this.cars
+        .filter((c) => !c.retired && !c.removed && c.pitRun === null)
+        .sort((a, b) => b.distM - a.distM);
+      const idx = running.indexOf(car);
+      const aheadCar = idx > 0 ? running[idx - 1] : null;
+      const gapAheadS = aheadCar ? (aheadCar.distM - car.distM) / Math.max(10, car.sim.vxMs || 45) : null;
+      const aheadInTraffic =
+        idx > 1 && aheadCar !== null
+          ? (running[idx - 2].distM - aheadCar.distM) / Math.max(10, aheadCar.sim.vxMs || 45) < 1.0
+          : false;
+      const aheadTyreAgeLaps = aheadCar ? aheadCar.clock.lapsDone - aheadCar.stintStartLap : 0;
+      const aheadJustPitted = aheadCar
+        ? aheadCar.pitStops > 0 && aheadCar.clock.lapsDone - aheadCar.stintStartLap <= 1
+        : false;
+      const teammatePittingNow = this.cars.some(
+        (o) =>
+          o !== car &&
+          this.careerAi!.areTeammates(car.code, o.code) &&
+          (o.pitWant !== null || o.pitRun !== null),
+      );
+      const decision = this.careerAi.decidePitStop({
+        code: car.code,
+        lap,
+        lapsDone: car.clock.lapsDone,
+        lapsLeft: left,
+        stopLapsLeft: this.stopLapsLeft(car),
+        pitStopsDone: car.pitStops,
+        pitStopsRequired: this.pitStopsRequired,
+        plannedLaps: car.pitLaps,
+        tyreWearToCliff: tyreWear,
+        lapWear,
+        myTyreAgeLaps: car.clock.lapsDone - car.stintStartLap,
+        damageOverall: car.damage.overall,
+        damageOn: this.damageLevel !== 'off',
+        fuelKg: car.sim.telemetry.fuelKg ?? 0,
+        gapAheadS,
+        aheadInTraffic,
+        aheadTyreAgeLaps,
+        aheadJustPitted,
+        teammatePittingNow,
+      });
+      if (decision.nextPlannedLaps) car.pitLaps = [...decision.nextPlannedLaps];
+      if (decision.stopNow) {
+        if (decision.consumePlanned && car.pitLaps.length) car.pitLaps.shift();
+        car.pitWant = {
+          compound: this.stopCompound(car),
+          repairS: !car.damage.pristine ? repairS(car.damage.overall, 0) : 0,
+          ...(decision.refuelKg !== undefined
+            ? { refuelKg: decision.refuelKg, refuelTimeS: decision.refuelTimeS }
+            : {}),
+        };
+      }
+      return;
+    }
     if (car.pitLaps.length && car.pitLaps[0] <= lap && this.stopLapsLeft(car) >= 1) {
       car.pitLaps.shift();
       car.pitWant = { compound: this.stopCompound(car), repairS: car.damage.pristine ? 0 : repairS(car.damage.overall, 0) };
@@ -5620,7 +5847,20 @@ export class AiOpponentField implements AiRace {
       } else if (!call.change) {
         if (car.pitWant?.weather) car.pitWant = null;
       } else if (car.pitWant) car.pitWant.compound = call.compound;
-      else if (call.due) car.pitWant = { compound: call.compound, repairS: 0, weather: true };
+      else if (call.due) {
+        if (this.careerAi) {
+          const teammatePittingNow = this.cars.some(
+            (o) =>
+              o !== car &&
+              this.careerAi!.areTeammates(car.code, o.code) &&
+              (o.pitWant !== null || o.pitRun !== null),
+          );
+          if (!this.careerAi.allowWeatherStop(car.code, car.clock.lapsDone + 1, false, teammatePittingNow)) {
+            continue;
+          }
+        }
+        car.pitWant = { compound: call.compound, repairS: 0, weather: true };
+      }
     }
   }
 
@@ -5733,6 +5973,9 @@ export class AiOpponentField implements AiRace {
     if (r.serviced) {
       sim.tireCompound = run.order.compound;
       sim.rechargeInPits?.();
+      if (run.order.refuelKg !== undefined && run.order.refuelKg > 0) {
+        sim.setRaceFuel?.({ needKg: run.order.refuelKg, ownOffset: false });
+      }
       if (run.order.repairS > 0) {
         car.damage.reset();
         sim.setDamageEffects?.(null);
@@ -5742,6 +5985,7 @@ export class AiOpponentField implements AiRace {
       // A stop for the weather counts as one of the race's required stops: the next planned one is not made
       if (run.order.weather) car.pitLaps.shift();
       this.weatherTyres.noteStop(car.code, this.raceTimeS, car.clock.lapsDone, run.order.compound);
+      this.careerAi?.onPitServiced(car.code, car.clock.lapsDone);
     }
     if (r.release) {
       car.pitRun = null;
@@ -5852,6 +6096,7 @@ export class AiOpponentField implements AiRace {
         retired: c.retired,
         penaltyS: this.raceControl.penaltyOf(c.code),
         damage: c.damage.overall,
+        pitStops: c.pitStops,
       })),
       raceControl: this.raceControl.messages.map((m) => ({ kind: m.kind, text: m.text, detail: m.detail, atS: m.atS })),
     };

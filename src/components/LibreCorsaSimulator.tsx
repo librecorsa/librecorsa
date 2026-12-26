@@ -1,6 +1,7 @@
 "use client";
 
 import { careerStartPending, useCareerDrive } from "@/components/career/useCareerDrive";
+import { useF1CareerDrive } from "@/components/f1-career/useF1CareerDrive";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
@@ -1175,6 +1176,21 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     applyConditions: (c) => {
       setRulesOverlay(careerOverlay(c));
     },
+  });
+  const f1Career = useF1CareerDrive({
+    session,
+    trackId,
+    assetsReady,
+    race: telemetry.race,
+    settingsRef,
+    onSelectTrack: (id, opts) => onSelectTrack?.(id, opts),
+    startSession: (mode) => startSession({ kind: mode.kind }),
+    leaveLoading: () => {
+      if (phaseRef.current !== "loading") return;
+      session?.unlockAudio();
+      setLoadingVisible(false);
+    },
+    setLaunchHint,
   });
   /**
    * A scheduled race entered while the player does something else (race-queue.ts): starting what leaves it asks first,
@@ -4998,6 +5014,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           />
         </Suspense>
       ) : null}
+      {f1Career.overlay}
       </div>
     </div>
   );

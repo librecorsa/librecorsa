@@ -13,7 +13,7 @@
  * `--sweep brakeMargin=0,0.05,0.1` (any AiTuningParams key) the class parameter at each value.
  * The same seed replays the same race. `--car lc26` races the engine that car ships on, or the one `--lc26-engine` names.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { KA100_KART_CONFIG } from '../../src/lib/sim/kart/Ka100Config';
 import { variant } from '../kart/variants';
 import { DEFAULT_TRACK_ID, getActiveTrackData, setActiveTrack, type BuiltTrackData, type RawTrackJson } from '../../src/lib/track-data';
@@ -35,6 +35,8 @@ import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS, WEATHER_PRESETS, type WeatherPresetId } from '../../src/lib/sim/weather';
 import { loadGlbGeometry } from '../lib/glb-geometry';
+import { ALL_ERA_IDS, createNewCareerSave, isEraId, type CareerSessionGridEntry, type EraId } from '../../src/career';
+import { buildCareerAiOpponentField } from '../../src/lib/sim/career-sim-bridge';
 
 // KART_VARIANT: a scripts/kart/variants.ts spec applied to the KA100's config before any car is built
 if (process.env.KART_VARIANT) variant(process.env.KART_VARIANT)(KA100_KART_CONFIG as any);
@@ -88,7 +90,7 @@ const opt = (name: string, fallback: string) => {
 const trackId = opt('track', DEFAULT_TRACK_ID);
 const carKind = opt('car', 'lc26') as CarKind;
 const laps = Math.max(1, Number(opt('laps', '5')));
-const nCars = Math.max(1, Math.min(12, Number(opt('cars', '5'))));
+const nCars = Math.max(1, Math.min(opt('career-era', '') ? 20 : 12, Number(opt('cars', '5'))));
 const skill = Number(opt('skill', '70'));
 const seed = Number(opt('seed', '1'));
 const learning = !flag('no-learn');
@@ -96,6 +98,7 @@ const sweep = opt('sweep', '');
 const weather = opt('weather', 'clear') as WeatherPresetId;
 const gridOrder = opt('grid', 'pace') as 'pace' | 'qualifying';
 const damage = opt('damage', 'reduced') as 'off' | 'reduced' | 'full';
+const careerEraArg = opt('career-era', '');
 const DT = 1 / 120;
 
 if (!WEATHER_PRESETS.includes(weather)) {
@@ -106,14 +109,28 @@ if (!(CAR_KINDS as readonly string[]).includes(carKind)) {
   console.error(`unknown --car ${carKind}`);
   process.exit(2);
 }
+if (careerEraArg && !isEraId(careerEraArg)) {
+  console.error(`unknown --career-era ${careerEraArg} (valid: ${ALL_ERA_IDS.join(', ')})`);
+  process.exit(2);
+}
+const careerEra: EraId | null = careerEraArg ? (careerEraArg as EraId) : null;
 
 // ---- Track and colliders
-setActiveTrack(trackId, JSON.parse(readFileSync(`public/tracks/${trackId}/track_data.json`, 'utf8')) as RawTrackJson);
+const publicTrackPath = `public/tracks/${trackId}/track_data.json`;
+const testTrackPath = `test-content/tracks/${trackId}/track_data.json`;
+const trackJsonPath = existsSync(publicTrackPath) ? publicTrackPath : testTrackPath;
+setActiveTrack(trackId, JSON.parse(readFileSync(trackJsonPath, 'utf8')) as RawTrackJson);
 const track: BuiltTrackData = getActiveTrackData(1200);
 const lc26Engine = opt('lc26-engine', '');
 if (lc26Engine === 'rigid' || lc26Engine === 'classic') setLc26OnRigidBody(lc26Engine === 'rigid');
 // (the LC26's older engine laps the track data alone, as it always has here)
-const root = carKind === 'lc26' && !lc26OnRigidBody() ? null : loadGlbGeometry(`public${track.meshUrl}`);
+const classicLc26NoRoot = !careerEra && carKind === 'lc26' && !lc26OnRigidBody();
+const meshPath = `public${track.meshUrl}`;
+const hasMesh = Boolean(track.meshUrl) && existsSync(meshPath);
+if (!classicLc26NoRoot && !hasMesh && track.meshUrl) {
+  console.log(`note: ${meshPath} not found (sealed hosted model); running on track_data surface`);
+}
+const root = classicLc26NoRoot || !hasMesh ? null : loadGlbGeometry(meshPath);
 
 function makeTemplate(): SimulatorCar {
   if (carKind === 'amg-gt3') return createAmgGt3Sim(track, root);
@@ -144,22 +161,49 @@ interface RaceRun {
   report: AiFieldReport;
   simS: number;
   wallS: number;
+  careerEntries?: CareerSessionGridEntry[];
 }
 
 function race(label: string, opts: { skill: number; learning: boolean; library?: AiTuningLibrary }): RaceRun {
-  const template = makeTemplate();
-  // The field is handed the environment (and so no longer updates it): the loop below does, as the simulator does
-  const env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather });
-  const field = new AiOpponentField(track, template, drivers(nCars), env, {
-    skill: opts.skill,
-    seed,
-    learning: opts.learning,
-    spectate: true,
-    trackId,
-    library: opts.library,
-    gridOrder,
-    damage,
-  });
+  let env: TrackEnvironment;
+  let field: AiOpponentField;
+  let careerEntries: CareerSessionGridEntry[] | undefined;
+
+  if (careerEra) {
+    const save = createNewCareerSave({
+      seed,
+      eraId: careerEra,
+      playerName: 'Headless Career',
+      playerCode: 'HCL',
+      calendarTrackIds: [trackId],
+    });
+    const built = buildCareerAiOpponentField(track, root, save, {
+      maxCars: nCars,
+      skill: opts.skill,
+      weather,
+      spectate: true,
+      learning: opts.learning,
+      damage,
+      gridOrder,
+    });
+    env = built.env;
+    field = built.field;
+    careerEntries = built.entries;
+  } else {
+    const template = makeTemplate();
+    // The field is handed the environment (and so no longer updates it): the loop below does, as the simulator does
+    env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather });
+    field = new AiOpponentField(track, template, drivers(nCars), env, {
+      skill: opts.skill,
+      seed,
+      learning: opts.learning,
+      spectate: true,
+      trackId,
+      library: opts.library,
+      gridOrder,
+      damage,
+    });
+  }
   field.raceLaps = laps;
   field.startRace(true);
   const started = Date.now();
@@ -192,7 +236,7 @@ function race(label: string, opts: { skill: number; learning: boolean; library?:
     }
     t += DT;
   }
-  return { label, report: field.report(), simS: t, wallS: (Date.now() - started) / 1000 };
+  return { label, report: field.report(), simS: t, wallS: (Date.now() - started) / 1000, careerEntries };
 }
 
 const fmtLap = (ms: number | null | undefined) => {
@@ -218,9 +262,22 @@ function printRace(run: RaceRun): void {
   const L = track.totalLengthM;
   const byPos = [...r.cars].sort((a, b) => a.position - b.position);
   const winner = byPos[0];
+  const modeLabel = careerEra ? `career:${careerEra}` : carKind;
   console.log(
-    `\n${run.label}: ${trackId} · ${carKind} · ${laps} laps · ${r.cars.length} cars · skill ${r.skill} (${aiSkillLabel(r.skill)}) · seed ${r.seed} · learning ${learning ? 'on' : 'off'}`
+    `\n${run.label}: ${trackId} · ${modeLabel} · ${laps} laps · ${r.cars.length} cars · skill ${r.skill} (${aiSkillLabel(r.skill)}) · seed ${r.seed} · learning ${learning ? 'on' : 'off'}`
   );
+  if (run.careerEntries?.length) {
+    console.log(
+      `${padR('Code', 6)}${padR('Team', 24)}${padR('Chassis', 10)}${pad('pwrMult', 9)}${pad('dfMult', 9)}${pad('drgMult', 9)}${pad('massΔkg', 9)}`
+    );
+    for (const e of run.careerEntries) {
+      const p = e.patch;
+      console.log(
+        `${padR(e.effectiveCode, 6)}${padR(e.teamName, 24)}${padR(p.baseChassisId, 10)}` +
+          `${pad(p.icePowerMult.toFixed(3), 9)}${pad(p.downforceMult.toFixed(3), 9)}${pad(p.dragMult.toFixed(3), 9)}${pad((p.massDeltaKg >= 0 ? '+' : '') + p.massDeltaKg.toFixed(1), 9)}`
+      );
+    }
+  }
   console.log(`tuning: ${r.tuningSources.join(' → ')}`);
   console.log(`simulated ${run.simS.toFixed(1)} s in ${run.wallS.toFixed(1)} s (${(run.simS / Math.max(0.01, run.wallS)).toFixed(1)}× real time)`);
   console.log(
@@ -254,6 +311,30 @@ function printRace(run: RaceRun): void {
         `${pad(fmtLap(mean(fl)), 10)}${pad(fl.length > 1 ? (sd(fl) / 1000).toFixed(2) : '-', 7)}` +
         `${pad(c.stats.offTracks, 5)}${pad(c.stats.wallHits, 5)}${pad(c.stats.stuckRecoveries, 6)}${pad(c.stats.contacts, 5)}${pad(c.stats.mistakes, 5)}${pad(c.stats.spins, 5)}${pad(c.stats.passes, 5)}${pad(Math.round(c.damage * 100), 5)}${pad(c.penaltyS || '-', 5)}${pad(moves, 5)}  ${learntStr}`
     );
+  }
+  if (run.careerEntries?.length) {
+    const teamByCode = new Map(run.careerEntries.map((e) => [e.effectiveCode, e.teamName]));
+    const sumStat = (k: 'onTrackPasses' | 'pressureMistakes' | 'mistakes' | 'offTracks' | 'wallHits' | 'spins' | 'contacts') =>
+      r.cars.reduce((acc, c) => acc + c.stats[k], 0);
+    const totalPits = r.cars.reduce((acc, c) => acc + c.pitStops, 0);
+    const totalContacts = sumStat('contacts');
+    console.log('\nCareer AI summary:');
+    console.log(
+      `  Totals: on-track overtakes=${sumStat('onTrackPasses')} · pit stops=${totalPits}` +
+        ` · pressure micro-errors=${sumStat('pressureMistakes')} (total mistakes=${sumStat('mistakes')})` +
+        ` · off-tracks=${sumStat('offTracks')} · wall hits=${sumStat('wallHits')} · spins=${sumStat('spins')}` +
+        ` · contacts=${totalContacts / 2} (${totalContacts} car touches)`,
+    );
+    console.log(
+      `  ${padR('Pos', 4)}${padR('Car', 5)}${padR('Team', 24)}${pad('Pits', 6)}${pad('OnTrkPass', 11)}${pad('PressErr', 10)}${pad('Off', 5)}${pad('Wall', 5)}${pad('Spin', 5)}${pad('Cont', 5)}`,
+    );
+    for (const c of byPos) {
+      console.log(
+        `  ${padR(c.position, 4)}${padR(c.code, 5)}${padR(teamByCode.get(c.code) ?? '-', 24)}` +
+          `${pad(c.pitStops, 6)}${pad(c.stats.onTrackPasses, 11)}${pad(c.stats.pressureMistakes, 10)}` +
+          `${pad(c.stats.offTracks, 5)}${pad(c.stats.wallHits, 5)}${pad(c.stats.spins, 5)}${pad(c.stats.contacts, 5)}`,
+      );
+    }
   }
   const rc = r.raceControl.filter((m) => m.kind !== 'yellow' && m.kind !== 'green');
   if (rc.length) {

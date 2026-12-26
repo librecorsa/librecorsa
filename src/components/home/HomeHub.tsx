@@ -1151,6 +1151,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                 [tx("tabs.cars"), withBasePath("/cars"), false, "max-[1600px]:hidden"],
                 [td("signingPolicy"), RELEASE_LINKS.codeSigningPolicyUrl, true, ""],
                 [tm("stats"), withBasePath("/stats"), false, ""],
+                ["F1 Career", withBasePath("/f1-career"), false, ""],
                 [tm("privacy"), withBasePath("/privacy"), false, ""],
                 [tm("terms"), withBasePath("/terms"), false, ""],
                 [tm("press"), withBasePath("/press"), false, ""],

@@ -16,12 +16,19 @@ import type { SimRealism } from "./sim-realism";
  */
 export const V4_SIM_MODES: readonly string[] = ["v4", "sidecar", "wasm-mt", "wasm-st"];
 
-/** V4 is the physics: on every page, whatever its address (`search`: `location.search`) says */
-export function v4PhysicsRequested(_search?: string | null): boolean {
+/** Returns true only when launching the dedicated F1 Career Overhaul playable race (`?f1career=1`). */
+export function f1CareerPhysicsRequested(search?: string | null): boolean {
+  if (!search) return false;
+  return new URLSearchParams(search).has("f1career");
+}
+
+/** V4 is the physics: on every page, whatever its address (`search`: `location.search`) says (except `?f1career=1`) */
+export function v4PhysicsRequested(search?: string | null): boolean {
+  if (f1CareerPhysicsRequested(search)) return false;
   return true;
 }
 
-/** V4 drives a race's AI cars (drive-session.ts `takeAiField`): in every race */
+/** V4 drives a race's AI cars (drive-session.ts `takeAiField`): in every race (except `?f1career=1`) */
 export function v4FieldRequested(search?: string | null): boolean {
   return v4PhysicsRequested(search);
 }

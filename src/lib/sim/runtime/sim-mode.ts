@@ -13,7 +13,9 @@ const STORAGE_KEY = "librecorsa.simMode";
 
 export function simMode(): SimMode {
   if (typeof window === "undefined" || typeof Worker === "undefined") return "main";
-  const sim = new URLSearchParams(window.location.search).get("sim");
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("f1career")) return "main";
+  const sim = params.get("sim");
   const fromUrl = sim === "worker" || sim === "main" ? sim : null;
   try {
     if (fromUrl) localStorage.setItem(STORAGE_KEY, fromUrl);

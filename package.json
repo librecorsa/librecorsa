@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "next build",
     "postbuild": "node scripts/site/build-offline-manifest.mjs",
-    "start": "next start",
+    "start": "node scripts/site/serve-out.mjs",
     "typecheck": "tsc --noEmit",
     "verify": "node scripts/verify/run-verify.mjs",
     "verify:laps": "node scripts/verify/run-verify.mjs driver-laps",

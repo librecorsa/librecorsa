@@ -604,6 +604,17 @@ export interface RaceOverride {
   drivers: AiDriverDef[];
   /** Asked before a restart: false and the race is not restarted (a career's restart costs a mulligan) */
   onRestart?: () => boolean;
+  /** Optional patched physics profile & chassis model for F1 Career Overhaul (`?f1career=1`). */
+  playerSimProfile?: import("@/lib/sim/f12026-car/F12026CarSim").CarSimProfile;
+  playerChassisModel?: VehicleModelId;
+  /** Optional custom AI field builder for F1 Career Overhaul (`?f1career=1`). */
+  buildCustomField?: (ctx: {
+    track: BuiltTrackData;
+    trackRoot: THREE.Object3D | null;
+    playerCar: SimulatorCar;
+    env: TrackEnvironment;
+    skill: number;
+  }) => AiRace;
 }
 
 export type SessionRace =
@@ -2384,8 +2395,8 @@ export class DriveSession {
     const createCar = (vehicle: VehicleModelId, prev: SimulatorCar | null, carId: CarId = carIdNow): SimulatorCar => {
       // A body that is not its vehicle model's own brings its own outline for the barriers
       const bodyPlan = carById(carId).bodyPlan;
-      const profile = ownProfile(carId, vehicle);
-      const built = createVehicleSim(vehicle, track, trackRoot, bodyPlan, profile);
+      const profile = raceOverride?.playerSimProfile ?? ownProfile(carId, vehicle);
+      const built = createVehicleSim(raceOverride?.playerChassisModel ?? vehicle, track, trackRoot, bodyPlan, profile);
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
       // Its dials show, and start from, the brake bias V4 gives the car
       if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
@@ -3130,6 +3141,17 @@ export class DriveSession {
       if (v4FieldWanted) {
         aiFieldSpare = null;
         return buildV4Field(physics);
+      }
+      if (raceOverride?.buildCustomField) {
+        workerPrepared = null;
+        aiFieldSpare = null;
+        return raceOverride.buildCustomField({
+          track,
+          trackRoot,
+          playerCar: physics,
+          env: getTrackEnv(),
+          skill: aiSkillNow(),
+        });
       }
       const link = workerRaceLink();
       if (link) {

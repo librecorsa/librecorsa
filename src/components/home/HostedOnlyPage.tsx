@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "use-intl/react";
+import { withBasePath } from "@/lib/base-path";
 import { HOSTED_ORIGIN } from "@/lib/hosted-content";
 import { LEAD, READ, SiteIntro, SitePage, TEXT_LINK } from "@/components/home/SitePage";
 
@@ -25,6 +26,11 @@ export function HostedOnlyPage({ missing }: { missing: "circuits" | "cars" }) {
             ),
             code: (chunks) => <code translate="no">{chunks}</code>,
           })}
+        </p>
+        <p className={READ}>
+          <a href={withBasePath("/f1-career")} className={TEXT_LINK}>
+            F1 Career Overhaul
+          </a>
         </p>
       </SiteIntro>
     </SitePage>
