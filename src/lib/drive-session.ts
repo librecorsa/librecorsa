@@ -52,10 +52,10 @@ import {
 import { heldShadows } from "@/lib/render/shadow-hold";
 import { darkOffscreen, forgetOffscreen } from "@/lib/render/offscreen-lights";
 import { setCabinBacklight } from "@/lib/render/cabin-backlight";
-import { carTyreCompounds, createVehicleSim, switchedCarCompound, vehicleModelSpec } from "@/lib/cars/vehicle-models";
+import { carTyreCompounds, createVehicleSim, vehicleModelSpec } from "@/lib/cars/vehicle-models";
 import type { CarSoundSource } from "@/lib/sim/CarAudio";
 import { nominalGearRpm, OpponentAudio } from "@/lib/sim/opponent-audio";
-import { carById, carForVehicle, carOvertakingRules, portedSkinFor, type CarId } from "@/lib/cars/car-registry";
+import { carById, carForVehicle, portedSkinFor, type CarId } from "@/lib/cars/car-registry";
 import { isModContentId } from "@/lib/mods/mod-manifest";
 import { carSkinFor, subscribeCarSkins } from "@/lib/cars/car-skins";
 import { trackGeometryKey } from "@/lib/sim/ghost-align";
@@ -96,7 +96,7 @@ import { leverOn, leverOptIn } from "@/lib/render/shader-levers";
 import { createDepthPrepass } from "@/lib/render/depth-prepass";
 import { createOpponentBeams, MAX_BEAMS, type OpponentBeams } from "@/lib/render/opponent-beams";
 import type { NightLightsGpu } from "@/lib/render/night-lights-gpu";
-import { sameConditions, solarIrradianceWm2, sunElevationDeg, type SessionConditions } from "@/lib/sim/weather";
+import { sameConditions, type SessionConditions } from "@/lib/sim/weather";
 import { quantizeHudWaterMm } from "@/lib/sim/weather-hud";
 import { F1WheelScreen } from "@/lib/render/simhub-dash/lazy-screen";
 import { PortedWheelDash } from "@/lib/render/ported-wheel-dash";
@@ -113,7 +113,7 @@ import { mousePointerShare, mouseSteer, v4MouseSteer } from "@/lib/input/mouse-s
 import { TripleViewRig } from "@/lib/render/triple-views";
 import { physicalVerticalFovDeg, screenRig, tripleFits, tripleRects, type ScreenRect } from "@/lib/display/screen-layout";
 import { MIRROR_EVERY_FRAME_BELOW_42FPS, MirrorClock } from "@/lib/render/mirror-clock";
-import { type ChassisSetup, DEFAULT_CHASSIS_SETUP, loadChassisSetup } from "@/lib/sim/car-setup";
+import { type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "@/lib/sim/car-setup";
 import { clampChassisToCarSheet } from "@/lib/sim/setup-sheet";
 import { buildSharedSetup, garageTunerFrom } from "@/lib/sim/setup-share";
 import { clampAidsForPreset, effectiveLapAssists } from "@/lib/sim/effective-assists";
@@ -269,9 +269,7 @@ import { applyNodePatch } from "@/lib/render/node-patches";
 import { prepareCarSurfaceNow, resetCarSurface, setCarSurfaceRain, updateCarSurface } from "@/lib/render/car-surface";
 import { circuitWaterCount, resetCircuitWater, setCircuitWater } from "@/lib/render/circuit-water";
 import {
-  isRainCompound,
   isRearFlapAllowedInWet,
-  recommendedCompound,
   wetnessFromWater,
 } from "@/lib/sim/wet-tyres";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
@@ -282,7 +280,6 @@ import { createGroundHit } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { OnboardViews } from "@/lib/render/onboard-views";
 import { isNudgeView, NUDGE_FOV_STEP_DEG, nudgeStepForKey, stepNudge } from "@/lib/settings/camera-nudges";
 import { phoneHudDrawn } from "@/lib/settings/hud-layouts";
-import { loadTyreSetup } from "@/lib/sim/tyre-setup";
 import { assetProgress } from "@/lib/loading/asset-progress";
 import { prefetchSoundBank } from "@/lib/sim/lc26-audio";
 import { CarReflectionProbe } from "@/lib/render/car-reflection-probe";
@@ -412,6 +409,8 @@ import { aiLineOffsetM } from "@/lib/sim/speed-profile";
 import { newOnlineCarReading, readOnlineCar, type OnlineCarReading, type OnlineV4Car } from "@/lib/sim/v4-online-car";
 import { applyTimeTrial, factoryTuner, lowestFuelSetup, putFactoryTuner, putFixedAero, runsFixedSetup, timeTrialRealism, weekTimeHeld, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { PlayerAidLevels } from "@/lib/sim/player-aids";
+import { autoCompoundFor, DEFAULT_AERO_PRESET, fitSessionCar, giveOvertakingRules, v4EnvironmentState } from "@/lib/v4-page-session";
+export { autoCompoundFor, DEFAULT_AERO_PRESET };
 import { neutralControl, neutralWords } from "@/lib/input/neutral-control";
 import { timeTrialConditions } from "@/lib/sim/time-trial-lock";
 import { putOwnSetupBack, putRaceFixedSetup, raceHoldsFixedSetup } from "@/lib/sim/race-fixed-setup";
@@ -514,8 +513,6 @@ const startClutchNames = perLanguage(() => ({ gearUp: tx("game.session.clutchGea
 /** The stall banner's name for neutral: both paddles, both gear controls, or a wheel button */
 const stallNeutralWords = perLanguage(neutralWords);
 
-/** Matches the aero package the track's target speeds / braking markers are computed for */
-export const DEFAULT_AERO_PRESET: AeroSetupPreset = "balanced";
 /** Longest frame (s) simulated in full; must not exceed the physics' own F1Physics2026.MAX_CATCH_UP_S */
 const MAX_FRAME_CATCH_UP_S = F1Physics2026.MAX_CATCH_UP_S;
 /** An AI race's start that waits for its cars longer than this says so (s) */
@@ -789,12 +786,8 @@ const WARMUP_GENTLE_NEW_MATERIALS = 3;
 /** The HUD says the graphics were lowered at most this often (ms); later steps in the meantime go by quietly */
 const QUALITY_NOTICE_GAP_MS = 60_000;
 
-/** Slicks or rain tyres for the line's water; a car on slicks keeps its own slick */
 /** V4's car read about its centre (no drawn wheels this frame) */
 const NO_PLACE_WHEELS: CarPlace["wheels"] = [];
-
-export const autoCompoundFor = (lineWaterMm: number, current: TireCompound | undefined): TireCompound =>
-  recommendedCompound(lineWaterMm, current && !isRainCompound(current) ? current : "soft");
 
 const approach = (value: number, target: number, maxStep: number) =>
   value + Math.max(-maxStep, Math.min(maxStep, target - value));
@@ -2391,10 +2384,8 @@ export class DriveSession {
       const car = simHost ? simHost.adopt(built, vehicle, trackRoot, bodyPlan, profile) : built;
       // Its dials show, and start from, the brake bias V4 gives the car
       if (v4Requested) car.useV4Brakes?.(v4BrakeFrontShare(vehicle));
-      // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice);
-      // other classes have none
-      const rules = carOvertakingRules(carById(carId));
-      if (rules !== undefined) car.setOvertakingRules?.(rules);
+      // An F1 car's overtaking aids by its year, and race control for them while a race is on (free in practice)
+      giveOvertakingRules(car, carId);
       if (car.overtakingRules) {
         const self = car;
         car.raceControl = {
@@ -2413,36 +2404,14 @@ export class DriveSession {
           },
         };
       }
-      car.aiAutopilot = false;
-      // The player's preferences from their settings; the aero package and the tyre on from the car before
-      const prefs = settings;
-      car.assistPreset = prefs.assistPreset;
-      playerAids.onCar(car, vehicle);
-      car.gamepadAssistEnabled = prefs.gamepadAssist;
-      car.autoGearbox = prefs.autoGearbox;
-      car.autoOvertake = prefs.autoOvertake;
-      car.autoClutch = prefs.autoClutch;
-      car.restInNeutral = restsInNeutral(prefs);
-      car.aeroPreset = prev?.aeroPreset ?? DEFAULT_AERO_PRESET;
-      // (under V4 a GT or prototype car starts on its medium, `v4StartCompoundSlot`; the TS physics' own start stays)
-      const startOn = (c: SimulatorCar): TireCompound => c.v4StartCompound ?? c.tyreCompounds?.[0] ?? "soft";
-      if (prev) {
-        car.tireCompound = v4Requested
-          ? switchedCarCompound(prev.tireCompound, [startOn(prev)], [startOn(car)])
-          : switchedCarCompound(prev.tireCompound, prev.tyreCompounds, car.tyreCompounds);
-      } else {
-        if (v4Requested) car.tireCompound = startOn(car);
-        car.tireCompound = autoCompoundFor(getTrackEnv().weather.lineWaterMm, car.tireCompound);
-      }
-      car.resetToStartGrid(false);
-
-      // Capture the car's defaults first, then apply its saved tyre setup (if any)
-      const tyreDefaults = car.getTyreSetup();
-      const initialTyreSetup = loadTyreSetup(vehicle) ?? tyreDefaults;
-      car.setTyreSetup(initialTyreSetup);
-      // and its garage chassis setup (clamped to this car's own setup sheet)
-      const chassis = clampChassisToCarSheet(vehicle, loadChassisSetup(vehicle));
-      car.applyChassisSetup?.(chassis);
+      const { tyreDefaults, tyreSetup: initialTyreSetup, chassis } = fitSessionCar(car, {
+        vehicle,
+        prev,
+        settings,
+        playerAids,
+        v4: v4Requested,
+        lineWaterMm: () => getTrackEnv().weather.lineWaterMm,
+      });
       carSetup = { tireCompound: car.tireCompound, tyreSetup: initialTyreSetup, defaultTyreSetup: tyreDefaults, chassisSetup: chassis };
       carDials = factoryTuner(car.getLiveTunerState?.() ?? car.telemetry.liveTuner);
       // V4: wherever the car is put back (a tow to the pits, a rejoin, a room qualifying's pit box), V4's car 0 goes too,
@@ -2944,19 +2913,7 @@ export class DriveSession {
               state: (out) => {
                 if (!physics.v4SessionState) return false;
                 physics.v4SessionState(out);
-                const env = getTrackEnv();
-                const w = env.weather;
-                out.trackTempC = w.trackTempC;
-                // The sky over the circuit and the road's surface, as the TS track evolution has them
-                out.hasSky = true;
-                out.solarWm2 = solarIrradianceWm2(sunElevationDeg(w.clockH), w.cloudCover);
-                out.cloud = w.cloudCover;
-                out.humidity = w.humidityPct / 100;
-                out.airC = w.ambientC;
-                out.surfacePreset = w.conditions.surfacePreset ?? "natural";
-                out.surfaceTimeScale = w.conditions.surfaceTimeScale ?? 1;
-                out.fullGripHeld = env.trackEvolution.fullGrip;
-                out.roadRestarts = env.weatherRestarts;
+                v4EnvironmentState(out, getTrackEnv());
                 return true;
               },
               damageLevel: () => v4DamageLevel,
