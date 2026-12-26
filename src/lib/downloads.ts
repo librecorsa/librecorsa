@@ -55,13 +55,13 @@ export interface PlatformDownload {
 /**
  * The desktop app's release. launcher-v0.3.0 is its first: until it is out Windows, macOS and Linux say "Coming soon".
  * After it is published, set `published: true` and `date`, and fill in each desktop file's
- * `sizeBytes` from the release (`gh release view launcher-v0.5.0 --json assets`). For a later release, change `tag`,
+ * `sizeBytes` from the release (`gh release view launcher-v0.6.0 --json assets`). For a later release, change `tag`,
  * `version` and `date` (the file names follow `version`), then the sizes.
  */
 export const DESKTOP_RELEASE: AppRelease = {
-  tag: "launcher-v0.5.0",
-  version: "0.5.0",
-  date: "2026-12-11",
+  tag: "launcher-v0.6.0",
+  version: "0.6.0",
+  date: "2026-12-26",
   published: true,
 };
 
@@ -97,7 +97,7 @@ export const PLATFORM_DOWNLOADS: readonly PlatformDownload[] = [
         get label() { return t("game.downloads.windowsZipLabel"); },
         get detail() { return t("game.downloads.windowsZipDetail"); },
         file: desktopFile("win-x64.zip"),
-        sizeBytes: 65416058,
+        sizeBytes: 76404477,
       },
     ],
   },
@@ -112,14 +112,14 @@ export const PLATFORM_DOWNLOADS: readonly PlatformDownload[] = [
         get label() { return t("game.downloads.macosArm64Label"); },
         get detail() { return t("game.downloads.macosArm64Detail"); },
         file: desktopFile("mac-arm64.dmg"),
-        sizeBytes: 67975616,
+        sizeBytes: 79951023,
       },
       {
         id: "macos-x64",
         get label() { return t("game.downloads.macosX64Label"); },
         get detail() { return t("game.downloads.macosX64Detail"); },
         file: desktopFile("mac-x64.dmg"),
-        sizeBytes: 68516040,
+        sizeBytes: 80498874,
       },
     ],
   },
@@ -135,7 +135,7 @@ export const PLATFORM_DOWNLOADS: readonly PlatformDownload[] = [
         get label() { return t("game.downloads.linuxTarLabel"); },
         get detail() { return t("game.downloads.linuxX64Detail"); },
         file: desktopFile("linux-x64.tar.gz"),
-        sizeBytes: 64263055,
+        sizeBytes: 74631230,
       },
     ],
   },
