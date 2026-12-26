@@ -199,6 +199,21 @@ pub struct PathGeometry {
     pub seg: Vec<f64>,
 }
 
+/// The curvature of the circle through `a`, `b` and `c` (1/m, + right), `b` at grid point `i`.
+pub(crate) fn turn_through(t: &AiTrack, i: usize, a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+    turn_on(t, i, a, b, c, js::hypot(b.0 - a.0, b.1 - a.1), js::hypot(c.0 - b.0, c.1 - b.1))
+}
+
+/// [`turn_through`] with the distances from `a` to `b` (`d1`) and from `b` to `c` (`d2`) known.
+pub(crate) fn turn_on(t: &AiTrack, i: usize, (ax, az): (f64, f64), (bx, bz): (f64, f64), (cx, cz): (f64, f64), d1: f64, d2: f64) -> f64 {
+    let cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+    let d3 = js::hypot(cx - ax, cz - az);
+    let kk = (2.0 * cross.abs()) / js::max(1e-6, d1 * d2 * d3);
+    let (mx, mz) = (0.5 * (ax + cx), 0.5 * (az + cz));
+    let side = (mx - bx) * t.rx[i] + (mz - bz) * t.rz[i];
+    if side >= 0.0 { kk } else { -kk }
+}
+
 /// `pathGeometry` (span 3): Menger curvature of (i − 3, i, i + 3), signed by the side the turn goes, lightly smoothed.
 #[must_use]
 pub fn path_geometry(t: &AiTrack, offsets: &[f64]) -> PathGeometry {
@@ -215,15 +230,7 @@ pub fn path_geometry(t: &AiTrack, offsets: &[f64]) -> PathGeometry {
     let raw: Vec<f64> = (0..n)
         .map(|i| {
             let (a, b) = ((i + n - k) % n, (i + k) % n);
-            let (ax, az, bx, bz, cx, cz) = (px[a], pz[a], px[i], pz[i], px[b], pz[b]);
-            let cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
-            let d1 = js::hypot(bx - ax, bz - az);
-            let d2 = js::hypot(cx - bx, cz - bz);
-            let d3 = js::hypot(cx - ax, cz - az);
-            let kk = (2.0 * cross.abs()) / js::max(1e-6, d1 * d2 * d3);
-            let (mx, mz) = (0.5 * (ax + cx), 0.5 * (az + cz));
-            let side = (mx - bx) * t.rx[i] + (mz - bz) * t.rz[i];
-            if side >= 0.0 { kk } else { -kk }
+            turn_through(t, i, (px[a], pz[a]), (px[i], pz[i]), (px[b], pz[b]))
         })
         .collect();
     let kappa = (0..n).map(|i| (raw[(i + n - 1) % n] + raw[i] + raw[(i + 1) % n]) / 3.0).collect();

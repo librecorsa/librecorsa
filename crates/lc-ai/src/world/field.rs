@@ -19,6 +19,7 @@ use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
 use crate::ggv_tables_v4::ggv_table_v4;
+use crate::lock_line::line_within;
 use crate::planner::{CarLimits, DrivePlan, PlanWork};
 use crate::session::{known, object};
 use crate::spline::AiTrack;
@@ -359,7 +360,9 @@ impl SimWorld {
         let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
             Some(p) => Arc::clone(&p.4),
             None => {
-                let plan = Arc::new(DrivePlan::new(track, &line, limits));
+                // (a V4 car that can't turn on the line drives the quickest one near it that it can)
+                let own = if v4 { line_within(track, &line, &limits) } else { None };
+                let plan = Arc::new(DrivePlan::new(track, own.as_deref().unwrap_or(&line), limits));
                 self.field_lines.plans.push((key.0, key.1, key.2, key.3, Arc::clone(&plan)));
                 plan
             }
