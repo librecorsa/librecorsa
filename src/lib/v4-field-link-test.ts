@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { getActiveTrackData, planCheckFor, setActiveTrack, type AiPlanCheck, type RawTrackJson } from "./track-data";
 import type { V4FieldCar } from "./sim/v4-field-car";
-import { v4PlanGrip } from "./sim/v4-plan-grip";
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import { LINE_MOVE_STEP_M, V4_LINE_MOVES } from "./sim/v4-line-moves";
@@ -868,7 +868,7 @@ async function main(): Promise<void> {
     measured.link.drivePlayer({ ...auto, vehicle: "bmw-m1-procar" }, 1);
     for (let k = 0; k < 4; k++) await settle();
     const told = measured.drivers.map(([, json]) => json).join();
-    check("13c. a converted car V4 has measured: driven, at V4's own share of its grip", measured.link.drivesPlayer(1) && told.length > 0 && !told.includes("gripScale"), told);
+    check("13c. a converted car V4 has measured: driven, at a careful share of its grip", measured.link.drivesPlayer(1) && (JSON.parse(told) as { gripScale?: number }).gripScale === OWN_PHYSICS_PLAN_GRIP, told);
     measured.link.dispose();
     const none = rig(has, new Set(), {}, { carPlan: "none" });
     for (let k = 0; k < 4; k++) {
@@ -1216,7 +1216,7 @@ async function main(): Promise<void> {
     check("23. ...and measured before it is spawned", calls.indexOf(`car_limits_json(${codes.a})`) > calls.indexOf(`register(${codes.a})`) && calls.indexOf(`car_limits_json(${codes.a})`) < calls.indexOf("spawn(1)"), calls.join());
     const grip = new Map(drivers.map(([slot, json]) => [slot, (JSON.parse(json) as { gripScale?: number }).gripScale]));
     const model = v4PlanGrip("bmw-m1-procar", track.id, planCheckFor("bmw-m1-procar", "gt3"));
-    check("23. a mod's driver takes V4's own share of what was measured, not its base's figure", grip.get(1) === undefined && grip.get(2) === undefined && grip.get(3) === model, JSON.stringify([...grip]));
+    check("23. a mod's driver takes a careful share of what was measured, not its base's figure", grip.get(1) === OWN_PHYSICS_PLAN_GRIP && grip.get(2) === OWN_PHYSICS_PLAN_GRIP && grip.get(3) === model && model !== OWN_PHYSICS_PLAN_GRIP, JSON.stringify([...grip]));
     link.dispose();
 
     // Put on one spot, a mod does not take over its base's first place there, nor another mod's

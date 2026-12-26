@@ -27,6 +27,15 @@ export const V4_PLAN_GRIP_CAPS: Readonly<Partial<Record<VehicleModelId, Readonly
   lc26: { grobnik: 0.9 },
 };
 
+/**
+ * The share for a car with physics of its own (a mod's), planned on what V4 measured of it: nobody has driven its laps,
+ * so it is careful. Nine converted and hand-made cars at skill 1: at the default the prototypes and an old F1 car go off
+ * at Oschersleben, the road cars and the F1 car at 0.94 too, the F1 car still at 0.91; at 0.88 all nine are clean there
+ * and on five more circuits, but for the F1 car wide once, for 0.8 s, at Watkins Glen. It costs about 3 s in 100, and
+ * nothing on the cars that slide at more
+ */
+export const OWN_PHYSICS_PLAN_GRIP = 0.88;
+
 /** The share for `vehicle` on a circuit, `check` its plan check there; undefined: V4's default */
 export function v4PlanGrip(vehicle: VehicleModelId, trackId: string | undefined, check: AiPlanCheck | undefined): number | undefined {
   const own = check?.ok && typeof check.maxGrip === "number" && check.maxGrip > 0 ? Math.max(0.85, Math.min(1.1, check.maxGrip)) : undefined;

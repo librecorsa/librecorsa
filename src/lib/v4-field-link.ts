@@ -24,7 +24,7 @@ import type { AiErsIntent } from "./sim/ai-racecraft";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { v4LineMoveAt } from "./sim/v4-line-moves";
-import { v4PlanGrip } from "./sim/v4-plan-grip";
+import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
 import {
@@ -536,10 +536,10 @@ export class V4FieldLink implements V4FieldPort {
    * `enable_ai_driver`'s json: the driver, and the grip share its plan takes of the car's limits (`gripScale`): the
    * plan check's on this circuit for the car and line, as the TS field's ceiling (`AiOpponentField.refreshPlan`), else
    * V4's default (0.97, the TS field's `PLAN_GRIP`), and no more than the car holds on V4 (v4-plan-grip.ts). Those are
-   * figures of the model: a car on physics of its own (`measured`) is driven at V4's default of what V4 measured of it
+   * figures of the model: a car on physics of its own (`measured`) is driven at a careful share of what V4 measured of it
    */
   private enableJson(slot: number, vehicle: VehicleModelId, measured: boolean): string {
-    const grip = measured ? undefined : this.planGrip(vehicle, this.lineId ?? "f1");
+    const grip = measured ? OWN_PHYSICS_PLAN_GRIP : this.planGrip(vehicle, this.lineId ?? "f1");
     return JSON.stringify({ skill: this.driverSkill[slot], aggression: this.driverAggression[slot], ...(grip !== undefined ? { gripScale: grip } : {}) });
   }
 
@@ -958,8 +958,8 @@ export class V4FieldLink implements V4FieldPort {
     await this.sendAiTrack(drive);
     // (its line again each time: a race since may have given V4 the circuit anew, without it)
     const line = this.aiTrack === "sent" && (await this.call(drive, "load_ai_line", [PLAYER_LINE_ID, fieldLine(this.track, want.line)]));
-    // (a model's figures say nothing of a converted car: V4's default, on what V4 measured of it)
-    const gripScale = plan === "measured" ? undefined : this.planGrip(want.vehicle, want.line);
+    // (a model's figures say nothing of a converted car: a careful share, on what V4 measured of it)
+    const gripScale = plan === "measured" ? OWN_PHYSICS_PLAN_GRIP : this.planGrip(want.vehicle, want.line);
     const json = JSON.stringify({ skill, aggression: 0.5, ...(gripScale !== undefined ? { gripScale } : {}) });
     if (line && (await this.call(drive, "enable_ai_driver", [0, PLAYER_LINE_ID, json]))) {
       this.playerDriven = spawn;
