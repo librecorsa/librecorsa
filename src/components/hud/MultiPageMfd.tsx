@@ -16,7 +16,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerPatch, LiveTunerState, PitStrategyState, TireCompound } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
-import { dialForCharacter, HUD_TOGGLE_EVENT, type MfdDialKey } from "@/lib/input/bindings";
+import { buildKeyLookup, HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
+import { BoundCtrlTracker, resolveMfdKeyPress } from "@/lib/input/keyboard-guards";
 import {
   carDials,
   dialStep,
@@ -71,8 +72,6 @@ const NAV_KEY = "lc.mfd";
 const PLANS_KEY = "lc.mfdPitPlans";
 
 const TAB_ICON: Record<MfdTab, IconName> = { car: "tractionControl", pit: "pitLane", info: "lapTimes" };
-/** What each dial key does on the MFD (mfd-tabs.ts) */
-const DIAL_PRESS: Record<MfdDialKey, MfdPress> = { mfdUp: "up", mfdDown: "down", mfdPrev: "left", mfdNext: "right" };
 
 const FALLBACK_TUNER: LiveTunerState = {
   tcLevel: 5,
@@ -384,18 +383,41 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
       ],
     ];
     for (const [name, fn] of handlers) window.addEventListener(name, fn);
+    let keyLookup = buildKeyLookup(loadPlayerSettings().keys);
+    const boundCtrls = new BoundCtrlTracker();
+    const unsubKeys = subscribePlayerSettings((next) => {
+      keyLookup = buildKeyLookup(next.keys);
+      boundCtrls.syncBindings(keyLookup);
+    });
     const onKey = (e: KeyboardEvent) => {
+      boundCtrls.keyDown(e.code, keyLookup);
       // With Alt held these keys move the camera instead (drive-session)
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || hudModeRef.current !== "live" || e.altKey) return;
-      const dial = dialForCharacter(keysRef.current, e.key, e.code);
-      if (!dial) return;
+      const p = resolveMfdKeyPress(e, hudModeRef.current, undefined, {
+        boundCtrlHeld: boundCtrls.held,
+        keys: keysRef.current,
+      });
+      if (!p) return;
       e.preventDefault();
-      press(DIAL_PRESS[dial]);
+      press(p);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      boundCtrls.keyUp(e.code);
+    };
+    const onBlur = () => boundCtrls.clear();
+    const onVisibilityChange = () => {
+      if (document.hidden) boundCtrls.clear();
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      unsubKeys();
       for (const [name, fn] of handlers) window.removeEventListener(name, fn);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [hudModeRef, press]);
 

@@ -4405,6 +4405,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           sabHud={v4SabHud}
           hudEditor={hudEditing ? { onClose: () => setHudEditing(false) } : null}
           seatPanel={seatPanel}
+          analysisOpen={analysisOpen && (sessionLaps.length > 0 || Boolean(allTimeBestLap) || Boolean(latestLap))}
+          gpuNoticeKind={gpuNoticeKind}
           track={track}
           weather={weatherHud}
           boostLatch={boostLatch}
