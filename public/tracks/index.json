@@ -1152,8 +1152,8 @@
     "layout": "Full Circuit",
     "country": "Australia",
     "city": "Bathurst",
-    "lengthM": 6190.43,
-    "turns": 18,
+    "lengthM": 6188.23,
+    "turns": 19,
     "direction": "anticlockwise",
     "dataUrl": "/tracks/bathurst/track_data.json",
     "credit": {
@@ -1163,7 +1163,7 @@
       "short": null,
       "license": "CC BY 4.0",
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
-      "note": "Built from scratch by Sandesh Saidapur for LibreCorsa from open survey data. Road centrelines and 2 m contours: © State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW), CC BY 4.0 and CC BY 3.0 AU; road edges and tree spots measured on NSW aerial imagery. Distant land: Terrain Tiles (Mapzen, on AWS Open Data). Corner names: © OpenStreetMap contributors, ODbL. Textures drawn by the build scripts."
+      "note": "Built from scratch by Sandesh Saidapur for LibreCorsa from open survey data. Road centrelines and 2 m contours: © State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW), CC BY 4.0 and CC BY 3.0 AU; road edges, kerbs, barriers and tree spots measured on NSW aerial imagery. Distant land: Terrain Tiles (Mapzen, on AWS Open Data). Buildings, byroads, power poles and corner names: © OpenStreetMap contributors, ODbL. Ground, bark and wall materials: Poly Haven, CC0. Kerbs, signs and adverts drawn by the build scripts; the firms on them are made up."
     },
     "quality": "sim"
   }
