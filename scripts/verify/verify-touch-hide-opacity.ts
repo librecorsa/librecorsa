@@ -90,7 +90,7 @@ for (const [name, width, height] of [['phone 844x390', 844, 390], ['small phone 
   for (const car of [F1, AUTO]) {
     const m = touchMetrics(width, height);
     const slots = touchButtonSlots(car, false);
-    const clusters = touchClusters(m, { layout: 'sliders', tilt: false, tiltNote: false, slots });
+    const clusters = touchClusters(m, { layout: 'sliders', layoutPedals: 'sliders', tilt: false, tiltNote: false, slots });
     const safe = { top: 0, right: 0, bottom: 0, left: 0 };
     const fit = fitTouchLayout({ width, height, safe, clusters, keepOuts: [TOUCH_CHROME, ...phoneHudKeepOuts(width, height, safe, 1)], size: 1, inset: 0, lift: 0 });
     const all = new Set<TouchButtonId>(slots.rightIds);

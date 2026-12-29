@@ -19,7 +19,7 @@
  * x from its left, y down from its top.
  */
 import { phoneHudLayout } from "@/lib/settings/phone-hud";
-import { TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
+import { TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout, type TouchLayoutPedals } from "@/lib/settings/player-settings";
 import {
   TOUCH_PART_IDS,
   TOUCH_PART_SCALE_MAX,
@@ -243,6 +243,7 @@ export interface TouchClusters {
 
 export interface TouchLayoutOptions {
   layout: TouchLayout;
+  layoutPedals: TouchLayoutPedals;
   /** The pedals split for tilt steering */
   tilt: boolean;
   /** Tilt was chosen but is refused or missing: a note over the steering slider says so */
@@ -277,8 +278,9 @@ function buttonRow(m: TouchMetrics, rows: number[]): { w: number; h: number } | 
 /** Every control's box in its cluster at 100 %, for the controls this layout and car show at their widest */
 export function touchClusters(m: TouchMetrics, o: TouchLayoutOptions): TouchClusters {
   const buttons = o.layout === "buttons";
-  const pedalW = buttons ? m.holdPedalW : m.pedalW;
-  const pedalH = buttons ? m.holdPedalH : m.pedalH;
+  const buttonPedals = o.layoutPedals === "buttons";
+  const pedalW = buttonPedals ? m.holdPedalW : m.pedalW;
+  const pedalH = buttonPedals ? m.holdPedalH : m.pedalH;
   const minScale = TOUCH_TARGET_MIN / m.button;
   const step = m.button + m.buttonGap;
   const rightRows = touchButtonRows(m, o.slots, Boolean(o.stack));
@@ -328,7 +330,7 @@ export function touchClusters(m: TouchMetrics, o: TouchLayoutOptions): TouchClus
     : o.layout === "wheel"
       ? { id: "steer", x: 0, y: 0, w: m.wheelSize, h: m.wheelSize }
       : { id: "steer", x: 0, y: 0, w: m.padW, h: m.padH };
-  const pairGap = buttons ? m.holdGap : m.pedalGap;
+  const pairGap = buttonPedals ? m.holdGap : m.pedalGap;
   const pedals: ClusterItem = { id: "pedals", x: 0, y: 0, w: 2 * pedalW + pairGap, h: pedalH };
   const note = (y: number, yK = 0): ClusterItem => ({ id: "note", x: 0, y, yK, w: TOUCH_NOTE_MIN, h: NOTE_H, minScale: 1 });
   const rightShifts: ("shiftUp" | "shiftDown")[] = [];

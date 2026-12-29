@@ -72,7 +72,7 @@ export function TouchPlacement() {
   const view = useMemo(() => {
     const m = touchMetrics(screen.width, screen.height);
     const slots = touchButtonSlots({ autoGearbox, hasErs: true, hasAero: true, headlights: true }, tilt);
-    const flat = touchClusters(m, { layout: touch.layout, tilt, tiltNote: false, slots });
+    const flat = touchClusters(m, { layout: touch.layout, layoutPedals: touch.layoutPedals, tilt, tiltNote: false, slots });
     // The Phone HUD is what the touch controls drive under, but a third-party layout on a tablet keeps its own: its
     // panels are the ones the overlay saw on this screen with this layout (from the pause menu), if it has
     const hudScale = hud.scale * zoom;
@@ -92,7 +92,7 @@ export function TouchPlacement() {
       lift: touch.lift,
     };
     // Overtake and the headlamp over the other buttons where that row fits, as the overlay does
-    const stacked = touchClusters(m, { layout: touch.layout, tilt, tiltNote: false, slots, stack: true });
+    const stacked = touchClusters(m, { layout: touch.layout, layoutPedals: touch.layoutPedals, tilt, tiltNote: false, slots, stack: true });
     const fits = fitTouchLayouts(input, stacked);
     // The busiest car is already the widest it can be
     const orientation = touchOrientation(screen.width, screen.height);
@@ -107,13 +107,15 @@ export function TouchPlacement() {
     const rowButtons = touchButtonItems(fit, stack ? stacked : flat, new Set(TOUCH_BUTTON_IDS.filter((id) => !hidden.has(id))));
     const shownItems = fit.items.filter((it) => !(isTouchButtonId(it.id) && hidden.has(it.id)) && !(it.id === "buttons" && it.side === "left" && hidden.has("reverse")));
     return { m, slots, panels, fit, items: [...shownItems, ...rowButtons], placed: touchPartsMoved(touch.parts, orientation) };
-  }, [screen, autoGearbox, tilt, touch.layout, touch.size, touch.inset, touch.lift, touch.parts, hud.preset, hud.scale, zoom, phoneSized]);
+  }, [screen, autoGearbox, tilt, touch.layout, touch.layoutPedals, touch.size, touch.inset, touch.lift, touch.parts, hud.preset, hud.scale, zoom, phoneSized]);
 
   if (screen.width <= 0 || screen.height <= 0) return null;
   const { m, slots, panels, fit, items, placed } = view;
   const unit = Math.max(screen.width, screen.height) / 100;
-  const buttons = touch.layout === "buttons";
-  const corner = (b: Box) => Math.min(b.w, b.h) * (buttons ? 0.18 : 0.2);
+  const buttonSteer = touch.layout === "buttons";
+  const cornerSteer = (b: Box) => Math.min(b.w, b.h) * (buttonSteer ? 0.18 : 0.2);
+  const buttonPedals = touch.layoutPedals === "buttons";
+  const cornerPedals = (b: Box) => Math.min(b.w, b.h) * (buttonPedals ? 0.18 : 0.2);
 
   return (
     <div className="flex flex-col gap-3 px-1 pt-1">
@@ -180,7 +182,7 @@ export function TouchPlacement() {
               const parts: [Box, string][] =
                 it.id === "pedals"
                   ? (() => {
-                      const [brake, throttle] = halves(it.box, (buttons ? m.holdGap : m.pedalGap) * it.scale);
+                      const [brake, throttle] = halves(it.box, (buttonPedals ? m.holdGap : m.pedalGap) * it.scale);
                       return [
                         [brake, HUD_BRAKE],
                         [throttle, HUD_THROTTLE],
@@ -194,7 +196,7 @@ export function TouchPlacement() {
                   y={b.y}
                   width={b.w}
                   height={b.h}
-                  rx={corner(b)}
+                  rx={cornerPedals(b)}
                   style={{ fill: tint(color, 22), stroke: color }}
                   strokeWidth={unit * 0.3}
                 />
@@ -215,7 +217,7 @@ export function TouchPlacement() {
                   </g>
                 );
               }
-              const parts = buttons ? halves(it.box, m.holdGap * it.scale) : [it.box];
+              const parts = buttonSteer ? halves(it.box, m.holdGap * it.scale) : [it.box];
               return parts.map((b, j) => (
                 <rect
                   key={`${key}-${j}`}
@@ -223,7 +225,7 @@ export function TouchPlacement() {
                   y={b.y}
                   width={b.w}
                   height={b.h}
-                  rx={buttons ? corner(b) : b.h / 2}
+                  rx={buttonSteer ? cornerSteer(b) : b.h / 2}
                   className="fill-lc-chalk/10 stroke-lc-chalk/70"
                   strokeWidth={unit * 0.3}
                 />

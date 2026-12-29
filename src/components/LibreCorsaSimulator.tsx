@@ -4602,6 +4602,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
             touchVisible && vrState !== "on"
               ? {
                   layout: settings.touch.layout,
+                  layoutPedals: settings.touch.layoutPedals,
                   tiltSteer: settings.touch.tiltSteer,
                   tiltRangeDeg: settings.touch.tiltRangeDeg,
                   tiltLinearity: settings.touch.tiltLinearity,

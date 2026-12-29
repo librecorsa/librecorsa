@@ -14,14 +14,14 @@ import type { TouchSettings } from "./player-settings";
 export const TOUCH_PRESET_IDS = ["tiltAuto", "tilt", "sliders", "wheel", "buttons"] as const;
 export type TouchPresetId = (typeof TOUCH_PRESET_IDS)[number];
 
-type PresetFields = Pick<TouchSettings, "tiltSteer" | "layout" | "autoThrottle" | "autoBrake">;
+type PresetFields = Pick<TouchSettings, "tiltSteer" | "layout" | "layoutPedals" | "autoThrottle" | "autoBrake">;
 
 export const TOUCH_PRESETS: Record<TouchPresetId, PresetFields> = {
-  tiltAuto: { tiltSteer: true, layout: "sliders", autoThrottle: true, autoBrake: "high" },
-  tilt: { tiltSteer: true, layout: "sliders", autoThrottle: false, autoBrake: "off" },
-  sliders: { tiltSteer: false, layout: "sliders", autoThrottle: false, autoBrake: "off" },
-  wheel: { tiltSteer: false, layout: "wheel", autoThrottle: false, autoBrake: "off" },
-  buttons: { tiltSteer: false, layout: "buttons", autoThrottle: false, autoBrake: "off" },
+  tiltAuto: { tiltSteer: true, layout: "sliders", layoutPedals: "sliders", autoThrottle: true, autoBrake: "high" },
+  tilt: { tiltSteer: true, layout: "sliders", layoutPedals: "sliders", autoThrottle: false, autoBrake: "off" },
+  sliders: { tiltSteer: false, layout: "sliders", layoutPedals: "sliders", autoThrottle: false, autoBrake: "off" },
+  wheel: { tiltSteer: false, layout: "wheel", layoutPedals: "sliders", autoThrottle: false, autoBrake: "off" },
+  buttons: { tiltSteer: false, layout: "buttons", layoutPedals: "buttons", autoThrottle: false, autoBrake: "off" },
 };
 
 /** The style these settings make, or "custom" when they mix two */

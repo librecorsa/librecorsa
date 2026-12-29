@@ -626,6 +626,8 @@ function parseAutoQualityMinScale(v: unknown, fallback: AutoQualityMinScale): Au
 export type TouchMode = "auto" | "on" | "off";
 export type TouchLayout = "sliders" | "wheel" | "buttons";
 export const TOUCH_LAYOUTS: readonly TouchLayout[] = ["sliders", "wheel", "buttons"];
+export type TouchLayoutPedals = "sliders" | "buttons";
+export const TOUCH_LAYOUTS_PEDALS: readonly TouchLayoutPedals[] = ["sliders", "buttons"];
 /**
  * The car brakes for the corners on its own while the touch controls drive (touch-drive-assist.ts): off, low (a light
  * press the player adds to) or high (all the braking the corner needs)
@@ -636,8 +638,10 @@ export const TOUCH_AUTO_BRAKES: readonly TouchAutoBrake[] = ["off", "low", "high
 export interface TouchSettings {
   /** On-screen pedals and steering: auto shows them on touch screens */
   mode: TouchMode;
-  /** Sliders for analogue steering and pedals, or four hold buttons (left, right, brake, throttle) */
+  /** Sliders for analogue steering, or hold buttons (left, right) */
   layout: TouchLayout;
+  /** Sliders or buttons for brake/throttle */
+  layoutPedals: TouchLayoutPedals;
   /** Steer by tilting the device instead of the on-screen steering pad or buttons */
   tiltSteer: boolean;
   /** Tilt angle for full lock (degrees, 10..60) */
@@ -891,6 +895,7 @@ export function defaultGraphicsSettings(): GraphicsSettings {
 export const DEFAULT_TOUCH_SETTINGS: TouchSettings = {
   mode: "auto",
   layout: "sliders",
+  layoutPedals: "sliders",
   tiltSteer: false,
   tiltRangeDeg: 30,
   tiltLinearity: TILT_LINEARITY_DEFAULT,
@@ -1454,6 +1459,7 @@ function parseTouch(v: unknown): TouchSettings {
   return {
     mode: oneOf(v.mode, ["auto", "on", "off"] as const, d.mode),
     layout: oneOf(v.layout, TOUCH_LAYOUTS, d.layout),
+    layoutPedals: oneOf(v.layoutPedals, TOUCH_LAYOUTS_PEDALS, v.layout === "buttons" ? "buttons" : d.layoutPedals),
     tiltSteer: bool(v.tiltSteer, d.tiltSteer),
     tiltRangeDeg: num(v.tiltRangeDeg, 10, 60, d.tiltRangeDeg),
     tiltLinearity: num(v.tiltLinearity, TILT_LINEARITY_MIN, TILT_LINEARITY_MAX, d.tiltLinearity),

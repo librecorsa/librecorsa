@@ -26,7 +26,7 @@ import {
   wheelAngleToSteer,
   wheelLockDeg,
 } from "@/lib/input/touch-wheel";
-import { DEFAULT_TOUCH_SETTINGS, type TouchLayout } from "@/lib/settings/player-settings";
+import { DEFAULT_TOUCH_SETTINGS, type TouchLayout, type TouchLayoutPedals } from "@/lib/settings/player-settings";
 import { TOUCH_DRIVE_ATTR } from "@/lib/settings/hud-layouts";
 import {
   TOUCH_CHROME,
@@ -1216,8 +1216,10 @@ export interface TouchCarState {
 }
 
 export interface TouchControlsProps {
-  /** Sliders for analogue steering/pedals, or four hold buttons (left, right, brake, throttle) */
+  /** Sliders for analogue steering, or hold buttons (left, right) */
   layout?: TouchLayout;
+  /** Sliders or buttons for brake/throttle */
+  layoutPedals?: TouchLayoutPedals;
   /** Steer from device tilt instead of the on-screen slider or steering buttons */
   tiltSteer: boolean;
   /** Tilt angle that gives full steering lock, in degrees */
@@ -1347,6 +1349,7 @@ function useHudPanels(rootRef: React.RefObject<HTMLElement | null>, active: bool
  */
 const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> = ({
   layout = "sliders",
+  layoutPedals = "sliders",
   tiltSteer,
   tiltRangeDeg,
   tiltLinearity = DEFAULT_TOUCH_SETTINGS.tiltLinearity,
@@ -1532,7 +1535,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
     touchInput.throttleBtn = false;
     touchInput.brakeBtn = false;
     schedule();
-  }, [layout, schedule]);
+  }, [layout, layoutPedals, schedule]);
 
   /** Ask for tilt permission (iOS needs a user gesture); a request already under way, or granted, is not repeated */
   const enableTilt = useCallback(async () => {
@@ -1731,12 +1734,13 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       </GhostButton>
     ) : null;
 
-  const buttonsMode = layout === "buttons";
+  const buttonsModeSteer = layout === "buttons";
+  const buttonsModePedals = layoutPedals === "buttons";
 
   /** Tell the game loop whether an analogue steering source (slider or active tilt) currently owns `touchInput.steer` */
   useEffect(() => {
-    touchInput.analogSteerActive = !suspended && (!buttonsMode || (tilt && tiltStatus === "ready"));
-  }, [suspended, buttonsMode, tilt, tiltStatus]);
+    touchInput.analogSteerActive = !suspended && (!buttonsModeSteer || (tilt && tiltStatus === "ready"));
+  }, [suspended, buttonsModeSteer, tilt, tiltStatus]);
 
   // Where everything goes (touch-layout.ts): today's sizes for this screen, scaled and moved by the player's settings
   // as far as the room allows, reserving the widest button rows this car can show so none appearing moves anything
@@ -1766,10 +1770,10 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
   );
   const widestRows = useMemo(
     () => ({
-      flat: touchClusters(m, { layout, tilt, tiltNote: tiltFallback, slots: widestSlots }),
-      stacked: touchClusters(m, { layout, tilt, tiltNote: tiltFallback, slots: widestSlots, stack: true }),
+      flat: touchClusters(m, { layout, layoutPedals, tilt, tiltNote: tiltFallback, slots: widestSlots }),
+      stacked: touchClusters(m, { layout, layoutPedals, tilt, tiltNote: tiltFallback, slots: widestSlots, stack: true }),
     }),
-    [m, layout, tilt, tiltFallback, widestSlots],
+    [m, layout, layoutPedals, tilt, tiltFallback, widestSlots],
   );
   const panelsKey = hudPanelsKey(screen, hudLayout, hudScale);
   const seenPanels = useHudPanels(rootRef, !suspended, panelsKey);
@@ -1782,10 +1786,10 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
   const keepOuts = useMemo(() => [TOUCH_CHROME, ...ruledPanels, ...seenPanels], [ruledPanels, seenPanels]);
   const carRows = useMemo(
     () => ({
-      flat: touchClusters(m, { layout, tilt, tiltNote: tiltFallback, slots: carSlots }),
-      stacked: touchClusters(m, { layout, tilt, tiltNote: tiltFallback, slots: carSlots, stack: true }),
+      flat: touchClusters(m, { layout, layoutPedals, tilt, tiltNote: tiltFallback, slots: carSlots }),
+      stacked: touchClusters(m, { layout, layoutPedals, tilt, tiltNote: tiltFallback, slots: carSlots, stack: true }),
     }),
-    [m, layout, tilt, tiltFallback, carSlots],
+    [m, layout, layoutPedals, tilt, tiltFallback, carSlots],
   );
   const rows = editing ? widestRows : carRows;
   // A panel first seen mid-drive moves the controls only if it would sit over them; another screen, HUD or setting
@@ -1931,7 +1935,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
   const brakeSpec: PairButtonSpec = { label: lbl.brake, color: HUD_BRAKE, icon: "brake", pressed: vis.brakeBtn, onChange: setBrakeBtn, auto: autoBrake, autoLabel: lbl.auto };
   const throttleSpec: PairButtonSpec = { label: lbl.throttle, color: HUD_THROTTLE, icon: "keyUp", pressed: vis.throttleBtn, onChange: setThrottleBtn, auto: autoThrottle, autoLabel: lbl.auto };
 
-  const brakePedal = buttonsMode ? (
+  const brakePedal = buttonsModePedals ? (
     <HoldButton
       label={lbl.brake}
       color={HUD_BRAKE}
@@ -1959,7 +1963,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       autoLabel={lbl.auto}
     />
   );
-  const throttlePedal = buttonsMode ? (
+  const throttlePedal = buttonsModePedals ? (
     <HoldButton
       label={lbl.throttle}
       color={HUD_THROTTLE}
@@ -1987,7 +1991,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       autoLabel={lbl.auto}
     />
   );
-  const pedalPair = buttonsMode ? (
+  const pedalPair = buttonsModePedals ? (
     <HoldButtonPair
       left={pedalsOnLeft ? throttleSpec : brakeSpec}
       right={pedalsOnLeft ? brakeSpec : throttleSpec}
@@ -2002,7 +2006,7 @@ const TouchControlsView: React.FC<TouchControlsProps & { car: TouchCarState }> =
       {pedalsOnLeft ? brakePedal : throttlePedal}
     </div>
   );
-  const steerControl = buttonsMode ? (
+  const steerControl = buttonsModeSteer ? (
     <HoldButtonPair
       left={{ label: lbl.steerLeft, color: HUD_VOLT, icon: "keyLeft", pressed: vis.steerLeft, onChange: setSteerLeft }}
       right={{ label: lbl.steerRight, color: HUD_VOLT, icon: "keyRight", pressed: vis.steerRight, onChange: setSteerRight }}

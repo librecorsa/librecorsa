@@ -21,6 +21,7 @@ import {
   touchAutoThrottle,
   touchInset,
   touchLayout,
+  touchLayoutPedals,
   touchLift,
   touchMode,
   touchOpacity,
@@ -70,7 +71,7 @@ export const KeyboardTab = () => <KeyboardSetup essentials />;
 export const ControllerTab = ControllerSetup;
 export const WheelTab = () => <WheelSetup first />;
 
-export const TOUCH_ROWS = [touchLayout, touchSteerSensitivity, touchAutoThrottle, touchAutoBrake];
+export const TOUCH_ROWS = [touchLayout, touchLayoutPedals, touchSteerSensitivity, touchAutoThrottle, touchAutoBrake];
 export const TILT_ROWS = [tiltSteer, tiltRange, tiltLinearity, tiltDeadZone, tiltInvert];
 export const PLACEMENT_ROWS = [touchSize, touchInset, touchLift, touchOpacity];
 

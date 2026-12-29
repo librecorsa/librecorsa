@@ -900,6 +900,18 @@ export const touchLayout = choice("segmented", {
   ...touch("layout"),
 });
 
+export const touchLayoutPedals = choice("segmented", {
+  id: "touchLayoutPedals",
+  get label() { return rt("touchLayoutPedals.label"); },
+  hint: () => rt("touchLayoutPedals.hint"),
+  off: (env) => (env.settings.touch.mode === "off" ? rt("touchLayout.off") : null),
+  options: () => [
+    { id: "sliders", label: rt("touchLayoutPedals.options.sliders") },
+    { id: "buttons", label: rt("touchLayoutPedals.options.buttons") },
+  ],
+  ...touch("layoutPedals"),
+});
+
 /** The touch controls' named styles (touch-presets.ts); a mix of their settings shows none chosen */
 export const touchPreset = choice("tiles", {
   id: "touchPreset",

@@ -61,6 +61,7 @@ import {
   TOUCH_SIZE_MIN,
   parsePlayerSettings,
   type TouchLayout,
+  type TouchLayoutPedals,
 } from '../../src/lib/settings/player-settings';
 import {
   TOUCH_BUTTON_IDS,
@@ -93,6 +94,7 @@ interface Case {
   height: number;
   safe?: SafeInsets;
   layout: TouchLayout;
+  layoutPedals: TouchLayoutPedals;
   tilt?: boolean;
   tiltNote?: boolean;
   car?: TouchCarButtons;
@@ -106,7 +108,7 @@ function inputOf(c: Case): TouchFitInput {
   const safe = c.safe ?? NO_SAFE;
   const tilt = Boolean(c.tilt);
   const m = touchMetrics(c.width, c.height);
-  const clusters = touchClusters(m, { layout: c.layout, tilt, tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, tilt) });
+  const clusters = touchClusters(m, { layout: c.layout, layoutPedals: c.layoutPedals, tilt, tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, tilt) });
   const hudScale = c.hudScale === undefined ? 1 : c.hudScale;
   const keepOuts = [TOUCH_CHROME, ...(hudScale === null ? [] : phoneHudKeepOuts(c.width, c.height, safe, hudScale))];
   return { width: c.width, height: c.height, safe, clusters, keepOuts, size: c.size ?? 1, inset: c.inset ?? 0, lift: c.lift ?? 0 };
@@ -137,11 +139,11 @@ const SHARES = [0, 0.5, 1];
 let placements = 0;
 for (const screen of SCREENS) {
   const issues: string[] = [];
-  for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
+  for (const [layout, layoutPedals] of [['sliders', 'sliders'], ['wheel', 'sliders'], ['buttons', 'buttons']] as const) {
     for (const mode of ['plain', 'tilt', 'note'] as const) {
       for (const car of [F1, PLAIN]) {
         for (const hudScale of [1, 1.25, null]) {
-          const base: Case = { ...screen, layout, tilt: mode === 'tilt', tiltNote: mode === 'note', car, hudScale };
+          const base: Case = { ...screen, layout, layoutPedals, tilt: mode === 'tilt', tiltNote: mode === 'note', car, hudScale };
           const input = inputOf(base);
           const at100 = fitTouchLayout(input);
           for (const size of SIZES) {
@@ -196,9 +198,9 @@ console.log(`      (${placements} placements)`);
 {
   const issues: string[] = [];
   for (const screen of SCREENS) {
-    for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
+    for (const [layout, layoutPedals] of [['sliders', 'sliders'], ['wheel', 'sliders'], ['buttons', 'buttons']] as const) {
       for (const mode of ['plain', 'tilt', 'note'] as const) {
-        const f = fit({ ...screen, layout, tilt: mode === 'tilt', tiltNote: mode === 'note', size: TOUCH_SIZE_MIN });
+        const f = fit({ ...screen, layout, layoutPedals, tilt: mode === 'tilt', tiltNote: mode === 'note', size: TOUCH_SIZE_MIN });
         const m = touchMetrics(screen.width, screen.height);
         for (const it of f.items) {
           if ((it.id === 'buttons' || it.id === 'shiftUp' || it.id === 'shiftDown') && m.button * it.scale < 44 - 1e-6) issues.push(`${screen.name} ${layout}/${mode}: ${it.id} ${m.button * it.scale} px`);
@@ -216,20 +218,20 @@ console.log(`      (${placements} placements)`);
 const screenNamed = (name: string) => SCREENS.find((sc) => sc.name.startsWith(name))!;
 for (const screen of [screenNamed('13"'), screenNamed('11"')]) {
   const sizes = (['sliders', 'buttons'] as const).flatMap((layout) =>
-    [false, true].map((tilt) => fit({ ...screen, layout, tilt, size: TOUCH_SIZE_MAX, inset: 1, lift: 1 })),
+    [false, true].map((tilt) => fit({ ...screen, layout, layoutPedals: layout, tilt, size: TOUCH_SIZE_MAX, inset: 1, lift: 1 })),
   );
   check(`${screen.name}: the full 150 % with every F1 button, moved fully in and up`, sizes.every((f) => f.scale === TOUCH_SIZE_MAX), sizes.map((f) => f.scale).join(','));
-  const lifted = fit({ ...screen, layout: 'sliders', size: TOUCH_SIZE_MAX, lift: 1 });
+  const lifted = fit({ ...screen, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX, lift: 1 });
   check(`${screen.name}: at 150 % the pedals still rise a third of the screen or more`, lifted.lift >= screen.height / 3, `${lifted.lift} px`);
 }
 {
-  const phone = fit({ width: 844, height: 390, layout: 'sliders', size: TOUCH_SIZE_MAX, car: PLAIN });
+  const phone = fit({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX, car: PLAIN });
   check('phone, a car with one driving button: the full 150 %', phone.scale === TOUCH_SIZE_MAX, String(phone.scale));
-  const f1 = fit({ width: 844, height: 390, layout: 'sliders', size: TOUCH_SIZE_MAX });
+  const f1 = fit({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX });
   check('phone, an F1 car: as big as fits under race control\'s notices, said so', f1.sizeCapped && f1.scale > 1.2 && f1.scale < TOUCH_SIZE_MAX, String(f1.scale));
-  const small = fit({ width: 844, height: 390, layout: 'sliders', size: TOUCH_SIZE_MIN });
+  const small = fit({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MIN });
   check('phone: 70 % is always 70 %', small.scale === TOUCH_SIZE_MIN && !small.sizeCapped);
-  const portrait = fit({ width: 390, height: 844, layout: 'sliders', size: TOUCH_SIZE_MAX });
+  const portrait = fit({ width: 390, height: 844, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX });
   check('portrait phone: no bigger than the width allows', portrait.sizeCapped && portrait.scale < 1.05, String(portrait.scale));
 }
 
@@ -242,7 +244,7 @@ for (const screen of [screenNamed('13"'), screenNamed('11"')]) {
 }
 
 for (const screen of [screenNamed('phone 844'), screenNamed('13"'), screenNamed('11"')]) {
-  const c: Case = { ...screen, layout: 'sliders', size: 1.2 };
+  const c: Case = { ...screen, layout: 'sliders', layoutPedals: 'sliders', size: 1.2 };
   const full = fit({ ...c, inset: 1, lift: 1 });
   const input = inputOf(c);
   // One px further up, or in, runs a control into something
@@ -278,7 +280,7 @@ for (const screen of [screenNamed('phone 844'), screenNamed('13"'), screenNamed(
 }
 {
   // A panel in the way: the controls stop under it rather than jump past it
-  const c: Case = { width: 1366, height: 1024, layout: 'sliders', hudScale: null };
+  const c: Case = { width: 1366, height: 1024, layout: 'sliders', layoutPedals: 'sliders', hudScale: null };
   const input = inputOf(c);
   const shelf: Box = { x: 900, y: 500, w: 466, h: 40 };
   const f = fitTouchLayout({ ...input, keepOuts: [...input.keepOuts, shelf], lift: 1 });
@@ -289,7 +291,7 @@ for (const screen of [screenNamed('phone 844'), screenNamed('13"'), screenNamed(
   check('a panel the 100 % pedals already cover (a third-party layout) holds nothing back', g.scale === 1.5 && g.lift > 400);
 }
 {
-  const f = fit({ width: 844, height: 390, layout: 'sliders', size: Number.NaN, inset: Number.NaN, lift: 7 });
+  const f = fit({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', size: Number.NaN, inset: Number.NaN, lift: 7 });
   check('a bad size or share falls back or clamps', f.scale === 1 && f.inset === 0 && f.lift === f.liftMax);
 }
 
@@ -302,6 +304,7 @@ function partsCtx(c: Case): { input: TouchFitInput; ctx: TouchPartsContext; f: T
   const m = touchMetrics(c.width, c.height);
   const widest: TouchClusters = touchClusters(m, {
     layout: c.layout,
+    layoutPedals: c.layoutPedals,
     tilt,
     tiltNote: Boolean(c.tiltNote),
     slots: touchButtonSlots({ autoGearbox: (c.car ?? F1).autoGearbox, hasErs: true, hasAero: true, headlights: true }, tilt),
@@ -320,11 +323,11 @@ const sameItems = (a: TouchFit, b: TouchFit) => a.items.length === b.items.lengt
   const issues: string[] = [];
   let n = 0;
   for (const screen of SCREENS) {
-    for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
+    for (const [layout, layoutPedals] of [['sliders', 'sliders'], ['wheel', 'sliders'], ['buttons', 'buttons']] as const) {
       for (const mode of ['plain', 'tilt', 'note'] as const) {
         for (const size of [TOUCH_SIZE_MIN, 1, TOUCH_SIZE_MAX]) {
           for (const share of SHARES) {
-            const c: Case = { ...screen, layout, tilt: mode === 'tilt', tiltNote: mode === 'note', size, inset: share, lift: share };
+            const c: Case = { ...screen, layout, layoutPedals, tilt: mode === 'tilt', tiltNote: mode === 'note', size, inset: share, lift: share };
             const { input, ctx } = partsCtx(c);
             const f = fitTouchLayout(input);
             n++;
@@ -348,10 +351,10 @@ const sameItems = (a: TouchFit, b: TouchFit) => a.items.length === b.items.lengt
   const issues: string[] = [];
   let n = 0;
   for (const screen of SCREENS) {
-    for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
+    for (const [layout, layoutPedals] of [['sliders', 'sliders'], ['wheel', 'sliders'], ['buttons', 'buttons']] as const) {
       for (const mode of ['plain', 'tilt', 'note'] as const) {
         for (const car of [F1, PLAIN]) {
-          const c: Case = { ...screen, layout, tilt: mode === 'tilt', tiltNote: mode === 'note', car };
+          const c: Case = { ...screen, layout, layoutPedals, tilt: mode === 'tilt', tiltNote: mode === 'note', car };
           const { ctx, f } = partsCtx(c);
           const wide = partsCtx({ ...c, car: { ...car, hasErs: true, hasAero: true, headlights: true } });
           for (const id of partsUsed(ctx)) {
@@ -388,7 +391,7 @@ const sameItems = (a: TouchFit, b: TouchFit) => a.items.length === b.items.lengt
   check(`placed anywhere at any size (${n} placements): inside the safe frame, off Pause and Camera, buttons 44 px or more`, issues.length === 0, issues.slice(0, 3).join(' | '));
 }
 {
-  const c: Case = { width: 844, height: 390, safe: NOTCH_SAFE, layout: 'sliders' };
+  const c: Case = { width: 844, height: 390, safe: NOTCH_SAFE, layout: 'sliders', layoutPedals: 'sliders' };
   const { input, ctx, f } = partsCtx(c);
   const parts: TouchLayoutParts = { pedals: { x: -20, y: -25, scale: 1.3 } };
   const a = placeTouchParts(fitTouchLayout({ ...input, size: TOUCH_SIZE_MIN }), ctx, parts);
@@ -411,7 +414,7 @@ const sameItems = (a: TouchFit, b: TouchFit) => a.items.length === b.items.lengt
   const mPad = boxOf(manualSteer, 'steer')!;
   const mNote = boxOf(manualSteer, 'note')!;
   check('… beside it on its inner side with Shift down over it', Math.abs(mNote.x - (mPad.x + mPad.w + 8)) < 0.01 && mNote.y > mPad.y && mNote.y + mNote.h < mPad.y + mPad.h && manualSteer.noteMaxW.left >= TOUCH_NOTE_MIN);
-  const tall = { width: 390, height: 844, layout: 'sliders' as const, tiltNote: true };
+  const tall = { width: 390, height: 844, layout: 'sliders' as const, layoutPedals: 'sliders' as const, tiltNote: true };
   const tallFit = fit(tall);
   const tallNote = boxOf(tallFit, 'note')!;
   const tallDown = boxOf(tallFit, 'shiftDown')!;
@@ -484,7 +487,7 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
         for (const [carName, car] of MANUAL_CARS) {
           for (const size of [TOUCH_SIZE_MIN, 1, TOUCH_SIZE_MAX]) {
             for (const share of [0, 1]) {
-              const input = inputOf({ ...screen, layout, tiltNote: mode === 'note', car, size, inset: share, lift: share });
+              const input = inputOf({ ...screen, layout, layoutPedals: 'sliders', tiltNote: mode === 'note', car, size, inset: share, lift: share });
               const f = fitTouchLayout(input);
               n++;
               const tag = `${screen.name} ${layout}/${mode}/${carName} size ${size} share ${share}`;
@@ -547,34 +550,34 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
 
   const phone = touchMetrics(844, 390);
   const tablet = touchMetrics(1024, 768);
-  const f = fit({ width: 844, height: 390, layout: 'sliders' });
+  const f = fit({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' });
   const gapNow = boxOf(f, 'pedals')!.y - (boxOf(f, 'buttons')!.y + boxOf(f, 'buttons')!.h);
   check('the gap is 16 px on a phone and 20 on a tablet at 100 % (was 8 and 12)', phone.thumbGap === 16 && tablet.thumbGap === 20 && Math.abs(gapNow - 16) < e, `${gapNow} px`);
 }
 {
   // Everything else lays out exactly as before #396: the fit (at half distance and height) pinned to its old boxes
   const PINNED: [string, Case, string][] = [
-    ['auto, slider, 150 %', { width: 844, height: 390, layout: 'sliders', car: { ...F1, autoGearbox: true }, size: 1.5 }, 'left:steer:60,282.48,362.08,91.52 right:pedals:520.88,208.12,263.12,165.88 right:buttons:395.04,128.04,388.96,68.64'],
-    ['auto, wheel', { width: 844, height: 390, layout: 'wheel', car: { ...F1, autoGearbox: true } }, 'left:steer:116,209,128,128 right:pedals:544,221,184,116 right:buttons:456,165,272,48'],
-    ['auto, slider, portrait', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'sliders', car: { ...F1, autoGearbox: true } }, 'left:steer:17,549,174,64 right:pedals:205,497,168,116 right:buttons:213,385,160,104'],
-    ['tilt, manual', { width: 844, height: 390, layout: 'sliders', tilt: true }, 'left:brake:126,221,88,116 left:shiftDown:126,165,48,48 right:throttle:630,221,88,116 right:shiftUp:670,165,48,48 right:buttons:446,165,216,48 centre:centre:338,340,168,36'],
-    ['tilt, auto, 150 %', { width: 844, height: 390, layout: 'wheel', tilt: true, car: { ...F1, autoGearbox: true }, size: 1.5 }, 'left:brake:107,208.12,125.84,165.88 left:buttons:107,128.04,68.64,68.64 right:throttle:611.16,208.12,125.84,165.88 right:buttons:428.12,128.04,308.88,68.64 centre:centre:338,340,168,36'],
-    ['tilt, manual, portrait, 150 %', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'sliders', tilt: true, size: 1.5 }, 'left:brake:46,528.14,86.8,125.86 left:shiftDown:46,467.38,52.08,52.08 right:throttle:257.2,528.14,86.8,125.86 right:shiftUp:291.92,467.38,52.08,52.08 right:buttons:170.4,345.86,173.6,112.84 centre:centre:111,713,168,36'],
-    ['tilt, manual, tablet', { width: 1366, height: 1024, layout: 'wheel', tilt: true }, 'left:brake:261,527,100,150 left:shiftDown:261,463,52,52 right:throttle:1005,527,100,150 right:shiftUp:1053,463,52,52 right:buttons:813,463,232,52 centre:centre:599,974,168,36'],
-    ['buttons layout, manual, 150 %', { width: 844, height: 390, layout: 'buttons', size: 1.5 }, 'left:steer:84,257,264,108 right:pedals:496,221,264,144 right:shiftUp:688,137,72,72 right:shiftDown:604,137,72,72 right:buttons:268,137,324,72'],
-    ['buttons layout, manual, tilt note', { width: 844, height: 390, layout: 'buttons', tiltNote: true }, 'left:steer:94,255,176,72 left:note:94,215,160,32 right:pedals:574,231,176,96 right:shiftUp:702,175,48,48 right:shiftDown:646,175,48,48 right:buttons:422,175,216,48'],
-    ['buttons layout, manual, portrait', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'buttons' }, 'left:steer:35,559,136,72 right:pedals:219,535,136,96 right:shiftUp:307,479,48,48 right:shiftDown:251,479,48,48 right:buttons:195,367,160,104'],
-    ['buttons layout, manual, tablet, 150 %', { width: 1366, height: 1024, layout: 'buttons', size: 1.5 }, 'left:steer:194,590,306,132 right:pedals:866,530,306,192 right:shiftUp:1094,434,78,78 right:shiftDown:1004,434,78,78 right:buttons:644,434,348,78'],
+    ['auto, slider, 150 %', { width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', car: { ...F1, autoGearbox: true }, size: 1.5 }, 'left:steer:60,282.48,362.08,91.52 right:pedals:520.88,208.12,263.12,165.88 right:buttons:395.04,128.04,388.96,68.64'],
+    ['auto, wheel', { width: 844, height: 390, layout: 'wheel', layoutPedals: 'sliders', car: { ...F1, autoGearbox: true } }, 'left:steer:116,209,128,128 right:pedals:544,221,184,116 right:buttons:456,165,272,48'],
+    ['auto, slider, portrait', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'sliders', layoutPedals: 'sliders', car: { ...F1, autoGearbox: true } }, 'left:steer:17,549,174,64 right:pedals:205,497,168,116 right:buttons:213,385,160,104'],
+    ['tilt, manual', { width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', tilt: true }, 'left:brake:126,221,88,116 left:shiftDown:126,165,48,48 right:throttle:630,221,88,116 right:shiftUp:670,165,48,48 right:buttons:446,165,216,48 centre:centre:338,340,168,36'],
+    ['tilt, auto, 150 %', { width: 844, height: 390, layout: 'wheel', layoutPedals: 'sliders', tilt: true, car: { ...F1, autoGearbox: true }, size: 1.5 }, 'left:brake:107,208.12,125.84,165.88 left:buttons:107,128.04,68.64,68.64 right:throttle:611.16,208.12,125.84,165.88 right:buttons:428.12,128.04,308.88,68.64 centre:centre:338,340,168,36'],
+    ['tilt, manual, portrait, 150 %', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'sliders', layoutPedals: 'sliders', tilt: true, size: 1.5 }, 'left:brake:46,528.14,86.8,125.86 left:shiftDown:46,467.38,52.08,52.08 right:throttle:257.2,528.14,86.8,125.86 right:shiftUp:291.92,467.38,52.08,52.08 right:buttons:170.4,345.86,173.6,112.84 centre:centre:111,713,168,36'],
+    ['tilt, manual, tablet', { width: 1366, height: 1024, layout: 'wheel', layoutPedals: 'sliders', tilt: true }, 'left:brake:261,527,100,150 left:shiftDown:261,463,52,52 right:throttle:1005,527,100,150 right:shiftUp:1053,463,52,52 right:buttons:813,463,232,52 centre:centre:599,974,168,36'],
+    ['buttons layout, manual, 150 %', { width: 844, height: 390, layout: 'buttons', layoutPedals: 'buttons', size: 1.5 }, 'left:steer:84,257,264,108 right:pedals:496,221,264,144 right:shiftUp:688,137,72,72 right:shiftDown:604,137,72,72 right:buttons:268,137,324,72'],
+    ['buttons layout, manual, tilt note', { width: 844, height: 390, layout: 'buttons', layoutPedals: 'buttons', tiltNote: true }, 'left:steer:94,255,176,72 left:note:94,215,160,32 right:pedals:574,231,176,96 right:shiftUp:702,175,48,48 right:shiftDown:646,175,48,48 right:buttons:422,175,216,48'],
+    ['buttons layout, manual, portrait', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'buttons', layoutPedals: 'buttons' }, 'left:steer:35,559,136,72 right:pedals:219,535,136,96 right:shiftUp:307,479,48,48 right:shiftDown:251,479,48,48 right:buttons:195,367,160,104'],
+    ['buttons layout, manual, tablet, 150 %', { width: 1366, height: 1024, layout: 'buttons', layoutPedals: 'buttons', size: 1.5 }, 'left:steer:194,590,306,132 right:pedals:866,530,306,192 right:shiftUp:1094,434,78,78 right:shiftDown:1004,434,78,78 right:buttons:644,434,348,78'],
   ];
   const moved = PINNED.flatMap(([name, c, was]) => {
     const now = fit({ ...c, inset: 0.5, lift: 0.5 }).items.map((it) => `${it.side}:${it.id}:${box2(it.box)}`).join(' ');
     return now === was ? [] : [`${name}: ${now}`];
   });
   check(`auto, tilt and the buttons layout exactly as before (${PINNED.length} pinned layouts)`, moved.length === 0, moved.slice(0, 2).join(' | '));
-  const homes = (['sliders', 'wheel', 'buttons'] as const).flatMap((layout) =>
-    [false, true].flatMap((tilt) => [F1, PLAIN].map((car) => ({ layout, tilt, car, c: inputOf({ width: 844, height: 390, layout, tilt, car }).clusters }))),
+  const homes = ([['sliders', 'sliders'], ['wheel', 'sliders'], ['buttons', 'buttons']] as const).flatMap(([layout, layoutPedals]) =>
+    [false, true].flatMap((tilt) => [F1, PLAIN].map((car) => ({ layout, layoutPedals, tilt, car, c: inputOf({ width: 844, height: 390, layout, layoutPedals, tilt, car }).clusters }))),
   );
-  check('only a manual gearbox with the slider or the wheel keeps old spots for saved parts', homes.every(({ layout, tilt, car, c }) => Boolean(c.partHomes) === (!tilt && !car.autoGearbox && layout !== 'buttons')));
+  check('only a manual gearbox with the slider or the wheel keeps old spots for saved parts', homes.every(({ layout, layoutPedals, tilt, car, c }) => Boolean(c.partHomes) === (!tilt && !car.autoGearbox && layout !== 'buttons')));
 }
 {
   // A part placed in the layout editor stays exactly where the player put it: the boxes these drew before #396 (a
@@ -582,7 +585,7 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
   type Was = Partial<Record<'shiftUp' | 'shiftDown' | 'buttons' | 'overtake' | 'aero', string>>;
   const SAVED: { name: string; c: Case; parts: TouchLayoutParts; legacy: boolean; was: Was }[] = [];
   const screens: [string, Case, Record<string, Was>][] = [
-    ['notched 844x390 slider', { width: 844, height: 390, safe: NOTCH_SAFE, layout: 'sliders' }, {
+    ['notched 844x390 slider', { width: 844, height: 390, safe: NOTCH_SAFE, layout: 'sliders', layoutPedals: 'sliders' }, {
       shiftDown: { shiftDown: '330,144.1,48,48' },
       shiftUp: { shiftUp: '577.85,92.8,62.4,62.4' },
       both: { shiftUp: '702,170.24,44,44', shiftDown: '602.7,161.44,52.8,52.8' },
@@ -590,7 +593,7 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
       legacy: { shiftUp: '536,125.65,48,48', shiftDown: '480,125.65,48,48', buttons: '256,125.65,216,48' },
       own: { overtake: '531.7,146.68,52.8,52.8', aero: '589,169.93,48,48' },
     }],
-    ['portrait 390x844 wheel', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'wheel' }, {
+    ['portrait 390x844 wheel', { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 }, layout: 'wheel', layoutPedals: 'sliders' }, {
       shiftDown: { shiftDown: '114,498.7,48,48' },
       shiftUp: { shiftUp: '262.85,408,62.4,62.4' },
       both: { shiftUp: '341.7,548.48,44,44', shiftDown: '253.5,539.68,52.8,52.8' },
@@ -598,7 +601,7 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
       legacy: { shiftUp: '248,460.55,48,48', shiftDown: '192,460.55,48,48', buttons: '136,348.55,160,104' },
       own: { overtake: '301.7,453.16,52.8,52.8', aero: '333.8,496.11,48,48' },
     }],
-    ['tablet 1180x820 slider', { width: 1180, height: 820, safe: { top: 24, right: 0, bottom: 20, left: 0 }, layout: 'sliders' }, {
+    ['tablet 1180x820 slider', { width: 1180, height: 820, safe: { top: 24, right: 0, bottom: 20, left: 0 }, layout: 'sliders', layoutPedals: 'sliders' }, {
       shiftDown: { shiftDown: '580,468.4,52,52' },
       shiftUp: { shiftUp: '948.9,375.2,67.6,67.6' },
       both: { shiftUp: '1132,522.96,44,44', shiftDown: '1011.4,509.76,57.2,57.2' },
@@ -638,14 +641,14 @@ const box2 = (b: Box) => [b.x, b.y, b.w, b.h].map(r2).join(',');
     }
   }
   check(`saved placements land exactly where they did (${SAVED.length} saves): only the default spots moved`, moved.length === 0, moved.slice(0, 3).join(' | '));
-  const { ctx, f } = partsCtx({ width: 844, height: 390, layout: 'sliders' });
+  const { ctx, f } = partsCtx({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' });
   const drawn = placeTouchParts(f, ctx, { shiftDown: { x: -40, y: -10, scale: 1 } });
   check('a placed Shift down is still drawn by the overlay (left of the default, found on its side)', drawn.items.filter((it) => it.id === 'shiftDown').length === 1 && drawn.items.find((it) => it.id === 'shiftDown')!.side === 'left');
   check('the editor grows a slider\'s Shift up and Shift down from their old corner, bottom right', touchPartSide(ctx.clusters, 'shiftDown') === 'right' && touchPartSide(ctx.clusters, 'shiftUp') === 'right' && touchPartSide(ctx.clusters, 'steer') === 'left');
 }
 {
   // What the gap costs at the most Size asks for, with every driving button an F1 car shows
-  const at = (width: number, height: number, layout: TouchLayout) => fit({ width, height, layout, size: TOUCH_SIZE_MAX }).scale;
+  const at = (width: number, height: number, layout: TouchLayout) => fit({ width, height, layout, layoutPedals: layout === 'buttons' ? 'buttons' : 'sliders', size: TOUCH_SIZE_MAX }).scale;
   const sizes = ([[800, 360], [390, 844], [1024, 768]] as const).map(([w, h]) => `${w}x${h} slider ${at(w, h, 'sliders')}, wheel ${at(w, h, 'wheel')}`);
   check('at 150 %: a tablet gets the full 150 %; a short phone still over 115 %', at(1024, 768, 'sliders') === TOUCH_SIZE_MAX && at(1024, 768, 'wheel') === TOUCH_SIZE_MAX && at(800, 360, 'sliders') >= 1.2 && at(800, 360, 'wheel') >= 1.15, sizes.join('; '));
 }
@@ -675,16 +678,16 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   const pair = (c: Case) => {
     const input = inputOf(c);
     const m = touchMetrics(c.width, c.height);
-    const stacked = touchClusters(m, { layout: c.layout, tilt: Boolean(c.tilt), tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, Boolean(c.tilt)), stack: true });
+    const stacked = touchClusters(m, { layout: c.layout, layoutPedals: c.layoutPedals, tilt: Boolean(c.tilt), tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, Boolean(c.tilt)), stack: true });
     const fits = fitTouchLayouts(input, stacked);
     return { input, stacked, fits: fits.stacked !== null, both: fits };
   };
   const stacks = (c: Case) => pair(c).fits;
-  check('stacked on a phone on its side at 100 %, and on a phone stood up', stacks({ width: 844, height: 390, layout: 'sliders' }) && stacks({ width: 390, height: 844, layout: 'sliders' }));
-  check('stacked on tablets at 150 %, moved fully in', stacks({ ...screenNamed('11"'), layout: 'sliders', size: TOUCH_SIZE_MAX, inset: 1 }) && stacks({ ...screenNamed('13"'), layout: 'sliders', size: TOUCH_SIZE_MAX, inset: 1 }));
-  check('… but one row at full height: the pedals still rise as high as one row lets them', !stacks({ ...screenNamed('11"'), layout: 'sliders', size: TOUCH_SIZE_MAX, lift: 1 }));
-  check('one row on a phone at 150 %, so stacking never shrinks the controls', !stacks({ width: 844, height: 390, layout: 'sliders', size: TOUCH_SIZE_MAX }));
-  check('one row with a notch at 800x360, or a 125 % HUD: the top row would sit under the lap times', !stacks({ width: 800, height: 360, safe: NOTCH_SAFE, layout: 'sliders' }) && !stacks({ width: 800, height: 360, layout: 'sliders', hudScale: 1.25 }));
+  check('stacked on a phone on its side at 100 %, and on a phone stood up', stacks({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' }) && stacks({ width: 390, height: 844, layout: 'sliders', layoutPedals: 'sliders' }));
+  check('stacked on tablets at 150 %, moved fully in', stacks({ ...screenNamed('11"'), layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX, inset: 1 }) && stacks({ ...screenNamed('13"'), layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX, inset: 1 }));
+  check('… but one row at full height: the pedals still rise as high as one row lets them', !stacks({ ...screenNamed('11"'), layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX, lift: 1 }));
+  check('one row on a phone at 150 %, so stacking never shrinks the controls', !stacks({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders', size: TOUCH_SIZE_MAX }));
+  check('one row with a notch at 800x360, or a 125 % HUD: the top row would sit under the lap times', !stacks({ width: 800, height: 360, safe: NOTCH_SAFE, layout: 'sliders', layoutPedals: 'sliders' }) && !stacks({ width: 800, height: 360, layout: 'sliders', layoutPedals: 'sliders', hudScale: 1.25 }));
 
   // Wherever it stacks, the fit is the one row's: every other control where the one row has it, and the buttons clear
   // of everything the one row keeps clear of
@@ -698,7 +701,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
         for (const tilt of [false, true])
           for (const hudScale of [1, 1.25])
             for (const [size, inset, lift] of [[1, 0, 0], [TOUCH_SIZE_MAX, 0, 0], [1.2, 1, 1], [TOUCH_SIZE_MIN, 0.5, 0.5]]) {
-              const c: Case = { width, height, safe, car, layout, tilt, hudScale, size, inset, lift };
+              const c: Case = { width, height, safe, car, layout, layoutPedals: layout === 'buttons' ? 'buttons' : 'sliders', tilt, hudScale, size, inset, lift };
               const { input, both } = pair(c);
               if (!both.stacked) {
                 oneRow++;
@@ -726,7 +729,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   check('… over cases that stack and cases that keep one row', twoRows > 100 && oneRow > 100, `${twoRows} stacked, ${oneRow} one row`);
 
   // The shift buttons stay where they were, over the pedals on the right
-  const phone = pair({ width: 844, height: 390, layout: 'sliders' });
+  const phone = pair({ width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' });
   const one = phone.both.flat;
   const two = phone.both.stacked!;
   check('stacked: Shift up and Shift down where the one row has them', round(boxOf(two, 'shiftUp')!) === round(boxOf(one, 'shiftUp')!) && round(boxOf(two, 'shiftDown')!) === round(boxOf(one, 'shiftDown')!));
@@ -738,11 +741,11 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
 // ---- Stacked buttons and the player's own placements
 
 {
-  const c: Case = { width: 844, height: 390, layout: 'sliders' };
+  const c: Case = { width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' };
   const m = touchMetrics(c.width, c.height);
   const slots = touchButtonSlots(F1, false);
-  const flatClusters = touchClusters(m, { layout: 'sliders', tilt: false, tiltNote: false, slots });
-  const stackedClusters = touchClusters(m, { layout: 'sliders', tilt: false, tiltNote: false, slots, stack: true });
+  const flatClusters = touchClusters(m, { layout: 'sliders', layoutPedals: 'sliders', tilt: false, tiltNote: false, slots });
+  const stackedClusters = touchClusters(m, { layout: 'sliders', layoutPedals: 'sliders', tilt: false, tiltNote: false, slots, stack: true });
   const both = fitTouchLayouts(inputOf(c), stackedClusters);
   const placedBoth = (parts: Parameters<typeof placeTouchParts>[2]) => {
     const flat = placeTouchParts(both.flat, { clusters: flatClusters, widest: flatClusters, frame: both.flat.frame }, parts, { legacyShifts: false });
@@ -781,7 +784,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
     const input = inputOf(c);
     const m = touchMetrics(c.width, c.height);
     const tilt = Boolean(c.tilt);
-    const stacked = touchClusters(m, { layout: c.layout, tilt, tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, tilt), stack: true });
+    const stacked = touchClusters(m, { layout: c.layout, layoutPedals: c.layoutPedals, tilt, tiltNote: Boolean(c.tiltNote), slots: touchButtonSlots(c.car ?? F1, tilt), stack: true });
     const fits = fitTouchLayouts(input, stacked);
     const frame = fits.flat.frame;
     const flatCtx: TouchPartsContext = { clusters: input.clusters, widest: input.clusters, frame };
@@ -808,7 +811,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
         for (const car of [F1, AUTO_F1])
           for (const size of [TOUCH_SIZE_MIN, 1, TOUCH_SIZE_MAX])
             for (const mirrored of [false, true]) {
-              const c: Case = { width, height, safe, layout, tilt, car, size };
+              const c: Case = { width, height, safe, layout, layoutPedals: layout === 'buttons' ? 'buttons' : 'sliders', tilt, car, size };
               const base: TouchLayoutParts = mirrored ? { buttons: { x: -70, y: -10, scale: size } } : {};
               const l = laid(c, base);
               const name = `${width}x${height} ${layout}${tilt ? '+tilt' : ''} ${car.autoGearbox ? 'auto' : 'manual'} size ${size}${mirrored ? ' mirrored' : ''}`;
@@ -833,7 +836,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   check('… with the controls in the same order either way (so the stacking check compares like with like)', seq.length === 0, seq.slice(0, 2).join(' | '));
 
   // The rest close up, as when a button is not up
-  const phone: Case = { width: 844, height: 390, layout: 'sliders' };
+  const phone: Case = { width: 844, height: 390, layout: 'sliders', layoutPedals: 'sliders' };
   const m = touchMetrics(844, 390);
   const step = m.button + m.buttonGap;
   const plain = laid(phone);
@@ -860,7 +863,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   const otUp = nudged('overtake', 0);
   check('… and put back exactly, the same as never moved', otUp.stack && cols(otUp) === 'aero@0,0 boost@1,0 headlights@1,1' && near(own(otUp, 'overtake')!.box, inRow(plain).find((b) => b.id === 'overtake')!.box));
   const bothTop = laid(phone, { overtake: { x: -45, y: -40, scale: 1 }, headlights: { x: -55, y: -40, scale: 1 } });
-  check('both of the top row moved on their own: one row, nothing kept for them', !bothTop.stack && !touchStackKeepsTop(touchClusters(m, { layout: 'sliders', tilt: false, tiltNote: false, slots: touchButtonSlots(F1, false), stack: true }), { overtake: { x: 0, y: 0, scale: 1 }, headlights: { x: 0, y: 0, scale: 1 } }) && cols(bothTop) === 'aero@0,0 boost@1,0', cols(bothTop));
+  check('both of the top row moved on their own: one row, nothing kept for them', !bothTop.stack && !touchStackKeepsTop(touchClusters(m, { layout: 'sliders', layoutPedals: 'sliders', tilt: false, tiltNote: false, slots: touchButtonSlots(F1, false), stack: true }), { overtake: { x: 0, y: 0, scale: 1 }, headlights: { x: 0, y: 0, scale: 1 } }) && cols(bothTop) === 'aero@0,0 boost@1,0', cols(bothTop));
   const big = laid({ ...phone, size: TOUCH_SIZE_MAX });
   const bigRow = boxOf(big.shown, 'buttons', 'right')!;
   const bigStep = step * big.shown.items.find((it) => it.id === 'buttons' && it.side === 'right')!.scale;
@@ -884,7 +887,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   for (const screen of SCREENS)
     for (const layout of ['sliders', 'buttons'] as const)
       for (const tilt of [false, true]) {
-        const c: Case = { ...screen, layout, tilt, car: AUTO_F1 };
+        const c: Case = { ...screen, layout, layoutPedals: layout === 'buttons' ? 'buttons' : 'sliders', tilt, car: AUTO_F1 };
         const l = laid(c);
         for (const id of TOUCH_BUTTON_IDS) {
           if (!l.ctx.clusters.right.some((it) => it.block?.rows.some((r) => r.includes(id)))) continue;
@@ -926,7 +929,7 @@ check('a save from before keeps the default layout', JSON.stringify(parsePlayerS
   check('stepWheelAngleDeg clamps symmetrically left', back === -135 && wheelAngleToSteer(back, 135) === -1);
   const wheelPreset = withTouchPreset(DEFAULT_TOUCH_SETTINGS, 'wheel');
   check('wheel preset selects wheel layout with tilt off and round-trips through parsePlayerSettings', touchPresetOf(wheelPreset) === 'wheel' && !wheelPreset.tiltSteer && parsePlayerSettings({ touch: wheelPreset }).touch.layout === 'wheel');
-  const phoneWheel = fit({ width: 844, height: 390, layout: 'wheel' });
+  const phoneWheel = fit({ width: 844, height: 390, layout: 'wheel', layoutPedals: 'sliders' });
   const wb = boxOf(phoneWheel, 'steer')!;
   check('wheel layout renders a square wheel bottom-left without overlap', wb.w === wb.h && wb.w === 128 && wb.x === 16, round(wb));
 }
@@ -972,7 +975,7 @@ const SIDEWAYS = [
         for (const car of [F1, PLAIN]) {
           for (const hudScale of [1, 1.5]) {
             for (const [size, inset, lift] of [[1, 0, 0], [TOUCH_SIZE_MAX, 0, 0], [1, 1, 0.5]]) {
-              const c: Case = { ...screen, layout, tilt, car, hudScale, size, inset, lift };
+              const c: Case = { ...screen, layout, layoutPedals: layout === 'buttons' ? 'buttons' : 'sliders', tilt, car, hudScale, size, inset, lift };
               const input = inputOf(c);
               const frame = { w: screen.width - (screen.safe?.left ?? 0) - (screen.safe?.right ?? 0), h: screen.height - (screen.safe?.top ?? 0) - (screen.safe?.bottom ?? 0) };
               const controls = [TOUCH_CHROME, ...fitTouchLayout(input).items.map((it) => it.box)];

@@ -59,7 +59,7 @@ import type { LapSummaryData } from "@/lib/sim/lap-types";
 import { TouchControls, type TouchCarState } from "@/components/hud/TouchControls";
 import { TouchMfdSheet, useTouchMfd } from "@/components/hud/TouchMfd";
 import { noticesBesideSheet } from "@/lib/input/touch-mfd";
-import { TOUCH_LAYOUTS, TOUCH_OPACITY_MIN, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
+import { TOUCH_LAYOUTS, TOUCH_LAYOUTS_PEDALS, TOUCH_OPACITY_MIN, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout, type TouchLayoutPedals } from "@/lib/settings/player-settings";
 import { parseTouchParts, type TouchLayoutParts, type TouchParts } from "@/lib/settings/touch-parts";
 
 /** The layouts this page draws, with the options the in-race HUD gives each */
@@ -179,6 +179,7 @@ const TRIAL_UPLOADS: Record<TrialUploadState["state"], TrialUploadState> = {
  */
 interface TouchQuery {
   layout: TouchLayout;
+  layoutPedals: TouchLayoutPedals;
   tilt: boolean;
   autoGearbox: boolean;
   autoThrottle: boolean;
@@ -220,8 +221,10 @@ const unit = (raw: string | null, lo: number, hi: number, fallback: number) => {
 function readTouch(q: URLSearchParams): TouchQuery | null {
   if (q.get("touch") !== "1") return null;
   const layout = q.get("touchLayout") as TouchLayout | null;
+  const layoutPedals = q.get("touchLayoutPedals") as TouchLayoutPedals | null;
   return {
     layout: layout && TOUCH_LAYOUTS.includes(layout) ? layout : "sliders",
+    layoutPedals: layoutPedals && TOUCH_LAYOUTS_PEDALS.includes(layoutPedals) ? layoutPedals : layout === "buttons" ? "buttons" : "sliders",
     tilt: q.get("tilt") === "1",
     autoGearbox: q.get("gearbox") === "auto",
     autoThrottle: q.get("autoThrottle") === "1",
@@ -626,6 +629,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
       {query.touch ? (
         <TouchControls
           layout={query.touch.layout}
+          layoutPedals={query.touch.layoutPedals}
           tiltSteer={query.touch.tilt}
           tiltRangeDeg={30}
           autoGearbox={query.touch.autoGearbox}

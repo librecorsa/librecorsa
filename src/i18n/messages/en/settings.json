@@ -388,12 +388,20 @@
       }
     },
     "touchLayout": {
-      "label": "Touch style",
-      "hint": "Analogue drag sliders, on-screen steering wheel, or digital buttons",
+      "label": "Steering style",
+      "hint": "Analogue drag slider, on-screen steering wheel, or digital buttons",
       "off": "Touch controls are off",
       "options": {
-        "sliders": "Sliders",
+        "sliders": "Slider",
         "wheel": "Wheel",
+        "buttons": "Buttons"
+      }
+    },
+    "touchLayoutPedals": {
+      "label": "Pedals style",
+      "hint": "Analogue sliders or digital buttons for throttle and brake",
+      "options": {
+        "sliders": "Sliders",
         "buttons": "Buttons"
       }
     },
