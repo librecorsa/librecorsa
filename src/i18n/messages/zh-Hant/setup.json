@@ -107,6 +107,8 @@
     "hint": "點選任一欄位再按下想綁定的按鈕。同時按下升檔與降檔可切入空檔。",
     "buttonMap": "按鍵配置圖",
     "hideMap": "隱藏配置圖",
+    "showAll": "顯示所有按鈕",
+    "showFewer": "顯示較少按鈕",
     "gearForNeutral": "{button} 維持原本的換檔功能：同時按升檔與降檔已可切入空檔。請按其他按鍵，或按 Esc"
   },
   "freeLook": {

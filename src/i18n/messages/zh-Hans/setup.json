@@ -107,6 +107,8 @@
     "hint": "点选任一栏位再按下想绑定的按钮。同时按下升档与降档可切入空档。",
     "buttonMap": "按键配置图",
     "hideMap": "隐藏配置图",
+    "showAll": "显示所有按钮",
+    "showFewer": "显示较少按钮",
     "gearForNeutral": "{button} 保持原本的换挡功能：同时按升挡与降挡已可切入空档。请按其他按键，或按 Esc"
   },
   "freeLook": {

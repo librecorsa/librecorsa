@@ -107,6 +107,8 @@
     "hint": "Chọn một ô, rồi nhấn nút bạn muốn. Nhấn đồng thời Lên số và Về số để về số N.",
     "buttonMap": "Sơ đồ nút",
     "hideMap": "Ẩn sơ đồ",
+    "showAll": "Hiện tất cả nút",
+    "showFewer": "Hiện ít nút hơn",
     "gearForNeutral": "{button} vẫn giữ việc chuyển số: lên số và xuống số cùng lúc đã chọn số N. Hãy nhấn nút khác, hoặc Esc"
   },
   "freeLook": {

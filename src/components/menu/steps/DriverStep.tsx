@@ -3,6 +3,8 @@
 import React from "react";
 import { useTranslations } from "use-intl/react";
 import { CAMERA_MODES, STARTING_CAMERAS } from "@/lib/render/camera-modes";
+import type { CameraMode } from "@/types/f1";
+import { CameraArt } from "../art/pictures";
 import { DriverProfileCard } from "@/components/settings/panes/ProfilePane";
 import { SettingsCard, SettingField } from "@/components/settings/fields";
 import { defaultView } from "@/components/settings/defs";
@@ -14,6 +16,7 @@ import { defaultView } from "@/components/settings/defs";
 const startingView = () => ({
   ...defaultView,
   kind: "tiles" as const,
+  picture: (id: string) => <CameraArt mode={id as CameraMode} />,
   options: () => STARTING_CAMERAS.map((id) => ({ id, label: CAMERA_MODES[id].label, detail: CAMERA_MODES[id].blurb })),
 });
 
@@ -21,7 +24,7 @@ const startingView = () => ({
 export const DriverStep: React.FC<{ onNameCommitted?: () => void }> = ({ onNameCommitted }) => {
   const tx = useTranslations("setup.car");
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3.5">
       <DriverProfileCard showPreview onCommitted={onNameCommitted} />
       <SettingsCard title={tx("camera")}>
         <SettingField def={startingView()} />

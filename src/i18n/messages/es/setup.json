@@ -107,6 +107,8 @@
     "hint": "Pulsa una ranura y luego el botón que quieras. Subir y bajar marcha juntos seleccionan punto muerto.",
     "buttonMap": "Mapa de botones",
     "hideMap": "Ocultar mapa",
+    "showAll": "Mostrar todos los botones",
+    "showFewer": "Mostrar menos botones",
     "gearForNeutral": "{button} se queda en su cambio: subir y bajar a la vez ya selecciona punto muerto. Pulsa otro botón, o Esc"
   },
   "freeLook": {

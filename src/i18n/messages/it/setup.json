@@ -107,6 +107,8 @@
     "hint": "Premi uno slot, poi il pulsante che vuoi. Marcia su e marcia giù insieme selezionano il folle.",
     "buttonMap": "Mappa pulsanti",
     "hideMap": "Nascondi mappa",
+    "showAll": "Mostra tutti i pulsanti",
+    "showFewer": "Mostra meno pulsanti",
     "gearForNeutral": "{button} resta sulla sua marcia: marcia su e marcia giù insieme selezionano già il folle. Premi un altro pulsante, o Esc"
   },
   "freeLook": {

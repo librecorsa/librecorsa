@@ -43,7 +43,7 @@ import { bridgeDrivesWheel, hidPlatform, isHidOpenRefusal, udevCommands, type Hi
 import { SUPPORT_LABEL, type SupportLevel, WHEEL_SUPPORT, WHEEL_SUPPORT_SUMMARY } from "@/lib/input/wheel-support";
 import { DEFAULT_PLAYER_SETTINGS } from "@/lib/settings/player-settings";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { Button, IconButton, Segmented, SettingRow, Slider, TextField, useSettingsDetail } from "@/components/ui";
+import { Button, Disclosure, IconButton, Segmented, SettingRow, Slider, TextField, useSettingsDetail } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { useSettingsEnv, type SettingsEnv } from "@/components/settings/env";
 import { choice, pct, SettingField, SettingsCard, slider, toggle, wheel, type RowDef } from "@/components/settings/fields";
@@ -65,7 +65,7 @@ import { padPressTracker, suspendMenuNav, useGamepads, type PadState } from "../
 import { RetiredAppNotice } from "../RetiredAppNotice";
 import { useFfbBrowserBlock } from "../useFfbBrowserBlock";
 import { CAPTURE_TIMEOUT_S, useButtonCapture } from "./button-capture";
-import { Hint, LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
+import { BUTTON_GRID, ESSENTIAL_BUTTONS, Hint, LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
 import { WheelSupportLine } from "@/components/support/WheelSupportLine";
 
 type CalTarget = "steer" | "throttle" | "brake" | "clutch" | "handbrake";
@@ -676,13 +676,17 @@ const steerLockRows = (tx: WheelText): RowDef[] => STEER_LOCK_CLASSES.map((c) =>
   });
 });
 
-/** Settings > Controls > Wheel, and the wheel half of first-run setup: type, calibration, rotation, buttons */
-export function WheelSetup({ first }: { first?: boolean }) {
+/**
+ * Settings > Controls > Wheel, and the wheel half of first-run setup: type, calibration, rotation, buttons.
+ * `essentials` (first-run setup) lists the buttons a newcomer needs, once there is a wheel to press them on
+ */
+export function WheelSetup({ first, essentials }: { first?: boolean; essentials?: boolean }) {
   const env = useSettingsEnv();
   const { settings, update } = env;
   const tx = useTranslations("setup.wheel");
   const tp = useTranslations("setup.pedals");
   const tb = useTranslations("setup.wheelButtons");
+  const tpad = useTranslations("setup.padButtons");
   const rows = useMemo(() => ({ wheelType: wheelTypeRow(tx), steerLock: steerLockRows(tx) }), [tx]);
   const pads = useGamepads();
   const w = settings.wheel;
@@ -854,6 +858,79 @@ export function WheelSetup({ first }: { first?: boolean }) {
   const presetRotation = (WHEEL_ROTATION_PRESETS as readonly number[]).includes(w.rotationDeg);
   const customActive = customRotation || !presetRotation;
   const anyButton = PAD_ACTIONS.some(({ id }) => w.buttons[id]);
+  const buttonRow = ({ id, label }: (typeof PAD_ACTIONS)[number]) => {
+    const listening = capturing === id;
+    const b = w.buttons[id];
+    return (
+      <SettingRow
+        key={id}
+        label={label}
+        // Listening, the row says what it waits for (a live hint), instead of a box appearing under the table
+        hint={
+          listening
+            ? capturing === "neutral" && paddleRefused
+              ? tb("paddleForNeutral")
+              : tb("capturing", { seconds: CAPTURE_TIMEOUT_S })
+            : id === "neutral" && !b
+              ? tb("neutralPaddles")
+              : undefined
+        }
+        hintLive="polite"
+        className={listening ? LISTENING_ROW : undefined}
+        disabled={noWheel !== null && !b}
+        disabledReason={noWheel !== null && !b ? noWheel : undefined}
+      >
+        <Button
+          size="sm"
+          variant={listening ? "primary" : "secondary"}
+          className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
+          disabledReason={noWheel ?? undefined}
+          disabled={calibrating !== null}
+          aria-label={
+            listening
+              ? tb("pressFor", { action: label })
+              : b
+                ? b.hat
+                  ? tb("boundHatAria", { action: label, dir: HAT_ARROW[b.hat.dir] })
+                  : b.axisPress
+                    ? tb("boundAxisAria", { action: label, axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value) })
+                    : tb("boundAria", { action: label, button: b.button })
+                : tb("unboundAria", { action: label })
+          }
+          onClick={() => setMode(listening ? IDLE : { kind: "capturing", action: id })}
+        >
+          {listening
+            ? tb("pressButton")
+            : b
+              ? b.hat
+                ? tb("boundHat", { dir: HAT_ARROW[b.hat.dir] })
+                : b.axisPress
+                  ? tb("boundAxis", { axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value) })
+                  : tb("bound", { button: b.button })
+              : tb("add")}
+        </Button>
+        {b && !listening ? (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            disabled={calibrating !== null}
+            aria-label={
+              b.hat
+                ? tb("unbindHat", { dir: HAT_ARROW[b.hat.dir], action: label })
+                : b.axisPress
+                  ? tb("unbindAxis", { axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value), action: label })
+                  : tb("unbind", { button: b.button, action: label })
+            }
+            icon={<Icon name="close" />}
+            onClick={() => {
+              setButtonNotice(null);
+              update((s) => ({ ...s, wheel: { ...s.wheel, buttons: clearWheelButton(s.wheel.buttons, id) } }));
+            }}
+          />
+        ) : null}
+      </SettingRow>
+    );
+  };
   // The steering device, or any wheel plugged in, still on the id it shows before its driver switches it (#337)
   const startupWheel = (w.steer ? wheelNotInOwnMode(w.steer.padId) : null) ?? pads.map((p) => wheelNotInOwnMode(p.id)).find((m) => m !== null) ?? null;
 
@@ -980,109 +1057,42 @@ export function WheelSetup({ first }: { first?: boolean }) {
 
       <SettingsCard title={tx("steeringFilters")} rows={[...rows.steerLock, ...wheelSteerFilters]} />
 
-      <SettingsCard
-        title={tb("title")}
-        description={tb("description")}
-        extraReset={{ changed: anyButton, reset: () => setWheel({ buttons: emptyWheelButtons() }) }}
-        resetWhat={tb("resetWhat")}
-      >
-        <div className="grid gap-x-8 gap-y-1 xl:grid-cols-2">
-        {PAD_ACTIONS.map(({ id, label }) => {
-          const listening = capturing === id;
-          const b = w.buttons[id];
-          return (
-            <SettingRow
-              key={id}
-              label={label}
-              // Listening, the row says what it waits for (a live hint), instead of a box appearing under the table
-              hint={
-                listening
-                  ? capturing === "neutral" && paddleRefused
-                    ? tb("paddleForNeutral")
-                    : tb("capturing", { seconds: CAPTURE_TIMEOUT_S })
-                  : id === "neutral" && !b
-                    ? tb("neutralPaddles")
-                    : undefined
-              }
-              hintLive="polite"
-              className={listening ? LISTENING_ROW : undefined}
-              disabled={noWheel !== null && !b}
-              disabledReason={noWheel !== null && !b ? noWheel : undefined}
-            >
-              <Button
-                size="sm"
-                variant={listening ? "primary" : "secondary"}
-                className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
-                disabledReason={noWheel ?? undefined}
-                disabled={calibrating !== null}
-                aria-label={
-                  listening
-                    ? tb("pressFor", { action: label })
-                    : b
-                      ? b.hat
-                        ? tb("boundHatAria", { action: label, dir: HAT_ARROW[b.hat.dir] })
-                        : b.axisPress
-                          ? tb("boundAxisAria", { action: label, axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value) })
-                          : tb("boundAria", { action: label, button: b.button })
-                      : tb("unboundAria", { action: label })
-                }
-                onClick={() => setMode(listening ? IDLE : { kind: "capturing", action: id })}
-              >
-                {listening
-                  ? tb("pressButton")
-                  : b
-                    ? b.hat
-                      ? tb("boundHat", { dir: HAT_ARROW[b.hat.dir] })
-                      : b.axisPress
-                        ? tb("boundAxis", { axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value) })
-                        : tb("bound", { button: b.button })
-                    : tb("add")}
-              </Button>
-              {b && !listening ? (
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  disabled={calibrating !== null}
-                  aria-label={
-                    b.hat
-                      ? tb("unbindHat", { dir: HAT_ARROW[b.hat.dir], action: label })
-                      : b.axisPress
-                        ? tb("unbindAxis", { axis: b.axisPress.axis, value: axisPressValue(b.axisPress.value), action: label })
-                        : tb("unbind", { button: b.button, action: label })
-                  }
-                  icon={<Icon name="close" />}
-                  onClick={() => {
-                    setButtonNotice(null);
-                    update((s) => ({ ...s, wheel: { ...s.wheel, buttons: clearWheelButton(s.wheel.buttons, id) } }));
-                  }}
-                />
-              ) : null}
-            </SettingRow>
-          );
-        })}
-        </div>
-        {!capturing && buttonNotice ? (
-          <div className="pt-2">
-            <StatusPill>
-              {buttonNotice.binding.hat
-                ? tb("movedHat", {
-                    dir: HAT_ARROW[buttonNotice.binding.hat.dir],
-                    action: PAD_ACTIONS.find((a) => a.id === buttonNotice.from)?.label ?? buttonNotice.from,
-                  })
-                : buttonNotice.binding.axisPress
-                  ? tb("movedAxis", {
-                      axis: buttonNotice.binding.axisPress.axis,
-                      value: axisPressValue(buttonNotice.binding.axisPress.value),
+      {essentials && noWheel !== null ? null : (
+        <SettingsCard
+          title={tb("title")}
+          description={tb("description")}
+          extraReset={{ changed: anyButton, reset: () => setWheel({ buttons: emptyWheelButtons() }) }}
+          resetWhat={tb("resetWhat")}
+        >
+          <div className={BUTTON_GRID}>{(essentials ? PAD_ACTIONS.filter((a) => ESSENTIAL_BUTTONS.has(a.id)) : PAD_ACTIONS).map(buttonRow)}</div>
+          {essentials ? (
+            <Disclosure moreLabel={tpad("showAll")} lessLabel={tpad("showFewer")}>
+              <div className={BUTTON_GRID}>{PAD_ACTIONS.filter((a) => !ESSENTIAL_BUTTONS.has(a.id)).map(buttonRow)}</div>
+            </Disclosure>
+          ) : null}
+          {!capturing && buttonNotice ? (
+            <div className="pt-2">
+              <StatusPill>
+                {buttonNotice.binding.hat
+                  ? tb("movedHat", {
+                      dir: HAT_ARROW[buttonNotice.binding.hat.dir],
                       action: PAD_ACTIONS.find((a) => a.id === buttonNotice.from)?.label ?? buttonNotice.from,
                     })
-                  : tb("moved", {
-                    button: buttonNotice.binding.button,
-                    action: PAD_ACTIONS.find((a) => a.id === buttonNotice.from)?.label ?? buttonNotice.from,
-                  })}
-            </StatusPill>
-          </div>
-        ) : null}
-      </SettingsCard>
+                  : buttonNotice.binding.axisPress
+                    ? tb("movedAxis", {
+                        axis: buttonNotice.binding.axisPress.axis,
+                        value: axisPressValue(buttonNotice.binding.axisPress.value),
+                        action: PAD_ACTIONS.find((a) => a.id === buttonNotice.from)?.label ?? buttonNotice.from,
+                      })
+                    : tb("moved", {
+                      button: buttonNotice.binding.button,
+                      action: PAD_ACTIONS.find((a) => a.id === buttonNotice.from)?.label ?? buttonNotice.from,
+                    })}
+              </StatusPill>
+            </div>
+          ) : null}
+        </SettingsCard>
+      )}
     </>
   );
 }
@@ -1346,12 +1356,12 @@ export const WheelStep: React.FC = () => {
   // A wheel the browser sees, or one set up already (a direct drive base the name check doesn't know)
   const wheelThere = wheels.length > 0 || steer !== null;
   return (
-    <div className="grid items-start gap-3 lg:grid-cols-2">
+    <div className="grid items-start gap-3.5 lg:grid-cols-2">
       {wheelThere ? <PairWheelCard /> : null}
-      <div className="flex min-w-0 flex-col gap-3">
-        <WheelSetup first />
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <WheelSetup first essentials />
       </div>
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3.5">
         <ForceFeedbackSetup pairedAbove={wheelThere} />
         <SupportedWheels />
       </div>

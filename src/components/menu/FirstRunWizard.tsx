@@ -6,7 +6,7 @@ import { useFocusNav } from "./useFocusNav";
 import { isMenuNavSuspended } from "./useMenuNav";
 import { useInputMode } from "./input-mode";
 import { DeviceStep } from "./steps/DeviceStep";
-import { KeyboardStep } from "./steps/KeyboardStep";
+import { KeyboardStep, wasdLetters } from "./steps/KeyboardStep";
 import { ControllerStep } from "./steps/ControllerStep";
 import { WheelStep } from "./steps/WheelStep";
 import { AssistsStep } from "./steps/AssistsStep";
@@ -22,6 +22,10 @@ import { Icon } from "@/components/ui/icons";
 import { KeyCap, PadGlyph, PromptBar } from "@/components/ui/prompts";
 import { CHOSEN_INK, CHOSEN_MARK, CHOSEN_PILL, cx, MOTION } from "@/components/ui/styles";
 import { SettingsEnvProvider, type SettingsEnv } from "@/components/settings/env";
+import { ASSIST_LEVELS, assistLevel } from "@/components/settings/defs";
+import { matchKeyLayout, matchPadLayout, PAD_LAYOUTS } from "@/lib/input/bindings";
+import { useKeyLayout } from "@/lib/input/use-key-layout";
+import { hudLayout } from "@/lib/settings/hud-layouts";
 import { FromWebsite } from "@/components/launcher/FromWebsite";
 
 export type WizardStepId = "device" | "setup" | "assists" | "hud" | "driver";
@@ -105,6 +109,9 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   const { mode: inputMode, family } = useInputMode();
   const pad = inputMode === "pad";
   const tx = useTranslations("menu.wizard");
+  const txSetup = useTranslations("setup");
+  // The key layout is named by its letters as printed on this keyboard
+  useKeyLayout();
 
   const env: SettingsEnv = useMemo(
     () => ({
@@ -207,6 +214,20 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
   };
   const stepTitle = (s: WizardStepId) => (s === "setup" ? setupTitles[device] : stepTitles[s]);
   const title = stepTitle(step);
+  // What each step is set to now, under its name on the rail (as the title menu's rows say theirs)
+  const { settings } = props;
+  const wheelSet = settings.wheel.steer && settings.wheel.throttle && settings.wheel.brake;
+  const keyLayout = matchKeyLayout(settings.keys);
+  const padLayout = matchPadLayout(settings.padButtons, settings.padTuning.pedalSources, settings.padTuning.steerStick);
+  const stepValue = (s: WizardStepId): string => {
+    if (s === "device") return touchFirst && touchPicked ? txSetup(settings.touch.tiltSteer ? "device.tilt" : "device.touch") : txSetup(`device.${device}`);
+    if (s === "assists") return ASSIST_LEVELS.find((l) => l.id === assistLevel.read(env))?.label ?? "";
+    if (s === "hud") return hudLayout(settings.hud.preset).label;
+    if (s === "driver") return settings.profile.name;
+    if (device === "wheel") return wheelSet ? `${settings.wheel.rotationDeg}°` : txSetup("wheel.notCalibrated");
+    if (device === "controller") return padLayout ? PAD_LAYOUTS[padLayout].label : txSetup("padButtons.customLayout");
+    return keyLayout === null ? txSetup("keyBindings.customLayout") : keyLayout === "wasd" ? wasdLetters() : txSetup("keyBindings.layoutArrows");
+  };
 
   return (
     <div
@@ -239,7 +260,7 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                           aria-current={current ? "step" : undefined}
                           onClick={() => goTo(i)}
                           className={cx(
-                            "relative flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lc-row px-3 text-start",
+                            "relative flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-lc-row px-3 text-start",
                             MOTION,
                             current
                               ? railMarked
@@ -258,8 +279,11 @@ export const FirstRunWizard: React.FC<FirstRunWizardProps> = (props) => {
                           >
                             {done ? <Icon name="check" size="xs" label={tx("stepDone")} /> : i + 1}
                           </span>
-                          <span className={cx("lc-title text-lc-ui leading-tight", current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-slate")}>
-                            {stepTitle(s)}
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className={cx("lc-title text-lc-ui leading-tight", current ? "text-lc-chalk" : done ? "text-lc-fog" : "text-lc-slate")}>
+                              {stepTitle(s)}
+                            </span>
+                            <span className="truncate text-lc-caption leading-tight text-lc-slate">{stepValue(s)}</span>
                           </span>
                         </button>
                       );

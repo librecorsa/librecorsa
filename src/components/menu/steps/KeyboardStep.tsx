@@ -7,6 +7,7 @@ import {
   DEFAULT_KEY_BINDINGS,
   KEY_ACTIONS,
   KEY_LAYOUT_IDS,
+  KEY_LAYOUTS,
   KEY_SLOTS,
   keyLabel,
   keyLayoutBindings,
@@ -24,6 +25,7 @@ import { KeyCap } from "@/components/ui/prompts";
 import { useSettingsEnv } from "@/components/settings/env";
 import { SettingsCard } from "@/components/settings/fields";
 import { keyboardFeel, mouseRows } from "@/components/settings/defs";
+import { KeyLayoutArt } from "../art/pictures";
 import { suspendMenuNav } from "../useMenuNav";
 import { CAPTURE_TIMEOUT_S } from "./button-capture";
 import { LISTENING, LISTENING_ROW, StatusPill } from "./setup-ui";
@@ -37,7 +39,12 @@ export const keyWord = (code: string | undefined) => (code && ARROW_WORDS[code])
 const boundWord = (action: KeyAction, code: string) => originalDialLabel(action, code) ?? keyWord(code);
 
 /** The four keys that drive in the W A S D layout, as printed on this keyboard ("ZQSD" on AZERTY) */
-const wasdLetters = () => ["KeyW", "KeyA", "KeyS", "KeyD"].map(keyLabel).join("");
+export const wasdLetters = () => ["KeyW", "KeyA", "KeyS", "KeyD"].map(keyLabel).join("");
+
+/** The keys under each hand, as a cluster is drawn: up, left, down, right */
+const DRIVE_CLUSTER = ["throttle", "steerLeft", "brake", "steerRight"] as const satisfies readonly KeyAction[];
+const MFD_CLUSTER = ["mfdUp", "mfdPrev", "mfdDown", "mfdNext"] as const satisfies readonly KeyAction[];
+const clusterOf = (id: KeyLayout, actions: readonly KeyAction[]) => actions.map((a) => KEY_LAYOUTS[id][a][0]);
 
 /**
  * The two layouts (#561): W A S D with the MFD on the arrows, or the arrows with the MFD on W A S D. A pick replaces
@@ -70,7 +77,14 @@ function KeyLayoutRow() {
       <SettingRow label={tx("layout")} hint={current === null ? tx("customLayout") : undefined} hintLive="polite" stacked>
         <OptionTileGroup aria-label={tx("layout")} columns={2} className="w-full">
           {KEY_LAYOUT_IDS.map((id) => (
-            <OptionTile key={id} checked={id === current} onSelect={() => pick(id)} title={title(id)} description={mfdOn(id)} />
+            <OptionTile
+              key={id}
+              checked={id === current}
+              onSelect={() => pick(id)}
+              title={title(id)}
+              description={mfdOn(id)}
+              picture={<KeyLayoutArt drive={clusterOf(id, DRIVE_CLUSTER)} mfd={clusterOf(id, MFD_CLUSTER)} />}
+            />
           ))}
         </OptionTileGroup>
       </SettingRow>
@@ -333,7 +347,7 @@ export function KeyboardSetup({ essentials, autoFocusFirst = true }: { essential
 }
 
 export const KeyboardStep: React.FC = () => (
-  <div className="flex flex-col gap-3">
+  <div className="flex flex-col gap-3.5">
     <KeyboardSetup essentials autoFocusFirst={false} />
   </div>
 );

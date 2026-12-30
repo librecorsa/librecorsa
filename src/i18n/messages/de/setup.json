@@ -107,6 +107,8 @@
     "hint": "Wähle einen Slot, dann die gewünschte Taste. Hochschalten und Runterschalten zusammen wählen den Leerlauf.",
     "buttonMap": "Tastenbelegung",
     "hideMap": "Belegung ausblenden",
+    "showAll": "Alle Belegungen zeigen",
+    "showFewer": "Weniger Belegungen zeigen",
     "gearForNeutral": "{button} bleibt fürs Schalten belegt: Hoch- und Runterschalten zusammen wählen schon den Leerlauf. Drücke eine andere Taste oder Esc"
   },
   "freeLook": {

@@ -107,6 +107,8 @@
     "hint": "Pilih slot, lalu tekan tombol yang diinginkan. Naik gigi dan turun gigi bersamaan memilih netral.",
     "buttonMap": "Peta tombol",
     "hideMap": "Sembunyikan peta",
+    "showAll": "Tampilkan semua tombol",
+    "showFewer": "Tampilkan lebih sedikit tombol",
     "gearForNeutral": "{button} tetap untuk gigi: naik gigi dan turun gigi bersamaan sudah memilih netral. Tekan tombol lain, atau Esc"
   },
   "freeLook": {

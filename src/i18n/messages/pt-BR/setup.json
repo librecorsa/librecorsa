@@ -107,6 +107,8 @@
     "hint": "Toque num espaço e depois no botão desejado. Subir e reduzir marcha juntos selecionam o ponto morto.",
     "buttonMap": "Mapa de botões",
     "hideMap": "Ocultar mapa",
+    "showAll": "Mostrar todos os botões",
+    "showFewer": "Mostrar menos botões",
     "gearForNeutral": "{button} fica na sua marcha: subir e descer marcha juntos já selecionam o ponto morto. Aperte outro botão, ou Esc"
   },
   "freeLook": {

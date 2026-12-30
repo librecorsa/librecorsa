@@ -40,7 +40,7 @@ import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { v4BrakeTrial } from "@/lib/input/v4-brake-trial";
-import { Button, IconButton, SettingRow, Toggle } from "@/components/ui";
+import { Button, Disclosure, IconButton, SettingRow, Toggle } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
 import { useSettingsEnv } from "@/components/settings/env";
@@ -64,7 +64,7 @@ import { CAPTURE_TIMEOUT_S, useButtonCapture, usePedalCapture } from "./button-c
 import { padButtonName, padFamilyOf, useInputMode } from "../input-mode";
 import { PedalCurveBars, StickCurve } from "./TuningSlider";
 import { PAD_GLYPHS, PadMap } from "./PadMap";
-import { LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
+import { BUTTON_GRID, ESSENTIAL_BUTTONS, LISTENING, LISTENING_ROW, StatusPill, TrackMeter } from "./setup-ui";
 import { DualSenseCard, testDualSenseRumble } from "./DualSenseCard";
 import { GyroSteeringCard, useGyroLive } from "./GyroSteeringCard";
 import { PhoneTiltCard } from "./PhoneTiltCard";
@@ -175,8 +175,11 @@ export function VibrationKindsCard() {
 
 type CaptureTarget = { kind: "action"; action: PadAction } | { kind: "pedal"; pedal: PadPedal } | null;
 
-/** Button layout and the action on every button: press a slot, then the controller button or stick */
-export function ControllerButtonsCard() {
+/**
+ * Button layout and the action on every button: press a slot, then the controller button or stick. `essentials`
+ * (first-run setup) opens on the drawn controller and lists the buttons a newcomer needs
+ */
+export function ControllerButtonsCard({ first, essentials }: { first?: boolean; essentials?: boolean }) {
   const { settings, update } = useSettingsEnv();
   const tx = useTranslations("setup.padButtons");
   const pads = useGamepads();
@@ -193,7 +196,8 @@ export function ControllerButtonsCard() {
   const [pedalRefused, setPedalRefused] = useState<Exclude<RebindPadPedalResult, { kind: "bound" }> | null>(null);
   /** Pedals the last binding moved (or took off) because one stick can't hold them and the one bound */
   const [moved, setMoved] = useState<{ pedals: PadPedal[]; after: PadPedalSources } | null>(null);
-  const [showMap, setShowMap] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const showMap = !essentials && mapOpen;
   const sources = settings.padTuning.pedalSources;
   // The stick pedals are on the stick that doesn't steer (#342); with phone tilt steering, both sticks are free
   const steer = settings.padTuning.steerStick;
@@ -372,9 +376,55 @@ export function ControllerButtonsCard() {
     initial: () => matchPedalSet(DEFAULT_PLAYER_SETTINGS.padTuning.pedalSources) ?? "triggers",
   });
 
+  const actionRow = ({ id, label }: (typeof PAD_ACTIONS)[number]) => {
+    const listening = capturing?.kind === "action" && capturing.action === id;
+    const button = settings.padButtons[id];
+    const bound = button !== null && button !== undefined;
+    // Free roam's menu opens with a button left over where none is set for it
+    const chosen = !bound && id === "quickMenu" ? quickMenuButton(settings.padButtons, sources) : null;
+    const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : chosen !== null ? tx("automatic", { button: name(chosen) }) : null;
+    return (
+      <SettingRow key={id} label={label} className={listening ? LISTENING_ROW : undefined}>
+        <Button
+          size="sm"
+          variant={listening ? "primary" : "secondary"}
+          className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
+          aria-label={
+            listening
+              ? tx("pressFor", { action: label })
+              : bound
+                ? tx("boundAria", { action: label, button: name(button) })
+                : buttonText !== null
+                  ? tx("boundAria", { action: label, button: buttonText })
+                  : tx("unboundAria", { action: label })
+          }
+          onClick={() => capture(listening ? null : { kind: "action", action: id })}
+        >
+          {listening ? tx("pressButton") : buttonText ?? tx("add")}
+        </Button>
+        {bound && !listening ? (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            aria-label={tx("unbind", { button: buttonText ?? name(button), action: label })}
+            icon={<Icon name="close" />}
+            onClick={() => update((s) => ({ ...s, padButtons: clearPadButton(s.padButtons, id) }))}
+          />
+        ) : null}
+      </SettingRow>
+    );
+  };
+  const map = (
+    <div className="rounded-lc-row border border-lc-line bg-lc-well p-3">
+      <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} steerStick={phoneTiltOn ? null : steer} pad={pad} />
+    </div>
+  );
+
   return (
     <SettingsCard
       title={tx("title")}
+      first={first}
+      before={essentials ? map : undefined}
       description={
         phoneTiltOn
           ? tx("descriptionPhoneTilt")
@@ -451,46 +501,12 @@ export function ControllerButtonsCard() {
         </SettingRow>
         {anyDirectionRow("clutch")}
       </div>
-      <div className="grid gap-x-8 gap-y-1 xl:grid-cols-2">
-      {PAD_ACTIONS.map(({ id, label }) => {
-        const listening = capturing?.kind === "action" && capturing.action === id;
-        const button = settings.padButtons[id];
-        const bound = button !== null && button !== undefined;
-        // Free roam's menu opens with a button left over where none is set for it
-        const chosen = !bound && id === "quickMenu" ? quickMenuButton(settings.padButtons, sources) : null;
-        const buttonText = bound ? (button < GLYPH.length ? name(button) : padButtonLabel(button)) : chosen !== null ? tx("automatic", { button: name(chosen) }) : null;
-        return (
-          <SettingRow key={id} label={label} className={listening ? LISTENING_ROW : undefined}>
-            <Button
-              size="sm"
-              variant={listening ? "primary" : "secondary"}
-              className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
-              aria-label={
-                listening
-                  ? tx("pressFor", { action: label })
-                  : bound
-                    ? tx("boundAria", { action: label, button: name(button) })
-                    : buttonText !== null
-                      ? tx("boundAria", { action: label, button: buttonText })
-                      : tx("unboundAria", { action: label })
-              }
-              onClick={() => capture(listening ? null : { kind: "action", action: id })}
-            >
-              {listening ? tx("pressButton") : buttonText ?? tx("add")}
-            </Button>
-            {bound && !listening ? (
-              <IconButton
-                size="sm"
-                variant="ghost"
-                aria-label={tx("unbind", { button: buttonText ?? name(button), action: label })}
-                icon={<Icon name="close" />}
-                onClick={() => update((s) => ({ ...s, padButtons: clearPadButton(s.padButtons, id) }))}
-              />
-            ) : null}
-          </SettingRow>
-        );
-      })}
-      </div>
+      <div className={BUTTON_GRID}>{(essentials ? PAD_ACTIONS.filter((a) => ESSENTIAL_BUTTONS.has(a.id)) : PAD_ACTIONS).map(actionRow)}</div>
+      {essentials ? (
+        <Disclosure moreLabel={tx("showAll")} lessLabel={tx("showFewer")}>
+          <div className={BUTTON_GRID}>{PAD_ACTIONS.filter((a) => !ESSENTIAL_BUTTONS.has(a.id)).map(actionRow)}</div>
+        </Disclosure>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         {capturing?.kind === "action" && refused !== null && refusedPedal ? (
           <StatusPill tone="live">
@@ -504,15 +520,13 @@ export function ControllerButtonsCard() {
           // The same line idle, so listening changes its words and not the card's height
           <StatusPill>{tx("hint")}</StatusPill>
         )}
-        <Button size="sm" variant="ghost" onClick={() => setShowMap((v) => !v)} aria-expanded={showMap}>
-          {showMap ? tx("hideMap") : tx("buttonMap")}
-        </Button>
+        {essentials ? null : (
+          <Button size="sm" variant="ghost" onClick={() => setMapOpen((v) => !v)} aria-expanded={showMap}>
+            {showMap ? tx("hideMap") : tx("buttonMap")}
+          </Button>
+        )}
       </div>
-      {showMap ? (
-        <div className="rounded-lc-row border border-lc-line bg-lc-well p-3">
-          <PadMap family={shownFamily} bindings={settings.padButtons} pedalSources={sources} steerStick={phoneTiltOn ? null : steer} pad={pad} />
-        </div>
-      ) : null}
+      {showMap ? map : null}
     </SettingsCard>
   );
 }
@@ -543,7 +557,7 @@ export function FreeLookCard() {
   return <SettingsCard title={tx("title")} rows={freeLookRows} />;
 }
 
-/** Settings > Controls > Controller, and the controller step of first-run setup */
+/** Settings > Controls > Controller */
 export function ControllerSetup() {
   return (
     <>
@@ -560,8 +574,19 @@ export function ControllerSetup() {
   );
 }
 
-export const ControllerStep: React.FC = () => (
-  <div className="flex flex-col gap-3">
-    <ControllerSetup />
-  </div>
-);
+/** The controller step of first-run setup: the pad itself first, then its feel; the fine tuning waits in Settings */
+export const ControllerStep: React.FC = () => {
+  const pads = useGamepads();
+  return (
+    <div className="flex flex-col gap-3.5">
+      <ControllerButtonsCard first essentials />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] items-start gap-3.5">
+        <SteeringFeelCard />
+        {pads.some((p) => p.mapping === "standard") ? <InputCheckCard /> : null}
+      </div>
+      <DualSenseCard />
+      {pads.some((p) => isGyroPadId(p.id)) ? <GyroSteeringCard /> : null}
+      <PhoneTiltCard />
+    </div>
+  );
+};

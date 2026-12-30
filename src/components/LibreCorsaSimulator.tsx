@@ -5036,7 +5036,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       {/* A broadcast feed: nothing over the race but its own graphics, the card between races */}
       {broadcast ? null : (
         <>
-          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title" || noticesOver === "results"} />
+          <NowPlayingToast nowPlaying={nowPlaying} quiet={phase === "title" || phase === "wizard" || noticesOver === "results"} />
           {raceQueue.prompt}
         </>
       )}

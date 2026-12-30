@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { Button, SettingRow } from "@/components/ui";
-import { ConnectedDevicesCard, detectedDevice, DeviceTiles, DEVICES } from "@/components/menu/steps/DeviceStep";
+import { ConnectedDevicesCard, DeviceTiles, DEVICES } from "@/components/menu/steps/DeviceStep";
 import { KeyboardSetup } from "@/components/menu/steps/KeyboardStep";
 import { ControllerSetup } from "@/components/menu/steps/ControllerStep";
 import { WheelSetup } from "@/components/menu/steps/WheelStep";
@@ -49,7 +49,7 @@ export function DeviceTab() {
         <DeviceTiles
           choices={DEVICES}
           value={env.settings.device}
-          detected={detectedDevice(pads)}
+          pads={pads}
           onPick={(d) => env.update((s) => ({ ...s, device: d as InputDevice }))}
           first
         />

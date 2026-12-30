@@ -107,6 +107,8 @@
     "hint": "Select a slot, then press a button. Pressing Gear up and Gear down together selects neutral.",
     "buttonMap": "Button map",
     "hideMap": "Hide map",
+    "showAll": "Show all buttons",
+    "showFewer": "Show fewer buttons",
     "gearForNeutral": "{button} stays bound to shifting; Gear up and Gear down together already select neutral. Press another button or Esc."
   },
   "freeLook": {

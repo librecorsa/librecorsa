@@ -107,6 +107,8 @@
     "hint": "Appuyez sur un emplacement, puis sur le bouton voulu. Rapport supérieur et rapport inférieur ensemble sélectionnent le point mort.",
     "buttonMap": "Carte des boutons",
     "hideMap": "Masquer la carte",
+    "showAll": "Afficher tous les boutons",
+    "showFewer": "Afficher moins de boutons",
     "gearForNeutral": "{button} reste sur son rapport : monter et descendre ensemble sélectionnent déjà le point mort. Appuyez sur un autre bouton, ou Esc"
   },
   "freeLook": {

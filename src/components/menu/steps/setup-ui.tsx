@@ -2,11 +2,17 @@
 
 import React from "react";
 import { useTranslations } from "use-intl/react";
+import type { PadAction } from "@/lib/input/bindings";
 import { deviceAssistTuning, selfSteerDeg, type DeviceAssistTuning, type SteeringDevice } from "@/lib/sim/steering-assist";
 import { StatusDot } from "@/components/ui/Badge";
 import { cx } from "@/components/ui/styles";
 
 /** Setup building blocks the Settings screen and first-run setup share: status lines, hints, live meters, the assist curve */
+
+/** The buttons a newcomer needs on a controller or a wheel, in first-run setup; the rest wait behind "Show all buttons" */
+export const ESSENTIAL_BUTTONS: ReadonlySet<PadAction> = new Set<PadAction>(["shiftUp", "shiftDown", "boost", "aero", "camera", "restart"]);
+/** The binding rows under a layout, two columns where there is room */
+export const BUTTON_GRID = "grid gap-x-8 gap-y-1 xl:grid-cols-2";
 
 /**
  * The status line under a binding list ("Press a key · Esc cancels"): a status dot, live while it listens, and the

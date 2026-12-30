@@ -107,6 +107,8 @@
     "hint": "Bir yuvaya bas, ardından istediğin tuşa bas. Vites yükselt ve vites düşür birlikte boş vitesi seçer.",
     "buttonMap": "Tuş haritası",
     "hideMap": "Haritayı gizle",
+    "showAll": "Tüm tuşları göster",
+    "showFewer": "Daha az tuş göster",
     "gearForNeutral": "{button} kendi vitesinde kalır: vites yükseltme ve düşürme birlikte zaten boş vitesi seçer. Başka bir tuşa bas ya da Esc"
   },
   "freeLook": {
