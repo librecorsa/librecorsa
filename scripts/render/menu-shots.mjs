@@ -1,7 +1,7 @@
 /**
  * The photographs on the menu's choice tiles (public/menu/): the driving assists, the starting cameras, the weathers and
- * the hours of the day, taken in the game itself. One car at one place on one circuit, so two tiles differ by what the
- * choice changes. Take them again when the look of the game changes.
+ * the hours of the day, taken in the game itself. One car, and one place for each set where the light allows, so two
+ * tiles differ by what the choice changes. Take them again when the look of the game changes.
  *
  * They ship with the repository, so they show only what may be shared from it: the LC-GT3 on the Nürburgring
  * Nordschleife, from librecorsa/lc-gt3 and librecorsa/nordschleife (CREDITS.md, "Menu pictures").
@@ -40,6 +40,8 @@ const SIZE = { width: 720, height: 405 };
 const TOWARDS = { s: 13300, from: [10, -1.7, 0.75], to: [-3, 0.4, 1.1] };
 /** The hours: the same place from above and behind, for the shadows on the road and the light the headlights throw */
 const BEHIND = { s: 13300, from: [-9.5, 1.2, 4.2], to: [16, 0, 0.6] };
+/** Golden hour alone is on the long straight: there the low sun is behind the camera, at the other place behind the trees */
+const LOW_SUN = { s: 17700 };
 const CLEAR = { weather: "clear", timeOfDay: "afternoon" };
 
 /**
@@ -53,7 +55,7 @@ const SHOTS = [
   { name: "assist-sim", s: 14395, from: [8, -2.6, 0.7], to: [-3, 0, 0.8], conditions: CLEAR },
   ...["cockpit", "tv_pod", "chase"].map((camera) => ({ name: `camera-${camera}`, s: 13300, camera, conditions: CLEAR })),
   ...["clear", "overcast", "light_rain", "heavy_rain", "drying"].map((weather) => ({ name: `weather-${weather}`, ...TOWARDS, conditions: { weather, timeOfDay: "midday" } })),
-  ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...BEHIND, conditions: { weather: "clear", timeOfDay } })),
+  ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...BEHIND, ...(timeOfDay === "golden_hour" ? LOW_SUN : {}), conditions: { weather: "clear", timeOfDay } })),
 ];
 
 /** Weather that changes: its picture is two of the others, side by side */
