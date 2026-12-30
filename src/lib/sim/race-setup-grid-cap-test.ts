@@ -183,13 +183,16 @@ function check(name: string, ok: boolean, detail = ""): void {
     driveSrc.includes("activeGridCap(mobileClassGpu(), v4Play?.gridCap ?? v4ReportedGridCap())"),
   );
   // The settings' opponents to the V4 grid: the race setup, the cap, the builder, the one way a race takes its field
+  // (a private room's AI cars take the same builder, `v4FieldOf`)
   const builder = driveSrc.slice(driveSrc.indexOf("const buildV4Field ="), driveSrc.indexOf("this.takeAiField ="));
+  const fieldOf = driveSrc.slice(driveSrc.indexOf("const v4FieldOf ="), driveSrc.indexOf("const buildV4Field ="));
   check(
     "drive-session.ts builds the V4 grid of the race setup's opponents, capped",
     driveSrc.includes("raceSetupFor(raceOverride?.setup ?? settings.race, this.currentRace)") &&
       driveSrc.includes("Math.max(1, Math.min(opponents, quickRaceCapNow()))") &&
       builder.includes("const drivers = driversNow(raceSetupNow().opponents, aiCars);") &&
-      builder.includes("new V4AiField(link, track, player, drivers, ") &&
+      builder.includes("return v4FieldOf(car, drivers, ") &&
+      fieldOf.includes("new V4AiField(link, track, player, drivers, ") &&
       driveSrc.includes("this.takeAiField = () => buildV4Field(physics);"),
   );
   check(
