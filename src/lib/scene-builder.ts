@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { bumpStaticShadows } from "@/lib/render/static-shadow-epoch";
 import type { BuiltTrackData } from "@/lib/track-data";
+import { modellessTrackRoot } from "@/lib/modelless-circuit";
 import { withBasePath } from "@/lib/base-path";
 import { onFreeRoamMap } from "@/lib/free-roam";
 import type { BrakingGuide } from "@/lib/sim/speed-profile";
@@ -1877,6 +1878,12 @@ export function buildCircuitScene(
     } else loadModel();
   };
   if (!options?.deferModel) startModelLoad();
+  // No model to wait for: the colliders come from the samples, or V4 would never be given a circuit
+  if (proceduralOnly) {
+    const root = modellessTrackRoot(track);
+    glbGroup.add(root);
+    resolveTrackRoot(root);
+  }
 
   const dispose = () => {
     if (circuitDisposed) return;
