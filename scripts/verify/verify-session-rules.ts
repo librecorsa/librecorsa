@@ -18,6 +18,7 @@
 import { scheduledRaceRules, withTrialRules } from '../../src/lib/sim/race-entry';
 import {
   careerOverlay,
+  GUIDED_OVERLAY,
   holdDriveRules,
   holdRulesOverlay,
   overlayAfterOwnEdit,
@@ -392,6 +393,18 @@ function main(): void {
     const weekly = scheduledRaceOverlay(week, 'weekly');
     const after = overlayAfterOwnEdit(weekly, own, { ...own, conditions: { ...own.conditions, surfacePreset: 'heavy' } });
     check('free edit: the week\'s race over, the grip picked is the player\'s, the rest kept', after?.conditions?.surfacePreset === undefined && after?.conditions?.weather === 'clear', JSON.stringify(after));
+  }
+
+  // ---- The guided first lap: dry, with a racing line that can be read, over the player's own
+  {
+    const style = { ...DEFAULT_PLAYER_SETTINGS.racingLineStyle, shows: 'zones' as const, shape: 'ribbon' as const, length: 'short' as const, opacity: 0.3 };
+    const own: PlayerSettings = { ...DEFAULT_PLAYER_SETTINGS, racingLine: false, racingLineStyle: style, conditions: { ...DEFAULT_SESSION_CONDITIONS, weather: 'heavy_rain', timeOfDay: 'dusk' } };
+    const on = withRulesOverlay(own, GUIDED_OVERLAY);
+    check('guided: the line is on, all of it, with the braking colours', on.racingLine && on.racingLineStyle.shows === 'full' && on.racingLineStyle.colour === 'braking' && on.racingLineStyle.opacity >= 0.7 && on.racingLineStyle.length !== 'short');
+    check('guided: dry, at the player\'s own time of day, with their own assists and the rest of the line\'s look', on.conditions.weather === 'clear' && on.conditions.timeOfDay === 'dusk' && on.assistPreset === own.assistPreset && on.racingLineStyle.shape === 'ribbon');
+    check('guided: the player\'s own settings untouched', !own.racingLine && own.racingLineStyle === style && own.conditions.weather === 'heavy_rain');
+    const edited = overlayAfterOwnEdit(GUIDED_OVERLAY, own, { ...own, racingLineStyle: { ...style, opacity: 0.5 } });
+    check('guided: the line changed in the middle is the player\'s again, the dry track stays', edited?.racingLine === undefined && edited?.conditions?.weather === 'clear' && withRulesOverlay(own, edited).racingLine === false, JSON.stringify(edited));
   }
 
   console.log(failures.length === 0 ? '\nAll session rules checks passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);

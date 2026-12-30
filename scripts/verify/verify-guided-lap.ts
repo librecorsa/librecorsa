@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { getActiveTrackData, setActiveTrack } from '../../src/lib/track-data';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
 import { cornerRunUpPoint } from '../../src/lib/sim/simulator-car';
-import { DEFAULT_TRACK_ID } from '../../src/lib/track-registry';
+import { DEFAULT_TRACK_ID, LISTED_TRACKS, type TrackInfo } from '../../src/lib/track-registry';
 import {
   aheadM,
   EASIER_AFTER,
@@ -23,6 +23,9 @@ import {
   type LessonStep,
   type LessonTick,
 } from '../../src/lib/tutorial/guided-lap';
+import { borrowedCircuit, racesOn, teachesOn } from '../../src/lib/tutorial/lesson-circuit';
+import { lessonAids, lessonControls, lessonDevice, type LessonControl } from '../../src/lib/tutorial/lesson-controls';
+import { DEFAULT_PLAYER_SETTINGS, type PlayerSettings } from '../../src/lib/settings/player-settings';
 import { guideLapMs, lessonCourse, lessonTargetMs, LESSON_MAX_LENGTH_M, type CourseGuide, type CourseTrack } from '../../src/lib/tutorial/lesson-course';
 
 const failures: string[] = [];
@@ -271,6 +274,49 @@ for (const step of LESSON_STEPS) {
   const index = JSON.parse(readFileSync('public/tracks/index.json', 'utf8')) as { id: string; lengthM: number; type?: string }[];
   const home = index.find((x) => x.id === DEFAULT_TRACK_ID);
   check('The circuit the lesson goes to is one it can be taught on', Boolean(home && home.type !== 'hillclimb' && home.type !== 'freeroam' && home.lengthM <= LESSON_MAX_LENGTH_M), home?.id);
+}
+
+// ---- Where it is taught
+{
+  const info = (id: string, lengthM: number, type?: TrackInfo['type']): TrackInfo => ({ ...LISTED_TRACKS[0], id, lengthM, type });
+  check('Not on a hill climb, streets without laps, or a very long circuit', !LISTED_TRACKS.some((t) => teachesOn(t.id) && (t.type === 'hillclimb' || t.type === 'freeroam' || t.lengthM > LESSON_MAX_LENGTH_M)));
+  check('... which goes to the game\'s first circuit', borrowedCircuit([info('short', 3000), info(DEFAULT_TRACK_ID, 4000)]) === DEFAULT_TRACK_ID);
+  check('... or, in a copy without it, one that copy has', LISTED_TRACKS.some((t) => t.id === borrowedCircuit()) && teachesOn(borrowedCircuit()!) && racesOn(borrowedCircuit()!), String(borrowedCircuit()));
+  check('... the shortest that will do', borrowedCircuit([info('long', 7000), info('short', 3000), info('hill', 1000, 'hillclimb'), info('city', 2000, 'freeroam')]) === 'short');
+  check('... and nowhere without a circuit that will do', borrowedCircuit([info('ring', 20_800), info('hill', 1000, 'hillclimb')]) === null);
+}
+
+// ---- The controls it names: the player's own, on the device in their hands
+{
+  const own: PlayerSettings = DEFAULT_PLAYER_SETTINGS;
+  const is = (a: LessonControl | null, b: LessonControl | null) => JSON.stringify(a) === JSON.stringify(b);
+  const keys = lessonControls('keyboard', own, 1);
+  check('Keyboard: the bound keys, and the corner\'s own side', is(keys.throttle, { key: own.keys.throttle[0] }) && is(keys.brake, { key: own.keys.brake[0] }) && is(keys.steer, { key: own.keys.steerRight[0] }) && is(lessonControls('keyboard', own, -1).steer, { key: own.keys.steerLeft[0] }) && is(keys.restart, { key: own.keys.restart[0] }));
+  const rebound = lessonControls('keyboard', { ...own, keys: { ...own.keys, throttle: ['KeyI'], restart: [] } }, 1);
+  check('... rebound ones too, and none where nothing is bound', is(rebound.throttle, { key: 'KeyI' }) && rebound.restart === null);
+  check('... the button that skips is the MFD\'s page button, else the one that opens it, else the card\'s own',
+    is(keys.skip, { key: own.keys.mfdPage[0] }) && !keys.skipOnToggle &&
+    lessonControls('keyboard', { ...own, keys: { ...own.keys, mfdPage: [], mfd: ['KeyM'] } }, 1).skipOnToggle &&
+    lessonControls('keyboard', { ...own, keys: { ...own.keys, mfdPage: [], mfd: [] } }, 1).skip === null);
+  const mouse = { ...own, mouseSteer: true, mousePedals: { ...own.mousePedals, mode: 'height' as const, invert: false } };
+  const m = lessonControls('keyboard', mouse, 1);
+  check('Mouse: its steering and its pedals', is(m.steer, { name: 'mouse' }) && is(m.throttle, { name: 'mouseForward' }) && is(m.brake, { name: 'mouseBack' }));
+  check('... turned over, and on its buttons',
+    is(lessonControls('keyboard', { ...mouse, mousePedals: { ...mouse.mousePedals, invert: true } }, 1).throttle, { name: 'mouseBack' }) &&
+    is(lessonControls('keyboard', { ...mouse, mousePedals: { ...mouse.mousePedals, mode: 'buttons' } }, 1).brake, { name: 'mouseRight' }));
+  const pad = lessonControls('controller', own, 1);
+  check('Controller: the triggers, the steering stick, its restart', is(pad.throttle, { pad: 7 }) && is(pad.brake, { pad: 6 }) && is(pad.steer, { stick: 'left', dir: 'right' }) && is(pad.restart, own.padButtons.restart == null ? null : { pad: own.padButtons.restart }));
+  const sticks = lessonControls('controller', { ...own, padTuning: { ...own.padTuning, steerStick: 'right', pedalSources: { throttle: { kind: 'axis', axis: 1, sign: -1 }, brake: { kind: 'axis', axis: 1, sign: 1 } } } } as PlayerSettings, -1);
+  check('... pedals on a stick, steering on the other', is(sticks.throttle, { stick: 'left', dir: 'up' }) && is(sticks.brake, { stick: 'left', dir: 'down' }) && is(sticks.steer, { stick: 'right', dir: 'left' }));
+  const wheel = lessonControls('wheel', own, 1);
+  check('Wheel: its pedals and rim by name, a button it lacks from the keyboard', is(wheel.throttle, { name: 'throttle' }) && is(wheel.steer, { name: 'wheel' }) && is(wheel.restart, own.wheel.buttons.restart ? { wheel: own.wheel.buttons.restart } : { key: own.keys.restart[0] }));
+  const touch = lessonControls('touch', { ...own, touch: { ...own.touch, tiltSteer: true } }, 1);
+  check('Touch: tilt or the steering pad, and nothing to press for the way back or to skip but the card', is(touch.steer, { name: 'tilt' }) && is(lessonControls('touch', { ...own, touch: { ...own.touch, tiltSteer: false } }, 1).steer, { name: 'steering' }) && touch.restart === null && touch.skip === null);
+  check('Automatic gears: nothing said about them, on any device', (['keyboard', 'controller', 'wheel', 'touch'] as const).every((d) => lessonControls(d, { ...own, autoGearbox: true }, 1).gearUp === null));
+  check('... manual ones: the shift up', lessonControls('keyboard', { ...own, autoGearbox: false }, 1).gearUp !== null && lessonControls('controller', { ...own, autoGearbox: false }, 1).gearUp !== null);
+  check('The device in their hands counts over the one set up; touch where it shows and nothing else is', lessonDevice('controller', 'keyboard', true) === 'controller' && lessonDevice(undefined, 'keyboard', true) === 'touch' && lessonDevice(undefined, 'keyboard', false) === 'keyboard' && lessonDevice(undefined, 'wheel', true) === 'wheel');
+  const auto = { autoThrottle: true, autoBrake: 'high' as const };
+  check('The touch controls\' own throttle and brakes are not asked for, and only on touch', lessonAids('touch', auto).throttle && lessonAids('touch', auto).brake && !lessonAids('controller', auto).throttle && !lessonAids('touch', { ...auto, autoBrake: 'low' }).brake);
 }
 
 if (failures.length) {
