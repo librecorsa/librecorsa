@@ -39,6 +39,8 @@ export interface HotLapProps {
 const BOARD_TTL_MS = 4 * 60_000;
 /** A board page holds this many rows at most: enough to find most players without asking by name */
 const ROWS = 100;
+/** In a window this short the panel would sit on the pedal trace under it */
+const NO_ROOM = "[@media(max-height:37.5rem)]:hidden";
 /** How long the word on a beaten target stays up (ms) */
 const BEATEN_MS = 6000;
 
@@ -233,13 +235,13 @@ export const HotLapPanel = memo(function HotLapPanel({ trackId, vehicle, modCar,
   );
   const label = tx("title");
   return skin ? (
-    <SkinPanel cut="sm" className="pointer-events-auto w-[256px]" innerClassName="px-3.5 py-3">
+    <SkinPanel cut="sm" className={`pointer-events-auto w-[256px] ${NO_ROOM}`} innerClassName="px-3.5 py-3">
       <section aria-label={label} data-hud-hot-lap="">
         {content}
       </section>
     </SkinPanel>
   ) : (
-    <section aria-label={label} data-hud-hot-lap="" className={`pointer-events-auto w-[256px] rounded-lc-card px-3.5 py-3 ${HUD_GLASS}`}>
+    <section aria-label={label} data-hud-hot-lap="" className={`pointer-events-auto w-[256px] rounded-lc-card px-3.5 py-3 ${HUD_GLASS} ${NO_ROOM}`}>
       {content}
     </section>
   );
