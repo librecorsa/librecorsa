@@ -151,6 +151,7 @@ This is the physics the game ran before V4. It still runs underneath for the ses
 ## Menus, settings and languages
 
 - **Menus** live in `src/components/menu/`: title menu, first-run wizard, circuit and car browsers, Engineer's Garage, race setup, and loading screen. `useMenuNav` and `useFocusNav` provide full controller navigation.
+- **Guided lap:** `src/lib/tutorial/guided-lap.ts` is the lesson as a pure state machine (car state in, step out), `lesson-course.ts` picks its corner and target from the circuit's data, and `src/components/tutorial/useGuidedLap.ts` ties it to the drive. Nothing of it is stored.
 - **Settings:** `src/components/settings/SettingsScreen.tsx` and its panes. `src/lib/settings/player-settings.ts` validates saved settings field by field. `src/components/settings/storage.ts` lists every storage key, and `src/lib/account/save-model.ts` specifies which keys follow an account.
 - **UI kit:** `src/components/ui/`, following `docs/DESIGN.md` and checked by `npm run check-ui` (`scripts/site/check-ui.mjs`, advisory).
 - **Languages:** `src/i18n/runtime.ts` boots in English and switches after load. Messages live in `src/i18n/messages/<language>/<area>.json`. Code outside React reads text via `src/lib/text.ts`, which stays React-free so workers can import it. See [Translating](TRANSLATING.md).

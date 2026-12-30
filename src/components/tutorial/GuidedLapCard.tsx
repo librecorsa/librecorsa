@@ -158,7 +158,7 @@ export function GuidedLapCard({
   const box = cx(
     "pointer-events-none relative flex max-w-full items-center overflow-hidden",
     phone ? "min-h-11 gap-2 py-1.5 pe-1.5 ps-3 pb-2" : "min-h-14 gap-4 py-2 pe-2.5 ps-4 pb-2.5",
-    slim ? "w-max" : phone ? "w-[26rem]" : "w-[34rem]",
+    slim ? "w-max" : phone ? "w-[26rem]" : "w-[31rem]",
   );
   return skin !== null ? (
     <SkinBanner tone={words.tone === "now" ? "loss" : words.tone === "note" ? "caution" : "default"} cut="sm" className={box} data-guided-lap={view?.step ?? "result"}>

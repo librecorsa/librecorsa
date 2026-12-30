@@ -863,7 +863,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
 
   // A layout whose corners are full starts the MFD as its status pill (its `mfdFolded`)
   // The lap summary toast lifts itself above anything marked data-hud-avoid
-  const mfdNode = (
+  // (none in the guided lap: its button is the lesson's skip then, and a first drive has enough to look at)
+  const mfdNode = props.onSkipGuidedLap ? undefined : (
     <div data-hud-avoid>
       <MultiPageMfd
         telemetry={telemetry}

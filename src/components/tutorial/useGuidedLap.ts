@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppPhase, DriveSession, RunResetReason, SessionRace } from "@/lib/drive-session";
 import { HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
 import { touchInput } from "@/lib/input/touch-input";
+import { noteLoadMilestone } from "@/lib/render/load-profiler";
 import { WARNING_THRESHOLDS } from "@/lib/render/racing-line-style";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import { aiLapMs } from "@/lib/sim/ai-lap";
@@ -376,11 +377,14 @@ export function useGuidedLap(deps: GuidedLapDeps) {
     },
     takeOffer: () => {
       if (!offer) return;
+      // (the setup ends here for the load report too: `?perf=1`)
+      noteLoadMilestone("wizardFinished");
       setOffer(null);
       start(offer.race);
     },
     skipOffer: () => {
       if (!offer) return;
+      noteLoadMilestone("wizardFinished");
       setOffer(null);
       deps.whenCircuitReady(() => deps.startDriving(offer.race));
     },
