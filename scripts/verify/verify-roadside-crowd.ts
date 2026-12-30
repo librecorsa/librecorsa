@@ -1,11 +1,11 @@
 /**
- * The spectators along a hill climb's road: where they stand, how many are drawn, what they stand in and on, and their
- * cheer.
+ * The spectators along a hill climb's road: where they stand, how many are drawn, what they stand in and on, the near
+ * figure of the ones next to the camera, what they wear, what they do, and their cheer.
  *
  *   npx tsx scripts/verify/verify-roadside-crowd.ts
  */
 import * as THREE from "three";
-import { createCrowds, type Crowds, type CrowdUniforms } from "../../src/lib/render/crowds";
+import { buildFigureGeometry, buildNearFigureGeometry, createCrowds, type Crowds, type CrowdUniforms } from "../../src/lib/render/crowds";
 import { drawnMeshes, placeRoadsideCrowd, ROADSIDE_BUDGET, settleOnModel, type RoadsidePerson } from "../../src/lib/render/roadside-crowd";
 import type { GroundHit, GroundQuery } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
 import { inDeadZone, type BuiltTrackData } from "../../src/lib/track-data";
@@ -309,14 +309,157 @@ const near = (s: number) => {
 };
 check("round the start there are as many as there get, fewer on a straight, none away from the road", near(10) > 0.9 && near(10) <= 1 && near(200) < 0.6 * near(10) && near(200) > 0 && crowds.roadsideNear(5000, 5000) === 0, `${near(10).toFixed(2)} and ${near(200).toFixed(2)}`);
 
-// How a standing figure takes a passing car, by the shader's own numbers
+// ── The near figure ────────────────────────────────────────────────────────────────────────────────────────────────
+const figure = buildNearFigureGeometry();
+const fp = figure.getAttribute("position"), fn = figure.getAttribute("normal"), rig = figure.getAttribute("aRig"), fi = figure.index!;
+const triangles = fi.count / 3;
+check("the near figure has 500 to 900 triangles", triangles >= 500 && triangles <= 900, `${triangles}, ${fp.count} vertices; the far one ${buildFigureGeometry().index!.count / 3}`);
+let worstLength = 0, inward = 0, flat = 0;
+const [va, vb, vc, nv] = Array.from({ length: 4 }, () => new THREE.Vector3());
+for (let v = 0; v < fn.count; v++) worstLength = Math.max(worstLength, Math.abs(nv.fromBufferAttribute(fn, v).length() - 1));
+for (let i = 0; i < fi.count; i += 3) {
+  va.fromBufferAttribute(fp, fi.getX(i));
+  vb.fromBufferAttribute(fp, fi.getX(i + 1)).sub(va);
+  vc.fromBufferAttribute(fp, fi.getX(i + 2)).sub(va);
+  vb.cross(vc);
+  if (vb.length() < 1e-9) flat++;
+  for (let k = 0; k < 3; k++) if (vb.dot(nv.fromBufferAttribute(fn, fi.getX(i + k))) < 0) inward++;
+}
+check("its normals are smooth, of length one and on its faces' side; no triangle is flat", worstLength < 1e-3 && inward === 0 && flat === 0, `${inward} the wrong way, ${flat} flat`);
+const partsOf = (g: THREE.BufferGeometry) => new Set(Array.from({ length: g.getAttribute("aRig").count }, (_, v) => g.getAttribute("aRig").getX(v)));
+check("it has every part of the rig, and no camera flash", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every((part) => partsOf(figure).has(part)) && !partsOf(figure).has(10) && partsOf(buildFigureGeometry()).has(10));
+let tallest = 0, lowest = 1;
+for (let v = 0; v < fp.count; v++) {
+  if (Math.floor(rig.getY(v)) < 7) tallest = Math.max(tallest, fp.getY(v));
+  lowest = Math.min(lowest, fp.getY(v));
+}
+check("it is as tall as the far one, its soles on the ground", Math.abs(tallest - 1.77) < 0.02 && lowest === 0, tallest.toFixed(3));
+
+const nearMesh = crowds.mesh.getObjectByName("LC_CrowdsNear") as THREE.Mesh<THREE.InstancedBufferGeometry>;
+const nearOf = (name: string) => nearMesh.geometry.getAttribute(name) as THREE.InstancedBufferAttribute;
+const farOf = (name: string) => crowds.mesh.geometry.getAttribute(name) as THREE.InstancedBufferAttribute;
+const reachNow = () => (crowds.mesh.userData.crowdUniforms as CrowdUniforms).uCrowdNear.value;
+const row = (a: THREE.BufferAttribute, i: number) => [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)];
+check("one more draw, on the same layer and by the same material", crowds.mesh.children.length === 1 && nearMesh.layers.mask === crowds.mesh.layers.mask && nearMesh.material === crowds.mesh.material);
+const NEAR = { medium: 40, high: 90, ultra: 160 } as const;
+const mostNear: number[] = [];
+let astray = 0, missed = 0, unlike = 0;
+const seen = new THREE.Vector3();
+for (const tier of ["medium", "high", "ultra"] as const) {
+  crowds.setTier(tier);
+  let top = 0;
+  for (let s = 0; s < course.finishS; s += 45) {
+    lookFrom(s);
+    tick(300);
+    const n = nearMesh.geometry.instanceCount;
+    top = Math.max(top, n);
+    const from = reachNow();
+    const drawn = new Map(Array.from({ length: n }, (_, i) => [row(nearOf("aPlace"), i).join(), i]));
+    for (let i = 0; i < drawnOf(crowds); i++) {
+      const at = row(farOf("aPlace"), i);
+      const own = drawn.get(at.join());
+      const d = Math.hypot(at[0] - from.x, at[1] - from.y, at[2] - from.z);
+      const onScreen = seen.set(at[0], at[1] + 1, at[2]).project(camera).z < 1 && Math.abs(seen.x) < 1 && Math.abs(seen.y) < 1;
+      if (own === undefined) missed += Number(onScreen && d < from.w - 1e-3);
+      else {
+        if (d > from.w) astray++;
+        // The same person: seed, size and clothes
+        const a = row(nearOf("aLook"), own), b = row(farOf("aLook"), i);
+        if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2] || a[3] !== -1 || row(nearOf("aCol"), own).join() !== row(farOf("aCol"), i).join()) unlike++;
+        drawn.delete(at.join());
+      }
+    }
+    astray += drawn.size;
+  }
+  mostNear.push(top);
+}
+check("each quality draws its number of near figures and no more", mostNear.every((x, i) => x <= Object.values(NEAR)[i] && x > 0.8 * Object.values(NEAR)[i]), mostNear.join(", "));
+check("they are the ones in view within reach, all of them, nobody else", astray === 0 && missed === 0, `${astray} out of reach, ${missed} left out`);
+check("a near figure is the same person in the same clothes", unlike === 0);
+lookFrom(200);
+for (let i = 0; i < 200; i++) tick();
+const wideReach = reachNow().w;
+camera.fov = 20;
+camera.updateProjectionMatrix();
+tick();
+const longReach = reachNow().w;
+camera.fov = 60;
+camera.updateProjectionMatrix();
+tick();
+check("they reach 35 m where there is room for all of them, further through a long lens", wideReach === 35 && longReach > 60, `${wideReach.toFixed(0)} and ${longReach.toFixed(0)} m`);
+const written = nearOf("aPlace").version;
+for (let i = 0; i < 10; i++) tick(10);
+check("nothing is written while nobody comes or goes", nearOf("aPlace").version === written);
+const took: number[] = [];
+for (let i = 0; i < 400; i++) {
+  lookFrom(i * 0.8);
+  const from = performance.now();
+  tick(4);
+  took.push(performance.now() - from);
+}
+took.sort((a, b) => a - b);
+check("a frame of it takes under 0.2 ms", took[200] < 0.2, `median ${took[200].toFixed(3)} ms, one in twenty over ${took[380].toFixed(3)} ms`);
+
+// ── What they wear ─────────────────────────────────────────────────────────────────────────────────────────────────
+crowds.setTier("ultra");
+let bright = 0, dressed = 0;
+for (let s = 0; s < course.finishS; s += 200) {
+  lookFrom(s);
+  tick(300);
+  for (let i = 0; i < drawnOf(crowds); i++) {
+    if (farOf("aLook").getY(i) !== 1) continue;
+    const c = new THREE.Color(...(row(farOf("aCol"), i).slice(0, 3) as [number, number, number])).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+    dressed++;
+    if (c.s > 0.6 && c.l > 0.3 && c.l < 0.75) bright++;
+  }
+}
+check("mostly muted clothes, a few bright ones", bright > 0.01 * dressed && bright < 0.12 * dressed, `${((100 * bright) / dressed).toFixed(1)} % bright`);
+
+// ── What they do, by the shader's own lines ────────────────────────────────────────────────────────────────────────
 const shader = { uniforms: {} as Record<string, unknown>, vertexShader: "#include <common>", fragmentShader: "" };
 (crowds.mesh.material as THREE.Material).onBeforeCompile(shader as never, null as never);
-const excite = /excite = clamp\(1\.0 - smoothstep\(([\d.]+), ([\d.]+), d\) \+ uCrowdCheer/.exec(shader.vertexShader);
-const reacts = /react = clamp\(\(excite - thr \* ([\d.]+)\) \* ([\d.]+), 0\.0, 1\.0\) \* \(1\.0 - marshal\)/.exec(shader.vertexShader);
-const reactAt = (d: number, shy: number, cheer = 0) => Math.min(1, Math.max(0, (Math.min(1, 1 - THREE.MathUtils.smoothstep(d, Number(excite?.[1]), Number(excite?.[2])) + cheer) - shy * Number(reacts?.[1])) * Number(reacts?.[2])));
-check("a car 3 to 10 m away moves every one of them, one far off nobody", excite !== null && reacts !== null && [3, 6, 10].every((d) => reactAt(d, 1) > 0.7) && reactAt(90, 0) === 0, `the shyest ${reactAt(10, 1).toFixed(2)}`);
-check("a small cheer moves a part of them, a whole one all", reactAt(500, 0.1, 0.3) > 0.5 && reactAt(500, 0.6, 0.3) === 0 && reactAt(500, 1, 1) > 0.7);
+/** The value of a scalar of the vertex shader: the right side of its line, which reads as JavaScript */
+const lineOf = (name: string): string => {
+  const line = new RegExp(`float ${name} = ([^;]+);`).exec(shader.vertexShader);
+  if (!line) throw new Error(`the crowd's shader has no line for ${name}`);
+  return line[1];
+};
+const GLSL = {
+  clamp: (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
+  mix: (a: number, b: number, f: number) => a + (b - a) * f,
+  step: (edge: number, x: number) => (x < edge ? 0 : 1),
+  smoothstep: (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b),
+};
+const DOES = ["passing", "level", "bold", "films", "stir", "film", "armsUp", "waves", "claps"] as const;
+const act = new Function(
+  "{ clamp, mix, step, smoothstep }", "d", "uCrowdCheer", "uCrowdCheerLate", "thr", "who",
+  `${DOES.map((name) => `const ${name} = ${lineOf(name)};`).join("\n")}\nreturn { ${DOES.join(", ")} };`
+) as (glsl: typeof GLSL, d: number, cheer: number, late: number, thr: number, who: { x: number; z: number }) => Record<(typeof DOES)[number], number>;
+/** The share of them doing something, out of a thousand people */
+const doing = (d: number, cheer: number, late = cheer) => {
+  const share = { stir: 0, arms: 0, claps: 0, film: 0, odd: 0 };
+  for (let i = 0; i < 1000; i++) {
+    const at = (k: number) => (i * k + 0.5 / 1000) % 1;
+    const a = act(GLSL, d, cheer, late, at(0.7548776662), { x: at(0.5698402909), z: at(0.3331) });
+    share.stir += Number(a.stir > 0.5) / 1000;
+    share.arms += Number(a.armsUp + a.waves > 0.5) / 1000;
+    share.claps += Number(a.claps > 0.5) / 1000;
+    share.film += Number(a.film > 0.5) / 1000;
+    if (Math.min(a.armsUp, a.waves, a.claps, a.film) < -1e-9 || a.armsUp + a.waves + a.claps + a.film > 1 + 1e-9) share.odd++;
+  }
+  return share;
+};
+const percent = (s: ReturnType<typeof doing>) => `${(100 * s.stir).toFixed(0)} % stirred: ${(100 * s.arms).toFixed(0)} an arm up, ${(100 * s.claps).toFixed(0)} clapping, ${(100 * s.film).toFixed(0)} filming`;
+const quiet = doing(500, 0), small = doing(500, 0.3), whole = doing(500, 1), pass = doing(6, 0);
+check("with no car and no cheer nobody stirs", quiet.stir === 0);
+check("at a small cheer few raise an arm, more clap, most only watch", small.stir > 0.15 && small.stir < 0.4 && small.arms > 0.02 && small.arms < 0.12 && small.claps > small.arms, percent(small));
+check("at a whole one nearly all join in, half of them with their arms up", whole.stir > 0.85 && whole.arms > 0.45, percent(whole));
+check("a car going by stirs about half", pass.stir > 0.35 && pass.stir < 0.65 && pass.film > 0.1, percent(pass));
+const first = doing(500, 1, 0.2);
+check("they don't all join in at once", first.stir < 0.8 * whole.stir && first.stir > 0.3, `${(100 * first.stir).toFixed(0)} % at first`);
+check("nobody does two things at once", [quiet, small, whole, pass, first].every((s) => s.odd === 0));
+const flashes = new Function("step", "crowdHash", "rate", "slot", "seed", `return ${lineOf("on")};`) as (...a: unknown[]) => number;
+check("no camera flash by day, whatever the hash", flashes(GLSL.step, () => 0, 0, 1, 1) === 0 && flashes(GLSL.step, () => 0, 0.01, 1, 1) === 1);
 
 // ── The cheer ──────────────────────────────────────────────────────────────────────────────────────────────────────
 const cheerNow = () => (crowds.mesh.userData.crowdUniforms as CrowdUniforms).uCrowdCheer.value;
@@ -344,9 +487,9 @@ check("no cheer is over one", cheerNow() === 1);
 tick(60_000);
 check("a pause doesn't use it up", cheerNow() === 1);
 crowds.setTier("off");
-check("Low draws nobody again", drawnOf(crowds) === 0 && !crowds.mesh.visible);
+check("Low draws nobody again, near or far", drawnOf(crowds) === 0 && nearMesh.geometry.instanceCount === 0 && !crowds.mesh.visible);
 crowds.dispose();
-check("the next session starts quiet", cheerNow() === 0);
+check("the next session starts quiet", cheerNow() === 0 && reachNow().w === 0);
 
 // ── A hill with people of its own ──────────────────────────────────────────────────────────────────────────────────
 const ownWorld = new THREE.Group();

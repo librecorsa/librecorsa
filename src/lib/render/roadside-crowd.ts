@@ -476,10 +476,13 @@ const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _n = new THREE.Vecto
 const CHEER_RISE_PER_S = 3.5;
 const CHEER_HOLD_S = 1.4;
 const CHEER_FALL_S = 5;
+const CHEER_LATE_S = 0.8;
 
 /** The crowd's cheer: raised in a moment, held a little, dying down over a few seconds */
 export class CrowdCheer {
   level = 0;
+  /** The level as the last to join in have it: up over CHEER_LATE_S, and down with the others */
+  late = 0;
   private peak = 0;
   private held = 0;
 
@@ -497,6 +500,7 @@ export class CrowdCheer {
       this.level = Math.min(this.peak, this.level + CHEER_RISE_PER_S * dtS);
       if (this.level >= this.peak && (this.held -= dtS) <= 0) this.peak = 0;
     } else this.level = Math.max(0, this.level - dtS / CHEER_FALL_S);
+    this.late = Math.min(this.level, this.late + dtS / CHEER_LATE_S);
     return this.level;
   }
 }
