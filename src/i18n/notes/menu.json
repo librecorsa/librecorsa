@@ -920,5 +920,20 @@
   "challenge.medalsNote": "Under the first ten times.",
   "challenge.alwaysOpen": "Badge on the Middle Gear Lap Board: it never ends, unlike the weekly trials.",
   "challenge.middleGearLine": "Line on the Middle Gear Lap Board's strip. <badge></badge>: a badge that reads S.T.I.G. goes there; keep the tags, empty.",
-  "title.hotLap": "The title screen's main button on a circuit: go out alone to set lap times. The showroom's main button and the controller's Start prompt say it too."
+  "title.hotLap": "The title screen's main button on a circuit: go out alone to set lap times. The showroom's main button and the controller's Start prompt say it too.",
+  "title.replays": "Main menu entry: the replays saved on this device.",
+  "replays.intro": "Top of the Replays panel.",
+  "replays.shared": "Bottom of the Replays panel: what a downloaded replay file holds.",
+  "replays.dropHint": "{ext}: the file extension, '.lcreplay'.",
+  "replays.watchNamed": "Screen-reader name of a row's Watch button. {name}: the replay's name.",
+  "replays.downloadNamed": "Screen-reader name of a row's Download button. {name}: the replay's name.",
+  "replays.renameNamed": "Screen-reader name of a row's Rename button. {name}: the replay's name.",
+  "replays.deleteNamed": "Screen-reader name of a row's Delete button. {name}: the replay's name.",
+  "replays.deleteTitle": "Heading of the confirmation. {name}: the replay's name.",
+  "replays.cars": "Part of a row's details: how many cars are in the replay.",
+  "replays.used": "Under the list. {size}: a size with its unit, e.g. '3.2 MB'.",
+  "replays.free": "Follows 'used': roughly how much storage the browser still allows. {size}: a size with its unit.",
+  "replays.missingCircuit": "{circuit}: circuit name, not translated.",
+  "replays.missingMod": "{circuit}: circuit name. {mod}: the mod's name. Neither is translated.",
+  "replays.standIn": "A replay names a car this copy of the game doesn't include; another car is drawn in its place."
 }

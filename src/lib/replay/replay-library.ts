@@ -55,9 +55,16 @@ async function transact<T>(stores: string[], mode: IDBTransactionMode, run: (tx:
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(stores, mode);
-      const result = run(tx);
+      let result: () => T;
       tx.oncomplete = () => resolve(result());
       tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("replay storage failed"));
+      try {
+        result = run(tx);
+      } catch (err) {
+        // Nothing of it is kept: a list entry without its file would be a replay that can't open
+        reject(err);
+        tx.abort();
+      }
     });
   } finally {
     db.close();

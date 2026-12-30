@@ -33,6 +33,7 @@ import {
 import { loadStreamerMode, subscribeStreamerMode } from "@/lib/net/invite-room";
 import { wheelNotices } from "@/lib/desktop/wheel-notices";
 import { noteWheelRange, wheelRangeRequest } from "@/lib/desktop/wheel-range";
+import { REPLAY_FILE_EXT } from "@/lib/sim/replay-file";
 
 /*
  * What the desktop app (lc-desktop) adds around the game, mounted once by the simulator: Discord presence fed with
@@ -360,6 +361,8 @@ function useArchiveDrop(on: boolean, here: boolean, onArchive: (file: File) => v
       const items = Array.from(e.dataTransfer.items ?? []);
       const folder = items.some((i) => i.kind === "file" && i.webkitGetAsEntry?.()?.isDirectory);
       const dropped = Array.from(e.dataTransfer.files);
+      // A saved replay is the menu's to open (useSavedReplays)
+      if (dropped.length === 1 && dropped[0].name.toLowerCase().endsWith(`.${REPLAY_FILE_EXT}`)) return;
       const archives = dropped.filter((f) => ARCHIVE.test(f.name));
       if (folder || archives.length === 0) {
         notify({ tone: "caution", title: tx("notAccepted"), duration: 6000 });
