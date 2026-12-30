@@ -14,6 +14,7 @@ import { TrackEnvironment } from "./track-environment";
 import { V4AiField, type V4FieldLinkLike } from "./v4-ai-field";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort, type V4FieldPose } from "./v4-field-car";
 import { V4SimClock } from "./v4-sim-clock";
+import { MAX_COMMAND_DT_S } from "./transport/wasm-sim-worker";
 
 let failures = 0;
 let checks = 0;
@@ -100,8 +101,7 @@ const WORKERS: Worker[] = [
   { name: "80 % speed", rate: 0.8 },
 ];
 const STEP_S = 0.002;
-/** As the worker and the page: a command's most time (`MAX_COMMAND_DT_S`), the lead's cap, the commands remembered */
-const MAX_COMMAND_S = 0.1;
+/** As the page: the lead's cap, the commands remembered (a command's most time is the worker's own `MAX_COMMAND_DT_S`) */
 const LEAD_MAX_S = 0.05;
 const REMEMBERED = 16;
 
@@ -139,8 +139,8 @@ class Rig {
 
   send(dtS: number): void {
     this.frame++;
-    this.sentS += Math.min(dtS, MAX_COMMAND_S);
-    this.pendingS = Math.min(MAX_COMMAND_S, this.pendingS + dtS);
+    this.sentS += Math.min(dtS, MAX_COMMAND_DT_S);
+    this.pendingS = Math.min(MAX_COMMAND_DT_S, this.pendingS + dtS);
     this.pendingUpToS = this.sentS;
     this.pendingFrame = this.frame;
   }

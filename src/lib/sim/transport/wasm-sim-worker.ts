@@ -39,7 +39,7 @@
  *   (a start's steps, `SimStartNote`: `up` as this script runs, the rest while `init` goes on).
  *
  * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
- * 0.1 s a command). A long command runs in pieces (`PIECE_STEPS`), each published as it is done, so the page never
+ * 0.25 s a command). A long command runs in pieces (`PIECE_STEPS`), each published as it is done, so the page never
  * waits for the whole of it for a newer pose; a publish before the command's last carries its `wall_ms` negated.
  * A worker whose steps keep taking longer than the time they stand for takes less a command (`SLOW_COMMAND_DT_S`):
  * the race runs in slow motion instead of in jumps. Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
@@ -91,8 +91,12 @@ export const FRAME_BYTES = FRAME_FIELD_AT + FieldFrame.size;
 
 /** Most fixed steps one command or one `step` may run */
 export const MAX_STEPS_PER_CALL = 1000;
-/** Most sim time one command advances (s): a stalled page does not make the sim run away */
-export const MAX_COMMAND_DT_S = 0.1;
+/**
+ * Most sim time one command advances (s): a stalled page does not make the sim run away. As long as the longest frame the
+ * page catches up in full (`F1Physics2026.MAX_CATCH_UP_S`): under it, a frame of 0.1-0.25 s, or the frames folded behind a
+ * busy worker, lost time and the game ran in slow motion
+ */
+export const MAX_COMMAND_DT_S = 0.25;
 /** A long command's steps run in pieces of this many (16 ms of sim), each with its own publish */
 export const PIECE_STEPS = 8;
 /** The most steps one piece takes: a 60 Hz page's frame (8 or 9) stays one publish, with no scrap of a piece after */

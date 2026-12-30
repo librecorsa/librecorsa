@@ -66,7 +66,7 @@ use crate::wheel::{Feeder, Wheel};
 /// Close code for a page built against another ABI (the page does not reconnect).
 pub const CLOSE_ABI_MISMATCH: u16 = 4400;
 /// Most sim time one command advances (s): a stalled page does not make the sim run away (`wasm-sim-worker.ts`).
-pub const MAX_COMMAND_DT_S: f64 = 0.1;
+pub const MAX_COMMAND_DT_S: f64 = 0.25;
 /// Most fixed steps one command or one `step` runs.
 pub const MAX_STEPS_PER_CALL: u32 = 1000;
 /// Default flashback snapshot ring capacity (matching `lc-wasm`).

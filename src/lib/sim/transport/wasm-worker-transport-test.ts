@@ -541,9 +541,9 @@ async function main(): Promise<void> {
         send(0.001, 0.75);
         check("1 ms + the carry: one step", await at(4), `${hud.raw.tickSeq}`);
         send(5, 1);
-        check("a stalled page: at most 0.1 s (50 steps)", await at(54), `${hud.raw.tickSeq}`);
+        check("a stalled page: at most 0.25 s (125 steps)", await at(129), `${hud.raw.tickSeq}`);
         // An explicit step still works alongside
-        check("explicit step too", (await t.step(2)) === 56);
+        check("explicit step too", (await t.step(2)) === 131);
         await t.dispose();
         check("freed", FakeWorld.instances.at(-1)!.freed);
       } finally {
@@ -672,11 +672,14 @@ async function main(): Promise<void> {
       send(0.004);
       check("a frame taken alone: two more steps", await at(8), `${hud.raw.tickSeq}`);
       check("nothing more folded", t.stats.folded === 2, `${t.stats.folded}`);
-      // A stall's frames together: still at most 0.1 s for one command (50 steps)
+      // A short stall's frames together: all of it stepped
       send(0.05);
       send(0.05);
       send(0.05);
-      check("150 ms written together: at most 0.1 s stepped (50 steps)", await at(58), `${hud.raw.tickSeq}`);
+      check("150 ms written together: stepped in full (75 steps)", await at(83), `${hud.raw.tickSeq}`);
+      // A long one's: at most 0.25 s for one command (125 steps)
+      for (let i = 0; i < 8; i++) send(0.05);
+      check("400 ms written together: at most 0.25 s stepped (125 steps)", await at(208), `${hud.raw.tickSeq}`);
       await t.dispose();
     } finally {
       r.end();
@@ -705,10 +708,14 @@ async function main(): Promise<void> {
       check("every frame's time stepped: eight steps", await at(8), `${hud.raw.tickSeq}`);
       check("in two commands", t.stats.folded === 2 && FakeWorld.instances.at(-1)!.stepCalls === 2, `${t.stats.folded} ${FakeWorld.instances.at(-1)!.stepCalls}`);
       check("the newest inputs, and the press from the folded one", hud.getSnapshot().throttle === 0.75 && (FakeWorld.instances.at(-1)!.seenFlags & INPUT_FLAG.SHIFT_UP) !== 0);
-      // A long run of frames on a busy worker: one command, at most 0.1 s
+      // A run of frames on a busy worker: one command, all of it stepped
       send(0.004, 1);
       for (let i = 0; i < 60; i++) send(0.004, 1);
-      check("240 ms held back: 0.1 s of it stepped", await at(8 + 2 + 50), `${hud.raw.tickSeq}`);
+      check("240 ms held back: stepped in full", await at(8 + 2 + 120), `${hud.raw.tickSeq}`);
+      // A longer one: at most 0.25 s of it
+      send(0.004, 1);
+      for (let i = 0; i < 100; i++) send(0.004, 1);
+      check("400 ms held back: 0.25 s of it stepped", await at(130 + 2 + 125), `${hud.raw.tickSeq}`);
       await t.dispose();
     } finally {
       r.end();
