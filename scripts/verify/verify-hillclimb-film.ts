@@ -6,7 +6,7 @@
  *   npx tsx scripts/verify/verify-hillclimb-film.ts
  */
 import { HILL_BATCH_IDS, HILL_BATCHES } from "../../src/lib/hillclimb/batches";
-import { clipsOf, engineAt, HillFilmRun, HillReel, type HillEngine, type HillFilmSource, type HillFilmState } from "../../src/lib/hillclimb/hill-film";
+import { clipsOf, engineAt, HillFilmRun, HillReel, staysFrom, THREAT_MS, type HillEngine, type HillFilmSource, type HillFilmState } from "../../src/lib/hillclimb/hill-film";
 import { drivelineOf } from "../../src/lib/hillclimb/hill-film-player";
 import { HillTimes } from "../../src/lib/hillclimb/hill-solver";
 import { CAR_META_BY_ID } from "../../src/lib/cars/car-names";
@@ -57,7 +57,9 @@ for (const car of cars) {
     const run = new HillFilmRun(src);
     const marks = [src.gates[0], src.gates[1], src.finishS];
     run.marksMs.forEach((m, i) => {
-      if (m !== null) gateOff = Math.max(gateOff, Math.abs(run.msAt(marks[i]) - m));
+      if (m === null) return;
+      const board = [...src.splits, src.ms][i];
+      gateOff = Math.max(gateOff, Math.abs(run.msAt(marks[i]) - m), Math.abs(m - (board ?? Infinity)));
     });
     const a: HillFilmState = { s: 0, speedMs: 0, accelMs2: 0 };
     let was = { ...run.at(run.fromMs - 500, a) };
@@ -100,6 +102,40 @@ check("no speed appears from nowhere", hard < 45, `${hard.toFixed(0)} m/s² at m
 check("it stands again before the road ends", past < 0, `${past.toFixed(0)} m`);
 check("clips in order, every gate the car got to in one, played to their end", clipsBad === 0 && marksOut === 0, `${clipsBad} ${marksOut}`);
 check("a run is shown in a quarter of a minute or so", Math.min(...lengths) > 12 && Math.max(...lengths) < 26, `${Math.min(...lengths).toFixed(1)}–${Math.max(...lengths).toFixed(1)} s`);
+
+// ── A car that may take the lead, and the run right before the player's ──
+{
+  const base = source("lc-gt3", 1, 3);
+  const [g1, g2] = new HillFilmRun(base).marksMs as [number, number, number];
+  const ms = base.ms!;
+  const lead = (a: number, b: number) => ({ ms, splits: [g1 + a, g2 + b] });
+  const onCourse = (THREAT_MS * g2) / ms;
+  const stays = (a: number, b: number) => staysFrom([g1, g2, ms], lead(a, b)).join();
+  check("the first car up is shown in clips", staysFrom([g1, g2, ms], null).join() === "false,false");
+  check("ahead at the first gate: the cameras stay; level or behind there, they cut", stays(1, -2000) === "true,false" && stays(0, -2000) === "false,false" && stays(-60, -2000) === "false,false");
+  check(`from the second gate they stay with a car on course for the lead within ${THREAT_MS} ms`, stays(-60, 300) === "false,true" && stays(-60, -onCourse + 10) === "false,true" && stays(-60, -onCourse - 10) === "false,false", `${onCourse.toFixed(0)} ms at the gate`);
+  const film = (o: Partial<HillFilmSource>) => {
+    const run = new HillFilmRun({ ...base, ...o });
+    const clips = clipsOf(run);
+    return { run, clips, s: clips.reduce((sum, c) => sum + (c.toMs - c.fromMs) / 1000, 0) };
+  };
+  const plain = film({});
+  const second = film({ lead: lead(-60, 300) });
+  const both = film({ lead: lead(60, 300) });
+  const whole = film({ whole: true });
+  const shows = (f: typeof plain, from: number, to: number) => f.clips.some((c) => c.fromMs <= from && c.toMs >= to);
+  check("stayed with from the second gate: no cut before the finish, one before the gate", shows(second, g2, ms) && !shows(second, g1, g2) && second.s > plain.s + 5);
+  check("stayed with from the first gate on: no cut after it", shows(both, g1, ms) && !shows(both, 0, g1), `${plain.s.toFixed(0)}, ${second.s.toFixed(0)}, ${both.s.toFixed(0)} s`);
+  check("the run before the player's is one shot from its box to its stop", whole.clips.length === 1 && whole.clips[0].fromMs < whole.run.fromMs && shows(whole, whole.run.fromMs, ms), `${whole.s.toFixed(0)} s`);
+  // Out after the second gate, ahead of the lead there: the film goes on until it stands, without a hint before
+  const out = { ...source("lc-gt3", 1, 2) };
+  const outRun = new HillFilmRun({ ...out, lead: lead(60, 300) });
+  const outClips = clipsOf(outRun);
+  check("a car in the lead that goes out is shown to its stop, stayed with as any other", outClips[outClips.length - 1].toMs >= outRun.toMs - 1 && outClips.some((c) => c.fromMs <= g1 && c.toMs >= outRun.toMs - 1));
+  // A hill of many minutes keeps to clips
+  const long = new HillFilmRun({ ...base, ms: ms * 8, splits: [g1 * 8, g2 * 8], whole: true, lead: { ms: ms * 8, splits: [g1 * 8 + 100, g2 * 8 + 100] } });
+  check("a run of many minutes is never shown whole", clipsOf(long).length > 2, `${clipsOf(long).length} clips of ${((ms * 8) / 60000).toFixed(0)} min`);
+}
 
 const e: HillEngine = { gear: 1, rpm: 0, throttle: 0, brake: 0 };
 let engineOk = true;

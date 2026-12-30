@@ -137,6 +137,10 @@ export interface HillFilmTurn {
   run: HillRun;
   /** How the spectators take it (0 to 1) */
   applause: number;
+  /** Shown from start to finish, not in clips */
+  whole: boolean;
+  /** The quickest run before it */
+  lead: { ms: number; splits: readonly (number | null)[] } | null;
 }
 
 /** The weekend and entry whose shootout intro has played */
@@ -366,6 +370,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         gates: p.course.sectors,
         offsetM: p.offsetAt(physics),
         applause: turn.applause,
+        whole: turn.whole,
+        lead: turn.lead,
       });
       return true;
     },

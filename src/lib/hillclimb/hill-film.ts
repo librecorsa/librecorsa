@@ -3,7 +3,8 @@
  * over each gate and the finish at the times the board gives it. Nothing drives it and nothing is simulated: the run is
  * a table of clock, place and speed, and the car is put where the table says.
  *
- * A film shows the run in clips, as a broadcast cuts between its cameras: the launch, the two gates, the finish.
+ * A film shows the run in clips, as a broadcast cuts between its cameras: the launch, the two gates, the finish. It
+ * stays with a car that may take the lead, and shows the run right before the player's whole.
  *
  * No React or DOM. The session (drive-session.ts) draws the car and points the circuit's TV cameras at it.
  */
@@ -37,6 +38,10 @@ export interface HillFilmSource {
   offsetM: (s: number) => number;
   /** How the spectators take it as it comes home (0 to 1) */
   applause: number;
+  /** All of it, not only its clips */
+  whole?: boolean;
+  /** The run to beat so far: a car that may beat it is stayed with */
+  lead?: { ms: number; splits: readonly (number | null)[] } | null;
 }
 
 /** The car at one moment of its run */
@@ -78,7 +83,9 @@ export class HillFilmRun {
     const planAt = (s: number) => runClockMs(course, plan, plan.timeS * 1000, [null, null], s)!;
     const pace = reached === 2 ? splits[1]! / planAt(gates[1]) : reached === 1 ? splits[0]! / planAt(gates[0]) : 1;
     const outAt = reached === 3 ? finishS : Math.min(finishS - 60, (reached === 0 ? 0 : gates[reached - 1]) + OUT_AFTER_M);
-    const clock = (s: number): number => (source.ms !== null ? runClockMs(course, plan, source.ms, splits, s)! : planAt(s) * pace);
+    // (at the times it set itself: the time the whole run would have come to only carries it on past the last one)
+    const wholeMs = source.ms ?? (reached === 2 ? splits[1]! : 0) + (plan.timeS * 1000 - (reached === 2 ? planAt(gates[1]) : 0)) * pace;
+    const clock = (s: number): number => runClockMs(course, plan, wholeMs, reached >= 2 ? splits : [null, null], s)!;
 
     // The course, in the plan's own steps, its speed read off the clock and smoothed: the times at the gates scale each
     // part of the run by itself, which a car's speed must not show as a step
@@ -181,24 +188,50 @@ export interface HillClip {
 /** What of a run is shown (s): standing in the box, away from it, before and after a gate, before and after the finish */
 export const CLIP_S = { staged: 1.2, launch: 3.4, before: 2.8, after: 1.4, home: 3.4, over: 3.2 } as const;
 
+/** From the second gate on a car on course to finish no further than this behind the lead is stayed with (ms) */
+export const THREAT_MS = 500;
+/** A stretch between two gates longer than this is never shown whole, nor is a run longer than `WHOLE_RUN_S` (s) */
+const STAY_MAX_S = 60;
+const WHOLE_RUN_S = 150;
+
 /**
- * The clips of a run, in order and apart: a run short enough for them to meet is shown as one. `full` shows all of it
+ * Whether the cameras stay with the car from each gate to what comes next. Decided by what the gate shows, so that it
+ * tells nobody how the run ends. The field is close together at the first: there only a car ahead of the lead
  */
-export function clipsOf(run: HillFilmRun, full = false): HillClip[] {
+export function staysFrom(marksMs: readonly (number | null)[], lead: HillFilmSource["lead"]): [boolean, boolean] {
+  const stays = (gate: 0 | 1): boolean => {
+    const at = marksMs[gate];
+    const best = lead?.splits[gate] ?? null;
+    if (!lead || at === null || best === null) return false;
+    const next = marksMs[gate + 1];
+    if (next !== null && next - at > 1000 * STAY_MAX_S) return false;
+    return gate === 0 ? at < best : at - best <= THREAT_MS * (best / lead.ms);
+  };
+  return [stays(0), stays(1)];
+}
+
+/**
+ * The clips of a run, in order and apart: a run short enough for them to meet is shown as one
+ */
+export function clipsOf(run: HillFilmRun): HillClip[] {
   const end = Math.min(run.toMs, (run.marksMs[2] ?? run.toMs - 1000 * CLIP_S.over) + 1000 * CLIP_S.over);
   const start = run.fromMs - 1000 * CLIP_S.staged;
-  if (full) return [{ fromMs: start, toMs: end }];
+  if (run.source.whole && end - start <= 1000 * WHOLE_RUN_S) return [{ fromMs: start, toMs: end }];
+  const stays = staysFrom(run.marksMs, run.source.lead);
   const clips: HillClip[] = [{ fromMs: start, toMs: run.fromMs + 1000 * CLIP_S.launch }];
-  const add = (fromMs: number, toMs: number) => {
+  const add = (fromMs: number, toMs: number, stay = false) => {
     const prev = clips[clips.length - 1];
     // (cut only where there is something to leave out)
-    if (fromMs <= prev.toMs + 1500) prev.toMs = Math.max(prev.toMs, Math.min(end, toMs));
+    if (stay || fromMs <= prev.toMs + 1500) prev.toMs = Math.max(prev.toMs, Math.min(end, toMs));
     else if (fromMs < end) clips.push({ fromMs, toMs: Math.min(end, toMs) });
   };
-  for (const mark of [run.marksMs[0], run.marksMs[1]]) if (mark !== null) add(mark - 1000 * CLIP_S.before, mark + 1000 * CLIP_S.after);
-  if (run.marksMs[2] !== null) add(run.marksMs[2] - 1000 * CLIP_S.home, end);
+  const [gate1, gate2, home] = run.marksMs;
+  if (gate1 !== null) add(gate1 - 1000 * CLIP_S.before, gate1 + 1000 * CLIP_S.after);
+  if (gate2 !== null) add(gate2 - 1000 * CLIP_S.before, gate2 + 1000 * CLIP_S.after, stays[0]);
+  const stayed = gate2 !== null ? stays[1] : stays[0];
+  if (home !== null) add(home - 1000 * CLIP_S.home, end, stayed);
   // A car that is out: the last of it, rolling to its stop
-  else add(run.toMs - 5000, end + 1000 * CLIP_S.over);
+  else add(run.toMs - 5000, end + 1000 * CLIP_S.over, stayed);
   return clips;
 }
 

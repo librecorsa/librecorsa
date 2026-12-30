@@ -129,10 +129,22 @@ export const HillShootout: React.FC<{
       const w = who(row.id);
       // The place it takes among those already home: the lead brings the hill to its feet
       const ms = runMs(run);
-      const ahead = shootout(weekend, batch, order.indexOf(row)).filter((r) => ms !== null && r.ms !== null && r.ms < ms).length;
-      return startFilm({ id: row.id, code: w.code, color: w.color, car: row.car, run, applause: ms === null ? 0 : ahead === 0 ? 1 : ahead < 3 ? 0.7 : 0.45 });
+      const at = order.indexOf(row);
+      const home = shootout(weekend, batch, at).filter((r) => r.ms !== null);
+      const ahead = home.filter((r) => ms !== null && r.ms! < ms).length;
+      return startFilm({
+        id: row.id,
+        code: w.code,
+        color: w.color,
+        car: row.car,
+        run,
+        applause: ms === null ? 0 : ahead === 0 ? 1 : ahead < 3 ? 0.7 : 0.45,
+        // The run right before the player's is seen from start to finish
+        whole: through && !ran && at === turn - 1,
+        lead: home.length ? { ms: home[0].ms!, splits: home[0].run?.splits ?? [] } : null,
+      });
     },
-    [startFilm, who, weekend, batch, order],
+    [startFilm, who, weekend, batch, order, through, ran, turn],
   );
   const endFilm = useCallback(() => void startFilm(null), [startFilm]);
   const { n, step, running, run, out, filmed, covered, hillLoads, next, skip } = useRuns(`${weekend.id}:${batch}:${ran ? "ran" : "before"}`, from, until, order, finals, film, endFilm);
