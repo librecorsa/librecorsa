@@ -182,7 +182,7 @@ export interface TitleMenuProps extends PauseMenuProps {
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */
-  onSelectTrack?: (id: string) => void | Promise<void>;
+  onSelectTrack?: (id: string) => void | Promise<boolean | void>;
   /** This week's challenge (only with an online board) */
   challengePanel?: ChallengePanelProps;
   /** Career mode: its screen (career/CareerScreen.tsx) opens over the menu, as Settings does */

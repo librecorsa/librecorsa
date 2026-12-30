@@ -124,7 +124,7 @@ export interface CareerDriveDeps {
   changeCar: (car: CarId, opts?: { remember?: boolean }) => void;
   startSession: (race: SessionRace) => void;
   leaveSession: () => void;
-  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<void>;
+  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<boolean | void>;
   /** The loading screen leaves for the drive (a round asked for from another circuit) */
   leaveLoading: () => void;
   /** Runs a drive once the circuit is ready (the menus can show before it is: the loading screen comes back meanwhile) */

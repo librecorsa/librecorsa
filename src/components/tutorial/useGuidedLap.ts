@@ -80,7 +80,8 @@ export interface GuidedLapDeps {
   vr: boolean;
   touchVisible: boolean;
   settingsRef: React.RefObject<PlayerSettings>;
-  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<void>;
+  /** Resolves to false when the circuit could not be loaded: this one stays */
+  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<boolean | void>;
   whenCircuitReady: (run: () => void) => void;
   leaveLoading: () => void;
   startSession: (race: SessionRace) => void;
@@ -166,12 +167,22 @@ export function useGuidedLap(deps: GuidedLapDeps) {
     [end, show]
   );
 
-  /** Loads another circuit, remembered by nobody, and goes on from there */
-  const goTo = useCallback((next: NonNullable<typeof pending>) => {
+  /**
+   * Loads another circuit, remembered by nobody, and goes on from there; `lent`: what is borrowed once it is in. One that
+   * won't load leaves everything as it was (the gate says so): nothing starts later on its own, and the player's own
+   * circuit is still theirs to have back
+   */
+  const goTo = useCallback((next: NonNullable<typeof pending>, lent: typeof borrowed) => {
     const { onSelectTrack } = d.current;
     if (!onSelectTrack) return false;
+    const was = borrowed;
     pending = next;
-    void onSelectTrack(next.trackId, { remember: false });
+    borrowed = lent;
+    void Promise.resolve(onSelectTrack(next.trackId, { remember: false })).then((landed) => {
+      if (landed !== false || pending !== next) return;
+      pending = null;
+      borrowed = was;
+    });
     return true;
   }, []);
 
@@ -183,10 +194,7 @@ export function useGuidedLap(deps: GuidedLapDeps) {
       if (!course) {
         // Nothing to brake for here either: out on track, as a skip would
         const other = borrowed ? null : borrowedCircuit();
-        if (other !== null && other !== trackId && goTo({ trackId: other, then: "lesson", race })) {
-          borrowed = { trackId: other, own: trackId };
-          return;
-        }
+        if (other !== null && other !== trackId && goTo({ trackId: other, then: "lesson", race }, { trackId: other, own: trackId })) return;
         return d.current.startDriving(race);
       }
       // The road and its tyre first, as a race's are, then the car on the grid
@@ -200,18 +208,16 @@ export function useGuidedLap(deps: GuidedLapDeps) {
     [goTo, show]
   );
 
-  /** From the offer or the menu */
+  /** From the offer or the menu. True when it left for another circuit: the screen it was asked from stays until that is in */
   const start = useCallback(
-    (race: boolean) => {
+    (race: boolean): boolean => {
       const { trackId, whenCircuitReady } = d.current;
       if (!teachesOn(trackId)) {
         const other = borrowedCircuit();
-        if (other !== null && goTo({ trackId: other, then: "lesson", race })) {
-          borrowed = { trackId: other, own: trackId };
-          return;
-        }
+        if (other !== null && goTo({ trackId: other, then: "lesson", race }, { trackId: other, own: trackId })) return true;
       }
       whenCircuitReady(() => begin(race));
+      return false;
     },
     [begin, goTo]
   );
@@ -220,9 +226,7 @@ export function useGuidedLap(deps: GuidedLapDeps) {
   const giveBack = useCallback(
     (then: "drive" | "race"): boolean => {
       const own = borrowed?.trackId === d.current.trackId ? borrowed.own : null;
-      if (own === null) return false;
-      borrowed = null;
-      return goTo({ trackId: own, then, race: then === "race" });
+      return own !== null && goTo({ trackId: own, then, race: then === "race" }, null);
     },
     [goTo]
   );
@@ -347,9 +351,12 @@ export function useGuidedLap(deps: GuidedLapDeps) {
     if (phase !== "wizard") setOffer(null);
     // On the title menu: the player's own circuit back
     if (phase === "title" && !pending && borrowed?.trackId === trackId) {
-      const { own } = borrowed;
+      const lent = borrowed;
       borrowed = null;
-      void d.current.onSelectTrack?.(own, { remember: false });
+      // (one that won't load is still theirs, the next time they are here)
+      void Promise.resolve(d.current.onSelectTrack?.(lent.own, { remember: false })).then((landed) => {
+        if (landed === false && !borrowed && !pending) borrowed = lent;
+      });
     }
   }, [phase, trackId, end]);
 
@@ -376,20 +383,20 @@ export function useGuidedLap(deps: GuidedLapDeps) {
       return true;
     },
     takeOffer: () => {
-      if (!offer) return;
+      // (its circuit is on its way: the offer stays up until it is in)
+      if (!offer || pending) return;
       // (the setup ends here for the load report too: `?perf=1`)
       noteLoadMilestone("wizardFinished");
-      setOffer(null);
-      start(offer.race);
+      if (!start(offer.race)) setOffer(null);
     },
     skipOffer: () => {
-      if (!offer) return;
+      if (!offer || pending) return;
       noteLoadMilestone("wizardFinished");
       setOffer(null);
       deps.whenCircuitReady(() => deps.startDriving(offer.race));
     },
     /** From the main menu; undefined where it can't be taught, or others wait */
-    startFromMenu: othersWaiting || place === null ? undefined : () => start(false),
+    startFromMenu: othersWaiting || place === null ? undefined : () => void start(false),
     view,
     skip,
     onRunReset,

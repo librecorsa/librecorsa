@@ -104,7 +104,7 @@ import { trialEventById } from "@/lib/net/qualifying-events";
 import { countUsageLap, useUsageCounter } from "@/lib/net/use-usage-counter"; // polish:E
 import { timeTrialRulesFor, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { timeTrialLockOf } from "@/lib/sim/time-trial-lock";
-import { careerOverlay, GUIDED_OVERLAY, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
+import { careerOverlay, conditionsUnderOverlay, GUIDED_OVERLAY, holdDriveRules, holdRulesOverlay, overlayAfterConditions, overlayAfterOwnEdit, overlayWithoutLine, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
 import { holdRoomRacingLine, racingLineHeld, roomRacingLineRule, withRoomRacingLine } from "@/lib/sim/room-racing-line";
 import { enterRaceConditions, scheduledRaceRules, type RaceRulesSummary } from "@/lib/sim/race-entry";
 import { withRaceAids } from "@/lib/sim/race-aids";
@@ -413,7 +413,8 @@ export interface LibreCorsaSimulatorProps {
   /** Title menu circuit picker */
   /** Switches circuit: settles once the load lands (the scene remounts) or fails (the old circuit stays) */
   /** `remember: false`: the circuit is for this drive only (a career round), not the one the game opens on next */
-  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<void>;
+  /** Resolves to false when the circuit could not be loaded and the one in use stayed (TrackGate.tsx) */
+  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<boolean | void>;
   /** Mounts the circuit again from scratch (a new canvas and WebGL context), after the GPU context was lost */
   onRestart?: () => void;
 }
@@ -1292,8 +1293,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       showMpCarNotice(tr("game.simulator.racingLineHeld"));
       return;
     }
-    setSettings((prev) => ({ ...prev, racingLine: !prev.racingLine }));
-  }, [showMpCarNotice]);
+    // The switch of the line on screen: a lesson's own may be over one the player keeps off
+    const on = !settingsRef.current.racingLine;
+    if (!on) setRulesOverlay(overlayWithoutLine);
+    setSettings((prev) => ({ ...prev, racingLine: on }));
+  }, [showMpCarNotice, setRulesOverlay]);
 
   const handleToggleMute = useCallback(() => session?.toggleMute(), [session]);
   // The music alone: a press also unlocks the audio, so the first press on a silent menu starts the music
@@ -1488,8 +1492,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const setMouseSteer = useCallback((enabled: boolean) => setPreference("mouseSteer", enabled), [setPreference]);
 
   const handleChangeSettings = useCallback((update: (prev: PlayerSettings) => PlayerSettings) => {
+    // (switched off as shown: see handleToggleRacingLine)
+    if (settingsRef.current.racingLine && !update(settingsRef.current).racingLine) setRulesOverlay(overlayWithoutLine);
     setSettings((prev) => holdDriveRules(prev, update(prev), trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null));
-  }, []);
+  }, [setRulesOverlay]);
 
   /** Recentre tilt (the touch controls' button, the pause menu): the screen's tilt as straight ahead, kept on the device */
   const calibrateTilt = useCallback((zeroDeg: number) => {
@@ -1518,17 +1524,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   /** Weather and time of day: saved, and the session on track switches to them (the weather starts over) */
   const handleChangeConditions = useCallback((conditions: SessionConditions) => {
+    // The panel shows a drive's rules over the player's conditions: what they didn't touch of them is not theirs
+    const overlay = rulesOverlayRef.current;
+    if (!rulesHeldRef.current && !trialLockRef.current) setRulesOverlay(overlayAfterConditions(overlay, conditions));
     // The panel shows the circuit's own time of day until the player picks one: only that pick is saved as theirs
     setSettings((prev) => {
+      const own = resolveTimeOfDay(prev.conditions, prev.timeOfDayChosen, trackTimeOfDay);
       const next = {
         ...prev,
-        ...applyConditionsChoice(
-          prev.conditions,
-          prev.timeOfDayChosen,
-          resolveTimeOfDay(prev.conditions, prev.timeOfDayChosen, trackTimeOfDay),
-          conditions,
-          trackTimeOfDay
-        ),
+        ...applyConditionsChoice(prev.conditions, prev.timeOfDayChosen, own, conditionsUnderOverlay(overlay, own, conditions), trackTimeOfDay),
       };
       // A time trial keeps its dry track, a race its own conditions
       return holdDriveRules(prev, next, trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null);
@@ -1539,7 +1543,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       setRoomConditions(null);
       mp.setLobbySettings({ weather: conditions.weather, timeOfDay: conditions.timeOfDay, timeScale: conditions.timeScale });
     }
-  }, [trackTimeOfDay]);
+  }, [trackTimeOfDay, setRulesOverlay]);
   const ownConditions = useMemo(
     () => resolveTimeOfDay(settings.conditions, settings.timeOfDayChosen, trackTimeOfDay),
     [settings.conditions, settings.timeOfDayChosen, trackTimeOfDay]
@@ -1879,6 +1883,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     session?.lapRecorder.setContext({ personalBestMs: rec?.lapTimeMs ?? null });
   }, [session, trackId, currentBoard, track]);
 
+  /** The logger was opened from the car, which drives on once it closes */
+  const driveOnAfterLoggerRef = useRef(false);
   // The latest lap is this car's: a mod car's own, apart from its vehicle model's own car's
   const latestModCar = lapModCarOf(carId);
   useEffect(() => {
@@ -1886,6 +1892,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setSessionLaps([]);
     let cancelled = false;
     setLogger((l) => l && { ...l, open: false });
+    driveOnAfterLoggerRef.current = false;
     void loadLatestLap(trackId, vehicleModel, latestModCar)
       .then((rec) => {
         if (!cancelled) setLatestLap(rec);
@@ -2429,7 +2436,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     driveOnAfterSettingsRef.current = false;
   }, [session]);
   // The data logger, over the pause menu, the title menu or the drive itself (the lap summary's button)
-  const driveOnAfterLoggerRef = useRef(false);
   const openDataLogger = useCallback(
     (board: LeaderboardEntry | null = null) => {
       // From the car the session pauses under it, as under Settings, and drives on once it closes

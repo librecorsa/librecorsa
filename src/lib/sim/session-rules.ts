@@ -190,6 +190,60 @@ export function overlayAfterOwnEdit(overlay: RulesOverlay | null, before: Player
   return next;
 }
 
+/** The condition keys that go together: a weather with its forecast, a time of day with its clock */
+const CONDITION_GROUPS: readonly (readonly (keyof SessionConditions)[])[] = [["weather", "weatherNodes"], ["timeOfDay", "timeScale"]];
+
+/** The overlay's condition keys that `next` (what the Conditions panel hands back, having shown them) no longer has as shown, each with its group */
+function pickedKeys(overlay: RulesOverlay, next: SessionConditions): Set<keyof SessionConditions> {
+  const keys = conditionKeys(overlay);
+  const picked = new Set(keys.filter((k) => JSON.stringify(next[k]) !== JSON.stringify(overlay.conditions?.[k])));
+  for (const group of CONDITION_GROUPS) if (group.some((k) => picked.has(k))) for (const k of group) picked.add(k);
+  return picked;
+}
+
+/**
+ * The Conditions panel hands every condition back, the overlay's among them: those the player left as shown are still
+ * their own (`own`) and not the overlay's, so a new time of day doesn't save the drive's weather as theirs
+ */
+export function conditionsUnderOverlay(overlay: RulesOverlay | null, own: SessionConditions, next: SessionConditions): SessionConditions {
+  if (!overlay) return next;
+  const picked = pickedKeys(overlay, next);
+  const left = conditionKeys(overlay).filter((k) => !picked.has(k));
+  if (left.length === 0) return next;
+  const out: Partial<Record<keyof SessionConditions, unknown>> = { ...next };
+  for (const k of left) {
+    if (own[k] === undefined) delete out[k];
+    else out[k] = own[k];
+  }
+  return out as unknown as SessionConditions;
+}
+
+/** `overlay` without some of its fields: null with nothing left in it, itself when it had none of them */
+function overlayLess(overlay: RulesOverlay, drop: { conditions?: ReadonlySet<keyof SessionConditions>; racingLine?: boolean }): RulesOverlay | null {
+  const kept = conditionKeys(overlay).filter((k) => !drop.conditions?.has(k));
+  const dropsLine = drop.racingLine === true && overlay.racingLine !== undefined;
+  if (!dropsLine && kept.length === conditionKeys(overlay).length) return overlay;
+  const { conditions, racingLine, timeOfDayChosen, ...rest } = overlay;
+  const next: RulesOverlay = { ...rest };
+  if (racingLine !== undefined && !dropsLine) next.racingLine = racingLine;
+  if (timeOfDayChosen !== undefined && !drop.conditions?.has("timeOfDay")) next.timeOfDayChosen = timeOfDayChosen;
+  if (kept.length > 0) next.conditions = Object.fromEntries(kept.map((k) => [k, conditions?.[k]])) as Partial<SessionConditions>;
+  return Object.keys(next).length === 1 ? null : next;
+}
+
+/**
+ * The overlay after the player picked conditions over it (nothing holding it): what they picked is theirs. Known from
+ * what was shown, as a pick of the value they already had under it changes nothing of their own (`overlayAfterOwnEdit`)
+ */
+export function overlayAfterConditions(overlay: RulesOverlay | null, next: SessionConditions): RulesOverlay | null {
+  return overlay && overlayLess(overlay, { conditions: pickedKeys(overlay, next) });
+}
+
+/** The overlay after the player switched its racing line off: off is seen at once, also where their own already was */
+export function overlayWithoutLine(overlay: RulesOverlay | null): RulesOverlay | null {
+  return overlay && overlayLess(overlay, { racingLine: true });
+}
+
 /** Two overlays lay the same rules (so a state update can keep the one it has) */
 export function sameOverlay(a: RulesOverlay | null | undefined, b: RulesOverlay | null | undefined): boolean {
   if (a === b) return true;

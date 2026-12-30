@@ -157,7 +157,7 @@ export const CircuitBrowser: React.FC<{
   /** Bumps when a lap upload or rename settles, so newly posted PBs can refresh their board rank */
   boardVersion?: number;
   /** Switches circuit (reloads the scene); settles when the load fails (on success the menu is replaced) */
-  onSelect?: (id: string) => void | Promise<void>;
+  onSelect?: (id: string) => void | Promise<boolean | void>;
   library?: LibraryProps;
   /** The venues to list (default every circuit in the registry, without the free-roam maps) */
   venues?: readonly CircuitVenue[];

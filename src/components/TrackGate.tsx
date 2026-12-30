@@ -280,7 +280,8 @@ export const TrackGate: React.FC = () => {
 
   // Only the latest pick counts: a slower load of a circuit picked earlier must not land after it
   const requestRef = useRef(0);
-  const select = useCallback(async (id: string, opts?: { remember?: boolean }) => {
+  /** Loads a circuit and mounts it. Resolves to false when it could not be loaded and the one in use stayed */
+  const select = useCallback(async (id: string, opts?: { remember?: boolean }): Promise<boolean | void> => {
     const req = ++requestRef.current;
     const pickedAtMs = performance.now();
     // A new pick replaces the last one's notice
@@ -310,7 +311,7 @@ export const TrackGate: React.FC = () => {
         // A failed load never replaces the active circuit: the one in use stays, as it is
         console.warn(`Track switch failed, staying on ${current}:`, err);
         setError(tooBig ? tr("game.trackGate.freeRoamDevice") : tr("game.trackGate.loadFailedStaying", { circuit: tracks.getTrackInfo(current).name }));
-        return;
+        return false;
       }
       // The first load has nothing to stay on: the default circuit, fetched as every circuit is
       const fallback = tracks.startTrackId();

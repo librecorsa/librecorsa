@@ -4,7 +4,7 @@
  * Also validates untrusted recordings (imported files, downloads) before they are used.
  */
 import { foldVehicleModelId, isVehicleModelId, type AssistPreset, type CarTelemetry, type TireCompound, type VehicleModelId } from "@/types/f1";
-import { ASSIST_PRESETS, isLapModCarId, LAP_SAMPLE_STRIDE, lapPhysicsVersion, parseLapConditions, type LapInput } from "./lap-types";
+import { ASSIST_PRESETS, isLapModCarId, LAP_SAMPLE_FIELDS, LAP_SAMPLE_STRIDE, lapPhysicsVersion, parseLapConditions, type LapInput } from "./lap-types";
 import { parseSharedSetup } from "./setup-share";
 import { SIM_REALISM_LEVELS, type SimRealism } from "./sim-realism";
 import type { CornerStat, LapConditions, LapRecording, LapSample, LapSummaryData } from "./lap-types";
@@ -79,6 +79,11 @@ const MIN_LAP_MS = 20_000;
 const MAX_LAP_MS = 900_000;
 /** Values in a lap's samples: the leaderboard's 20 000-sample cap (MAX_SAMPLES in the Worker); 900 s at 20 Hz fits */
 const MAX_NUMBERS = 20_000 * LAP_SAMPLE_STRIDE;
+/** Past anything a car drives (km/h, a gear): a sample that says so is no lap's, and would stretch every chart drawn of it */
+const MAX_SAMPLE_KMH = 2000;
+const MAX_SAMPLE_GEAR = 30;
+const SPEED_FIELD = LAP_SAMPLE_FIELDS.indexOf("speedKmh");
+const GEAR_FIELD = LAP_SAMPLE_FIELDS.indexOf("gear");
 const DRIVER_CODE_RE = /^[A-Z]{3}$/;
 /** The leaderboard's teleport check: consecutive samples (≥ 20 ms apart) may not imply more than this */
 const MAX_IMPLIED_KMH = 420;
@@ -724,6 +729,9 @@ export function validateLapRecording(raw: unknown): LapRecording | null {
 
   for (let i = 1; i < data.length / LAP_SAMPLE_STRIDE; i++) {
     if (data[i * LAP_SAMPLE_STRIDE] < data[(i - 1) * LAP_SAMPLE_STRIDE]) return null;
+  }
+  for (let o = 0; o < data.length; o += LAP_SAMPLE_STRIDE) {
+    if (Math.abs(data[o + SPEED_FIELD]) > MAX_SAMPLE_KMH || Math.abs(data[o + GEAR_FIELD]) > MAX_SAMPLE_GEAR) return null;
   }
   data.splice(0, outLapPrefixRows(data) * LAP_SAMPLE_STRIDE);
   const samples = data.length / LAP_SAMPLE_STRIDE;

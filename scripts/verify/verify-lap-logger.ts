@@ -9,9 +9,10 @@ import "../lib/needs-rise";
 import assert from "node:assert/strict";
 import { F1Physics2026 } from "../../src/lib/f1-physics-2026";
 import { compareLaps, gridIndex, insightsOf, lapNotices, sameBoard } from "../../src/lib/sim/lap-compare";
-import { LapRecorder } from "../../src/lib/sim/lap-recorder";
+import { speedSpec } from "../../src/components/logger/specs";
+import { LapRecorder, validateLapRecording } from "../../src/lib/sim/lap-recorder";
 import { buildLapTrace, distanceAtTime, timeAtDistance, valueAtTime, type LapTrace } from "../../src/lib/sim/lap-trace";
-import { LAP_SAMPLE_STRIDE, lapPhysicsVersion, type LapRecording } from "../../src/lib/sim/lap-types";
+import { LAP_SAMPLE_FIELDS, LAP_SAMPLE_STRIDE, lapPhysicsVersion, type LapRecording } from "../../src/lib/sim/lap-types";
 import { getActiveTrackData } from "../../src/lib/track-data";
 import type { TurnMetadata, VehicleModelId } from "../../src/types/f1";
 
@@ -380,6 +381,40 @@ check("laps of one car and version say nothing; other cars, versions, weather an
   // Two cars on today's physics are on the same boards: their times compare
   assert.equal(sameBoard(at({}), at({ vehicle: "amg-gt3" })), true);
   assert.deepEqual(lapNotices({ rec: at({}) }, null), []);
+});
+
+check("a lap file with numbers no car drives is refused, so no chart is drawn of it", () => {
+  const good = drive({ speed: () => 60 });
+  const put = (field: (typeof LAP_SAMPLE_FIELDS)[number], v: number) => {
+    const data = [...good.data];
+    data[10 * LAP_SAMPLE_STRIDE + LAP_SAMPLE_FIELDS.indexOf(field)] = v;
+    return validateLapRecording({ ...good, data });
+  };
+  assert.ok(validateLapRecording(good), "the lap itself is taken");
+  for (const v of [1e30, -1e30, 1e6]) assert.equal(put("speedKmh", v), null, `${v} km/h`);
+  assert.equal(put("gear", 1e30), null, "gear 1e30");
+  // Reverse, and the fastest a file may say, are drawn
+  assert.ok(put("gear", -1));
+  const fast = put("speedKmh", 2000);
+  assert.ok(fast);
+  assert.ok(speedSpec(compareLaps(side(fast), null, OPTS), "kmh").ticks.length <= 25);
+});
+
+check("a car parked for minutes, or samples stamped on top of each other, are worked out at once", () => {
+  const parked = drive({ speed: () => 60 });
+  const at = 20 * LAP_SAMPLE_STRIDE;
+  const row = parked.data.slice(at, at + LAP_SAMPLE_STRIDE);
+  for (const dt of [0.05, 0.000001]) {
+    const still = Array.from({ length: 17_000 }, (_, i) => row.map((v, f) => (f === 0 ? v + i * dt : LAP_SAMPLE_FIELDS[f] === "speedKmh" ? 0 : v))).flat();
+    const rest = parked.data.slice(at + LAP_SAMPLE_STRIDE).map((v, i) => (i % LAP_SAMPLE_STRIDE === 0 ? v + 17_000 * dt : v));
+    const rec = { ...parked, lapTimeMs: parked.lapTimeMs + 17_000 * dt * 1000, data: [...parked.data.slice(0, at), ...still, ...rest] };
+    const t0 = performance.now();
+    const trace = traceOf(rec);
+    const ms = performance.now() - t0;
+    assert.ok(trace.latG.every(Number.isFinite) && trace.longG.every(Number.isFinite));
+    // (it took one to three seconds with the windows left open; a tenth of that on a busy machine)
+    assert.ok(ms < 600, `${Math.round(ms)} ms`);
+  }
 });
 
 console.log(`\n${passed} checks passed`);
