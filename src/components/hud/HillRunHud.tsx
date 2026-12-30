@@ -15,7 +15,6 @@ import { Icon, Trend } from "@/components/ui/icons";
 import { SHOOTOUT_ENTRIES } from "@/lib/hillclimb/rivals";
 import { runMs } from "@/lib/hillclimb/pace";
 import { soloLightsShown, soloRunAt } from "@/lib/sim/solo-run";
-import { getActiveTrackData } from "@/lib/track-data";
 import { useWho } from "@/components/hillclimb/hill-ui";
 import type { HillCardView, HillClimbWeekend, HillRunView } from "@/components/hillclimb/useHillClimbWeekend";
 
@@ -67,16 +66,13 @@ function MarshalLights() {
   );
 }
 
-/** The hill as it climbs, start line to finish line: heights along the road, 0 to 1 */
-function useHillLine(finishS: number): string {
+/** The hill as it climbs, start line to finish line, as a polyline of the strip's 100 × 24 box */
+function useHillLine(heights: readonly number[]): string {
   return useMemo(() => {
-    const track = getActiveTrackData();
-    const n = 48;
-    const heights = Array.from({ length: n + 1 }, (_, i) => track.getSampleAtDistance((finishS * i) / n).position.y);
     const lo = Math.min(...heights);
     const span = Math.max(1, Math.max(...heights) - lo);
-    return heights.map((y, i) => `${((100 * i) / n).toFixed(1)},${(21 - (18 * (y - lo)) / span).toFixed(1)}`).join(" ");
-  }, [finishS]);
+    return heights.map((y, i) => `${((100 * i) / (heights.length - 1)).toFixed(1)},${(21 - (18 * (y - lo)) / span).toFixed(1)}`).join(" ");
+  }, [heights]);
 }
 
 interface GatePassed {
@@ -88,7 +84,7 @@ interface GatePassed {
 
 const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view, rival }) => {
   const tx = useTranslations("hud.hillRun");
-  const line = useHillLine(view.finishS);
+  const line = useHillLine(view.heights);
   const [passed, setPassed] = useState<GatePassed | null>(null);
   const [phase, setPhase] = useState<"staged" | "running" | "void">("staged");
   const climbed = useRef<SVGRectElement | null>(null);
@@ -154,10 +150,10 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
           <clipPath id="hill-climbed">
             <rect ref={climbed} x="0" y="0" width="0" height="24" />
           </clipPath>
-          <polyline points={line} fill="none" vectorEffect="non-scaling-stroke" strokeWidth="2" className="stroke-lc-keyline" />
+          <polyline points={line} fill="none" vectorEffect="non-scaling-stroke" strokeWidth="2" className="stroke-lc-slate" />
           <polyline points={line} fill="none" vectorEffect="non-scaling-stroke" strokeWidth="3" clipPath="url(#hill-climbed)" className="stroke-lc-volt" />
           {view.gates.map((s, k) => (
-            <line key={k} x1={(100 * s) / view.finishS} x2={(100 * s) / view.finishS} y1="1" y2="23" vectorEffect="non-scaling-stroke" strokeWidth="1.5" className="stroke-lc-slate" />
+            <line key={k} x1={(100 * s) / view.finishS} x2={(100 * s) / view.finishS} y1="5" y2="22" vectorEffect="non-scaling-stroke" strokeWidth="1.5" className="stroke-lc-chalk/45" />
           ))}
         </svg>
       </span>
@@ -221,7 +217,7 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
       aria-modal="false"
       aria-label={tx("cardLabel")}
       data-hill-card={run.status}
-      className={cx("lc-arrive pointer-events-auto relative flex w-[min(30rem,calc(100cqw-2rem))] flex-col gap-3 overflow-hidden rounded-lc-tile p-4 text-lc-chalk short:gap-2 short:p-3", HUD_GLASS)}
+      className={cx("lc-arrive pointer-events-auto relative flex w-[min(32rem,calc(100cqw-2rem))] flex-col gap-3 overflow-hidden rounded-lc-tile p-4 text-lc-chalk short:gap-2 short:p-3", HUD_GLASS)}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
@@ -232,7 +228,7 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
             <span>
               {card.cut.through ? (
                 <Badge tone="good" size="sm" icon="success">
-                  {tx("through")}
+                  {tx("through", { count: SHOOTOUT_ENTRIES })}
                 </Badge>
               ) : (
                 <Badge tone="warn" size="sm" icon="warning">

@@ -258,7 +258,7 @@ export const HillClimbScreen: React.FC<{
         </main>
 
         <footer className={cx("flex items-center gap-4", weekend && weekend.day !== "done" && tab === "paddock" && !garageOpen ? "justify-between" : "phone:hidden")}>
-          <PromptBar prompts={prompts} className="phone:hidden" />
+          <PromptBar prompts={prompts} className="flex-1 phone:hidden" />
           {weekend && weekend.day !== "done" && tab === "paddock" && !garageOpen ? (
             <Button size="sm" variant="ghost" icon={<Icon name="delete" />} onClick={() => setGivingUp(true)}>
               {tx("giveUp")}

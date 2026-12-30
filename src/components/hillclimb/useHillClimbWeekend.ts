@@ -92,6 +92,8 @@ export interface HillRunView {
   gates: readonly [number, number];
   /** The corner or bridge at each gate, where the hill has a name for it */
   gateNames: readonly [string | null, string | null];
+  /** The road's height (m) at even steps from the start line to the finish: the hill as the strip draws it */
+  heights: readonly number[];
   /** The time to beat's clock (ms) as it passed `s`; null without a time, or off the course */
   targetAt(s: number): number | null;
   /** The place `ms` is good for at a gate, among those who have run; null: nobody has, or it is practice */
@@ -154,6 +156,8 @@ const newSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0] >>> 
 
 const NO_SPLITS: HillRun["splits"] = [null, null];
 
+/** The steps the strip draws the hill in */
+const HILL_STEPS = 48;
 /** A corner's name stands for a gate this near to it (m) */
 const GATE_NAMED_M = 90;
 function gateName(s: number): string | null {
@@ -421,6 +425,7 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         finishS: p.finishS,
         gates,
         gateNames: [gateName(gates[0]), gateName(gates[1])],
+        heights: Array.from({ length: HILL_STEPS + 1 }, (_, k) => d.track.getSampleAtDistance((p.finishS * k) / HILL_STEPS).position.y),
         placeAt: (gate, ms) => {
           const there = rivals.map((r) => (r.ms === null ? null : (r.run?.splits[gate] ?? null))).filter((x): x is number => x !== null);
           return there.length ? 1 + there.filter((x) => x < ms).length : null;

@@ -2452,9 +2452,9 @@
       "quit": "The run was left before the finish"
     },
     "cardLabel": "Run result",
-    "through": "Through to the shootout",
+    "through": "In the best {count}",
     "outside": "Outside the best {count}",
-    "against": "{who}: {time}",
+    "against": "{who}, {time}",
     "ownBest": "Your best: {gap}",
     "cut": "Place {count}: {time}",
     "paddock": "Back to the paddock",

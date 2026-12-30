@@ -54,15 +54,13 @@ export const NextRun: React.FC<{
     <Card
       title={tx(`session.${run.session}`)}
       titleAs="h2"
-      action={
-        <span className="flex flex-wrap justify-end gap-1.5">
-          <RoadBadges weather={run.weather} weatherLabel={words.weather(run.weather)} timeLabel={words.time(run.timeOfDay)} gripLabel={tx("grip", { grip: words.grip(run.rubber) })} />
-        </span>
-      }
       bodyClassName="flex flex-col gap-3 short:gap-2"
     >
+      <span className="flex flex-wrap gap-1.5">
+        <RoadBadges weather={run.weather} weatherLabel={words.weather(run.weather)} timeLabel={words.time(run.timeOfDay)} gripLabel={tx("grip", { grip: words.grip(run.rubber) })} />
+      </span>
       <div className="flex items-center gap-3">
-        <Well className="h-20 w-36 shrink-0 p-1.5 phone:w-28 short:h-14 short:w-24">
+        <Well className="relative h-20 w-36 overflow-hidden shrink-0 p-1.5 phone:w-28 short:h-14 short:w-24">
           <SeriesCarThumb carId={e.car} />
         </Well>
         <div className="flex min-w-0 flex-1 flex-col gap-1">

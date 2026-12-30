@@ -33,13 +33,13 @@ export const DayStrip: React.FC<{ weekend: HillWeekend }> = ({ weekend }) => {
         <li
           key={d.day}
           aria-current={i === today ? "step" : undefined}
-          className={cx("flex min-w-0 flex-col gap-1.5 rounded-lc-tile border p-3 short:gap-1 short:p-2", i === today ? "border-lc-chalk/70 bg-lc-carbon/90" : "border-lc-line bg-lc-carbon/60")}
+          className={cx("flex min-w-0 flex-col gap-1.5 rounded-lc-tile border p-3 short:flex-row short:items-center short:gap-2.5 short:px-2.5 short:py-1.5", i === today ? "border-lc-chalk/70 bg-lc-carbon/90" : "border-lc-line bg-lc-carbon/60")}
         >
           <span className="flex items-center justify-between gap-2">
-            <span className={cx("lc-title truncate text-lc-ui", i < today ? "text-lc-slate" : "text-lc-chalk")}>{tx(`day.${d.day}`)}</span>
-            {i < today ? <Icon name="success" size="sm" className="text-lc-gain" label={tx("dayOver")} /> : null}
+            <span className={cx("lc-title truncate text-lc-ui max-sm:text-lc-ui-sm", i < today ? "text-lc-slate" : "text-lc-chalk")}>{tx(`day.${d.day}`)}</span>
+            {i < today ? <Icon name="success" size="sm" className="shrink-0 text-lc-gain max-sm:hidden" label={tx("dayOver")} /> : null}
           </span>
-          <span className="lc-hint truncate max-sm:hidden">{tx(`dayDetail.${d.day}`)}</span>
+          <span className="lc-hint truncate max-sm:hidden short:hidden">{tx(`dayDetail.${d.day}`)}</span>
           {d.sessions.map((s) => {
             const sky = weekend.forecast[s];
             const known = i <= today;
@@ -79,7 +79,7 @@ export const HillPaddock: React.FC<{
         <DayStrip weekend={weekend} />
 
         {weekend.entries.length > 1 ? (
-          <div role="radiogroup" aria-label={tx("yourCars")} className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+          <div role="radiogroup" aria-label={tx("yourCars")} className="grid grid-cols-2 gap-2 xl:grid-cols-4 short:grid-cols-4">
             {weekend.entries.map((x, i) => {
               const mine = friday ? null : (qualifying(weekend, x.batch).find((r) => r.id === PLAYER_ID) ?? null);
               const best = friday ? bestOf(x.practice) : (mine?.ms ?? null);
@@ -93,7 +93,7 @@ export const HillPaddock: React.FC<{
                   onPointerEnter={focusOnHover}
                   className={cx("flex min-w-0 flex-col gap-1.5 rounded-lc-tile border p-2.5 text-start", MOTION, CURSOR_TILE, i === entry ? CHOSEN_TILE : IDLE_TILE)}
                 >
-                  <span className="block h-12 w-full short:hidden">
+                  <span className="relative block h-12 w-full overflow-hidden short:hidden">
                     <SeriesCarThumb carId={x.car} />
                   </span>
                   <span className="truncate text-lc-ui-sm font-semibold text-lc-chalk">{tx(`batch.${x.batch}`)}</span>

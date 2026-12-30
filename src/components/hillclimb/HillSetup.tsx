@@ -74,12 +74,15 @@ export const HillSetup: React.FC<{ trackId: string; carId: CarId; onStart: (o: H
           </Card>
         ) : null}
 
-        <Card title={tx("format")}>
-          <OptionTileGroup aria-label={tx("format")} columns={2}>
-            <OptionTile checked={kind === "single"} onSelect={() => setKind("single")} title={tx("formatSingle")} description={tx("formatSingleDetail")} />
-            <OptionTile checked={kind === "festival"} onSelect={() => setKind("festival")} title={tx("formatFull")} description={tx("formatFullDetail", { count: curated.length })} />
-          </OptionTileGroup>
-        </Card>
+        {/* A copy of the game with cars for one slot only has no full festival to run */}
+        {curated.length > 1 ? (
+          <Card title={tx("format")}>
+            <OptionTileGroup aria-label={tx("format")} columns={2}>
+              <OptionTile checked={kind === "single"} onSelect={() => setKind("single")} title={tx("formatSingle")} description={tx("formatSingleDetail")} />
+              <OptionTile checked={kind === "festival"} onSelect={() => setKind("festival")} title={tx("formatFull")} description={tx("formatFullDetail", { count: curated.length })} />
+            </OptionTileGroup>
+          </Card>
+        ) : null}
 
         <Card
           title={tx(kind === "single" ? "yourCar" : "yourCars")}
@@ -108,7 +111,7 @@ export const HillSetup: React.FC<{ trackId: string; carId: CarId; onStart: (o: H
                     </Badge>
                   ) : null}
                 </div>
-                <div className="h-20 short:hidden">
+                <div className="relative h-20 overflow-hidden short:hidden">
                   <SeriesCarThumb carId={p.car} />
                 </div>
                 <Select

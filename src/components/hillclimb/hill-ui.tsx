@@ -70,6 +70,8 @@ export interface TimingRow {
   gapMs: number | null;
   /** Still to run: their time so far instead, quieter */
   waiting?: boolean;
+  /** On the hill now */
+  live?: boolean;
   /** One of the five who score for Driver of the Festival */
   regular?: boolean;
 }
@@ -127,7 +129,8 @@ export const TimingTable: React.FC<{ label: string; rows: readonly TimingRow[]; 
             className={cx(
               "flex min-h-11 items-center gap-2.5 rounded-lc-row bg-lc-well/80 px-3 py-1.5 short:min-h-9 short:py-1",
               r.who.player && "inset-ring inset-ring-lc-volt/70",
-              r.waiting && "bg-lc-well/45",
+              r.waiting && !r.live && "bg-lc-well/45",
+              r.live && "bg-lc-titanium inset-ring inset-ring-lc-chalk/70",
             )}
           >
             <span className={cx("lc-data w-6 shrink-0 text-center text-lc-ui-sm font-bold", r.waiting ? "text-lc-dim" : "text-lc-fog")}>{r.place ?? "–"}</span>
@@ -135,7 +138,7 @@ export const TimingTable: React.FC<{ label: string; rows: readonly TimingRow[]; 
             <span aria-hidden className="h-6 w-1 shrink-0 rounded-full" style={{ backgroundColor: r.who.color, opacity: r.waiting ? 0.45 : 1 }} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex min-w-0 items-center gap-2">
-                <span className={cx("truncate text-lc-ui font-semibold", r.waiting ? "text-lc-slate" : "text-lc-chalk")}>{r.who.name}</span>
+                <span className={cx("truncate text-lc-ui font-semibold", r.waiting && !r.live ? "text-lc-slate" : "text-lc-chalk")}>{r.who.name}</span>
                 {r.who.player ? <PlayerTag size="sm" /> : null}
                 {r.regular ? <span className="size-1.5 shrink-0 rounded-full bg-lc-slate" title={tx("regular")} role="img" aria-label={tx("regular")} /> : null}
               </span>

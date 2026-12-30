@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { carTitle } from "@/components/career/career-ui";
+import { useCursorFollowsLayer } from "@/components/career/layer-focus";
 import { formatDelta, formatLapTime } from "@/components/hud/hud-format";
 import { Button, Card, cx } from "@/components/ui";
 import { MedalBadge } from "@/components/ui/Standings";
@@ -84,14 +85,17 @@ export const HillShootout: React.FC<{
   const rows: TimingRow[] = [
     ...timingRows(table, who, tx),
     // Still to go, in the order they go, with the time they qualified on
-    ...order.slice(n).map((r) => ({ id: r.id, who: who(r.id), detail: r.car ? carTitle(r.car) : "", place: null, ms: r.ms, gapMs: null, waiting: true, regular: r.regular })),
+    ...order.slice(n).map((r, k) => ({ id: r.id, who: who(r.id), detail: r.car ? carTitle(r.car) : "", place: null, ms: r.ms, gapMs: null, waiting: true, live: running && k === 0, regular: r.regular })),
   ];
   const mine = table.find((r) => r.id === PLAYER_ID) ?? null;
   const last = weekend.entries.every((x, i) => i === entry || x.closed);
   const done = !running && (ran || !through);
+  // The cars before the player, the player's run, the result: the cursor goes on to each one's button
+  const box = useRef<HTMLDivElement | null>(null);
+  useCursorFollowsLayer(box, running ? "watching" : done ? "done" : "run");
 
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)] short:gap-2">
+    <div ref={box} className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)] short:gap-2">
       <div className="flex min-w-0 flex-col gap-3 short:gap-2">
         <DayStrip weekend={weekend} />
         {running ? (
