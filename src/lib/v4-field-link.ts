@@ -97,6 +97,8 @@ export type V4IncidentListener = (carA: number, carB: number, kind: number, seve
 const FIELD_WEATHER_MIN_MS = 1000;
 /** The AI cars' batteries are read once in this many frames (half a second at 60 Hz) */
 const BATTERY_FRAMES = 30;
+/** A room's contact rules V4 refused are sent this often at most, until they change */
+const CONTACT_RULES_TRIES = 3;
 /** What an AI car is told of the session. Its tyres are its place's and its stops', its road and sky the world's */
 const FIELD_SESSION: ReadonlySet<V4SessionInput["type"]> = new Set(["setOvertakingRules", "setFuelUse", "setRaceSession", "setRaceControl", "setDamageLevel", "setWeather"]);
 
@@ -255,6 +257,9 @@ export class V4FieldLink implements V4FieldPort {
   private readonly sessionLacks = new Set<string>();
   /** A room's contact rules as last sent (`setContactRules`); null: none, every pair solid */
   private contactRules: Float64Array | null = null;
+  /** V4 refused them: to be sent once more, and how often it has refused these */
+  private contactRulesAgain = false;
+  private contactRulesFailed = 0;
   /** Grid places taken out of V4 (`retire_car` sent) */
   private readonly retiredSent = new Uint8Array(MAX_GRID_CARS);
   /** The field frame last read, and the contacts handed on (−1: none read yet) */
@@ -647,9 +652,15 @@ export class V4FieldLink implements V4FieldPort {
     const play = this.session();
     if (this.disposed || !play?.ready) return;
     const last = this.contactRules;
-    if (last !== null && last.length === rules.length && last.every((x, i) => x === rules[i])) return;
-    this.contactRules = rules.slice();
-    void this.call(play.controller, "set_contact_rules", [this.contactRules.slice()]).catch(() => undefined);
+    const same = last !== null && last.length === rules.length && last.every((x, i) => x === rules[i]);
+    if (same && !this.contactRulesAgain) return;
+    if (!same) this.contactRulesFailed = 0;
+    const sent = (this.contactRules = rules.slice());
+    this.contactRulesAgain = false;
+    void this.call(play.controller, "set_contact_rules", [sent.slice()]).catch(() => {
+      // V4 still has the ones before: sent again, unless others went since (a few times: each refusal is in the log)
+      if (this.contactRules === sent && ++this.contactRulesFailed < CONTACT_RULES_TRIES) this.contactRulesAgain = true;
+    });
   }
 
   /** This sim has no `name`, as it answered when it was called */

@@ -339,6 +339,43 @@ section('host lobby: the setting, the cap, older builds');
   check('a current build joins it', internals(host).members.has('peer_newcomer'));
 }
 
+section('a restart in running order: the AI cars the lobby has a place for');
+{
+  const host = new MultiplayerSyncManager();
+  host.hostLocal();
+  host.setIdentity({ name: 'Host', code: 'HST', color: '#ffffff' }, 'lc26', 'test_pad');
+  host.setLobbySettings({ trackId: 'test_pad', laps: 3, aiDrivers: MAX_ROOM_AI });
+  const guest = (i: number) =>
+    sendCtl(attach(host, `room_guest_${i}`), `peer_g${i}`, { type: 'hello', name: `G${i}`, code: `G${i}`, color: '#123456', vehicle: 'lc26', trackId: 'test_pad', ...VERSIONS, ai: true, aiMax: MAX_ROOM_AI });
+  for (let i = 1; i <= 13; i++) guest(i);
+  const bots = (ids: readonly string[] | undefined) => (ids ?? []).filter((id) => id.startsWith('bot_')).join();
+  const first = host.startRace(1000)!;
+  check('14 players and six AI cars: a full grid', first.grid.length === 20 && bots(first.grid) === 'bot_1,bot_2,bot_3,bot_4,bot_5,bot_6', `${first.grid.length}: ${bots(first.grid)}`);
+  // One more player comes in while they race: an AI car or two fewer have room
+  guest(14);
+  const again = host.restartRace([...first.grid].reverse())!;
+  const listed = host.lobby?.ai?.map((a) => a.id) ?? [];
+  const onGrid = again.grid.filter((id) => id.startsWith('bot_'));
+  check('every AI car on the new grid is one the lobby lists, and every player is there', onGrid.length > 0 && [...onGrid].sort().join() === [...listed].sort().join() && again.grid.length === 15 + onGrid.length && again.grid.includes('peer_g14'), `grid ${onGrid.join()}, lobby ${listed.join()}`);
+}
+
+section("race control's word that a race has no AI drivers");
+{
+  const grid = ['peer_h', 'peer_g', 'bot_1', 'bot_2'];
+  const people = grid.map((id) => ({ peerId: id, name: id, code: id.slice(-3).toUpperCase(), color: '#ffffff' }));
+  const lightsOutMs = 1000 + 5000 + 500;
+  /** Both AI cars out by the lobby, for someone whose first frame of the race is `atS` from the lights: told so? */
+  const told = (atS: number, me: string) => {
+    const race = new MultiplayerRace({ id: 'r1', lightsStartHostMs: 1000, holdMs: 500, laps: 9, collisions: 'on', carClass: 'any', trackId: 'x', grid }, 1000, me, { name: 'Me', code: 'MEE', color: '#ffffff' }, people, { spectating: me === 'peer_late' });
+    race.frame(lightsOutMs + atS * 1000);
+    race.setPresent([...grid, me], ['bot_1', 'bot_2']);
+    race.setPresent([...grid, me], ['bot_1', 'bot_2']);
+    return (race.status(race.frame(lightsOutMs + Math.max(0, atS) * 1000 + 1000), 0).raceControl ?? []).filter((m) => /AI drivers/.test(m.text)).length;
+  };
+  check('said once to a player on the grid', told(-3, 'peer_g') === 1, String(told(-3, 'peer_g')));
+  check('not to someone who comes in once they have all been wrecked', told(300, 'peer_late') === 0, String(told(300, 'peer_late')));
+}
+
 section('spoofing: no guest sends or speaks as an AI driver');
 {
   const host = new MultiplayerSyncManager();

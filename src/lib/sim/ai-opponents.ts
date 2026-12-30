@@ -82,6 +82,7 @@ import { RaceIncidents } from '@/lib/sim/race-incidents';
 import { YellowPassJudge, type PassCar, type YellowLevel } from '@/lib/sim/yellow-passes';
 import { BlueFlagJudge, blueFlagYieldTarget, type BlueFlagCar } from '@/lib/sim/blue-flags';
 import { VSC_MAX_SPEED_MS, VSC_PACE_SHARE, VscController, vscReferenceSpeedMs } from '@/lib/sim/vsc';
+import { FLAG_GRACE_S, SLOW_SHARE } from '@/lib/net/steward/race-flags';
 import { ownPaceFor, ownPaceOfGuide, ownSpeedAt, type OwnPace } from '@/lib/sim/own-pace';
 import { finalLapsAt, raceTimeLimitS, TIMED_RACE_MAX_LAPS, timedRaceLapEstimate } from '@/lib/sim/race-length';
 import {
@@ -893,6 +894,8 @@ interface FieldCar {
    */
   slowS: number;
   slowFlag: boolean;
+  /** Its speed when a room's flag brought in a speed limit (m/s, `roomLimitCapMs`) */
+  limitFromMs: number;
   stuckS: number;
   peer: InterpolatedPeerState;
   /** Race time at the chequered flag (s); null while running */
@@ -1006,6 +1009,13 @@ export const YELLOW_PACE = 0.93;
 export const DOUBLE_YELLOW_PACE = 0.72;
 /** Under the VSC a car holds station at least this far behind the car ahead (s at its own speed; `vscHold`) */
 const VSC_HOLD_GAP_S = 0.5;
+/**
+ * A room flag's speed limit (`setRoomLimit`): an AI car comes down to it evenly from the speed it had, over this long
+ * (s): the time a player is given, less some, as V4's driver runs a little behind its cap
+ */
+const ROOM_LIMIT_DOWN_S = FLAG_GRACE_S - 2;
+/** Once it is lifted a car is still judged slow by it for this long (s): as after a rolling start's green, they all are */
+const ROOM_LIMIT_LIFTED_S = 8;
 /** The AI pace inside a yellow zone of `level` (share of the car's own) */
 const yellowPaceShare = (level: YellowLevel): number => (level === 2 ? DOUBLE_YELLOW_PACE : level > 0 ? YELLOW_PACE : 1);
 /**
@@ -2050,8 +2060,8 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       this.syncPeer(car);
     }
     if (this.pitLane) {
-      let slot = 1;
-      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.isPlayer ? 0 : slot++, this.cars.length);
+      // (each car's box by its slot on the room's grid, as every player's game takes its own: drive-session.ts)
+      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.gridSlot, opts.fieldSize);
       this.environment.aiTyresByField = (sim) => this.callsTyres(sim);
     }
     this.weatherTyres.reset(this.seed + this.raceCount * 0x9e37);
@@ -2071,6 +2081,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     this.doubleState.clear();
     this.vsc.reset();
     this.roomVscActive = false;
+    this.roomLimit = null;
     for (const car of this.cars) this.ownPace(car.sim);
     this.passOrder = [];
     this.passTimerS = 0;
@@ -2362,6 +2373,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       launched: false,
       slowS: 0,
       slowFlag: false,
+      limitFromMs: 0,
       stuckS: 0,
       peer: {
         peerId: id,
@@ -2558,6 +2570,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     this.blueFlags.reset();
     this.vsc.reset();
     this.roomVscActive = false;
+    this.roomLimit = null;
     // Each car's own pace, built now rather than at its first hazard check mid-race (~10 ms a model)
     for (const car of this.cars) this.ownPace(car.sim);
     this.passOrder = [];
@@ -3315,7 +3328,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
         const ownWeatherPace = !me.aiPlan && typeof me.aiPlanGrip === 'function' ? this.environment.weatherPaceMargin(me) : weatherPace;
         const planned = me.aiPlan ? 1 : car.pace * ownWeatherPace;
         me.aiPaceScale = Math.min(me.aiPlan ? 1.03 : 0.999, planned);
-        me.aiSpeedCapMs = formationCap;
+        me.aiSpeedCapMs = Math.min(formationCap, this.roomLimitCapMs(car));
         me.aiTopSpeedOpen = false;
         car.hooks?.setSteerGain(this.tuning.at('steerGain', me.sMeters));
         if (car.hooks?.refresh?.()) this.rebuildTarget(car);
@@ -3330,7 +3343,9 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       const T = this.tuning;
       const vscActive = this.vscActive;
       const yellowFlag = this.yellowLevelAt(me.sMeters);
-      const yellow = yellowFlag > 0 || vscActive;
+      // The whole field is held: by the VSC, or by a room flag's speed limit
+      const held = vscActive || this.roomLimited;
+      const yellow = yellowFlag > 0 || held;
       const wetLap1Caution = car.clock.lapsDone === 0 && wetLevel > 0.5 ? 0.25 * wetLevel : 0;
       const aheadSample = this.sampleInto((me.sMeters + Math.max(12, me.vxMs * 0.6)) % L, _aiAheadBuf);
       const tightCorridor = Math.max(
@@ -3382,11 +3397,11 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       hazards.length = 0;
       let lapper: FieldCar | null = null;
       let lapperGap = Infinity;
-      // Under the VSC, and from a yellow flag to the green past its incident (someone else's: `except`), nobody passes:
-      // the nearest car up the road holding its place, wherever it is across it, is the one to hold station behind
-      // (`vscHold`, `yellowHold`)
+      // Under the VSC or a room flag's limit, and from a yellow flag to the green past its incident (someone else's:
+      // `except`), nobody passes: the nearest car up the road holding its place, wherever it is across it, is the one to
+      // hold station behind (`vscHold`, `yellowHold`)
       const yellowHold = yellowFlag > 0 && this.rc.yellowHold > 0 && this.yellowLevelAt(me.sMeters, car) > 0;
-      const stationHold = ((vscActive && this.rc.vscHold > 0) || yellowHold) && !me.telemetry.pitLane;
+      const stationHold = ((held && this.rc.vscHold > 0) || yellowHold) && !me.telemetry.pitLane;
       let stationOn: FieldCar | null = null;
       let stationGap = Infinity;
       // The car beside us the room below is made for, and where that room puts us
@@ -3771,7 +3786,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
               craft.backOffSide = Math.sign(me.lateralOffsetM - aLatHere);
             }
             craft.passTargetId = null;
-            const minFollowMs = vscActive && ahead.sim.vxMs >= 1 ? Math.min(ahead.sim.vxMs, 1) : 0;
+            const minFollowMs = held && ahead.sim.vxMs >= 1 ? Math.min(ahead.sim.vxMs, 1) : 0;
             speedCap = Math.min(speedCap, Math.max(minFollowMs, ahead.sim.vxMs + Math.max(-4, (aheadGap - followGap) * 0.5)));
           }
           }
@@ -4225,6 +4240,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       // reference climbs with the car's real speed out of the corner: 10-25 % over it, closing on a player who kept a
       // positive delta (#443)
       if (vscActive && this.rc.vscHold > 0) speedCap = Math.min(speedCap, this.vscPaceCapMs(this.ownSpeedMs(car)));
+      speedCap = Math.min(speedCap, this.roomLimitCapMs(car));
       // Making a pass stick: a little more into the corner (a later brake, more speed) once pulling alongside
       const passing = !noPass && craft.passTargetId !== null && ahead !== null && aheadGap < CAR_LEN_M * 1.6 && !passBlocked;
       const attackPush = passing ? 1 + this.rc.attackPush * (1 + Math.max(0, this.aggressionOf(car))) : 1;
@@ -4805,11 +4821,11 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
 
   /**
    * Each car's time slowed by a problem (`slowS`, `slowFlag`), worked out once a frame before the plans: the same answer
-   * for every car that asks. Only under the VSC or with a yellow out somewhere: under a green flag nobody asks, and the
-   * marks are cleared
+   * for every car that asks. Only under the VSC, a room flag's limit or with a yellow out somewhere: under a green flag
+   * nobody asks, and the marks are cleared
    */
   private updateSlowCars(dt: number): void {
-    const judge = this.rc.problemPass > 0 && !this.rollingFormation && (this.vscActive || this.yellowS.length > 0);
+    const judge = this.rc.problemPass > 0 && !this.rollingFormation && (this.vscActive || this.roomLimited || this.yellowS.length > 0);
     if (!judge) {
       for (let i = 0; i < this.cars.length; i++) {
         this.cars[i].slowS = 0;
@@ -4845,13 +4861,14 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     if (this.rc.earlyHazard > 0 ? fromStartM < 50 : this.raceTimeS < 10 || fromStartM < 150 || !car.launched) return false;
     if (!this.ownPace(car.sim)) return false;
     // Its reference here: its VSC pace, the share of its own the field runs at (the VSC reference's floor is over what
-    // any car takes a hairpin at under the VSC), or a yellow's lift
+    // any car takes a hairpin at under the VSC), or a yellow's lift, under a room flag's limit
     const own = this.ownSpeedMs(car, true);
-    const refMs = this.vscActive ? Math.min(VSC_MAX_SPEED_MS, VSC_PACE_SHARE * own) : own * yellowPaceShare(this.yellowLevelAt(car.sim.sMeters, car));
+    const refMs = this.vscActive ? Math.min(VSC_MAX_SPEED_MS, VSC_PACE_SHARE * own) : this.heldPaceMs(own * yellowPaceShare(this.yellowLevelAt(car.sim.sMeters, car)));
     const v = Math.max(0, car.sim.vxMs);
-    const share = damagedGrip(car.damage) < SLOW_PROBLEM_DAMAGED_GRIP ? SLOW_PROBLEM_DAMAGED_SHARE : SLOW_PROBLEM_SHARE;
+    // (under a room flag's limit, the share of it a player may pass a car under: race-flags.ts `FlagPassJudge`)
+    const share = this.roomLimited ? SLOW_SHARE : damagedGrip(car.damage) < SLOW_PROBLEM_DAMAGED_GRIP ? SLOW_PROBLEM_DAMAGED_SHARE : SLOW_PROBLEM_SHARE;
     if (v >= share * refMs) return false;
-    const crawling = isHazardSpeed(v, own * (this.vscActive ? VSC_PACE_SHARE : 1));
+    const crawling = isHazardSpeed(v, this.heldPaceMs(own));
     // Under the VSC, a healthy human driver lifting below reference pace to recover or hold a safe VSC delta (while
     // still moving above hazard/crawling speed) is obeying race control, not limping with a mechanical problem
     if (
@@ -4905,8 +4922,8 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     const early = this.rc.earlyHazard > 0;
     const stopped = Math.abs(car.sim.vxMs) < DOUBLE_STOPPED_MS;
     if (early ? car.distM - car.clock.startDistM < 50 : this.raceTimeS < 10 || (car.distM - car.clock.startDistM < 150 && !stopped)) return false;
-    // Slow for this car, at its own pace here (`ownSpeedMs`); under the VSC the whole field runs at its share of it
-    const road = this.ownSpeedMs(car, true) * (this.vscActive ? VSC_PACE_SHARE : 1);
+    // Slow for this car, at its own pace here (`ownSpeedMs`), or the pace the whole field is held to
+    const road = this.heldPaceMs(this.ownSpeedMs(car, true));
     // A slow car (a road car, the back of a long grid) is still getting up to speed well past 10 s: not a hazard until it
     // has got going, unless it is really stalled once the lights' reaction window is over; judged as any other after
     // HAZARD_LAUNCH_MAX_S whatever
@@ -5065,8 +5082,8 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
   private readonly vsc = new VscController();
   /** External VSC state synced from a private room race (`RoomAiDrivers`) */
   private roomVscActive = false;
-  /** A private room's race is neutralised (a full-course yellow or a red flag): the overtaking aids are closed */
-  public roomNeutralised = false;
+  /** The speed limit of a private room's flag (`setRoomLimit`), and the race time it was lifted at (null: it holds) */
+  private roomLimit: { ms: number; atS: number; liftedAtS: number | null } | null = null;
 
   public get vscActive(): boolean {
     return this.vsc.active || this.roomVscActive;
@@ -5075,6 +5092,46 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
   /** Syncs a private room race's active VSC flag so room AI obey VSC pace and no-overtaking rules */
   public setRoomVsc(active: boolean): void {
     this.roomVscActive = active;
+  }
+
+  /**
+   * The speed limit a private room's flag holds every car to (a full-course yellow's, a red flag's; km/h, null: none)
+   * and the race time it was shown at: the AI cars slow to it, pass nobody and have no overtaking aids, as a player must
+   */
+  public setRoomLimit(limitKmh: number | null, atS = 0): void {
+    const was = this.roomLimited ? this.roomLimit : null;
+    if (limitKmh === null) {
+      if (was) was.liftedAtS = this.raceTimeS;
+      return;
+    }
+    const ms = limitKmh / 3.6;
+    if (was && was.ms === ms && was.atS === atS) return;
+    this.roomLimit = { ms, atS, liftedAtS: null };
+    for (const car of this.cars) car.limitFromMs = car.sim.vxMs;
+  }
+
+  /** A private room's flag holds the field to a speed limit now */
+  private get roomLimited(): boolean {
+    return this.roomLimit !== null && this.roomLimit.liftedAtS === null;
+  }
+
+  /** An AI car's speed cap under a room flag's limit (m/s; none: Infinity), brought down to it over `ROOM_LIMIT_DOWN_S` */
+  private roomLimitCapMs(car: FieldCar): number {
+    const limit = this.roomLimit;
+    if (!limit || limit.liftedAtS !== null) return Infinity;
+    const left = clamp(1 - (this.raceTimeS - limit.atS) / ROOM_LIMIT_DOWN_S, 0, 1);
+    return limit.ms + Math.max(0, car.limitFromMs - limit.ms) * left;
+  }
+
+  /**
+   * The pace a car is judged slow by where its own is `ownMs` (m/s): the VSC's share of it, or no more than a room
+   * flag's limit. Judged by its own pace alone, every car at 60 km/h on a straight was a hazard to go round
+   */
+  private heldPaceMs(ownMs: number): number {
+    if (this.vscActive) return ownMs * VSC_PACE_SHARE;
+    const limit = this.roomLimit;
+    if (!limit || (limit.liftedAtS !== null && this.raceTimeS - limit.liftedAtS >= ROOM_LIMIT_LIFTED_S)) return ownMs;
+    return Math.min(ownMs, limit.ms);
   }
 
   /**
@@ -5272,7 +5329,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     if (this.rollingFormation) return true;
     if (sim.overtakingRules === 'drs-rear' && this.phase === 'racing' && this.wetDrsLockout.locked) return true;
     if (!this.lockAidsInYellow || this.phase !== 'racing') return false;
-    if (this.vscActive || this.roomNeutralised) return true;
+    if (this.vscActive || this.roomLimited) return true;
     if (this.yellowS.length === 0) return false;
     const run = this.fieldSimOf(sim);
     const car = this.cars.find((c) => c.sim === run);
@@ -6015,6 +6072,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     this.blueFlags.reset();
     this.vsc.reset();
     this.roomVscActive = false;
+    this.roomLimit = null;
 
     // Find the latest damage/retirement snapshot at or before the rewound raceTimeS and drop future snapshots
     // (keep the earliest t=0 anchor if rewinding all the way to the start)

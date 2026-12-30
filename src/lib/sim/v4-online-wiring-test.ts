@@ -107,6 +107,10 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
     "5. the host's car not driven, V4 and the room's AI cars run on",
     /else if \(roomAiHost\.running\) \{[\s\S]{0,500}?v4Play\?\.frame\(\{\}, dtSeconds, nowMs\);/.test(src)
   );
+  check(
+    "5. a host who leaves after its flag: its race's AI cars hear of the book it keeps",
+    /roomAiHost\.sync\(mpRace, mpFrame, \{[\s\S]{0,500}?kept: keptBook,/.test(src)
+  );
   check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
   const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");
   check("5. the room's contact rule is said as it is (no `the others are ghosts` hint)", !has(panel, "v4GhostsHint") && has(panel, "collisionHint(settings.collisions)"));

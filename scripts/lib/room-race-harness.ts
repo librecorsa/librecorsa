@@ -198,6 +198,8 @@ export interface Side {
   car: SimulatorCar;
   env: TrackEnvironment;
   race: MultiplayerRace | null;
+  /** A race the host stepped out of, whose result it still keeps (drive-session.ts `keepRaceBook`) */
+  kept: MultiplayerRace | null;
   frame: MultiplayerRaceFrame | null;
   /** The other cars as this side drew them last frame */
   peers: InterpolatedPeerState[];
@@ -239,6 +241,7 @@ class RoomRace {
       car: car ?? autopilotCar(opts.vehicle, track, root),
       env: new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' }),
       race: null,
+      kept: null,
       frame: null,
       peers: [],
       remoteWake: [],
@@ -286,7 +289,7 @@ class RoomRace {
       s.race = null;
       mp.leaveRace();
     };
-    mp.onRaceFinish = (peer, finish) => s.race?.takeFinish(peer, finish);
+    mp.onRaceFinish = (peer, finish) => (s.race ?? s.kept)?.takeFinish(peer, finish);
     mp.onRaceResult = (r) => {
       s.race?.applyResult(r);
       s.result = r;
@@ -302,9 +305,10 @@ class RoomRace {
       if (s.race?.stewardHost && pkt.race?.id === s.race.start.id) s.race.stewardIngest(pkt.peerId, pkt, hostMs);
     };
     mp.onLobbyChange = (l) => {
-      if (l && s.race) {
+      const race = s.race ?? s.kept;
+      if (l && race) {
         const { present, retired } = racePresenceOf(l);
-        s.race.setPresent(present, retired);
+        race.setPresent(present, retired);
       }
     };
   }
@@ -441,6 +445,12 @@ class RoomRace {
     const q = this.host.car.groundQuery as unknown as { query(x: number, z: number, y: number, out: unknown): boolean } | null;
     return Boolean(q?.query(x, z, y + 0.5, hit as never) && hit.surface === 'pitlane');
   };
+
+  /** The host leaves the race after its own flag, the others still racing (LibreCorsaSimulator.tsx `endMpRace`) */
+  hostStepsOut(): void {
+    this.host.kept = this.host.race;
+    this.host.race = null;
+  }
 
   /** The host leaves mid-race: its link closes, as a closed tab's channels do */
   hostLeaves(): void {
@@ -605,7 +615,7 @@ export class RoomAiRace extends RoomRace {
     const driving = !this.hostPaused;
     const simDtS = this.clock.frameDt(play.simTimeS(), dtS);
     const v4 = this.v4Now ?? (play.failed !== null ? 'failed' : play.ready ? 'ready' : 'starting');
-    const roomAi = this.roomAi.sync(race, frame, { mp, v4, makeField: this.makeField, car, trackId: this.opts.trackId, inPitlane: this.inPit });
+    const roomAi = this.roomAi.sync(race, frame, { mp, v4, makeField: this.makeField, car, trackId: this.opts.trackId, inPitlane: this.inPit, kept: s.kept });
     this.qualifyAi(s);
     if (driving) {
       const tel = play.controller.sabHud?.getSnapshot();
@@ -621,6 +631,8 @@ export class RoomAiRace extends RoomRace {
     if (race && frame && racing) race.lapClock.update(car.sMeters, frame.raceTimeS, race.start.laps, race.flagOut);
     if (race && frame) race.status(frame, car.vxMs);
     const same = this.drawPeers(s, !driving);
+    const kept = s.kept;
+    if (kept && !kept.keepBook(mp.hostNowMs(this.nowMs), same.filter((p) => p.race?.id === kept.start.id))) s.kept = null;
     this.incidents.drain(
       play.controller.transport?.view,
       this.feed,

@@ -10,6 +10,7 @@
  *    resolves its half, and none at all in Ghost mode.
  * 3. The AI drivers of a room are those of an AI race at the same level: the pace V4 is given for each, and a lap.
  * 4. A rolling start, an early chequered flag, six AI cars, a mandatory stop (RISE short, when it is here).
+ * 5. The race director's flags: a virtual safety car that ends, a full-course yellow's and a red flag's speed limit.
  *
  *   npx tsx scripts/verify/verify-room-ai-race.ts
  */
@@ -20,6 +21,9 @@ import type { V4AiField } from '../../src/lib/sim/v4-ai-field';
 import { loadCircuit } from '../lib/room-race-harness';
 import { botsOf, cars, isBot, racing, room, until } from '../lib/room-ai-check';
 import { startV4PageRace } from '../lib/v4-page-race';
+import { FCY_TOLERANCE_KMH, FLAG_GRACE_S, GREEN_DELAY_S, RED_LIMIT_KMH } from '../../src/lib/net/steward/race-flags';
+import type { RaceFlagRequest } from '../../src/lib/net/wire';
+import { pitBoxIndex } from '../../src/lib/sim/pit/ai-pit';
 import { hasV4Wasm } from '../lib/v4-session';
 
 const failures: string[] = [];
@@ -282,7 +286,10 @@ async function starts(): Promise<void> {
     return;
   }
   await room({ trackId: 'rwanda_official_short', aiDrivers: 1, laps: 3, pitStops: 1, guest: true }, async (h) => {
-    await h.startRace(300);
+    const start = (await h.startRace(300))!;
+    // (a player's box: drive-session.ts, by its slot on the room's grid)
+    const boxes = start.grid.map((id, i) => (isBot(id) ? (h.field as unknown as { cars: { ai: unknown; pitBox: number }[] }).cars.find((c) => c.ai)!.pitBox : pitBoxIndex(h.track.pitLane!, i, start.grid.length)));
+    check('each car has a pit box of its own, the AI car too', new Set(boxes).size === start.grid.length, start.grid.map((id, i) => `${id} ${boxes[i]}`).join(', '));
     await until(h, 30, () => racing(h) && h.host.frame!.raceTimeS > 5);
     h.hostPaused = true;
     // On to the end of its second lap, where it means to stop (each move short enough for its lap clock)
@@ -314,13 +321,68 @@ async function starts(): Promise<void> {
   });
 }
 
+/** The AI cars under the race director's flags as a player must be: down to the limit in the time a player has, and racing again on the green */
+async function flags(): Promise<void> {
+  section("5. The race director's flags");
+  await room({ aiDrivers: 3, laps: 9, guest: false }, async (h) => {
+    await h.startRace(300);
+    await until(h, 40, () => racing(h) && h.host.frame!.raceTimeS > 12);
+    const race = h.host.race!;
+    const show = (request: RaceFlagRequest) => race.setRaceFlag(race.showFlag(request) ?? undefined);
+    const kmh = () => cars(h).map((c) => c.sim.telemetry.speedKmh);
+    const order = () => cars(h).map((c) => ({ code: c.code, m: c.clock.distM })).sort((a, b) => b.m - a.m).map((c) => c.code).join();
+    /** The next `s` seconds: the fastest and slowest any of them went, and whether any was a hazard to the others */
+    const watch = async (s: number) => {
+      let [max, min, yellow] = [0, Infinity, false];
+      for (let i = 0; i < s * 60; i++) {
+        await h.step();
+        max = Math.max(max, ...kmh());
+        min = Math.min(min, ...kmh());
+        yellow ||= cars(h).some((c) => h.field!.underYellow(c.sim.sMeters));
+      }
+      return { max, min, yellow, text: `${min.toFixed(0)}-${max.toFixed(0)} km/h` };
+    };
+    // The host's car out of it: the AI cars are held up by nobody
+    h.hostPaused = true;
+
+    show({ kind: 'vsc' });
+    await watch(8);
+    const vsc = h.field!.vscActive;
+    show({ kind: 'green' });
+    await watch(GREEN_DELAY_S - 0.5);
+    const ending = h.field!.vscActive;
+    await watch(1);
+    check('a virtual safety car holds until its green comes, then it is over for them too', vsc && ending && !h.field!.vscActive, `${vsc} ${ending} ${h.field!.vscActive}`);
+    const fast = await until(h, 45, () => Math.max(...kmh()) > 230);
+    check('and they race again', fast, `${Math.max(...kmh()).toFixed(0)} km/h`);
+
+    // At racing speed on the straight, the lowest limit there is
+    show({ kind: 'fcy', limitKmh: 60 });
+    const [was, before] = [Math.max(...kmh()), order()];
+    await watch(1.5);
+    const soon = Math.max(...kmh());
+    await watch(FLAG_GRACE_S - 1.5);
+    const fcy = await watch(3);
+    check('a full-course yellow: at its limit once the time to slow down is over', fcy.max <= 60 + FCY_TOLERANCE_KMH && fcy.min > 50, fcy.text);
+    check('slowing to it evenly, not on the spot', soon < was && soon > 120, `${was.toFixed(0)} km/h, ${soon.toFixed(0)} after 1.5 s`);
+    check('nobody passes under it, nor is a car at the limit a hazard', order() === before && !fcy.yellow, `${before} -> ${order()}`);
+    show({ kind: 'red' });
+    const red = await watch(4);
+    check("a red flag after it: no faster than its limit", red.max <= RED_LIMIT_KMH + FCY_TOLERANCE_KMH && red.max > 70, red.text);
+    show({ kind: 'green' });
+    await watch(GREEN_DELAY_S);
+    const green = await watch(6);
+    check('green: they race on, none of them a hazard getting back up to speed', green.max > 120 && !green.yellow, green.text);
+  });
+}
+
 async function main(): Promise<void> {
   if (!hasV4Wasm()) {
     console.log('SKIP  no V4 build (public/wasm/st): scripts/build-wasm.sh makes it');
     process.exit(0);
   }
   const only = process.argv.slice(2);
-  for (const [name, run] of Object.entries({ races: twoRaces, contacts, pace: samePace, starts })) if (only.length === 0 || only.includes(name)) await run();
+  for (const [name, run] of Object.entries({ races: twoRaces, contacts, pace: samePace, starts, flags })) if (only.length === 0 || only.includes(name)) await run();
   console.log(failures.length === 0 ? '\nAll room AI race checks passed.' : `\n${failures.length} FAILED:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }

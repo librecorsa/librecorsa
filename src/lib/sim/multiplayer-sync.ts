@@ -2727,8 +2727,9 @@ export class MultiplayerSyncManager {
     // Never more cars than the circuit's grid seats (the room server lets in no more players than that; a circuit
     // picked since may seat fewer): the AI cars go first, then the back of the grid
     const seats = maxCarsOn(this.lobbySettings.trackId);
+    // (an order from the race before may have an AI car the lobby has no place for since: a player came in)
     const ordered =
-      forcedGrid ??
+      forcedGrid?.filter((id) => field.includes(id)) ??
       buildRaceGrid(field, {
         gridOrder: this.lobbySettings.gridOrder ?? 'qualifying',
         qualifyingTimes: qualifying,

@@ -1404,6 +1404,28 @@ async function main(): Promise<void> {
     await settle();
     check("24. a sim without them says so", old.link.lacksCall("set_contact_rules") && !old.link.lacksCall("enable_ai_driver"));
     old.link.dispose();
+    // V4 refuses them: sent again though they are the same, a few times, and once it takes them no more
+    const refusing = new Set(["set_contact_rules"]);
+    const no = rig(has, refusing);
+    const asked = () => no.calls.filter((c) => c.startsWith("set_contact_rules")).length;
+    const frame = async () => {
+      no.link.setContactRules(rules);
+      await settle();
+    };
+    await frame();
+    await frame();
+    check("24. refused, they are sent again", asked() === 2, String(asked()));
+    refusing.clear();
+    for (let i = 0; i < 4; i++) await frame();
+    check("24. until V4 has them", asked() === 3, String(asked()));
+    refusing.add("set_contact_rules");
+    rules[0] = 2;
+    for (let i = 0; i < 9; i++) await frame();
+    check("24. refused for good, not every frame", asked() === 6, String(asked()));
+    rules[0] = 3;
+    for (let i = 0; i < 9; i++) await frame();
+    check("24. others after them are tried as often", asked() === 9, String(asked()));
+    no.link.dispose();
   }
 
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);

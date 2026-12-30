@@ -58,7 +58,7 @@ Ground rules for rooms:
 
 #### AI drivers
 
-The host's device runs the room's AI drivers, on the same physics and at the same pace as in an AI race. They only race: they stay off the track in practice, and their qualifying times are set without driving. They follow the room's start, collisions, damage, pit stops and flags, and get a place in the results, but no safety rating and no lap on a leaderboard. They keep racing while the host is in the pause menu. If the host leaves, they leave too. If the host's device can't run them, the race goes on without them and race control says so on every screen.
+The host's device runs the room's AI drivers, on the same physics and at the same pace as in an AI race. They only race: they stay off the track in practice, and their qualifying times are set without driving. They follow the room's start, collisions, damage, pit stops and flags, and get a place in the results, but no safety rating and no lap on a leaderboard. Under a full-course yellow or a red flag they slow to its limit in the time you have for it, and don't overtake. They keep racing while the host is in the pause menu. If the host leaves, they leave too: when the host has finished and goes while others still race, the AI drivers still on track are classified as retired. If the host's device can't run them, the race goes on without them and race control says so on every screen.
 
 How track-limits rule sets score off-track strikes:
 
