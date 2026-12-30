@@ -52,11 +52,13 @@ mod field;
 mod limits;
 mod pit;
 mod remote;
+mod rules;
 mod settled;
 mod snapshot;
 pub use field::{AI_LINES, DEFAULT_PLAN_GRIP, FieldCar, FieldTargets, HoldMode, contact_severity};
 pub use pit::{PitBox, PitCarState, PitLane, PitLanePoint, PitOrder, PitState};
 pub use remote::{MAX_REMOTE_CARS, REMOTE_ENTRY_F32, REMOTE_FEED_F32, REMOTE_INCIDENT_BASE, REMOTE_MAX_AGE_S, RemoteBody, RemoteCars, RemoteFeed};
+pub use rules::{CONTACT_RULES_LEN, ContactRules};
 pub use settled::SpawnPlace;
 pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 
@@ -855,6 +857,9 @@ pub struct SimWorld {
     remote: Option<Box<remote::RemoteCars>>,
     /// The record of the remote feeds latched, when one is kept.
     remote_log: Option<Vec<(u64, RemoteFeed)>>,
+    /// A room's race: the pairs that pass through each other and the cars standing aside ([`rules`]); none: every pair
+    /// touches.
+    contact_rules: Option<ContactRules>,
     /// Each pair of grid places' contact episode (by place, lower first)
     pair_touch: Box<[[PairTouch; MAX_GRID_CARS]; MAX_GRID_CARS]>,
     /// Cars settled for earlier spawns or ahead of the next ([`settled`]), the last used at the end: no part of the race,
@@ -921,6 +926,7 @@ impl SimWorld {
             field_cmd_log: None,
             remote: None,
             remote_log: None,
+            contact_rules: None,
             settled: Vec::new(),
         }
     }
@@ -1084,6 +1090,7 @@ impl SimWorld {
         let steps = self.steps;
         let trails = &self.wake_trails[..];
         let wetness = self.wetness;
+        let rules = self.contact_rules;
         let run = |i: usize, slot: &mut CarSlot| {
             // V4: each car reads the trails of the others (in slot order, left by `step_wakes_v4`) for its tow, dirty
             // air and cooling, then steps. It reads no other car's slot, so any thread count gives the same bits.
@@ -1093,8 +1100,8 @@ impl SimWorld {
                 slot.vehicle.set_v4_wake(w);
                 slot.set_wake(Some(v4_aero_wake(&w)));
             }
-            // A car withdrawn from the race stands where it was parked
-            if slot.field.withdrawn {
+            // A car withdrawn from the race stands where it was parked, one standing aside where it was
+            if slot.field.withdrawn || rules.as_ref().is_some_and(|r| r.aside(slot.car_index)) {
                 return;
             }
             let mut env = VehicleEnv::ground(ground.query());
@@ -1135,6 +1142,7 @@ impl SimWorld {
     fn resolve_contacts(&mut self) {
         let n = self.slots.len();
         let v4 = self.physics_model == PhysicsModel::V4;
+        let rules = self.contact_rules;
         let mut box_a = RigidBodyCollisionCar::default();
         let mut box_b = RigidBodyCollisionCar::default();
         for a in 0..n {
@@ -1142,6 +1150,9 @@ impl SimWorld {
                 let (left, right) = self.slots.split_at_mut(b);
                 let (sa, sb) = (&mut left[a], &mut right[0]);
                 if sa.field.withdrawn || sb.field.withdrawn || sa.pit.skips_contacts() || sb.pit.skips_contacts() {
+                    continue;
+                }
+                if rules.as_ref().is_some_and(|r| r.apart(sa.car_index, sb.car_index)) {
                     continue;
                 }
                 let oa = ObbCarState::of(&sa.vehicle);
@@ -1328,6 +1339,10 @@ impl SimWorld {
         h.update(self.incident_count.to_le_bytes());
         // Online's remote bodies, once the page has sent any
         if let Some(r) = &self.remote {
+            r.digest(&mut h);
+        }
+        // A room's contact rules, only while there are any
+        if let Some(r) = &self.contact_rules {
             r.digest(&mut h);
         }
         // V4 pit lane and per-slot pit state, only once a pit lane is loaded (preserves all locked digests)
@@ -1587,8 +1602,11 @@ impl SimWorld {
     /// rubber and marbles off a road that isn't even, and the asphalt steps one fixed step; every car's odometer moves on.
     fn evolve_track(&mut self) {
         let even = self.road_is_even();
+        // (a car standing aside keeps its speed and goes nowhere)
+        let rules = self.contact_rules;
+        let moves = |s: &CarSlot| !rules.as_ref().is_some_and(|r| r.aside(s.car_index));
         if let Some(e) = self.track_evolution.as_mut() {
-            for slot in &self.slots {
+            for slot in self.slots.iter().filter(|s| moves(s)) {
                 let (r, v) = (slot.road, &slot.vehicle);
                 if even {
                     e.deposit_car_pass(slot.even_road_s(), r.lateral_m, r.racing_line_lat_m, sliding_power_w(v), FIXED_DT);
@@ -1625,7 +1643,7 @@ impl SimWorld {
                 e.step_asphalt_thermal(FIXED_DT, &env);
             }
         }
-        for slot in &mut self.slots {
+        for slot in self.slots.iter_mut().filter(|s| moves(s)) {
             let d = slot.vehicle.speed_ms() * FIXED_DT;
             if d.is_finite() {
                 slot.odometer_m += d;
@@ -1680,8 +1698,9 @@ impl SimWorld {
     fn step_wakes_v4(&mut self) {
         let n = self.slots.len();
         let wind = self.wind_xz;
+        let rules = self.contact_rules;
         let emit = |slot: &CarSlot, trail: &mut LagrangianWakeTrail| {
-            if slot.field.withdrawn {
+            if slot.field.withdrawn || rules.as_ref().is_some_and(|r| r.aside(slot.car_index)) {
                 trail.step_left(wind, FIXED_DT);
                 return;
             }
@@ -1793,16 +1812,18 @@ impl SimWorld {
     /// Phase 0: every car's place on the lap in slot order, then its road frame, `clear_behind` and, on V3, its wake
     /// from the cars ahead (V4 reads the trails' in `step_wakes_v4`). Sequential, into fixed scratch: no allocation.
     fn place_cars(&mut self) {
+        let rules = self.contact_rules;
         let Some(f) = self.ai.as_deref_mut() else { return };
         let n = self.slots.len();
         for (i, slot) in self.slots.iter_mut().enumerate() {
             let v = &slot.vehicle;
             let hint = f.hinted[i].then_some(f.cars[i].s);
             let p = f.track.project(v.position.x, v.position.z, hint);
-            let speed = v.speed_ms();
-            // A car withdrawn from the race or in the pit lane/box is off the road for the other drivers: nothing
-            // beside, ahead or in a lane is ever at an infinite offset (its own road frame below is its real one)
-            let seen_lat = if slot.field.withdrawn || slot.pit.skips_contacts() { f64::INFINITY } else { p.lateral_m };
+            let aside = rules.as_ref().is_some_and(|r| r.aside(slot.car_index));
+            let speed = if aside { 0.0 } else { v.speed_ms() };
+            // A car withdrawn from the race, standing aside or in the pit lane/box is off the road for the other drivers:
+            // nothing beside, ahead or in a lane is ever at an infinite offset (its own road frame below is its real one)
+            let seen_lat = if aside || slot.field.withdrawn || slot.pit.skips_contacts() { f64::INFINITY } else { p.lateral_m };
             f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed, across_ms: v.velocity.x * f.track.at(&f.track.rx, p.s) + v.velocity.z * f.track.at(&f.track.rz, p.s) };
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
@@ -3092,7 +3113,7 @@ impl SimWorld {
         for _ in 0..steps {
             self.step_500hz(&inputs);
             #[allow(clippy::cast_possible_truncation)]
-            let sample = player_slot.map_or(0.0, |k| self.slots[k].vehicle.telemetry.ffb_torque_norm as f32);
+            let sample = player_slot.filter(|_| !self.stands_aside(0)).map_or(0.0, |k| self.slots[k].vehicle.telemetry.ffb_torque_norm as f32);
             let at = (self.ffb_head + self.ffb_len) % FFB_RING_LEN;
             self.ffb[at] = if sample.is_finite() { sample } else { 0.0 };
             if self.ffb_len < FFB_RING_LEN {
@@ -3127,6 +3148,11 @@ impl SimWorld {
             match next.next_if(|(_, s)| usize::from(s.car_index) == place) {
                 Some((k, s)) => {
                     let mut frame = pose_frame_of(s);
+                    if self.stands_aside(s.car_index) {
+                        // (it keeps its speed to go on with; whoever carries its pose forward sees it stand)
+                        frame.vel = [0.0; 3];
+                        frame.yaw_rate = 0.0;
+                    }
                     if let Some(f) = self.ai.as_deref() {
                         #[allow(clippy::cast_possible_truncation)]
                         {

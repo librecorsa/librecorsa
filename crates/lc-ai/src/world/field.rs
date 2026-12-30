@@ -668,6 +668,9 @@ impl SimWorld {
             return;
         }
         for k in 0..self.slots.len() {
+            if self.stands_aside(self.slots[k].car_index) {
+                continue;
+            }
             let slot = &mut self.slots[k];
             let f = &slot.field;
             if matches!(slot.pit.state, PitState::InLane | PitState::Leaving) {
@@ -735,7 +738,7 @@ impl SimWorld {
         let mut m = 0;
         for (j, o) in self.slots.iter().enumerate() {
             let d = track.delta_s(s, o.road.s_m);
-            if j == k || o.field.withdrawn || o.pit.skips_contacts() || d < -1.5 * long || d > 3.0 * long {
+            if j == k || o.field.withdrawn || self.stands_aside(o.car_index) || o.pit.skips_contacts() || d < -1.5 * long || d > 3.0 * long {
                 continue;
             }
             let turned = lc_math::det64::sin(lc_math::det64::atan2(o.vehicle.ez.x, o.vehicle.ez.z) - o.road.heading_rad).abs();

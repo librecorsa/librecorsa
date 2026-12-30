@@ -649,6 +649,10 @@ impl Session {
                 Value::Null
             }
             "settle_ahead" => json!(self.world.settle_ahead(&lc_ai::world::SpawnPlace::list(&arg_f64_vec(args, 0, name)?)?)),
+            "set_contact_rules" => {
+                self.world.set_contact_rules(&arg_f64_vec(args, 0, name)?)?;
+                Value::Null
+            }
             "set_car_hold" => {
                 self.world.set_car_hold(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, arg_u32(args, 2, name)?)?;
                 Value::Null
