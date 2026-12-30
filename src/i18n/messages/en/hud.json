@@ -310,8 +310,6 @@
       "setByQualifying": "Set by qualifying",
       "aiDrivers": "AI drivers",
       "aiDriversNone": "None",
-      "aiDriversOff": "Off for now",
-      "aiDriversOffHint": "Online rooms have no AI cars for now: they don't work there with the new physics yet.",
       "aiDriversHintMax": "Race only (not practice or qualifying). Runs on your device: up to {max}.",
       "aiDriversHintPhoneMax": "Race only (not practice or qualifying). Runs on your device: up to {max} on phones and tablets.",
       "start": "Start",

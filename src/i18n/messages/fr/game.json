@@ -1043,7 +1043,9 @@
     "rejoined": "De retour en course",
     "rejoinedDetail": "Depuis votre stand, au tour {lap}",
     "noRejoin": "Votre voiture est hors de cette course",
-    "noRejoinDetail": "Vous la regardez à la place"
+    "noRejoinDetail": "Vous la regardez à la place",
+    "noAiDrivers": "Pas de pilotes IA dans cette course",
+    "noAiDriversDetail": "L’appareil de l’hôte ne peut pas faire rouler leurs voitures"
   },
   "raceFlags": {
     "fcy": "Full Course Yellow",

@@ -1043,7 +1043,9 @@
     "rejoined": "레이스 복귀",
     "rejoinedDetail": "피트 박스에서, {lap}랩",
     "noRejoin": "차량이 이번 레이스에서 제외되었습니다",
-    "noRejoinDetail": "대신 관전합니다"
+    "noRejoinDetail": "대신 관전합니다",
+    "noAiDrivers": "이번 레이스에는 AI 드라이버가 없습니다",
+    "noAiDriversDetail": "호스트의 기기에서 AI 차량을 실행할 수 없습니다"
   },
   "raceFlags": {
     "fcy": "풀 코스 옐로",

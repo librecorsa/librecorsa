@@ -1043,7 +1043,9 @@
     "rejoined": "Đã trở lại cuộc đua",
     "rejoinedDetail": "Từ ô pit của bạn, ở vòng {lap}",
     "noRejoin": "Xe của bạn đã rời cuộc đua này",
-    "noRejoinDetail": "Bạn xem cuộc đua thay vào đó"
+    "noRejoinDetail": "Bạn xem cuộc đua thay vào đó",
+    "noAiDrivers": "Không có tay đua AI trong cuộc đua này",
+    "noAiDriversDetail": "Thiết bị của chủ phòng không chạy được xe của họ"
   },
   "raceFlags": {
     "fcy": "Cờ vàng toàn đường đua",

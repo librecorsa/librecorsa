@@ -1043,7 +1043,9 @@
     "rejoined": "Yarışa geri döndün",
     "rejoinedDetail": "Pit kutundan, {lap}. turda",
     "noRejoin": "Aracın bu yarışın dışında",
-    "noRejoinDetail": "Onun yerine izliyorsun"
+    "noRejoinDetail": "Onun yerine izliyorsun",
+    "noAiDrivers": "Bu yarışta yapay zeka pilotu yok",
+    "noAiDriversDetail": "Oda kurucusunun cihazı araçlarını çalıştıramıyor"
   },
   "raceFlags": {
     "fcy": "Tüm pistte sarı bayrak",

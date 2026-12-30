@@ -49,22 +49,18 @@ export const MIN_QUALIFYING_LAP_MS = 10_000;
  */
 export const ROOM_AI_ID_PREFIX = 'bot_';
 /**
- * AI cars a room may run at most (#328). Each one is simulated on its host's page, on the thread that also draws and
- * runs the netcode: about 0.5 ms a car a frame on a desktop, so six is about 3 ms of a 60 fps frame. The room server
- * counts them as cars (cloudflare/api/room.ts): six with the host and one guest make DIRECT_MAX_CARS (8), so the
+ * AI cars a room may run at most (#328). V4 runs them in its worker with the host's car, as an AI race's; the page
+ * follows, judges and sends each one, and every guest gets it as a car. The room server counts them as cars (cloudflare/api/room.ts): six with the host and one guest make DIRECT_MAX_CARS (8), so the
  * commonest room, two friends and the AI, stays on direct links at 60 Hz; a third player takes it through the server
  * (20 Hz bundles). The players take the grid's places first: the AI cars only fill the seats left (`roomAiCount`)
  */
 export const MAX_ROOM_AI = 6;
-/** AI cars a phone-class host runs at most (a phone's frame time and heat; a car costs it two or three times a desktop's) */
+/** AI cars a phone-class host runs at most (a phone's time and heat; a car costs it two or three times a desktop's) */
 export const ROOM_AI_PHONE_CAP = 2;
 /** The most AI cars this device runs as a room's host */
 export const roomAiCapFor = (phoneClass: boolean): number => (phoneClass ? ROOM_AI_PHONE_CAP : MAX_ROOM_AI);
-/**
- * Rooms offer no AI cars while a host can only drive them on the game's earlier physics, not V4 (22 Dec 2026). A saved
- * room setting keeps its number; turning this on brings the row and the cars back
- */
-export const ROOM_AI_ENABLED = false;
+/** Rooms offer AI cars (off, a saved room setting keeps its number but the row and the cars are gone) */
+export const ROOM_AI_ENABLED = true;
 /**
  * The AI cars a build from before #328 takes in a lobby and a grid: one whose hello says `ai` without `aiMax` drops
  * any past these, so a host never runs more while such a build is in its room

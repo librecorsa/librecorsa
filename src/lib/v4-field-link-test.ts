@@ -1379,6 +1379,33 @@ async function main(): Promise<void> {
     old.link.dispose();
   }
 
+  // 24. A room race's contact rules: sent when they change, and taken back when the race is left
+  {
+    const has = new Set([...ALL, "set_contact_rules"]);
+    const { calls, link } = rig(has);
+    const rules = new Float64Array(41);
+    const sent = () => calls.filter((c) => c.startsWith("set_contact_rules")).length;
+    link.setContactRules(rules);
+    link.setContactRules(rules);
+    check("24. sent once while they stay the same", sent() === 1, calls.join());
+    rules[0] = 1;
+    link.setContactRules(rules);
+    check("24. and again once they change", sent() === 2);
+    link.dispose();
+    await settle();
+    check("24. taken back when the race is left, none after it", sent() === 3 && (link.setContactRules(new Float64Array(41)), sent() === 3));
+    check("24. a sim with them lacks nothing", !link.lacksCall("set_contact_rules"));
+    const solo = rig(has);
+    solo.link.dispose();
+    await settle();
+    check("24. a race that never had any sends none", !solo.calls.some((c) => c.startsWith("set_contact_rules")), solo.calls.join());
+    const old = rig(ALL);
+    old.link.setContactRules(rules);
+    await settle();
+    check("24. a sim without them says so", old.link.lacksCall("set_contact_rules") && !old.link.lacksCall("enable_ai_driver"));
+    old.link.dispose();
+  }
+
   console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field link checks passed.`);
   process.exit(failures ? 1 : 0);
 }

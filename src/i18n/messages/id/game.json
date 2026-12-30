@@ -1043,7 +1043,9 @@
     "rejoined": "Kembali ke balapan",
     "rejoinedDetail": "Dari pit box, di lap {lap}",
     "noRejoin": "Mobilmu sudah keluar dari balapan ini",
-    "noRejoinDetail": "Kamu menontonnya saja"
+    "noRejoinDetail": "Kamu menontonnya saja",
+    "noAiDrivers": "Tidak ada pembalap AI di balapan ini",
+    "noAiDriversDetail": "Perangkat host tidak bisa menjalankan mobil mereka"
   },
   "raceFlags": {
     "fcy": "Full Course Yellow",

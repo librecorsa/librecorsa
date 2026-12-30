@@ -310,8 +310,6 @@
       "setByQualifying": "Según la clasificación",
       "aiDrivers": "Pilotos de IA",
       "aiDriversNone": "Ninguno",
-      "aiDriversOff": "Desactivados por ahora",
-      "aiDriversOffHint": "Por ahora las salas en línea no tienen coches de IA: allí todavía no funcionan con la nueva física.",
       "aiDriversHintMax": "Solo en la carrera, nunca en práctica libre ni en clasificación. Funcionan en tu dispositivo: {max} como máximo.",
       "aiDriversHintPhoneMax": "Solo en la carrera, nunca en práctica libre ni en clasificación. Funcionan en tu dispositivo: {max} como máximo en un teléfono o tablet.",
       "start": "Salida",

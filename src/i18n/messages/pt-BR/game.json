@@ -1043,7 +1043,9 @@
     "rejoined": "De volta à corrida",
     "rejoinedDetail": "Do seu box, na volta {lap}",
     "noRejoin": "Seu carro está fora desta corrida",
-    "noRejoinDetail": "Você assiste a ela no lugar"
+    "noRejoinDetail": "Você assiste a ela no lugar",
+    "noAiDrivers": "Sem pilotos de IA nesta corrida",
+    "noAiDriversDetail": "O dispositivo do anfitrião não consegue rodar os carros deles"
   },
   "raceFlags": {
     "fcy": "Full Course Yellow",

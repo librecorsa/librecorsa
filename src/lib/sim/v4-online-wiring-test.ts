@@ -78,7 +78,7 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   const tail = between("const otc = onlineCar(onlineTailCar);", "// (drawn see-through as the tail judged them)");
   check(
     "5. the others go to V4's car as bodies for every page, no address switch",
-    has(tail, "const v4Remote = otc.fromV4 && v4Play !== null ? v4Play : null;") &&
+    has(tail, "const v4Remote = v4Play !== null && (otc.fromV4 || roomAi !== null) ? v4Play : null;") &&
       !has(src, "v4remote") && !has(src, "v4GhostsOthers") &&
       has(tail, "localSafetyGhost: localSafety.ghost || away || watching,")
   );
@@ -89,12 +89,24 @@ const has = (block: string, needle: string): boolean => block.includes(needle);
   check(
     "5. and car-0 remote incidents drain before begin() into the shared onPeerHit callback and carContact",
     has(tail, "if (v4Remote && !aiField)") &&
-      has(tail, "v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed,") &&
+      /v4RemoteIncidents\.drain\(\s*v4Remote\.controller\.transport\?\.view,\s*v4RemoteFeed,/.test(tail) &&
       tail.indexOf("v4RemoteIncidents.drain(") < tail.indexOf("if (v4Remote) v4RemoteFeed.begin();") &&
       has(tail, "v4RemoteIncidents.reset();") &&
       has(src, "field instanceof V4AiField ? field.playerCarContact : v4RemoteIncidents.carContact")
   );
-  check("5. a V4 host's car is a ghost to the room's AI cars", has(tail, "hostSafetyGhost: localSafety.ghost || away || otc.fromV4,"));
+  check(
+    "5. a room's AI cars are in the host's V4 world: its car touches them while V4 drives it, a ghost to them else",
+    has(tail, "hostSafetyGhost: localSafety.ghost || away || !otc.fromV4,") && has(tail, "hostPaused: !driving,")
+  );
+  check("5. their contacts with it are the host's, by the grid place V4 names", has(tail, "(place) => roomAi?.idAt(place) ?? null"));
+  check(
+    "5. V4 hears which cars touch before the bodies it goes by",
+    has(tail, "if (v4Remote) roomAi?.judgeContacts(") && tail.indexOf("roomAi?.judgeContacts(") > tail.indexOf("touchOtherPlayers(") && tail.indexOf("roomAi?.judgeContacts(") < tail.indexOf("v4Remote.setRemoteCars(v4RemoteFeed.end())")
+  );
+  check(
+    "5. the host's car not driven, V4 and the room's AI cars run on",
+    /else if \(roomAiHost\.running\) \{[\s\S]{0,500}?v4Play\?\.frame\(\{\}, dtSeconds, nowMs\);/.test(src)
+  );
   check("5. a room's qualifying and practice laps are the driven car's", (src.match(/const t = v4Reads\(\) \? v4CarTel! : physics\.telemetry;/g) ?? []).length >= 2);
   const panel = readFileSync(new URL("../../components/hud/MultiplayerPanel.tsx", import.meta.url), "utf8");
   check("5. the room's contact rule is said as it is (no `the others are ghosts` hint)", !has(panel, "v4GhostsHint") && has(panel, "collisionHint(settings.collisions)"));

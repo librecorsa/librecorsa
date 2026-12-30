@@ -137,7 +137,7 @@ Anyone with the link can post to that channel, so keep it among the people who r
 - **Points for each place**: F1, F1 2019–2024 (a point for the fastest lap in the top 10), MotoGP, IndyCar (a point for pole, retired cars score their place), the top 10 or top 20 on a straight count down, or the league's own list.
 - **Pole and fastest lap**: points for each. Pole goes to the best grid place among the cars that score. A disqualified car can't have the fastest lap.
 - **Dropped rounds**: each driver's worst rounds are left out of their total, a missed round first.
-- **AI drivers**: rooms have none for now. In a results file that has them, they are left out by default, and the drivers keep their places among themselves.
+- **AI drivers**: a room's AI drivers are left out by default, and the drivers keep their places among themselves.
 
 Equal points are split on count-back: more wins, then more second places, and so on. Teams and car numbers come from the room's entry list in the results files; the page's **Entry list** can set a driver's team itself (a team scores all its drivers' points, dropped rounds too) and joins a driver who raced under another name. A race added twice is one round, and a file that isn't the host's or isn't final is marked.
 

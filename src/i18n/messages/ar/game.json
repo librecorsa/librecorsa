@@ -1043,7 +1043,9 @@
     "rejoined": "عدتَ إلى السباق",
     "rejoinedDetail": "من حارة الصيانة، في اللفة {lap}",
     "noRejoin": "سيارتك خارج هذا السباق",
-    "noRejoinDetail": "تشاهده بدلًا من ذلك"
+    "noRejoinDetail": "تشاهده بدلًا من ذلك",
+    "noAiDrivers": "لا سائقي AI في هذا السباق",
+    "noAiDriversDetail": "جهاز المضيف لا يستطيع تشغيل سياراتهم"
   },
   "raceFlags": {
     "fcy": "علم أصفر على كامل الحلبة",

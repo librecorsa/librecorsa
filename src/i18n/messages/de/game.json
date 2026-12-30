@@ -1043,7 +1043,9 @@
     "rejoined": "Wieder im Rennen",
     "rejoinedDetail": "Aus der Box, in Runde {lap}",
     "noRejoin": "Dein Auto ist aus diesem Rennen",
-    "noRejoinDetail": "Du schaust stattdessen zu"
+    "noRejoinDetail": "Du schaust stattdessen zu",
+    "noAiDrivers": "Keine KI-Fahrer in diesem Rennen",
+    "noAiDriversDetail": "Das Gerät des Hosts kann ihre Autos nicht berechnen"
   },
   "raceFlags": {
     "fcy": "Full Course Yellow",

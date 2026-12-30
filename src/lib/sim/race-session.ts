@@ -780,8 +780,19 @@ export class MultiplayerRace {
   setPresent(peerIds: Iterable<string>, retired: Iterable<string> = []): void {
     this.present = new Set(peerIds);
     this.retired = new Set(retired);
+    // (out before any of them had crossed the line: the host never got them going, room-ai.ts)
+    const ai = this.start.grid.filter(isRoomAiId);
+    if (ai.length > 0 && ai.every((id) => this.retired.has(id) && !((this.remote.get(id)?.distM ?? 0) > 0))) this.sayNoAiDrivers();
   }
   private retired = new Set<string>();
+
+  /** A room's race goes on without its AI drivers, as its host's device can't run them: said once, on every screen */
+  sayNoAiDrivers(): void {
+    if (this.noAiSaid) return;
+    this.noAiSaid = true;
+    this.announceInfo(tx("game.raceControl.noAiDrivers"), tx("game.raceControl.noAiDriversDetail"));
+  }
+  private noAiSaid = false;
 
   /** True while holding on the grid in the pre-lights countdown buffer (before Light 1) */
   get gridStanding(): boolean {
