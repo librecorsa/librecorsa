@@ -21,6 +21,7 @@
  *
  * No React, no DOM: scripts/verify/verify-session-rules.ts checks it.
  */
+import type { RacingLineStyle } from "@/lib/render/racing-line-style";
 import type { PlayerSettings } from "@/lib/settings/player-settings";
 import type { AssistPreset } from "@/types/f1";
 import type { SimRealism } from "./sim-realism";
@@ -31,9 +32,9 @@ import { DEFAULT_SESSION_CONDITIONS, type SessionConditions, type TimeOfDayId, t
 
 /**
  * What lies the rules over the player's own: a scheduled online race (while entered and racing), the week's race
- * against the AI, a time trial, a career round
+ * against the AI, a time trial, a career round, the guided first lap
  */
-export type RulesOverlaySource = "online" | "weekly" | "trial" | "career";
+export type RulesOverlaySource = "online" | "weekly" | "trial" | "career" | "guided";
 
 export interface RulesOverlay {
   source: RulesOverlaySource;
@@ -43,7 +44,19 @@ export interface RulesOverlay {
   conditions?: Partial<SessionConditions>;
   /** The drive's time of day stands for itself, not for the circuit's own (`resolveTimeOfDay`) */
   timeOfDayChosen?: boolean;
+  /** The racing line on and easy to read, whatever the player's own shows (`readableLine`) */
+  racingLine?: true;
 }
+
+/** The player's line with its braking colours on, bright and long enough to follow; its shape and the rest stay theirs */
+const readableLine = (own: RacingLineStyle): RacingLineStyle => ({
+  ...own,
+  shows: "full",
+  colour: "braking",
+  warning: "normal",
+  length: own.length === "short" ? "medium" : own.length,
+  opacity: Math.max(own.opacity, 0.7),
+});
 
 /** The time of day a scheduled online race runs at on a circuit without one of its own (D5): midday, 14:00 */
 export const SCHEDULED_RACE_TIME_OF_DAY: TimeOfDayId = "midday";
@@ -84,6 +97,7 @@ export function withRulesOverlay(own: PlayerSettings, overlay: RulesOverlay | nu
     ...(overlay.assistPreset !== undefined ? { assistPreset: overlay.assistPreset } : {}),
     ...(overlay.realism !== undefined ? { realism: overlay.realism } : {}),
     ...(overlay.timeOfDayChosen !== undefined ? { timeOfDayChosen: overlay.timeOfDayChosen } : {}),
+    ...(overlay.racingLine ? { racingLine: true, racingLineStyle: readableLine(own.racingLineStyle) } : {}),
     ...(overlay.conditions ? { conditions: { ...own.conditions, ...overlay.conditions } } : {}),
   };
 }
@@ -91,6 +105,9 @@ export function withRulesOverlay(own: PlayerSettings, overlay: RulesOverlay | nu
 /** The condition keys an overlay fixes */
 const conditionKeys = (overlay: RulesOverlay): (keyof SessionConditions)[] =>
   overlay.conditions ? (Object.keys(overlay.conditions) as (keyof SessionConditions)[]) : [];
+
+/** An edit touched the racing line's switch or its look */
+const lineMoved = (a: PlayerSettings, b: PlayerSettings): boolean => a.racingLine !== b.racingLine || a.racingLineStyle !== b.racingLineStyle;
 
 /**
  * `next` (an edit of the player's own settings) with every field `overlay` fixes kept as it was in `prev`: while a race
@@ -108,8 +125,9 @@ function holdOverlaid(prev: PlayerSettings, next: PlayerSettings, overlay: Rules
   const holdAssists = overlay.assistPreset !== undefined && next.assistPreset !== prev.assistPreset;
   const holdRealism = overlay.realism !== undefined && next.realism !== prev.realism;
   const holdChosen = overlay.timeOfDayChosen !== undefined && next.timeOfDayChosen !== prev.timeOfDayChosen;
+  const holdLine = overlay.racingLine !== undefined && lineMoved(prev, next);
   const movedKeys = keys.filter((k) => next.conditions[k] !== prev.conditions[k]);
-  if (!holdAssists && !holdRealism && !holdChosen && movedKeys.length === 0) return next;
+  if (!holdAssists && !holdRealism && !holdChosen && !holdLine && movedKeys.length === 0) return next;
   let conditions = next.conditions;
   if (movedKeys.length > 0) {
     const held: Partial<Record<keyof SessionConditions, unknown>> = { ...next.conditions };
@@ -124,6 +142,7 @@ function holdOverlaid(prev: PlayerSettings, next: PlayerSettings, overlay: Rules
     ...(holdAssists ? { assistPreset: prev.assistPreset } : {}),
     ...(holdRealism ? { realism: prev.realism } : {}),
     ...(holdChosen ? { timeOfDayChosen: prev.timeOfDayChosen } : {}),
+    ...(holdLine ? { racingLine: prev.racingLine, racingLineStyle: prev.racingLineStyle } : {}),
     conditions,
   };
 }
@@ -157,12 +176,14 @@ export function overlayAfterOwnEdit(overlay: RulesOverlay | null, before: Player
   const dropAssists = overlay.assistPreset !== undefined && after.assistPreset !== before.assistPreset;
   const dropRealism = overlay.realism !== undefined && after.realism !== before.realism;
   const dropChosen = overlay.timeOfDayChosen !== undefined && timeMoved;
+  const dropLine = overlay.racingLine !== undefined && lineMoved(before, after);
   const dropKeys = conditionKeys(overlay).filter((k) => moved.has(k));
-  if (!dropAssists && !dropRealism && !dropChosen && dropKeys.length === 0) return overlay;
+  if (!dropAssists && !dropRealism && !dropChosen && !dropLine && dropKeys.length === 0) return overlay;
   const next: RulesOverlay = { source: overlay.source };
   if (overlay.assistPreset !== undefined && !dropAssists) next.assistPreset = overlay.assistPreset;
   if (overlay.realism !== undefined && !dropRealism) next.realism = overlay.realism;
   if (overlay.timeOfDayChosen !== undefined && !dropChosen) next.timeOfDayChosen = overlay.timeOfDayChosen;
+  if (overlay.racingLine !== undefined && !dropLine) next.racingLine = overlay.racingLine;
   const kept = conditionKeys(overlay).filter((k) => !moved.has(k));
   if (kept.length > 0) next.conditions = Object.fromEntries(kept.map((k) => [k, overlay.conditions?.[k]])) as Partial<SessionConditions>;
   if (Object.keys(next).length === 1) return null;
@@ -178,6 +199,7 @@ export function sameOverlay(a: RulesOverlay | null | undefined, b: RulesOverlay 
     a.assistPreset === b.assistPreset &&
     a.realism === b.realism &&
     a.timeOfDayChosen === b.timeOfDayChosen &&
+    a.racingLine === b.racingLine &&
     JSON.stringify(a.conditions ?? null) === JSON.stringify(b.conditions ?? null) &&
     conditionKeys(a).join() === conditionKeys(b).join()
   );
@@ -218,6 +240,13 @@ export function trialOverlay(trial: { assists: AssistPreset; realism: SimRealism
 export function careerOverlay(c: { weather: WeatherPresetId; timeOfDay: TimeOfDayId }): RulesOverlay {
   return { source: "career", conditions: { weather: c.weather, timeOfDay: c.timeOfDay, weatherNodes: undefined, timeScale: 0 } };
 }
+
+/** The guided first lap: a dry track and a line that shows where to brake. The time of day, the assists and the rest stay the player's */
+export const GUIDED_OVERLAY: RulesOverlay = {
+  source: "guided",
+  conditions: { weather: "clear", weatherNodes: undefined },
+  racingLine: true,
+};
 
 /**
  * The overlay a scheduled race's entry calls for, from the one on now: the race's while entered (in practice or in the

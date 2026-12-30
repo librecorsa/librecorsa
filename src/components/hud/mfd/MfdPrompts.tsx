@@ -53,7 +53,7 @@ export function useMfdBindings(): MfdBindings {
   return b ?? { pad: {} as PadButtonBindings, keys: {} as KeyBindings };
 }
 
-const ARROW_OF: Record<string, ArrowKey> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+export const ARROW_OF: Record<string, ArrowKey> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 /** Keys not every keyboard has (a laptop's nav block): a prompt shows another of the action's keys before them */
 const OFF_MAIN_BLOCK: ReadonlySet<string> = new Set(["Insert", "Delete", "Home", "End", "PageUp", "PageDown"]);
 
@@ -75,7 +75,8 @@ const BoundKeyCap: React.FC<{ action: KeyAction; code: string }> = ({ action, co
   return <KeyCap>{label === "," || label === "." ? <span className="relative -top-[3px]">{label}</span> : label}</KeyCap>;
 };
 
-const PadButton: React.FC<{ button: number; family: ReturnType<typeof useInputMode>["family"] }> = ({ button, family }) =>
+/** A controller's button by its number: its glyph, else a wheel's or a button box's own */
+export const PadButton: React.FC<{ button: number; family: ReturnType<typeof useInputMode>["family"] }> = ({ button, family }) =>
   button >= 0 && button < STANDARD_GLYPH.length ? (
     <PadGlyph button={STANDARD_GLYPH[button]} family={family} />
   ) : (

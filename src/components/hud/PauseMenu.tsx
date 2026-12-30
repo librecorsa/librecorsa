@@ -221,6 +221,8 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
    * the focus back to.
    */
   covered?: boolean;
+  /** The guided first lap is running: the way out of it (GuidedLapCard.tsx has the same) */
+  onSkipGuidedLap?: () => void;
   /** `?perf=1`: the session's performance report as text, which the Quick settings tab copies or saves */
   perfReport?: (() => string) | null;
   /** The bug report's facts, read when it opens (`fromDrive`: from the pause menu, with where the car is) */
@@ -465,6 +467,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const desktopQuit = useQuitToDesktop();
   const tq = useTranslations("menu.quitDesktop");
   const tmute = useTranslations("common.mute");
+  const tguided = useTranslations("hud.guidedLap");
   const restartAsks = aiOpponents || mpRace || Boolean(career);
   const panelRef = useRef<HTMLElement | null>(null);
   const panelId = useId();
@@ -528,6 +531,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   const restartKind = props.restartStart ?? (raceSetup ? raceStartKindOf(raceSetup) : "standing");
   const startWord = restartKind === "rolling" ? tx("actions.rollingStart") : tx("actions.standingStart");
   const { isMuted, onToggleMute } = props;
+  const { onSkipGuidedLap } = props;
   const actions: { id: string; use: PauseUse; label: string; detail?: string; highlight?: boolean; icon: IconName; run: () => void }[] = useMemo(
     () => [
       // The whole game is muted (the Mute key, saved): the way back stands under Resume, on every tab, while it is
@@ -543,6 +547,20 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
                 // The row goes as the sound comes back: the cursor waits on Resume
                 rootRef.current?.querySelector<HTMLElement>('[data-nav-zone="rail"] [data-rail-id="resume"]')?.focus();
                 onToggleMute();
+              },
+            },
+          ]
+        : []),
+      ...(onSkipGuidedLap
+        ? [
+            {
+              id: "skipGuidedLap",
+              use: "resume" as const,
+              label: tguided("skipMenu"),
+              icon: "skip" as const,
+              run: () => {
+                onTogglePause();
+                onSkipGuidedLap();
               },
             },
           ]
@@ -665,6 +683,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       isMuted,
       onToggleMute,
       tmute,
+      onSkipGuidedLap,
+      tguided,
       desktopQuit.available,
       tq,
       aiOpponents,

@@ -183,7 +183,7 @@ This run downloads everything again, but the browser may still keep compiled sha
 **(b) First run through the setup wizard**
 
 1. Open a Chrome Guest window (profile menu > **Guest**): its storage and caches start empty, as a new player's do. Clearing all site data works too, but it deletes your settings, laps and driver key, so save your **Identity key** first.
-2. Go to `https://librecorsa.org/play?perf=1&scenario=wizard`, press **Hot lap**, go through the setup steps at your usual pace, finish, and drive for 30 seconds.
+2. Go to `https://librecorsa.org/play?perf=1&scenario=wizard`, press **Hot lap**, go through the setup steps at your usual pace, finish, choose **Skip** where the guided lap is offered, and drive for 30 seconds.
 3. Copy the load report as in (a).
 
 **(c) Circuit switch from a running session**
@@ -198,7 +198,7 @@ Where the numbers are in the copied JSON (all times in ms, counted from the page
 
 | Field | What it holds |
 | :-- | :-- |
-| `timeToDriveMs` | Drive pressed (or, after the setup wizard, its last step) to the first frame on track drawn. `drivePressToDriveMs` includes the time spent in the wizard; `bootToDriveMs` counts from the page's start or the circuit pick. |
+| `timeToDriveMs` | Drive pressed (or, after the setup wizard, its last step and the guided lap's offer) to the first frame on track drawn. `drivePressToDriveMs` includes the time spent in the wizard; `bootToDriveMs` counts from the page's start or the circuit pick. |
 | `milestones` | When each happened: `simulatorMounted`, `loadingScreen1Shown` / `Hidden`, `titleShown`, `wizardShown`, `driveClicked`, `driveWaitsForCircuit` (Drive came before the circuit was ready, so a second loading screen showed), `wizardFinished`, `loadingScreen2Shown` / `Hidden`, `firstDrivingFrame`, `firstDrivingFrameShown`. `loadingScreens` lists each loading screen and how long it stayed up. |
 | `stages` | Each loading stage, when it began, how long until the next one began (time idling in the menus included), and the shader programs linked in it. `circuit ...` stages are the circuit's own work once downloaded; `menus: ...` and `title: ...` are the warm-ups behind the menus. `circuit: road fitted to the ground (not baked)` and `circuit: road seams filled (not baked)` appear only when those run at load. |
 | `tasksOver50ms` | Count, total, worst and blocking time of the long frames, split into `loading` (before the game shows, or under a loading screen), `menus` (title, showroom, setup wizard) and `driving` (the first 30 seconds on track). |

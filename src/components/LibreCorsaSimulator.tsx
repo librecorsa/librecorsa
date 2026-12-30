@@ -1,6 +1,10 @@
 "use client";
 
 import { careerStartPending, useCareerDrive } from "@/components/career/useCareerDrive";
+import { GuidedLapCard } from "@/components/tutorial/GuidedLapCard";
+import { GuidedLapOffer } from "@/components/tutorial/GuidedLapOffer";
+import { GuidedLapResult } from "@/components/tutorial/GuidedLapResult";
+import { guidedLapPending, useGuidedLap, type GuidedLap } from "@/components/tutorial/useGuidedLap";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
@@ -100,7 +104,7 @@ import { trialEventById } from "@/lib/net/qualifying-events";
 import { countUsageLap, useUsageCounter } from "@/lib/net/use-usage-counter"; // polish:E
 import { timeTrialRulesFor, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { timeTrialLockOf } from "@/lib/sim/time-trial-lock";
-import { careerOverlay, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
+import { careerOverlay, GUIDED_OVERLAY, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
 import { holdRoomRacingLine, racingLineHeld, roomRacingLineRule, withRoomRacingLine } from "@/lib/sim/room-racing-line";
 import { enterRaceConditions, scheduledRaceRules, type RaceRulesSummary } from "@/lib/sim/race-entry";
 import { withRaceAids } from "@/lib/sim/race-aids";
@@ -599,6 +603,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     pendingFreeRoam === null &&
     pendingRaceStart === null &&
     pendingQualifying === null &&
+    !guidedLapPending() &&
     !careerStartPending();
   /**
    * The menus, once offered, stay offered: a circuit that finishes downloading meanwhile warms up behind the ready
@@ -994,7 +999,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * it (a practice lap's could stay up seconds into the race); a practice flying-lap restart keeps its own, with its
    * rank and its upload
    */
+  const guidedLapRef = useRef<GuidedLap | null>(null);
   const onRunReset = useCallback((reason: RunResetReason) => {
+    guidedLapRef.current?.onRunReset(reason);
     returnToResultsRef.current = false;
     setResultsClosed(false);
     const setup = sessionRef.current?.raceSetup();
@@ -2518,7 +2525,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       saveOnboarded();
       setOnboarded(true);
       const race = pendingRaceRef.current;
-      whenCircuitReady(() => startDriving(race));
+      // A guided lap is offered first, unless others wait for the player
+      if (!guidedLapRef.current?.offerAfterSetup(race)) whenCircuitReady(() => startDriving(race));
     } else {
       leaveWizard();
     }
@@ -3815,10 +3823,46 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const roomLobby = inScheduledRace ? null : lobby;
   const isMpHost = roomLobby !== null && roomLobby.hostId === localPeerId;
   isMpHostRef.current = isMpHost;
+  /** The guided first lap (tutorial/useGuidedLap.ts): offered after the first-run setup, in the main menu from then on */
+  const guidedLap = useGuidedLap({
+    session,
+    track,
+    trackId,
+    vehicle: vehicleModel,
+    assetsReady,
+    phase,
+    othersWaiting: lobby !== null || inScheduledRace || inviteRoom !== null || joinLink !== null || broadcast,
+    driving: phase === "driving" && raceKind === "practice" && !paused && !seatPanel && !replayUi.active && !settingsOpen && activeCameraMode !== "free",
+    paused,
+    vr: vrState === "on",
+    touchVisible,
+    settingsRef,
+    onSelectTrack,
+    whenCircuitReady,
+    leaveLoading: () => {
+      if (phaseRef.current !== "loading") return;
+      session?.unlockAudio();
+      setLoadingVisible(false);
+    },
+    startSession,
+    startDriving,
+    applyRules: (on) => {
+      if (!on && rulesOverlayRef.current?.source !== "guided") return;
+      const next = setRulesOverlay(on ? GUIDED_OVERLAY : null);
+      // (a room's host has the weather)
+      if (guestWeatherSyncedRef.current) return;
+      const env = getTrackEnv();
+      const conditions = resolveTimeOfDay(next.conditions, next.timeOfDayChosen, trackTimeOfDay);
+      if (JSON.stringify(env.weather.conditions) === JSON.stringify(conditions)) return;
+      env.setConditions(conditions);
+      session?.fitRecommendedTyre(true);
+    },
+  });
+  guidedLapRef.current = guidedLap;
   // What this drive is outside a race, for its name; a hot lap has a target to chase (HotLapPanel.tsx)
   const soloSession = soloSessionOf({ freeRoam: onFreeRoamMap(), testDay: career.driving && !career.racing, room: lobby !== null || inScheduledRace, pointToPoint: getActivePointToPoint() !== null });
   const hotLap =
-    settings.hud.hotLapTarget && (soloSession === "hotLap" || soloSession === "hillClimb") && raceKind === "practice" && !qualifying && !timeTrial && !replayUi.active && !watchUi
+    settings.hud.hotLapTarget && guidedLap.view === null && guidedLap.result === null && (soloSession === "hotLap" || soloSession === "hillClimb") && raceKind === "practice" && !qualifying && !timeTrial && !replayUi.active && !watchUi
       ? { trackId, vehicle: vehicleModel, modCar: lapModCarOf(carId), driverName: settings.profile.name, realism: realismNow, wet: (weatherHud?.waterMm ?? 0) >= WET_LAP_WATER_MM }
       : null;
   // The broadcast feed shows the race while it watches one; everything else (menus, loading, the room between races)
@@ -4584,6 +4628,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onChangeLiveTuner={handleChangeLiveTuner}
           paused={paused}
           pauseMenuCovered={settingsOpen?.from === "pause" || Boolean(logger?.open)}
+          pauseMenuOff={guidedLap.result !== null}
+          guidedLap={
+            !paused && !replayUi.active && (guidedLap.view || guidedLap.vrResult) ? (
+              <GuidedLapCard view={guidedLap.view} result={guidedLap.vrResult} settings={settings} onSkip={guidedLap.skip} onRestart={() => handleResetCar(true)} />
+            ) : null
+          }
+          onSkipGuidedLap={guidedLap.view ? guidedLap.skip : undefined}
           onOpenControls={() =>
             // A wheel whose pedals are not set up yet opens on its calibration (the HUD's "pedals not set up" too)
             settings.wheel.steer !== null && (!settings.wheel.throttle || !settings.wheel.brake)
@@ -4608,7 +4659,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               : null
           }
           lapSummary={
-            lapSummary
+            lapSummary && guidedLap.result === null
               ? {
                   summary: lapSummary.summary,
                   onClose: closeLapSummary,
@@ -4814,6 +4865,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onDrive={() => handleTitleStart(false)}
           onRaceAi={() => queueGuard("raceAi", () => handleTitleStart(true))}
           onRaceSetupOpen={readyRaceCars}
+          onGuidedLap={onboarded ? guidedLap.startFromMenu : undefined}
           onFreeRoam={onSelectTrack ? (id) => queueGuard("circuit", () => handleFreeRoam(id)) : undefined}
           onControls={() => openSettings("title")}
           onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("title", category, tab)}
@@ -4876,7 +4928,14 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         />
       ) : null}
 
-      {phase === "wizard" ? (
+      {phase === "wizard" && guidedLap.offer ? (
+        <GuidedLapOffer
+          circuit={guidedLap.offer.circuit && getTrackInfo(guidedLap.offer.circuit).name}
+          ownCircuit={getTrackInfo(trackId).name}
+          onTake={guidedLap.takeOffer}
+          onSkip={guidedLap.skipOffer}
+        />
+      ) : phase === "wizard" ? (
         <Suspense fallback={null}>
           <FirstRunWizard
             mode={wizardMode}
@@ -4914,6 +4973,22 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
             onStepChange={handleWizardStep}
           />
         </Suspense>
+      ) : null}
+
+      {phase === "driving" && guidedLap.result ? (
+        <GuidedLapResult
+          result={guidedLap.result}
+          ownCircuit={guidedLap.result.own && getTrackInfo(guidedLap.result.own).name}
+          onAgain={() => {
+            guidedLap.closeResult();
+            session?.endPause();
+            handleResetCar(true);
+          }}
+          onRace={guidedLap.race}
+          onOwnCircuit={() => guidedLap.giveBack("drive")}
+          onMenu={leaveSession}
+          onClose={guidedLap.closeResult}
+        />
       ) : null}
 
       {career.open && phase === "title" && !hudEditing ? (
@@ -5045,7 +5120,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           would sit on the start lights and then show in traffic. Kept through the pause, where its buttons are (on track
           it is a compact line with nothing to press); not over a replay */}
       <SeatPrompt
-        wanted={phase === "driving" && raceKind === "practice" && !(paused && replayUi.active) && !settingsOpen && !seatPanel && !seatHintOn && vrState !== "on" && isNudgeView(activeCameraMode)}
+        wanted={phase === "driving" && raceKind === "practice" && !(paused && replayUi.active) && !settingsOpen && !seatPanel && !seatHintOn && guidedLap.view === null && guidedLap.result === null && vrState !== "on" && isNudgeView(activeCameraMode)}
         holdLabel={seatKeyLabel(settings)}
         onAdjust={() => session?.openSeatPanel()}
       />
