@@ -122,6 +122,8 @@ const TURN_IN_MARGIN_EASY = 1.5;
 /** Braking counts from this far before the line's red at most (m) */
 const BRAKE_EARLY_M = 60;
 const BRAKE_EARLY_EASY_M = 250;
+/** Red this far before the corner's own braking point still belongs to it (a car faster than its guide): earlier is another corner's (m) */
+const RED_EARLY_M = 180;
 /** Less is asked after this many corners gone wrong */
 export const EASIER_AFTER = 3;
 /** Second hints: this long into a step without its control (s) */
@@ -252,9 +254,11 @@ function tick(prev: LessonState, t: LessonTick, course: LessonCourse): LessonSta
   const easy = s.misses >= EASIER_AFTER;
   switch (s.step) {
     case "brake": {
-      s.sawRed ||= t.red;
+      const red = t.red && toBrake <= RED_EARLY_M;
+      s.sawRed ||= red;
+      // (told at every corner on the way there)
       s.now = t.red && toApex > 0;
-      if (t.brake >= (easy ? PRESSED_EASY : PRESSED) && (t.red || toBrake <= (easy ? BRAKE_EARLY_EASY_M : BRAKE_EARLY_M))) s.heldS += dt;
+      if (t.brake >= (easy ? PRESSED_EASY : PRESSED) && (red || toBrake <= (easy ? BRAKE_EARLY_EASY_M : BRAKE_EARLY_M))) s.heldS += dt;
       const braked = t.aids.brake || s.heldS >= HELD_S;
       const slowed = speed <= corner.turnInMs * (easy ? TURN_IN_MARGIN_EASY : TURN_IN_MARGIN);
       // Slowed for it, and near it: the turn is next (a car braked early still has road to cover first)

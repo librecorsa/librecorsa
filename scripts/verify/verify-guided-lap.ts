@@ -130,6 +130,16 @@ function drive(driver: Driver, opts: { from?: LessonState; s?: number; v?: numbe
   check('Driving on over the line starts the timed lap too, and the next crossing ends it', whole.steps.join() === 'throttle,brake,turn,power,reset,lap,done', whole.steps.join());
 }
 
+// ---- Another corner's red on the way to it
+{
+  const tick = (s: number, more: Partial<LessonTick>): LessonTick => ({ type: 'tick', dtS: 0.1, s, speedMs: 60, throttle: 0, brake: 0, steer: 0, onRoad: true, headingErrorRad: 0, red: false, runUp: false, aids: NO_AIDS, ...more });
+  let st: LessonState = { ...startLesson(), step: 'brake' };
+  for (let s = 300; s < 360; s += 6) st = lessonNext(st, tick(s, { red: true, brake: 1 }), COURSE);
+  check('Braked for a corner before it: told to there, but not counted for this one', st.now && st.heldS === 0 && !st.sawRed && st.step === 'brake');
+  for (let s = 360; s < 880 && !st.note; s += 6) st = lessonNext(st, tick(s, { red: s > 700, throttle: 1 }), COURSE);
+  check('... whose missed brakes are named', st.note === 'noBrake', String(st.note));
+}
+
 // ---- Nothing passes on a timer
 {
   const idle = drive(() => ({}), { maxS: 300 });
