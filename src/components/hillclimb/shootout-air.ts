@@ -77,7 +77,7 @@ export function leaderAir(o: { weekend: HillWeekend; batch: HillBatchId; order: 
     count: tx("runsDone", { done: n, of: order.length }),
     rows: shootoutRows({ table, order, n, running: false, who, tx }),
     runner: null,
-    leader: { who: who(PLAYER_ID), car: mine.car ? carTitle(mine.car) : "", mood: o.mood, ms: mine.ms!, place: mine.place, gapMs: mine.ms! - table[0].ms! },
+    leader: { who: who(PLAYER_ID), car: mine.car ? carTitle(mine.car) : "", mood: o.mood, ms: mine.ms!, place: mine.place, final: n === order.length, gapMs: mine.ms! - table[0].ms! },
     gates: [],
     lead: null,
     best: [],

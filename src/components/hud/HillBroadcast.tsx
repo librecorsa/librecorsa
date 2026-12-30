@@ -40,6 +40,8 @@ export interface HillAirLeader {
   mood: "waits" | "holds" | "falls" | "wins";
   ms: number;
   place: number;
+  /** Every car is home: the place stands */
+  final: boolean;
   /** Behind the new leader, 0 while it leads */
   gapMs: number;
 }
@@ -242,21 +244,21 @@ const LowerThird: React.FC<{ runner: HillAirRunner; gates: readonly string[]; le
 
 /** The player in the leader's spot: the name, the time, and what the run just seen did to it */
 const LeaderThird: React.FC<{ leader: HillAirLeader }> = ({ leader }) => {
-  const tx = useTranslations("menu.hillClimb.air");
+  const tx = useTranslations("menu.hillClimb");
   const hud = useTranslations("hud.hillRun");
-  const { who, car, mood, ms, place, gapMs } = leader;
+  const { who, car, mood, ms, place, final, gapMs } = leader;
   return (
     <div className="flex w-[min(34rem,100%)] flex-col items-start">
       <div role="status" className="flex h-9 items-end pb-1.5 short:h-7">
         {mood === "waits" ? null : (
           <span className={cx("lc-show-wipe lc-disp px-3 py-1.5 text-[17px] leading-none text-lc-void short:text-[14px]", mood === "falls" ? "bg-lc-chalk" : "bg-lc-best")} style={{ animationDelay: "240ms" }}>
-            {tx(mood)}
+            {tx(`air.${mood}`)}
           </span>
         )}
       </div>
       <ThirdName who={who} car={car} />
       <div className="lc-show-wipe flex w-full items-center justify-between gap-4 border-t-2 border-lc-volt bg-lc-void/92 px-3 py-2 short:py-1.5" style={{ animationDelay: "320ms" }}>
-        <span className="text-[15px] leading-none font-semibold text-lc-fog short:text-[13px]">{hud("placeSoFar", { place })}</span>
+        <span className="text-[15px] leading-none font-semibold text-lc-fog short:text-[13px]">{final ? tx("place", { place }) : hud("placeSoFar", { place })}</span>
         <span className="flex items-baseline gap-3">
           {gapMs > 0 ? <bdi className="lc-data text-[15px] leading-none font-bold text-lc-loss short:text-[13px]">{formatDelta(gapMs / 1000)}</bdi> : null}
           <span className="lc-data text-[24px] leading-none font-bold text-lc-chalk short:text-[17px]">{formatLapTime(ms)}</span>
