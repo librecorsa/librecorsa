@@ -34,6 +34,7 @@
 | GOAT (badge) | GOAT | Kept in English, as German sports fans say it; name and short tag |
 | weekly challenge | Wochenchallenge | |
 | time trial | Zeitfahren | |
+| hot lap | Hotlap | The solo circuit session's name |
 | practice | Training | |
 | race | Rennen | |
 | AI race | KI-Rennen | |

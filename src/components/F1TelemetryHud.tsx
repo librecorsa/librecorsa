@@ -139,6 +139,9 @@ import type { TouchParts } from "@/lib/settings/touch-parts";
 import type { BoardWidgetMode, HudPreset } from "@/lib/settings/player-settings";
 import { DEFAULT_HUD_PRESET, ownsNotices, PHONE_HUD_ATTR, showsPhoneHud } from "@/lib/settings/hud-layouts";
 import { BoardWidget, useLargeScreen } from "./hud/BoardWidget";
+import { HotLapPanel, type HotLapProps } from "./hud/HotLapPanel";
+import { SoloSessionContext } from "./hud/solo-session";
+import type { SoloSession } from "@/lib/session-name";
 import { PodiumOverlay } from "./hud/PodiumOverlay";
 import { PodiumBoard } from "./hud/PodiumBoard";
 import type { RaceSeriesId } from "@/lib/net/race-series";
@@ -389,6 +392,10 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   leaderboardPanel?: LeaderboardPanelProps;
   /** Air / track temperature and the track's wetness (weather.ts) */
   weather?: WeatherHudState | null;
+  /** What this drive is outside a race, for the session's name; absent: a hot lap (free roam, on its maps) */
+  soloSession?: SoloSession;
+  /** A hot lap's target; null or absent: none (a race, a room, the time trial and so on, or switched off) */
+  hotLap?: HotLapProps | null;
   /** The room in the page's invite link: the pause menu opens on it until a peer is connected */
   inviteRoom?: string | null;
   /** polish:A — the time trial's target while the weekly challenge is driven (best, fastest, place) */
@@ -781,13 +788,16 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         permanent={trial?.permanent}
       />
     ) : null;
+  // The hot lap's target sits where the time trial's does, and takes the lap board's read where the board is up
+  const hotLapNode = props.hotLap && !race && !phone && !freeRoam ? <HotLapPanel {...props.hotLap} shared={boardNode !== null} /> : null;
   // Outside a race the damage sits above the target and the board, which keep their place
   const leftNode =
-    splitsNode || damageNode || targetNode || boardNode ? (
+    splitsNode || damageNode || targetNode || hotLapNode || boardNode ? (
       <>
         {splitsNode}
         {damageNode}
         {targetNode}
+        {hotLapNode}
         {boardNode}
       </>
     ) : null;
@@ -915,6 +925,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             ? "info"
             : "default";
   return (
+    <SoloSessionContext.Provider value={props.soloSession ?? (freeRoam ? "freeRoam" : "hotLap")}>
     <HudModeContext.Provider value={hudMode}>
     <HudSkinProvider skin={thirdPartySkin}>
     <HudRunProvider t={telemetry} sessionSeq={props.sessionSeq}>
@@ -1578,5 +1589,6 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     </HudRunProvider>
     </HudSkinProvider>
     </HudModeContext.Provider>
+    </SoloSessionContext.Provider>
   );
 };

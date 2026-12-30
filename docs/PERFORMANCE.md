@@ -169,13 +169,13 @@ With `?perf=1` the game also records the way onto the track: how long it takes f
 
 Measure on [librecorsa.org](https://librecorsa.org/play) or another deployed build, on the machine and browser you want numbers for. The dev server (`npm run dev`) gives misleading numbers: its code is unminified and React's development mode builds the session twice (the report then says `"sessionsBuilt": 2`).
 
-In every scenario, press **Drive** as soon as the title menu appears, then drive for at least 30 seconds without pausing before you copy. The report covers the first 30 seconds on track, and a pause menu opened inside them counts as driving time.
+In every scenario, press **Hot lap** as soon as the title menu appears, then drive for at least 30 seconds without pausing before you copy. The report covers the first 30 seconds on track, and a pause menu opened inside them counts as driving time.
 
 **(a) Cold load to driving**
 
 1. Open `https://librecorsa.org/play` and finish the first-run setup if it appears, so this run goes from Drive straight to the track.
 2. In that tab, press `F12`. Under **Application > Storage**, untick **Local and session storage** and **IndexedDB** (your settings, laps and ghosts), leave the rest ticked, and click **Clear site data**. In the **Network** panel, tick **Disable cache**. Keep DevTools open for this run.
-3. In the same tab, go to `https://librecorsa.org/play?perf=1&scenario=cold`, press **Drive**, and drive for 30 seconds.
+3. In the same tab, go to `https://librecorsa.org/play?perf=1&scenario=cold`, press **Hot lap**, and drive for 30 seconds.
 4. Press `Esc`. On the pause menu's **Quick settings** tab, press **Copy load report** on the **Performance report** card and paste the result as it is.
 
 This run downloads everything again, but the browser may still keep compiled shaders from earlier visits, so it can be quicker than a new player's first visit. Scenario (b) starts with nothing kept.
@@ -183,13 +183,13 @@ This run downloads everything again, but the browser may still keep compiled sha
 **(b) First run through the setup wizard**
 
 1. Open a Chrome Guest window (profile menu > **Guest**): its storage and caches start empty, as a new player's do. Clearing all site data works too, but it deletes your settings, laps and driver key, so save your **Identity key** first.
-2. Go to `https://librecorsa.org/play?perf=1&scenario=wizard`, press **Drive**, go through the setup steps at your usual pace, finish, and drive for 30 seconds.
+2. Go to `https://librecorsa.org/play?perf=1&scenario=wizard`, press **Hot lap**, go through the setup steps at your usual pace, finish, and drive for 30 seconds.
 3. Copy the load report as in (a).
 
 **(c) Circuit switch from a running session**
 
-1. In a normal window, open `https://librecorsa.org/play?perf=1&scenario=switch`, press **Drive**, and drive for at least 30 seconds.
-2. Press `Esc`, choose **Main menu**, open **Circuit** and pick a circuit this browser hasn't loaded before (or one it has, for a warm switch; say which). Press **Drive** as soon as the title menu is back and drive for 30 seconds.
+1. In a normal window, open `https://librecorsa.org/play?perf=1&scenario=switch`, press **Hot lap**, and drive for at least 30 seconds.
+2. Press `Esc`, choose **Main menu**, open **Circuit** and pick a circuit this browser hasn't loaded before (or one it has, for a warm switch; say which). Press **Hot lap** as soon as the title menu is back and drive for 30 seconds.
 3. Copy the load report as in (a). It covers the switch only (`"startedBy": "circuit pick"`).
 
 From the DevTools console, `__lcCopyLoadReport()` copies the same report. Chrome refuses the clipboard from the console when the page isn't focused; `copy(__lcCopyLoadReport())` copies it there. Once the 30 seconds on track are in, `window.__lcStartupReport` holds the whole report too. A Performance panel recording shows each stage and milestone in its **Timings** track, named `lc · ...`.

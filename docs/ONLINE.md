@@ -148,9 +148,13 @@ Under 20 you race as a ghost, which no car can touch, until your rating is back 
 - Use **Filters** for **No assists** or **Wet laps** (and **Full realism** on the older boards). Boards show 20 entries per page, and **Jump to me** scrolls straight to your row.
 - Click **Race ghost** on any row for your loaded circuit to drive against that ghost, or **Apply setup** (on rows for your current car) to load the exact setup used.
 
+### The hot lap's target
+
+While you drive hot laps (a circuit on your own, outside races and Time trials), the HUD shows one lap to beat and how far off your best is. With a lap on the board for that circuit and car, it is the next place up; in first place it is your own time. Without one, or offline, it is your best lap on this device, and before your first lap the AI's. Only laps of the same kind compare: the same car, physics and realism, dry against dry and wet against wet (the board's own wet laps). Beat it and it says so, then moves to the next. It takes the lap board's read where the board is on screen. Elsewhere it makes one cached read per circuit, car and weather, and a read by name only when your lap is further down than that page, so it adds almost nothing to the database. Turn it off under **Settings > HUD > Instruments**.
+
 ### Uploading laps
 
-- Laps qualify for upload from **Drive** (practice), the **Time trials** and an open race's **Qualify**. Laps in races and AI qualifying are excluded.
+- Laps qualify for upload from **Hot lap**, a room's practice, the **Time trials** and an open race's **Qualify**. Laps in races and AI qualifying are excluded.
 - Any valid lap that beats your current best uploads automatically under your name (including your best weekly challenge lap). Disable automatic uploads via **Auto-upload best laps** under **Settings > Profile and data > Driver**.
 - With auto-upload off, the lap summary card provides **Post online**; after a network error, it shows **Retry upload**.
 - Each lap is tagged with the highest assist level active at any point on that lap, and marked **Wet** if tyres touched any wet surface.
@@ -159,10 +163,10 @@ Under 20 you race as a ghost, which no car can touch, until your rating is back 
 
 ### Lap validity and anti-cheat limits
 
-Outside races (in practice and Time Trials), track-limits enforcement is strict:
+Outside races (in hot laps, practice and Time Trials), track-limits enforcement is strict:
 
 - **Off-track and kerb-hop probing:** Putting all four wheels outside track limits invalidates the lap immediately, with no option to give time back. A tyre is outside only once its entire tread crosses the edge; keeping part of the tread on the white line or kerb keeps the car on track. When 1–3 wheels lift briefly over a kerb or collider seam while grounded wheels sit on runoff or grass, the simulator probes straight down beneath each lifted wheel (falling back to last contact only over a collider gap) so an aggressive kerb hop does not falsely invalidate the lap.
-- **Final-corner forfeit zone:** Going off-track or touching a barrier inside the final-corner zone (from `120 m` before the final turn's apex, or `450 m` before start/finish on circuits without turn markers, never extending past Sector 3; on the out-lap, the whole run from the hot-lap start) through the timing line invalidates **both the current lap and the next lap** so you cannot carry an illegal launch onto the main straight. Restarting clears the next-lap forfeit. Using **Flashback** in practice or time trials also invalidates the current lap, and rewinding across Start/Finish or inside Sector 3 forfeits the next lap as well.
+- **Final-corner forfeit zone:** Going off-track or touching a barrier inside the final-corner zone (from `120 m` before the final turn's apex, or `450 m` before start/finish on circuits without turn markers, never extending past Sector 3; on the out-lap, the whole run from the hot-lap start) through the timing line invalidates **both the current lap and the next lap** so you cannot carry an illegal launch onto the main straight. Restarting clears the next-lap forfeit. Using **Flashback** in hot laps, practice or time trials also invalidates the current lap, and rewinding across Start/Finish or inside Sector 3 forfeits the next lap as well.
 - **Course cuts:** Skipping part of the circuit triggers `"Course cut · lap deleted"`.
 - **Wall contact:** Touching a barrier while moving (from `2 m/s`) deletes the lap with `"Wall contact · lap deleted"`, however lightly. Scraping or bouncing along a wall counts once, until the car has been clear of every barrier for `3 s`. The pit lane is not judged. On hill climbs, any barrier contact ends the run immediately.
 - **Hill climb starts:** A run counts only from a standing start at the start spot (`6 m` before the line). Backing up behind it for a longer run-up shows `"Backed up · run won't count"`; stop at the start spot again or restart.

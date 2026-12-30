@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Qualifica",
       "timeTrial": "Prova a tempo",
+      "hotLap": "Giro veloce",
       "practice": "Prove libere"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Record personale",
       "slower": "Più lento"
     }
+  },
+  "hotLap": {
+    "title": "Obiettivo giro veloce",
+    "target": "Obiettivo",
+    "aiLap": "Giro dell’IA",
+    "place": "P{pos}",
+    "first": "Primo posto: batti il tuo tempo",
+    "beatYours": "Il tuo tempo da battere",
+    "beatTheAi": "Batti il giro dell’IA",
+    "beatName": "Hai battuto {name}",
+    "beatAi": "Hai battuto il giro dell’IA",
+    "newBest": "Nuovo record"
   },
   "thirdPartyData": {
     "you": "Tu",

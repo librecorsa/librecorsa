@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "排位赛",
       "timeTrial": "计时赛",
+      "hotLap": "单圈计时",
       "practice": "练习赛"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "个人最佳",
       "slower": "较慢"
     }
+  },
+  "hotLap": {
+    "title": "单圈计时目标",
+    "target": "目标",
+    "aiLap": "AI 单圈",
+    "place": "P{pos}",
+    "first": "第一名：超越自己的成绩",
+    "beatYours": "需要超越的个人成绩",
+    "beatTheAi": "超越 AI 单圈",
+    "beatName": "已超越 {name}",
+    "beatAi": "已超越 AI 单圈",
+    "newBest": "刷新最佳"
   },
   "thirdPartyData": {
     "you": "你",

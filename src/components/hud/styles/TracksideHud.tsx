@@ -40,6 +40,7 @@ import {
   tyreHeatColor,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
@@ -372,6 +373,7 @@ const Timing: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvalid: boo
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const SessionStrip: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const onTrackS = useSessionClock();
   // Qualifying counts its clock down; everything else counts the time on track up
@@ -420,7 +422,8 @@ const SessionStrip: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
     <section aria-label={w.session} className="lc-data flex h-8 items-center gap-3.5 bg-lc-void/82 px-[18px] text-[15px] whitespace-nowrap text-lc-chalk">
       <span>{clock}</span>
       <i aria-hidden className={`block h-[18px] w-[5px] -skew-x-12 ${rule}`} />
-      <b className="lc-disp text-[16px] leading-none tracking-[0.04em]">{race ? w.race : sessionWord(t)}</b>
+      {/* (free roam says so in the lap's place) */}
+      {!race && solo === "freeRoam" ? null : <b className="lc-disp text-[16px] leading-none tracking-[0.04em]">{race ? w.race : sessionWord(t, solo)}</b>}
       {flag ? (
         <span className={`inline-flex items-center gap-1 text-[11px] font-extrabold tracking-[0.14em] uppercase ${tone}`}>
           {(race?.phase === "finished" && !playerOutWord(race)) || onFinalLap(t) ? <Icon name="chequered" size="xs" className="size-3.5" /> : null}

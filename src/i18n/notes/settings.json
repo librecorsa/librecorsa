@@ -411,7 +411,7 @@
   "hudPicker.descriptionSite": "As above, with {site}: the name of the author's website.",
   "hudPicker.sourceLink": "Screen-reader name of a link to a layout's source code. {layout}: the layout's name, {author}: a person's name.",
   "hudPicker.siteLink": "Screen-reader name of a link to the author's website. {site}: the site's name, {author}: a person's name.",
-  "rows.practiceDamage.label": "Setting: whether the car takes damage in practice and time trials.",
+  "rows.practiceDamage.label": "Setting: whether the car takes damage when driving alone (hot laps, the practice in a room, time trials), races aside.",
   "display.placement.title": "Card title in Settings > Display > HUD: the HUD's size and where its panels sit on screen.",
   "display.placement.resetWhat": "Fills {what} in 'Resets {what} to defaults.'",
   "display.placement.edit": "Row label: where the panels of the HUD design in use sit on screen.",
@@ -782,5 +782,6 @@
   "desktop.version": "Status row label: the desktop app's version number.",
   "desktop.physicsState.wasm": "Status value: the last drive's physics was V4 running in the browser page (WebAssembly), the fallback. Keep 'V4' and 'WebAssembly'.",
   "desktop.physicsState.page": "Status value: the last drive used the game's own physics in the browser page, not V4.",
-  "desktop.physicsState.notYet": "Status value before any drive on this page: where the physics runs is known once the player drives."
+  "desktop.physicsState.notYet": "Status value before any drive on this page: where the physics runs is known once the player drives.",
+  "rows.hotLapTarget.label": "Toggle: the small HUD box with the lap to beat while driving hot laps."
 }

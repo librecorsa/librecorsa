@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Fahren",
+    "hotLap": "Hotlap",
     "driveQuickSetup": "Schnell-Setup",
     "driveTimedRun": "Zeitlauf",
     "raceAi": "KI-Rennen",
@@ -67,8 +68,7 @@
     "closePanel": "{panel} schließen",
     "switchPanel": "Panel wechseln",
     "page": "Seite",
-    "startRace": "Rennen starten",
-    "drive": "Fahren"
+    "startRace": "Rennen starten"
   },
   "upNext": {
     "region": "Als Nächstes",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Aus",
     "fuelUseOn": "An",
     "fuelUseOffHint": "Jedes Auto fährt mit fester Kraftstoffmenge und verbraucht nichts",
-    "fuelUseHint": "Nur im Rennen: Jedes Auto startet mit Kraftstoff für die Distanz plus eine Runde und wird leichter, je mehr es verbraucht. Ein kleinerer Starttank in der Garage spart Gewicht, aber dir kann der Kraftstoff ausgehen. Training, Qualifying und Rennen, die länger als ein voller Tank dauern, behalten eine feste Menge",
+    "fuelUseHint": "Nur im Rennen: Jedes Auto startet mit Kraftstoff für die Distanz plus eine Runde und wird leichter, je mehr es verbraucht. Ein kleinerer Starttank in der Garage spart Gewicht, aber dir kann der Kraftstoff ausgehen. Hotlaps, Training, Qualifying und Rennen, die länger als ein voller Tank dauern, behalten eine feste Menge",
     "fuelTooLong": "Dieses Rennen braucht {need, number} kg Kraftstoff. In den Tank passen {tank, number} kg ({car}), das reicht für {laps, plural, one {# Runde} other {# Runden}}. So eingestellt verbraucht kein Auto Kraftstoff.",
     "fuelShortenLaps": "{laps, plural, one {# Runde} other {# Runden}} fahren",
     "fuelShortenTime": "{minutes} min fahren",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Keine",
     "pitStopsHint": "Jedes Auto stoppt für neue Reifen. Abgefahrene Reifen und Schäden können ein Auto trotzdem an die Box zwingen",
     "pickToSetUp": "Wähle ein Starterfeld, um ein KI-Rennen einzurichten. Es startet, wenn du Rennen starten drückst",
-    "startWhenReady": "Richte das Rennen ein und drücke dann Rennen starten. Damit endet das Training",
-    "startQualifyingWhenReady": "Richte das Rennen ein und drücke dann {minutes} min Qualifying starten. Damit endet das Training",
+    "startWhenReady": "Richte das Rennen ein und drücke dann Rennen starten. Damit enden die Hotlaps",
+    "startQualifyingWhenReady": "Richte das Rennen ein und drücke dann {minutes} min Qualifying starten. Damit enden die Hotlaps",
     "readyToRace": "KI-Rennen",
     "startRace": "Rennen starten"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Auto wechseln",
     "livery": "Lackierung",
     "viewer": "Auto-Ansicht",
-    "drive": "Fahren",
     "switchCar": "Auto",
     "prevCar": "Vorheriges Auto",
     "nextCar": "Nächstes Auto",

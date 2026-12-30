@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Lái xe",
+    "hotLap": "Vòng nhanh",
     "driveQuickSetup": "Thiết lập nhanh",
     "driveTimedRun": "Lượt tính giờ",
     "raceAi": "Đua với AI",
@@ -67,8 +68,7 @@
     "closePanel": "Đóng {panel}",
     "switchPanel": "Đổi bảng",
     "page": "Trang",
-    "startRace": "Bắt đầu đua",
-    "drive": "Lái xe"
+    "startRace": "Bắt đầu đua"
   },
   "upNext": {
     "region": "Sắp diễn ra",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Tắt",
     "fuelUseOn": "Bật",
     "fuelUseOffHint": "Mọi xe mang một lượng nhiên liệu cố định và không tiêu hao",
-    "fuelUseHint": "Chỉ trong cuộc đua: mọi xe xuất phát với đủ nhiên liệu cho cả quãng đường cộng thêm một vòng và nhẹ dần khi tiêu hao. Giảm Nhiên liệu xuất phát trong garage để xe nhẹ hơn, nhưng có thể cạn nhiên liệu. Luyện tập, phân hạng và các cuộc đua dài hơn một bình đầy vẫn giữ lượng nhiên liệu cố định",
+    "fuelUseHint": "Chỉ trong cuộc đua: mọi xe xuất phát với đủ nhiên liệu cho cả quãng đường cộng thêm một vòng và nhẹ dần khi tiêu hao. Giảm Nhiên liệu xuất phát trong garage để xe nhẹ hơn, nhưng có thể cạn nhiên liệu. Vòng nhanh, luyện tập, phân hạng và các cuộc đua dài hơn một bình đầy vẫn giữ lượng nhiên liệu cố định",
     "fuelTooLong": "Cuộc đua này cần {need, number} kg nhiên liệu. Bình của {car} chứa {tank, number} kg, đủ cho {laps, plural, other {# vòng}}. Với cài đặt này, không xe nào tiêu hao nhiên liệu.",
     "fuelShortenLaps": "Đua {laps, plural, other {# vòng}}",
     "fuelShortenTime": "Đua {minutes} phút",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Không",
     "pitStopsHint": "Mọi xe đều dừng pit để thay lốp mới. Lốp mòn và hư hại vẫn có thể buộc xe phải vào pit",
     "pickToSetUp": "Chọn số xe để thiết lập một cuộc đua với AI. Cuộc đua bắt đầu khi bạn nhấn Bắt đầu đua",
-    "startWhenReady": "Thiết lập cuộc đua, rồi nhấn Bắt đầu đua. Buổi chạy thử sẽ kết thúc khi đó",
-    "startQualifyingWhenReady": "Thiết lập cuộc đua, rồi nhấn Bắt đầu phân hạng {minutes} phút. Buổi chạy thử sẽ kết thúc khi đó",
+    "startWhenReady": "Thiết lập cuộc đua, rồi nhấn Bắt đầu đua. Phần chạy vòng nhanh sẽ kết thúc khi đó",
+    "startQualifyingWhenReady": "Thiết lập cuộc đua, rồi nhấn Bắt đầu phân hạng {minutes} phút. Phần chạy vòng nhanh sẽ kết thúc khi đó",
     "readyToRace": "Đua với AI",
     "startRace": "Bắt đầu đua"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Đổi xe",
     "livery": "Màu sơn",
     "viewer": "Xem xe",
-    "drive": "Lái xe",
     "switchCar": "Xe",
     "prevCar": "Xe trước",
     "nextCar": "Xe sau",

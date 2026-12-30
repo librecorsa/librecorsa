@@ -698,7 +698,6 @@
   "showroom.changeCar": "Button: open the car list to pick another car.",
   "showroom.livery": "Button: switch to the next livery (paint scheme). Use the existing word for livery.",
   "showroom.viewer": "Button: open the free camera view of the car (turn it, zoom).",
-  "showroom.drive": "Primary button: go out on track in this car. Use the same verb as the main Drive button.",
   "showroom.switchCar": "Prompt bar label next to the LB/RB shoulder glyphs: they switch car. One short word.",
   "showroom.prevCar": "Screen-reader label of the arrow button.",
   "showroom.nextCar": "Screen-reader label of the arrow button.",
@@ -741,7 +740,7 @@
   "wizard.fromWebsite.body": "First setup step, desktop app only, whose saved data starts empty. \"Settings\", \"Profile and data\", \"Data\", \"Account\" are screen and tab names, and \"Save all\" is a button (settings.profile.data.saveAll): use the same words as there. librecorsa.org is the website's address: keep it as is.",
   "wizard.fromWebsite.load": "Button: pick the Save all file saved on the website.",
   "raceRules.pickToSetUp": "Pause menu, practice: hint under the AI opponents list. Picking a number of AI cars no longer starts the race at once; a Start race button does.",
-  "raceRules.startWhenReady": "Pause menu, practice, after picking a field: the AI race starts only when the player presses Start race, which ends the practice session.",
+  "raceRules.startWhenReady": "Pause menu during a hot lap, after picking a field: the AI race starts only when the player presses Start race, which ends the hot lap session.",
   "raceRules.startQualifyingWhenReady": "Same place as raceRules.startWhenReady, with qualifying set: the button starts qualifying first. Name the button exactly as hud.multiplayerPanel.drivers.startQualifying does. {minutes}: how long qualifying lasts.",
   "raceRules.readyToRace": "Pause menu, practice: label beside the Start race button in the bar pinned to the bottom of the screen, once a field of AI cars is picked. The number of AI cars is shown under it.",
   "raceRules.startRace": "Pause menu, practice: the main button, pinned to the bottom of the screen, that starts the AI race set up above. Same words as the title menu's Start race.",
@@ -920,5 +919,6 @@
   "challenge.fullBoard": "Button under the first ten times: opens the whole list.",
   "challenge.medalsNote": "Under the first ten times.",
   "challenge.alwaysOpen": "Badge on the Middle Gear Lap Board: it never ends, unlike the weekly trials.",
-  "challenge.middleGearLine": "Line on the Middle Gear Lap Board's strip. <badge></badge>: a badge that reads S.T.I.G. goes there; keep the tags, empty."
+  "challenge.middleGearLine": "Line on the Middle Gear Lap Board's strip. <badge></badge>: a badge that reads S.T.I.G. goes there; keep the tags, empty.",
+  "title.hotLap": "The title screen's main button on a circuit: go out alone to set lap times. The showroom's main button and the controller's Start prompt say it too."
 }

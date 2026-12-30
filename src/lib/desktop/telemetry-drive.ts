@@ -7,6 +7,7 @@
  * in only when they chose it (it is the name the leaderboards already show); a name the game made up for them, and any
  * account id, never does.
  */
+import type { SoloSession } from "../session-name";
 import type { TelemetryDrive } from "./desktop-api";
 
 export interface TelemetryDriveInput {
@@ -15,6 +16,8 @@ export interface TelemetryDriveInput {
   raceKind: "practice" | "ai" | "mp";
   qualifying: boolean;
   career: boolean;
+  /** What a drive outside a race is (session-name.ts) */
+  solo: SoloSession;
   circuit: string;
   car: string;
   /** The player's profile name, and whether the game made it up */
@@ -24,12 +27,14 @@ export interface TelemetryDriveInput {
   timezoneOffsetMin: number;
 }
 
+const SOLO_WORDS: Record<SoloSession, string> = { hotLap: "Hot lap", hillClimb: "Hill climb", practice: "Practice", testDay: "Test day", freeRoam: "Free roam" };
+
 /** The session's word in the log */
-export function telemetrySession(input: Pick<TelemetryDriveInput, "raceKind" | "qualifying" | "career">): string {
+export function telemetrySession(input: Pick<TelemetryDriveInput, "raceKind" | "qualifying" | "career" | "solo">): string {
   if (input.career) return "Career";
   if (input.raceKind === "mp") return "Online";
   if (input.qualifying) return "Qualifying";
-  return input.raceKind === "ai" ? "Race" : "Practice";
+  return input.raceKind === "ai" ? "Race" : SOLO_WORDS[input.solo];
 }
 
 /** What to tell the app now */

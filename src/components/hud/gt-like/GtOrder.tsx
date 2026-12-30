@@ -13,6 +13,7 @@ import { Trend } from "@/components/ui/icons/Trend";
 import { getActivePointToPoint } from "@/lib/track-data";
 import type { PeerNetStats } from "@/lib/sim/multiplayer-sync";
 import { formatGap, formatLapTime, sessionWord } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { driverLabel } from "../third-party-data";
 import { useDisplayLap } from "../styles/third-party-parts";
 import { fastestLap, onFinalLap } from "../styles/game-style-parts";
@@ -52,6 +53,7 @@ function usePositionGain(pos: number | undefined): boolean {
 }
 
 export const GtPositionPlate: React.FC<{ t: CarTelemetry; w: GtWords; lapInvalid: boolean }> = ({ t, w, lapInvalid }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const lap = useDisplayLap(t);
   const final = onFinalLap(t);
@@ -64,7 +66,7 @@ export const GtPositionPlate: React.FC<{ t: CarTelemetry; w: GtWords; lapInvalid
     const kind = getActivePointToPoint() ? "run" : "lap";
     return (
       <section aria-label={w.lapTimer} className={`flex h-11 w-full items-center gap-3 px-4 text-lc-chalk ${PLATE}`}>
-        <span className={`${MONO} min-w-0 truncate text-[17px] font-bold uppercase`}>{t.outLap ? w.outLap : w.sessionLap(sessionWord(t), kind, lap)}</span>
+        <span className={`${MONO} min-w-0 truncate text-[17px] font-bold uppercase`}>{t.outLap ? w.outLap : w.sessionLap(sessionWord(t, solo), kind, lap)}</span>
         {lapInvalid ? <Icon name="trackLimits" size="xs" label={w.invalidLap} className="size-4 text-lc-loss" /> : null}
       </section>
     );

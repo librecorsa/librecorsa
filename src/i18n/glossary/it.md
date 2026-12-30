@@ -33,6 +33,7 @@
 | GOAT (badge) | GOAT | Kept in English, as in Italian sports talk; name and short tag |
 | weekly challenge | sfida settimanale | |
 | time trial | prova a tempo | As in GT7 |
+| hot lap | giro veloce | The solo circuit session's name |
 | practice | prove libere | |
 | race | gara | |
 | AI race | gara contro IA | IA = intelligenza artificiale |

@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Sıralama turları",
       "timeTrial": "Zamana karşı",
+      "hotLap": "Hızlı tur",
       "practice": "Antrenman"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Kişisel en iyi",
       "slower": "Daha yavaş"
     }
+  },
+  "hotLap": {
+    "title": "Hızlı tur hedefi",
+    "target": "Hedef",
+    "aiLap": "Yapay zeka turu",
+    "place": "P{pos}",
+    "first": "Birincilik: kendi süreni geç",
+    "beatYours": "Geçmen gereken süren",
+    "beatTheAi": "Yapay zeka turunu geç",
+    "beatName": "{name} geçildi",
+    "beatAi": "Yapay zeka turu geçildi",
+    "newBest": "Yeni rekor"
   },
   "thirdPartyData": {
     "you": "Sen",

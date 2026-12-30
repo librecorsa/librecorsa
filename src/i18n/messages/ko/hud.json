@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "예선",
       "timeTrial": "타임 트라이얼",
+      "hotLap": "핫 랩",
       "practice": "연습"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "개인 최고 기록",
       "slower": "느림"
     }
+  },
+  "hotLap": {
+    "title": "핫 랩 목표",
+    "target": "목표",
+    "aiLap": "AI 랩",
+    "place": "P{pos}",
+    "first": "1위: 내 기록 경신하기",
+    "beatYours": "넘어야 할 내 기록",
+    "beatTheAi": "AI 랩 넘기",
+    "beatName": "{name} 기록을 넘었습니다",
+    "beatAi": "AI 랩을 넘었습니다",
+    "newBest": "새 최고 기록"
   },
   "thirdPartyData": {
     "you": "나",

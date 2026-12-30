@@ -34,6 +34,7 @@
 | GOAT (badge) | GOAT | Kept in English, common in French sports talk; name and short tag |
 | weekly challenge | défi hebdomadaire | |
 | time trial | contre-la-montre | "Chrono" where space is short (the title menu's side list) |
+| hot lap | tour chrono | The solo circuit session's name |
 | practice | essais libres | |
 | race | course | |
 | AI race | course contre l’IA | |

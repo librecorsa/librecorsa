@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Khoảng cách theo sector"
     },
+    "hotLapTarget": {
+      "label": "Mục tiêu vòng nhanh",
+      "hint": "Vòng tiếp theo cần phá, hiển thị khi chạy vòng nhanh"
+    },
     "mfdAutoCollapse": {
       "label": "Tự thu gọn MFD"
     },
@@ -883,9 +887,9 @@
       "hint": "Gửi dữ liệu đo từ xa trực tiếp tới bridge cục bộ (màn hình phụ, bộ rung ghế)"
     },
     "practiceDamage": {
-      "label": "Hư hại khi luyện tập",
+      "label": "Hư hại ngoài cuộc đua",
       "hints": {
-        "off": "Không hư hại trong luyện tập hoặc đua tính giờ",
+        "off": "Không hư hại khi chạy vòng nhanh, luyện tập hoặc đua tính giờ",
         "reduced": "Giảm một nửa hư hại; xe hỏng nặng sẽ được sửa và bắt đầu lại vòng chạy đà",
         "full": "Hư hại như đua chính; xe hỏng nặng sẽ được sửa và bắt đầu lại vòng chạy đà"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Chế độ phiên, đồng hồ, số vòng, vị trí và lỗi giới hạn đường đua."
       },
       "timing": {
-        "label": "Bấm giờ luyện tập & sector",
+        "label": "Bấm giờ vòng & sector",
         "hint": "Thời gian phiên, vòng tốt nhất, vòng trước và vòng hiện tại, thời gian từng sector và lịch sử vòng."
       },
       "deltabest": {

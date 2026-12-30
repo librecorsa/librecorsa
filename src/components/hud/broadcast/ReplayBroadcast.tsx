@@ -9,6 +9,8 @@ import { upper } from "@/i18n/runtime";
 import { forgetWidths } from "./kit";
 import { FocusClock, type ReplayGraphics } from "./replay-graphics";
 import type { BroadcastWords } from "./scene";
+import { sessionWord } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 
 /** The layer is drawn no wider than this (px): past it the edges gain nothing and the fill costs */
 const MAX_WIDTH = 2560;
@@ -20,6 +22,7 @@ const INTRO_S = 7.2;
 /** The words on the graphics, in the player's language */
 export function useBroadcastWords(): BroadcastWords {
   const tx = useTranslations("hud");
+  const solo = useSoloSession();
   return useMemo(
     () => ({
       lap: tx("replayGraphics.lap"),
@@ -36,13 +39,14 @@ export function useBroadcastWords(): BroadcastWords {
       best: tx("timingPanels.lap.best"),
       last: tx("timingPanels.lap.last"),
       race: tx("multiplayerPanel.settings.race"),
-      practice: tx("hudFormat.session.practice"),
+      // (a drive that was not a race: the hot lap, a room's practice and so on)
+      practice: sessionWord({}, solo),
       battleFor: (position) => tx("raceBroadcast.battleFor", { position }),
       laps: (count) => tx("leaderboardPanel.circuitLaps", { count }),
       lapsDown: (count) => tx("raceResults.lapsDown", { count }),
       upper,
     }),
-    [tx]
+    [tx, solo]
   );
 }
 

@@ -23,6 +23,7 @@ import {
   type LapMark,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { pedalLayers } from "../PedalBars";
 import { driverLabel, evaluateRadar, formatClock, idealLapMs, relativeCars, sessionBestLapMs } from "../third-party-data";
@@ -126,6 +127,7 @@ function sectorReads(t: CarTelemetry, startBests: readonly (number | null)[]): S
 }
 
 const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFit; w: PitWallWords }> = ({ t, lapInvalid, fit, w }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const sessionS = useSessionClock();
   const startBests = useLapStartBests(t);
@@ -150,9 +152,10 @@ const LapTiming: React.FC<{ t: CarTelemetry; lapInvalid: boolean; fit: PitWallFi
           <div className="flex shrink-0 items-center bg-lc-volt px-3.5 text-lc-void" role="img" aria-label={w.positionOf(race.position, race.fieldSize)}>
             <span className="lc-disp text-[34px] leading-none">{w.positionShort(race.position)}</span>
           </div>
-        ) : (
+        ) : solo === "freeRoam" ? null : (
+          // (free roam says so in the lap's place)
           <div className="flex shrink-0 items-center bg-lc-titanium px-3.5">
-            <span className="lc-disp text-[19px] leading-none">{sessionWord(t)}</span>
+            <span className="lc-disp text-[19px] leading-none">{sessionWord(t, solo)}</span>
           </div>
         )}
         <div className="lc-mono flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-3.5 text-[17px] leading-none font-bold whitespace-nowrap">

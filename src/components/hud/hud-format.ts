@@ -5,6 +5,7 @@ import { tokenColor, type ColorToken } from "@/components/ui/token-color";
 import { currentUnits } from "@/lib/settings/ui-prefs";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "@/lib/per-language";
+import type { SoloSession } from "@/lib/session-name";
 import { CLASS_CODE, type CarClassCode } from "@/components/ui/badges/class-colors";
 import { vehicleClassOf } from "@/lib/cars/vehicle-class";
 import type { UnitSettings } from "@/lib/settings/player-settings";
@@ -157,13 +158,17 @@ export function sectorDone(t: Pick<CarTelemetry, "currentSector" | "sectorTimesM
 const sessionWords = perLanguage(() => ({
   qualifying: tr("hud.hudFormat.session.qualifying"),
   timeTrial: tr("hud.hudFormat.session.timeTrial"),
+  hotLap: tr("hud.hudFormat.session.hotLap"),
   practice: tr("hud.hudFormat.session.practice"),
+  testDay: tr("hud.preRace.testDay"),
+  hillClimb: tr("common.session.hillClimb"),
+  freeRoam: tr("game.circuitType.freeroam"),
 }));
 
-/** What a session outside a race is called on the HUD: qualifying, the weekly challenge's time trial, or practice */
-export function sessionWord(t: Pick<CarTelemetry, "qualifying" | "timeTrial">): string {
+/** What a session outside a race is called on the HUD: qualifying, the weekly challenge's time trial, or the drive's own (`solo`) */
+export function sessionWord(t: Pick<CarTelemetry, "qualifying" | "timeTrial">, solo: SoloSession = "hotLap"): string {
   const w = sessionWords();
-  return t.qualifying ? w.qualifying : t.timeTrial ? w.timeTrial : w.practice;
+  return t.qualifying ? w.qualifying : t.timeTrial ? w.timeTrial : w[solo];
 }
 
 /** ss.mmm for sector times */

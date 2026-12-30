@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icons/Icon";
 import { Trend } from "@/components/ui/icons/Trend";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { HUD_VOLT, formatDeltaFit, formatGap, formatLapTime, formatTemp, raceState, sessionWord, playerFinishState, playerOutWord } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { SURFACE_WORD, dayClock, driverLabel, leaderboardWindow, referenceLapS, trackSurfaceState } from "../third-party-data";
 import { mapPoint, raceNeighbours, type HudMap } from "./hud-style-parts";
 import { HotEl, HotSlot } from "../hot-hud";
@@ -70,6 +71,7 @@ export function flagState(t: CarTelemetry, w: Words): FlagState | null {
 const ROW_GRID = "grid grid-cols-[30px_5px_minmax(0,1fr)_22px_78px_94px] items-center";
 
 const OrderHeader: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t, w, lapInvalid }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const flag = flagState(t, w);
   const displayLap = useDisplayLap(t);
@@ -86,9 +88,12 @@ const OrderHeader: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> 
       : (getActivePointToPoint() ? w.run : w.lap)(displayLap);
   return (
     <div className={`flex h-9 items-stretch ${PLATE}`}>
-      <div className="flex shrink-0 items-center border-r border-white/12 px-3.5">
-        <span className="lc-disp text-[17px] leading-none tracking-[0.01em] whitespace-nowrap">{race ? w.race : sessionWord(t)}</span>
-      </div>
+      {/* (free roam says so in the counter's place) */}
+      {!race && solo === "freeRoam" ? null : (
+        <div className="flex shrink-0 items-center border-r border-white/12 px-3.5">
+          <span className="lc-disp text-[17px] leading-none tracking-[0.01em] whitespace-nowrap">{race ? w.race : sessionWord(t, solo)}</span>
+        </div>
+      )}
       {/* The counter stays lit through the player's own last lap, whatever the flag slot says meanwhile */}
       <div
         className={`lc-mono flex min-w-0 flex-1 items-center gap-[7px] px-3.5 text-[16px] leading-none font-bold whitespace-nowrap uppercase ${

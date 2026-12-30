@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Guida",
+    "hotLap": "Giro veloce",
     "driveQuickSetup": "Setup rapido",
     "driveTimedRun": "Salita a tempo",
     "raceAi": "Gara IA",
@@ -67,8 +68,7 @@
     "closePanel": "Chiudi {panel}",
     "switchPanel": "Cambia pannello",
     "page": "Pagina",
-    "startRace": "Avvia gara",
-    "drive": "Guida"
+    "startRace": "Avvia gara"
   },
   "upNext": {
     "region": "Prossima",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Off",
     "fuelUseOn": "On",
     "fuelUseOffHint": "Ogni auto porta un carico fisso di carburante e non ne consuma",
-    "fuelUseHint": "Solo in gara: ogni auto parte con il carburante per la distanza più un giro e si alleggerisce man mano che lo consuma. Abbassa il Carburante iniziale nel garage per girare più leggero, a rischio di restare a secco. Prove libere, qualifica e gare più lunghe di un pieno mantengono un carico fisso",
+    "fuelUseHint": "Solo in gara: ogni auto parte con il carburante per la distanza più un giro e si alleggerisce man mano che lo consuma. Abbassa il Carburante iniziale nel garage per girare più leggero, a rischio di restare a secco. Giri veloci, prove libere, qualifica e gare più lunghe di un pieno mantengono un carico fisso",
     "fuelTooLong": "Questa gara richiede {need, number} kg di carburante. Nel serbatoio ci stanno {tank, number} kg ({car}), sufficienti per {laps, plural, one {# giro} other {# giri}}. Con queste impostazioni nessuna auto consumerà carburante.",
     "fuelShortenLaps": "Corri {laps, plural, one {# giro} other {# giri}}",
     "fuelShortenTime": "Corri {minutes} min",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Nessuna",
     "pitStopsHint": "Ogni auto si ferma per montare gomme nuove. Usura e danni possono comunque richiamare un’auto ai box",
     "pickToSetUp": "Scegli una griglia per preparare una gara contro l’IA. Parte quando premi Avvia gara",
-    "startWhenReady": "Prepara la gara, poi premi Avvia gara. A quel punto le prove finiscono",
-    "startQualifyingWhenReady": "Prepara la gara, poi premi Avvia qualifica di {minutes} min. A quel punto le prove finiscono",
+    "startWhenReady": "Prepara la gara, poi premi Avvia gara. A quel punto i giri veloci finiscono",
+    "startQualifyingWhenReady": "Prepara la gara, poi premi Avvia qualifica di {minutes} min. A quel punto i giri veloci finiscono",
     "readyToRace": "Gara contro l’IA",
     "startRace": "Avvia gara"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Cambia auto",
     "livery": "Livrea",
     "viewer": "Esplora auto",
-    "drive": "Guida",
     "switchCar": "Auto",
     "prevCar": "Auto precedente",
     "nextCar": "Auto successiva",

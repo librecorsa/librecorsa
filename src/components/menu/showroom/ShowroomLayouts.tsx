@@ -31,14 +31,14 @@ const EDGE_TOP = "pt-[max(1.25rem,env(safe-area-inset-top))] short:pt-[max(0.75r
 const EDGE_BOTTOM = "pb-[max(1.25rem,env(safe-area-inset-bottom))] short:pb-[max(0.75rem,env(safe-area-inset-bottom))]";
 
 /** The prompts every page shows: what the shoulders, Y and Menu do here */
-function pagePrompts(model: ShowroomModel, tx: Tx, tp: Tp, mode: string): Prompt[] {
+function pagePrompts(model: ShowroomModel, tx: Tx, tp: Tp, mode: string, driveLabel: string): Prompt[] {
   return [
     { action: "move", label: tp("move") },
     { action: "select", label: tp("select") },
     ...(model.cycleCar ? [{ action: "tabs" as const, label: tx("switchCar") }] : []),
     { action: "select", label: tx("viewer"), key: "Y", pad: "y" },
     { action: "back", label: tp("back") },
-    ...(mode === "pad" ? [{ action: "start" as const, label: tx("drive") }] : []),
+    ...(mode === "pad" ? [{ action: "start" as const, label: driveLabel }] : []),
   ];
 }
 
@@ -109,7 +109,7 @@ const LiveryChip: React.FC<{ model: ShowroomModel; className?: string }> = ({ mo
 
 export const ShowroomPage: React.FC<LayoutProps> = ({ model, props, onViewer, tx, tp }) => {
   const { mode } = useInputMode();
-  const prompts = pagePrompts(model, tx, tp, mode);
+  const prompts = pagePrompts(model, tx, tp, mode, props.driveLabel);
   const figures = model.specs.filter((s) => s.id !== "engine");
   // The letterbox closes in as the page comes up: each bar from its own edge (on every way in, the viewer's way back too)
   const topBar = useArrival<HTMLDivElement>({ y: "-100%", fade: false });
@@ -181,7 +181,7 @@ export const ShowroomPage: React.FC<LayoutProps> = ({ model, props, onViewer, tx
               {tx("viewer")}
             </Button>
             <Button data-nav-default="" variant="primary" size="md" icon={<Icon name="play" />} onClick={props.onDrive} className="shrink-0 phone:order-first">
-              {tx("drive")}
+              {props.driveLabel}
             </Button>
           </nav>
         </div>

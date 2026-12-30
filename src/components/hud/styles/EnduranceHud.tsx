@@ -11,6 +11,7 @@ import { Trend } from "@/components/ui/icons/Trend";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { formatDeltaFit, formatGap, formatLapClock, formatLapTime, formatSpeed, formatTemp, lapMark, sectorDone, sessionWord, speedUnit, playerOutWord } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import {
   HEADLIGHT_WORD,
   SURFACE_WORD,
@@ -147,6 +148,7 @@ const OrderRow: React.FC<{
 };
 
 const Order: React.FC<{ t: CarTelemetry; gaps: "interval" | "leader"; w: EnduranceWords }> = ({ t, gaps, w }) => {
+  const solo = useSoloSession();
   const clock = useSessionClock();
   const lap = useDisplayLap(t);
   const race = t.race;
@@ -155,7 +157,8 @@ const Order: React.FC<{ t: CarTelemetry; gaps: "interval" | "leader"; w: Enduran
     return (
       <section aria-label={w.session} className={`border-t-[3px] border-lc-chalk ${PLATE}`}>
         <div className={head}>
-          <span className="lc-disp min-w-0 truncate text-[18px] leading-none text-lc-chalk">{sessionWord(t)}</span>
+          {/* (free roam says so in the lap's place) */}
+          {solo === "freeRoam" ? null : <span className="lc-disp min-w-0 truncate text-[18px] leading-none text-lc-chalk">{sessionWord(t, solo)}</span>}
           <span className="lc-data text-[14px] leading-none text-lc-chalk uppercase">{t.outLap ? w.outLap : getActivePointToPoint() ? w.run(lap) : w.lap(lap)}</span>
           <span className="lc-data ml-auto text-[14px] leading-none text-lc-fog">{formatClock(clock)}</span>
         </div>

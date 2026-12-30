@@ -33,6 +33,7 @@
 | GOAT (badge) | GOAT | 保留英文（球迷常用）；徽章名稱與短標籤 |
 | weekly challenge | 每週挑戰 | |
 | time trial | 計時賽 | |
+| hot lap | 單圈計時 | The solo circuit session's name |
 | practice | 練習賽 | 選項／短標籤可用「練習」 |
 | race | 正賽／賽事 | 模式名稱用「正賽」或「賽事」；一般語境用「比賽」 |
 | AI race | AI 賽事 | |

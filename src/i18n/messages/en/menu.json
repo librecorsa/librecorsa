@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Drive",
+    "hotLap": "Hot lap",
     "driveQuickSetup": "Quick setup",
     "driveTimedRun": "Timed run",
     "raceAi": "Race AI",
@@ -67,8 +68,7 @@
     "closePanel": "Close {panel}",
     "switchPanel": "Switch panel",
     "page": "Page",
-    "startRace": "Start race",
-    "drive": "Drive"
+    "startRace": "Start race"
   },
   "upNext": {
     "region": "Up next",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Off",
     "fuelUseOn": "On",
     "fuelUseOffHint": "Every car carries a fixed fuel load and burns none",
-    "fuelUseHint": "Races only: every car starts with fuel for the distance plus one lap and gets lighter as it burns. Lower Starting fuel in the garage to run lighter, at the risk of running dry. Practice, qualifying and races longer than a full tank keep a fixed load",
+    "fuelUseHint": "Races only: every car starts with fuel for the distance plus one lap and gets lighter as it burns. Lower Starting fuel in the garage to run lighter, at the risk of running dry. Hot laps, practice, qualifying and races longer than a full tank keep a fixed load",
     "fuelTooLong": "This race needs {need, number} kg of fuel. The {car} holds {tank, number} kg, enough for {laps, plural, one {# lap} other {# laps}}. Set like this, no car will burn fuel.",
     "fuelShortenLaps": "Race {laps, plural, one {# lap} other {# laps}}",
     "fuelShortenTime": "Race {minutes} min",
@@ -687,8 +687,8 @@
     "pitStopsNone": "None",
     "pitStopsHint": "Every car must stop for new tyres. Worn tyres or damage can still force extra stops.",
     "pickToSetUp": "Choose a field to set up an AI race, then press Start race.",
-    "startWhenReady": "Configure the race, then press Start race to end practice and begin.",
-    "startQualifyingWhenReady": "Configure the race, then press Start {minutes} min qualifying to end practice and begin.",
+    "startWhenReady": "Configure the race, then press Start race to end your hot laps and begin.",
+    "startQualifyingWhenReady": "Configure the race, then press Start {minutes} min qualifying to end your hot laps and begin.",
     "readyToRace": "AI race",
     "startRace": "Start race"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Change car",
     "livery": "Livery",
     "viewer": "Car viewer",
-    "drive": "Drive",
     "switchCar": "Car",
     "prevCar": "Previous car",
     "nextCar": "Next car",

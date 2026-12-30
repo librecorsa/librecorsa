@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Qualifying",
       "timeTrial": "Zeitfahren",
+      "hotLap": "Hotlap",
       "practice": "Training"
     },
     "cornerShort": "K{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Persönliche Bestzeit",
       "slower": "Langsamer"
     }
+  },
+  "hotLap": {
+    "title": "Hotlap-Ziel",
+    "target": "Ziel",
+    "aiLap": "KI-Runde",
+    "place": "P{pos}",
+    "first": "Platz 1: Schlag deine Zeit",
+    "beatYours": "Deine Zeit zu schlagen",
+    "beatTheAi": "Schlag die KI-Runde",
+    "beatName": "{name} geschlagen",
+    "beatAi": "KI-Runde geschlagen",
+    "newBest": "Neue Bestzeit"
   },
   "thirdPartyData": {
     "you": "Du",

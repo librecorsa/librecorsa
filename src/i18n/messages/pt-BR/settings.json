@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Diferenças parciais"
     },
+    "hotLapTarget": {
+      "label": "Meta da volta rápida",
+      "hint": "A próxima volta a superar, exibida durante as voltas rápidas"
+    },
     "mfdAutoCollapse": {
       "label": "Recolher MFD automático"
     },
@@ -883,9 +887,9 @@
       "hint": "Envia telemetria ao vivo a um bridge local (dashboards, bass shakers)"
     },
     "practiceDamage": {
-      "label": "Danos no treino",
+      "label": "Danos fora de corridas",
       "hints": {
-        "off": "Sem danos no treino livre ou contra o relógio",
+        "off": "Sem danos em voltas rápidas, treino livre ou contra o relógio",
         "reduced": "Metade dos danos; um carro destruído reinicia uma volta lançada, reparado",
         "full": "Danos de corrida; um carro destruído reinicia uma volta lançada, reparado"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Modo da sessão, relógio, contagem de voltas, posição e infrações de limites de pista."
       },
       "timing": {
-        "label": "Tempos e setores do treino",
+        "label": "Tempos de volta e setores",
         "hint": "Tempos da sessão, melhor volta, última e atual, parciais de setor e histórico de voltas."
       },
       "deltabest": {

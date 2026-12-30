@@ -25,6 +25,7 @@ import { isPermanentChallenge, timeLeftLabel } from "@/lib/net/weekly-challenge"
 import { LeaderboardPanel } from "@/components/hud/LeaderboardPanel";
 import { buildHudMap } from "@/components/hud/styles/hud-style-parts";
 import { ACTIVE_TRACK_ID, getActivePointToPoint, getTrackData } from "@/lib/track-data";
+import { isPointToPointTrack } from "@/lib/track-kinds";
 import { CIRCUIT_VENUES, FREE_ROAM_VENUES, getTrackInfo, DEFAULT_TRACK_ID, isFreeRoamMap, LISTED_TRACKS, ROOM_VENUES, type TrackInfo } from "@/lib/track-registry";
 import { CITY_SOUND_CREDITS } from "@/lib/audio/city/credits";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
@@ -1216,6 +1217,10 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const hillClimb = activeTrackId === trackId && getActivePointToPoint() !== null;
   // On a free-roam map there is nothing to race: Race AI picks its circuit first
   const freeRoam = isFreeRoamMap(trackId);
+  // The Drive button names the drive it starts: a hot lap on a circuit. Free roam, a hill climb's timed run and the
+  // practice in a room or before an entered race keep "Drive"
+  const hotLap = !freeRoam && !isPointToPointTrack(trackId) && !props.lobby && props.races?.entry.state !== "joined" && props.races?.entry.state !== "joining";
+  const driveLabel = hotLap ? t("hotLap") : t("drive");
   // This car's personal best on this circuit, for the Lap times entry and the Up next sheet alike: this car's own laps
   // only (another car's never stands in), a lap on the current physics before an older one. Live: a best saved or
   // deleted, here or in another tab, shows at once
@@ -1251,7 +1256,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const items: MenuItem[] = [
     {
       id: "drive",
-      label: t("drive"),
+      label: driveLabel,
       detail: firstRun ? t("driveQuickSetup") : hillClimb ? t("driveTimedRun") : freeRoam ? tg("freeroam") : undefined,
       icon: "drive" as const,
       run: onDrive,
@@ -1646,7 +1651,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     // The online board turns its pages with the triggers (Z / C), the shoulders stay the panels
     ...(panel === "leaderboard" && props.leaderboardPanel?.remoteEnabled ? [{ action: "pages" as const, label: tp("page") }] : []),
     // A controller's Menu button has no key: shown with a pad only
-    ...(mode === "pad" && (raceOpen || !panel) ? [{ action: "start" as const, label: raceOpen ? raceStartWords : tp("drive") }] : []),
+    ...(mode === "pad" && (raceOpen || !panel) ? [{ action: "start" as const, label: raceOpen ? raceStartWords : driveLabel }] : []),
   ];
   const phonePrompts = prompts.filter((p) => p.action !== "move" && p.action !== "tabs");
   // What reloading the page for an update ends, if anything: a room, or a race joined
@@ -1741,6 +1746,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         trackName={track.name}
         onOpenCarBrowser={() => openPanel("car", { returnTo: "showroom" })}
         onDrive={onDrive}
+        driveLabel={driveLabel}
         onClose={closeShowroom}
         onCamera={showroomCamera}
         onNudge={showroomNudge}

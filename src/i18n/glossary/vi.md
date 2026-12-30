@@ -33,6 +33,7 @@
 | GOAT (badge) | GOAT | Giữ nguyên tiếng Anh (phổ biến trong giới thể thao); tên và nhãn ngắn của huy hiệu |
 | weekly challenge | thử thách tuần | |
 | time trial | đua tính giờ | |
+| hot lap | vòng nhanh | The solo circuit session's name |
 | practice | luyện tập | |
 | race | cuộc đua / đua chính | Chế độ chơi: *Đua*; phiên đua chính: *Đua chính* |
 | AI race | đua với AI | |

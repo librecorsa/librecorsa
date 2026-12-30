@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Diferencias parciales"
     },
+    "hotLapTarget": {
+      "label": "Objetivo de vuelta rápida",
+      "hint": "La siguiente vuelta a batir, mientras das vueltas rápidas"
+    },
     "mfdAutoCollapse": {
       "label": "Plegado automático del MFD"
     },
@@ -883,9 +887,9 @@
       "hint": "Envía telemetría en vivo a un puente local (paneles, bass shakers)"
     },
     "practiceDamage": {
-      "label": "Daños en práctica",
+      "label": "Daños fuera de carrera",
       "hints": {
-        "off": "Sin daños en práctica libre ni contrarreloj",
+        "off": "Sin daños en vueltas rápidas, práctica libre ni contrarreloj",
         "reduced": "La mitad de los daños; un auto destrozado reinicia una vuelta lanzada ya reparado",
         "full": "Daños de carrera; un auto destrozado reinicia una vuelta lanzada ya reparado"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Modo de sesión, reloj, vueltas, posición e infracciones de límites de pista."
       },
       "timing": {
-        "label": "Tiempos y sectores de práctica",
+        "label": "Tiempos por vuelta y sectores",
         "hint": "Tiempos de sesión, mejor vuelta, última y actual, parciales de sector e historial de vueltas."
       },
       "deltabest": {

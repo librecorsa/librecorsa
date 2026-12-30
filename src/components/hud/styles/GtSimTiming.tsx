@@ -7,6 +7,7 @@ import type { WeatherHudState } from "@/components/hud/WeatherBadge";
 import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
 import { formatDeltaFit, formatLapClock, formatLapTime, sessionWord } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { dayClock, formatClock, sessionBestLapMs } from "../third-party-data";
 import { predictedLap } from "../gt-sim-data";
 import { useDisplayLap, useSessionClock } from "./third-party-parts";
@@ -128,15 +129,19 @@ function skyIcon(h: number): IconName {
 const BAR_CELL = "relative flex h-full items-center gap-2 px-3.5";
 
 export const SessionBar: React.FC<{ t: CarTelemetry; weather: WeatherHudState | null | undefined; w: GtSimWords }> = ({ t, weather, w }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const lap = useDisplayLap(t);
   const sessionS = useSessionClock();
   const q = t.qualifying;
   return (
     <div role="group" aria-label={w.session} className={`flex h-[30px] items-stretch text-lc-chalk ${PLATE}`}>
-      <span className={`${BAR_CELL} ${DEEP}`}>
-        <span className={`${LBL_TYPE} text-lc-fog`}>{race ? w.race : sessionWord(t)}</span>
-      </span>
+      {/* (free roam says so in the lap's place) */}
+      {!race && solo === "freeRoam" ? null : (
+        <span className={`${BAR_CELL} ${DEEP}`}>
+          <span className={`${LBL_TYPE} text-lc-fog`}>{race ? w.race : sessionWord(t, solo)}</span>
+        </span>
+      )}
       <span className={BAR_CELL}>
         <Rule />
         {race ? (

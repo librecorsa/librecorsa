@@ -1564,5 +1564,16 @@
   "multiplayerPanel.room.options": "Button on that card: password, room name and other settings for the room.",
   "multiplayerPanel.room.create": "Button: make a private room.",
   "raceResults.enterAgain": "Button after an online race: into its next start. {countdown}: time until then. Keep the <time></time> tags.",
-  "raceResults.championshipPoints": "Badge after an online race: points won for the week's championship."
+  "raceResults.championshipPoints": "Badge after an online race: points won for the week's championship.",
+  "hudFormat.session.hotLap": "Session name on the HUD (top left, 'HOT LAP · Lap 1') while driving alone on a circuit for lap times. Keep it short; use the word your sim racers use.",
+  "hotLap.title": "Screen-reader name of the small HUD box with the lap time to beat in a hot lap.",
+  "hotLap.target": "Label over the lap time to beat (another driver's), in a small HUD box.",
+  "hotLap.aiLap": "Label over the lap time the computer driver does, offered to a player with no lap of their own yet.",
+  "hotLap.place": "A place on the lap board, shown before the name of the driver to beat.",
+  "hotLap.first": "The player already holds first place: their own lap is the one to beat.",
+  "hotLap.beatYours": "Line under the player's own best lap when it is what they are chasing.",
+  "hotLap.beatTheAi": "Line under the computer driver's lap time when the player has no lap yet.",
+  "hotLap.beatName": "Shown for a few seconds after a lap beats another driver's. {name}: the driver's name, not translated.",
+  "hotLap.beatAi": "Shown for a few seconds after a lap beats the computer driver's lap.",
+  "hotLap.newBest": "Shown for a few seconds after a lap beats the player's own best."
 }

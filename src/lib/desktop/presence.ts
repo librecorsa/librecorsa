@@ -8,6 +8,7 @@
  * builds the link.
  */
 import { CUSTOM_ROOM_CODE_RE } from "../net/room-key";
+import type { SoloSession } from "../session-name";
 import type { PresenceUpdate } from "./desktop-api";
 
 /** "off" when the player turned presence off; anything else (nothing) is on */
@@ -98,6 +99,8 @@ export interface PresenceInput {
   qualifying: boolean;
   replay: boolean;
   career: boolean;
+  /** What a drive outside a race is (session-name.ts) */
+  solo: SoloSession;
   circuit: string;
   car: string;
   /** A race's lap, its laps, the player's place and the cars in it (absent outside a race) */
@@ -120,7 +123,8 @@ export function presenceFor(input: PresenceInput, t: Translate): Omit<PresenceUp
     return { activity: "menu", details: t("menu") };
   }
   if (input.replay) return { activity: "replay", details: t("replay", at), state: input.car };
-  if (input.raceKind === "practice") return { activity: "practice", details: t("practice", at), state: input.car };
+  // (the app's activity stays "practice": only the words say which drive it is)
+  if (input.raceKind === "practice") return { activity: "practice", details: t(input.solo, at), state: input.car };
   const lap =
     input.lap && input.lap > 0
       ? input.totalLaps && input.totalLaps > 0

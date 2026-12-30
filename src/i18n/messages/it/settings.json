@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Distacchi parziali"
     },
+    "hotLapTarget": {
+      "label": "Obiettivo giro veloce",
+      "hint": "Il prossimo giro da battere, mostrato mentre fai giri veloci"
+    },
     "mfdAutoCollapse": {
       "label": "Chiusura auto MFD"
     },
@@ -883,9 +887,9 @@
       "hint": "Invia la telemetria live a un bridge locale (dashboard, bass shaker)"
     },
     "practiceDamage": {
-      "label": "Danni in prove libere",
+      "label": "Danni fuori gara",
       "hints": {
-        "off": "Nessun danno in prove libere o prova a tempo",
+        "off": "Nessun danno nei giri veloci, in prove libere o in prova a tempo",
         "reduced": "Danni dimezzati; un’auto distrutta ricomincia il giro lanciato già riparata",
         "full": "Danni da gara; un’auto distrutta ricomincia il giro lanciato già riparata"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Modalità sessione, orologio, conteggio giri, posizione e infrazioni ai limiti della pista."
       },
       "timing": {
-        "label": "Tempi prove e settori",
+        "label": "Tempi sul giro e settori",
         "hint": "Tempi di sessione, migliore, ultimo e giro in corso, parziali di settore e storico giri."
       },
       "deltabest": {

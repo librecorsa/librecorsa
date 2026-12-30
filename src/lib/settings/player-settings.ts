@@ -433,6 +433,8 @@ export interface HudSettings {
   radar: boolean;
   /** Race split gaps: time to the cars directly ahead and behind */
   splitGaps: boolean;
+  /** The hot lap's next lap to beat (HotLapPanel.tsx) */
+  hotLapTarget: boolean;
   /** The MFD folds to its status pill after a few seconds without input */
   mfdAutoCollapse: boolean;
   /** Cockpit beeps: DRS available (two tones) and DRS open (chime) */
@@ -819,6 +821,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   mapMode: "full",
   radar: true,
   splitGaps: true,
+  hotLapTarget: true,
   // Off: a wheel button that opens the MFD would otherwise see it vanish 3.5 s later, which reads as a glitch
   mfdAutoCollapse: false,
   drsBeep: true,
@@ -1412,6 +1415,7 @@ function parseHud(v: unknown): HudSettings {
     mapMode: oneOf(v.mapMode, ["full", "local"] as const, d.mapMode),
     radar: bool(v.radar, d.radar),
     splitGaps: bool(v.splitGaps, d.splitGaps),
+    hotLapTarget: bool(v.hotLapTarget, d.hotLapTarget),
     mfdAutoCollapse: bool(v.mfdAutoCollapse, d.mfdAutoCollapse),
     drsBeep: bool(v.drsBeep, d.drsBeep),
     drsCloseBeep: bool(v.drsCloseBeep, d.drsCloseBeep),
