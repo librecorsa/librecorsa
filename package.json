@@ -11,6 +11,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "verify": "node scripts/verify/run-verify.mjs",
+    "verify:changed": "node scripts/verify-changed/run.mjs",
     "verify:laps": "node scripts/verify/run-verify.mjs driver-laps",
     "check-ui": "node scripts/site/check-ui.mjs",
     "mod": "node --disable-warning=THREE_CJS_DEPRECATED --import tsx scripts/mods/mod-tool.ts",
