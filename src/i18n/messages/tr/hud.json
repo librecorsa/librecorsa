@@ -1524,7 +1524,7 @@
     "powerHint": "Virajdan çıkmak için yeniden gaza bas",
     "powerAuto": "Viraj çıkışında çizgiyi izle",
     "reset": "Pistten mi çıktın? Bu, turu yeniden başlatır. Şimdi dene.",
-    "resetButton": "Pistten mi çıktın? Turu buradan veya duraklatma menüsünden yeniden başlat. Şimdi dene.",
+    "resetButton": "Pistten mi çıktın? Buradan, daha sonra duraklatma menüsünden yeniden başlat.",
     "restart": "Yeniden başlat",
     "trouble": "Turu yeniden başlat",
     "lap": "Zamana karşı tur: {time} süresini geç",

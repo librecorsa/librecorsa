@@ -1524,7 +1524,7 @@
     "powerHint": "Accelerate again to drive out of the corner",
     "powerAuto": "Follow the line out of the corner",
     "reset": "Off the road? This starts the lap again. Try it now.",
-    "resetButton": "Off the road? Start the lap again, here or from the pause menu. Try it now.",
+    "resetButton": "Off the road? Start again here, or later from the pause menu.",
     "restart": "Start again",
     "trouble": "Start the lap again",
     "lap": "Timed lap: beat {time}",

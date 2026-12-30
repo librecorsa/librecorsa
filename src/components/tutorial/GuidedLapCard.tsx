@@ -96,6 +96,8 @@ export function GuidedLapCard({
   const at = view ? LESSON_STEPS.indexOf(view.step as (typeof LESSON_STEPS)[number]) : -1;
   // Once round is all there is to do, the card makes room for the road
   const slim = view === null || (view.step === "lap" && !words.restartButton && words.control === null);
+  /** A phone's column has no room for the words beside two buttons: they go under them */
+  const stacked = phone && words.restartButton === true;
   /** A press never keeps the focus: Space and Enter stay the car's */
   const press = (run: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
@@ -103,9 +105,9 @@ export function GuidedLapCard({
   };
   const body = (
     <>
-      <div role="status" aria-atomic="true" className={cx("flex min-w-0 flex-1 items-center", phone ? "gap-2" : "gap-3.5")}>
-        {words.control ? (
-          <span className={cx("inline-flex shrink-0 justify-center", phone ? undefined : "mx-1 min-w-8 scale-125")}>
+      <div role="status" aria-atomic="true" className={cx("flex min-w-0 flex-1 items-center", phone ? undefined : "gap-3.5", stacked && "basis-full")}>
+        {words.control && !phone ? (
+          <span className="mx-1 inline-flex min-w-8 shrink-0 scale-125 justify-center">
             <ControlChip control={words.control} />
           </span>
         ) : null}
@@ -117,6 +119,12 @@ export function GuidedLapCard({
               words.tone === "now" ? "text-lc-loss" : words.tone === "note" ? "text-lc-caution" : "text-lc-chalk",
             )}
           >
+            {/* On a phone the control runs in the line: beside it a name as wide as "Throttle" leaves room for a word or two */}
+            {words.control && phone ? (
+              <span className="me-1.5 inline-flex align-middle">
+                <ControlChip control={words.control} />
+              </span>
+            ) : null}
             {words.text}
           </span>
           {words.hint ? (
@@ -158,6 +166,7 @@ export function GuidedLapCard({
   const box = cx(
     "pointer-events-none relative flex max-w-full items-center overflow-hidden",
     phone ? "min-h-11 gap-2 py-1.5 pe-1.5 ps-3 pb-2" : "min-h-14 gap-4 py-2 pe-2.5 ps-4 pb-2.5",
+    stacked && "flex-wrap justify-end",
     slim ? "w-max" : phone ? "w-[26rem]" : "w-[31rem]",
   );
   return skin !== null ? (

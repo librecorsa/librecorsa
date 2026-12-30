@@ -1524,7 +1524,7 @@
     "powerHint": "Acelera de nuevo para salir de la curva",
     "powerAuto": "Sigue la línea a la salida de la curva",
     "reset": "¿Te saliste de la pista? Esto reinicia la vuelta. Pruébalo ahora.",
-    "resetButton": "¿Te saliste de la pista? Reinicia la vuelta aquí o desde el menú de pausa. Pruébalo ahora.",
+    "resetButton": "¿Te saliste de la pista? Reinicia aquí o, más tarde, desde el menú de pausa.",
     "restart": "Reiniciar",
     "trouble": "Reiniciar la vuelta",
     "lap": "Vuelta cronometrada: baja de {time}",

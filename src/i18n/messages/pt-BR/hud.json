@@ -1524,7 +1524,7 @@
     "powerHint": "Acelere de novo para sair da curva",
     "powerAuto": "Siga a linha na saída da curva",
     "reset": "Saiu da pista? Isto recomeça a volta. Experimente agora.",
-    "resetButton": "Saiu da pista? Recomece a volta aqui ou no menu de pausa. Experimente agora.",
+    "resetButton": "Saiu da pista? Recomece aqui ou, depois, pelo menu de pausa.",
     "restart": "Recomeçar",
     "trouble": "Recomeçar a volta",
     "lap": "Volta cronometrada: supere {time}",

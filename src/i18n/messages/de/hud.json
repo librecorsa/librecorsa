@@ -1524,7 +1524,7 @@
     "powerHint": "Gib wieder Gas, um aus der Kurve zu fahren",
     "powerAuto": "Folge der Linie aus der Kurve",
     "reset": "Von der Strecke abgekommen? Damit beginnt die Runde neu. Probier es jetzt aus.",
-    "resetButton": "Von der Strecke abgekommen? Starte die Runde neu, hier oder im Pausenmenü. Probier es jetzt aus.",
+    "resetButton": "Von der Strecke abgekommen? Starte hier neu, später im Pausenmenü.",
     "restart": "Neu starten",
     "trouble": "Runde neu starten",
     "lap": "Runde auf Zeit: Schlag {time}",

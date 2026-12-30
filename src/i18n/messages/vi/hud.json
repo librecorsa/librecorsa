@@ -1524,7 +1524,7 @@
     "powerHint": "Tăng tốc trở lại để ra khỏi cua",
     "powerAuto": "Bám theo vạch khi ra khỏi cua",
     "reset": "Văng khỏi đường? Nút này bắt đầu lại vòng chạy. Thử ngay nhé.",
-    "resetButton": "Văng khỏi đường? Bắt đầu lại vòng chạy tại đây hoặc từ menu tạm dừng. Thử ngay nhé.",
+    "resetButton": "Văng khỏi đường? Bắt đầu lại tại đây, sau này thì từ menu tạm dừng.",
     "restart": "Bắt đầu lại",
     "trouble": "Bắt đầu lại vòng chạy",
     "lap": "Vòng tính giờ: vượt mốc {time}",

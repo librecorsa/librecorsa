@@ -1524,7 +1524,7 @@
     "powerHint": "Accélérez de nouveau pour sortir du virage",
     "powerAuto": "Suivez la ligne à la sortie du virage",
     "reset": "Sorti de la piste ? Ceci recommence le tour. Essayez maintenant.",
-    "resetButton": "Sorti de la piste ? Recommencez le tour, ici ou depuis le menu pause. Essayez maintenant.",
+    "resetButton": "Sorti de la piste ? Recommencez ici ou, plus tard, depuis le menu pause.",
     "restart": "Recommencer",
     "trouble": "Recommencer le tour",
     "lap": "Tour chronométré : battez {time}",
