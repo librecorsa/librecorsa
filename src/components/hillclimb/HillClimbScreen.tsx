@@ -86,9 +86,12 @@ export const HillClimbScreen: React.FC<{
   const [entryPick, setEntryPick] = useState<number | null>(null);
   const entry = !weekend ? 0 : weekend.day === "sunday" ? nextEntry(weekend) : (entryPick ?? nextEntry(weekend));
   const toRun = weekend !== null && weekend.day !== "done" && driveOf(weekend, entry) !== null;
+  // (a shootout already run too: its car stands by the finish while it leads)
+  const shown = weekend?.entries[entry];
+  const onShow = weekend?.day === "sunday" && shown !== undefined && shown.final !== null && !shown.closed;
   useEffect(() => {
-    if (atVenue && toRun) readyCar(entry);
-  }, [atVenue, toRun, entry, readyCar]);
+    if (atVenue && (toRun || onShow)) readyCar(entry);
+  }, [atVenue, toRun, onShow, entry, readyCar]);
   useEffect(() => setEntry(entry), [entry, setEntry]);
 
   useLayoutEffect(() => {

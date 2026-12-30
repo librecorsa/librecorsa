@@ -5,6 +5,7 @@ import { tokenColor, type ColorToken } from "@/components/ui/token-color";
 import { currentUnits } from "@/lib/settings/ui-prefs";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "@/lib/per-language";
+import { getActivePointToPoint } from "@/lib/track-data";
 import { CLASS_CODE, type CarClassCode } from "@/components/ui/badges/class-colors";
 import { vehicleClassOf } from "@/lib/cars/vehicle-class";
 import type { UnitSettings } from "@/lib/settings/player-settings";
@@ -122,14 +123,15 @@ export function formatLapTime(ms: number | null | undefined): string {
 /**
  * The running lap's clock as the HUD shows it (ms). On the out-lap, from the grid or the pit lane to the line, the
  * sim's timer already runs but no lap is being timed until the car crosses the line: the clock holds at zero there, so
- * a car waiting on the grid shows no seconds ticking. Display only: the timing itself stays the sim's.
+ * a car waiting on the grid shows no seconds ticking. Nor does one short of a hill climb's start line, held there by
+ * the marshal or in the queue behind it. Display only: the timing itself stays the sim's.
  */
-export function lapClockMs(t: Pick<CarTelemetry, "currentLapTimeMs" | "outLap">): number {
-  return t.outLap ? 0 : t.currentLapTimeMs;
+export function lapClockMs(t: Pick<CarTelemetry, "currentLapTimeMs" | "outLap" | "trackDistanceM">): number {
+  return t.outLap || t.trackDistanceM > (getActivePointToPoint()?.endS ?? Infinity) ? 0 : t.currentLapTimeMs;
 }
 
-/** `lapClockMs` as m:ss.mmm, "0:00.000" while it holds on the out-lap */
-export function formatLapClock(t: Pick<CarTelemetry, "currentLapTimeMs" | "outLap">): string {
+/** `lapClockMs` as m:ss.mmm, "0:00.000" while it holds */
+export function formatLapClock(t: Parameters<typeof lapClockMs>[0]): string {
   const ms = lapClockMs(t);
   return ms > 0 ? formatLapTime(ms) : "0:00.000";
 }

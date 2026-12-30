@@ -1694,7 +1694,10 @@
       "firstUp": "Giliran pertama",
       "hillLoads": "Trek masih dimuat",
       "leads": "Memimpin",
-      "quickestAt": "Tercepat di {gate}"
+      "quickestAt": "Tercepat di {gate}",
+      "holds": "Masih tercepat",
+      "falls": "Tidak lagi tercepat",
+      "wins": "Memenangkan shootout"
     },
     "skipToMyRun": "Langsung ke giliranku",
     "skipToResult": "Langsung ke hasil",

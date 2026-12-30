@@ -33,12 +33,25 @@ export interface HillAirRunner {
   place: number | null;
 }
 
+/** The driver whose time leads, beside their car between the others' runs (render/leader-spot.ts) */
+export interface HillAirLeader {
+  who: HillWho;
+  car: string;
+  mood: "waits" | "holds" | "falls" | "wins";
+  ms: number;
+  place: number;
+  /** Behind the new leader, 0 while it leads */
+  gapMs: number;
+}
+
 export const HillBroadcast: React.FC<{
   title: string;
   batch: string;
   count: string;
   rows: readonly TimingRow[];
-  runner: HillAirRunner;
+  /** The car on the hill; null in the leader's spot */
+  runner: HillAirRunner | null;
+  leader?: HillAirLeader | null;
   gates: readonly string[];
   /** The time to beat and whose it is */
   lead: { name: string; ms: number } | null;
@@ -47,9 +60,12 @@ export const HillBroadcast: React.FC<{
   skipLabel: string;
   /** The plate is over the picture: the car's own graphics open as it goes */
   covered: boolean;
-  onNext: () => void;
+  /** Said under the count: what is waited for */
+  note?: string | null;
+  /** On to the next run; absent where this one is the last to watch */
+  onNext?: () => void;
   onSkip: () => void;
-}> = ({ title, batch, count, rows, runner, gates, lead, best, skipLabel, covered, onNext, onSkip }) => {
+}> = ({ title, batch, count, rows, runner, leader, gates, lead, best, skipLabel, covered, note, onNext, onSkip }) => {
   const tx = useTranslations("menu.hillClimb");
   const quiet = useQuiet();
   return (
@@ -58,18 +74,25 @@ export const HillBroadcast: React.FC<{
         <Tower rows={rows} label={title} />
         <div className="flex flex-col items-end gap-2.5 short:gap-1.5">
           <SceneBug primary={title} secondary={batch} accent={count} />
+          {note ? (
+            <span role="status" className="lc-show-wipe bg-lc-void/92 px-3 py-1.5 text-[15px] font-semibold text-lc-chalk short:text-[13px]">
+              {note}
+            </span>
+          ) : null}
           <div className={cx("flex flex-wrap justify-end gap-2 transition-opacity duration-lc-slow", quiet && "opacity-0")}>
             {/* The cursor starts on the smaller step: a press while the buttons are out of sight goes one run on */}
-            <Button size="md" variant="secondary" icon={<Icon name="next" />} onClick={onNext} data-nav-default="">
-              {tx("air.nextRun")}
-            </Button>
-            <Button size="md" variant="secondary" icon={<Icon name="skip" />} onClick={onSkip}>
+            {onNext ? (
+              <Button size="md" variant="secondary" icon={<Icon name="next" />} onClick={onNext} data-nav-default="">
+                {tx("air.nextRun")}
+              </Button>
+            ) : null}
+            <Button size="md" variant="secondary" icon={<Icon name="skip" />} onClick={onSkip} data-nav-default={onNext ? undefined : ""}>
               {skipLabel}
             </Button>
           </div>
         </div>
       </div>
-      {covered ? null : <LowerThird key={runner.who.code + runner.who.name} runner={runner} gates={gates} lead={lead} best={best} />}
+      {covered ? null : leader ? <LeaderThird leader={leader} /> : !runner ? null : <LowerThird key={runner.who.code + runner.who.name} runner={runner} gates={gates} lead={lead} best={best} />}
     </section>
   );
 };
@@ -136,6 +159,23 @@ const Tower: React.FC<{ rows: readonly TimingRow[]; label: string }> = ({ rows, 
   );
 };
 
+/** Who it is: the driver in their colour, the car over the name */
+const ThirdName: React.FC<{ who: HillWho; car: string }> = ({ who, car }) => (
+  <div className="relative flex w-full max-w-[34rem] items-stretch">
+    <div aria-hidden className="lc-show-wipe relative w-[84px] shrink-0 overflow-hidden short:w-[56px]" style={{ backgroundImage: `linear-gradient(160deg, ${who.color}, color-mix(in srgb, ${who.color} 30%, var(--color-lc-void)))` }}>
+      <DriverSilhouette color={who.color} className="lc-cast-rise absolute inset-x-0 bottom-0 mx-auto block h-[92%] w-auto" />
+    </div>
+    <div className="flex min-w-0 flex-1 flex-col">
+      <span className="lc-show-wipe flex h-7 items-center bg-lc-chalk px-3 text-[14px] font-bold text-lc-void short:h-5 short:text-[12px]">
+        <span className="truncate">{car}</span>
+      </span>
+      <span className="lc-show-wipe flex min-h-12 items-center bg-lc-void/92 px-3 py-1.5 short:min-h-8 short:py-1" style={{ animationDelay: "160ms" }}>
+        <span className="lc-disp truncate text-[30px] text-lc-chalk short:text-[19px]">{who.name}</span>
+      </span>
+    </div>
+  </div>
+);
+
 /** The car on the hill: car, driver, then the rail with the time to beat, the gates and the clock, each opening in turn */
 const LowerThird: React.FC<{ runner: HillAirRunner; gates: readonly string[]; lead: { name: string; ms: number } | null; best: readonly (number | null)[] }> = ({ runner, gates, lead, best }) => {
   const tx = useTranslations("menu.hillClimb");
@@ -163,19 +203,7 @@ const LowerThird: React.FC<{ runner: HillAirRunner; gates: readonly string[]; le
         ) : null}
       </div>
 
-      <div className="relative flex w-full max-w-[34rem] items-stretch">
-        <div aria-hidden className="lc-show-wipe relative w-[84px] shrink-0 overflow-hidden short:w-[56px]" style={{ backgroundImage: `linear-gradient(160deg, ${who.color}, color-mix(in srgb, ${who.color} 30%, var(--color-lc-void)))` }}>
-          <DriverSilhouette color={who.color} className="lc-cast-rise absolute inset-x-0 bottom-0 mx-auto block h-[92%] w-auto" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="lc-show-wipe flex h-7 items-center bg-lc-chalk px-3 text-[14px] font-bold text-lc-void short:h-5 short:text-[12px]">
-            <span className="truncate">{car}</span>
-          </span>
-          <span className="lc-show-wipe flex min-h-12 items-center bg-lc-void/92 px-3 py-1.5 short:min-h-8 short:py-1" style={{ animationDelay: "160ms" }}>
-            <span className="lc-disp truncate text-[30px] text-lc-chalk short:text-[19px]">{who.name}</span>
-          </span>
-        </div>
-      </div>
+      <ThirdName who={who} car={car} />
 
       <div className="lc-show-wipe flex w-full items-stretch overflow-hidden border-t-2 border-lc-volt bg-lc-void/92" style={{ animationDelay: "320ms" }}>
         <span className="flex min-w-0 flex-[1.2] flex-col justify-center gap-1 px-3 py-2 max-sm:hidden short:py-1.5">
@@ -207,6 +235,32 @@ const LowerThird: React.FC<{ runner: HillAirRunner; gates: readonly string[]; le
           })}
         </ol>
         <LiveClock filmed={filmed} stopped={home || out} ms={home ? ms : out ? null : shown} />
+      </div>
+    </div>
+  );
+};
+
+/** The player in the leader's spot: the name, the time, and what the run just seen did to it */
+const LeaderThird: React.FC<{ leader: HillAirLeader }> = ({ leader }) => {
+  const tx = useTranslations("menu.hillClimb.air");
+  const hud = useTranslations("hud.hillRun");
+  const { who, car, mood, ms, place, gapMs } = leader;
+  return (
+    <div className="flex w-[min(34rem,100%)] flex-col items-start">
+      <div role="status" className="flex h-9 items-end pb-1.5 short:h-7">
+        {mood === "waits" ? null : (
+          <span className={cx("lc-show-wipe lc-disp px-3 py-1.5 text-[17px] leading-none text-lc-void short:text-[14px]", mood === "falls" ? "bg-lc-chalk" : "bg-lc-best")} style={{ animationDelay: "240ms" }}>
+            {tx(mood)}
+          </span>
+        )}
+      </div>
+      <ThirdName who={who} car={car} />
+      <div className="lc-show-wipe flex w-full items-center justify-between gap-4 border-t-2 border-lc-volt bg-lc-void/92 px-3 py-2 short:py-1.5" style={{ animationDelay: "320ms" }}>
+        <span className="text-[15px] leading-none font-semibold text-lc-fog short:text-[13px]">{hud("placeSoFar", { place })}</span>
+        <span className="flex items-baseline gap-3">
+          {gapMs > 0 ? <bdi className="lc-data text-[15px] leading-none font-bold text-lc-loss short:text-[13px]">{formatDelta(gapMs / 1000)}</bdi> : null}
+          <span className="lc-data text-[24px] leading-none font-bold text-lc-chalk short:text-[17px]">{formatLapTime(ms)}</span>
+        </span>
       </div>
     </div>
   );
@@ -252,7 +306,7 @@ const LiveClock: React.FC<{ filmed: boolean; stopped: boolean; ms: number | null
 export const HillPlate: React.FC<{ cover: boolean; next: { who: HillWho; car: string } | null; opening: string | null; note?: string | null }> = ({ cover, next, opening, note }) => {
   const tx = useTranslations("menu.hillClimb");
   const [stage, setStage] = useState<"off" | "in" | "out">(cover ? "in" : "off");
-  const [held, setHeld] = useState(next);
+  const [held, setHeld] = useState(next && { ...next, opening });
   useEffect(() => {
     if (cover) {
       setStage("in");
@@ -263,8 +317,8 @@ export const HillPlate: React.FC<{ cover: boolean; next: { who: HillWho; car: st
     return () => window.clearTimeout(timer);
   }, [cover]);
   useEffect(() => {
-    if (cover) setHeld(next);
-  }, [cover, next]);
+    if (cover) setHeld(next && { ...next, opening });
+  }, [cover, next, opening]);
   if (stage === "off") return null;
   return createPortal(
     <div aria-hidden data-stage={stage} className="lc-air-plate lc-ui-zoom pointer-events-none fixed inset-0 z-[calc(var(--z-lc-menu)+1)] flex flex-col justify-end bg-lc-void">
@@ -274,7 +328,7 @@ export const HillPlate: React.FC<{ cover: boolean; next: { who: HillWho; car: st
         <div key={held.who.name} className="relative flex items-end gap-6 px-[max(2.5rem,6vw)] pb-[max(2rem,10vh)] short:gap-4 short:pb-8">
           <DriverSilhouette color={held.who.color} className="lc-cast-rise h-[clamp(120px,34vh,300px)] w-auto shrink-0" />
           <div className="flex min-w-0 flex-col gap-2 pb-2">
-            <span className="lc-title text-[18px] text-lc-volt short:text-[14px]">{opening ?? tx("air.nextUp")}</span>
+            <span className="lc-title text-[18px] text-lc-volt short:text-[14px]">{held.opening ?? tx("air.nextUp")}</span>
             <span className="lc-disp truncate text-[clamp(34px,6vw,84px)] text-lc-chalk">{held.who.name}</span>
             <span className="truncate text-[clamp(16px,1.6vw,24px)] font-semibold text-lc-fog">{held.car}</span>
           </div>

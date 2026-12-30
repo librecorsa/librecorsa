@@ -44,7 +44,7 @@ export const NextRun: React.FC<{
   const run = driveOf(weekend, entry);
   if (!run) return null;
   const missing = hill.missingCar(entry);
-  const target = hill.ready ? targetOf(weekend, entry, run.session, hill.recordMs(e.car)) : null;
+  const target = hill.ready ? targetOf(weekend, entry, run.session, hill.recordMs(e.car), hill.aheadOf(weekend, entry) ? 1 : 0) : null;
   const compounds = carTyreCompounds(e.physics);
   const advised = recommendedCompound(run.waterMm);
   const wetAdvice = run.waterMm > 0 && compounds.includes(advised) ? COMPOUNDS[advised].name : null;

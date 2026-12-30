@@ -1694,7 +1694,10 @@
       "firstUp": "En premier",
       "hillLoads": "La côte est encore en cours de chargement",
       "leads": "Prend la tête",
-      "quickestAt": "Meilleur temps : {gate}"
+      "quickestAt": "Meilleur temps : {gate}",
+      "holds": "Toujours le meilleur temps",
+      "falls": "Ce n’est plus le meilleur temps",
+      "wins": "Remporte la finale"
     },
     "skipToMyRun": "Aller à ma montée",
     "skipToResult": "Aller au résultat",

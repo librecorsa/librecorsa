@@ -1586,5 +1586,8 @@
   "hillRun.against": "{who}: the text of target.leader, target.own or target.record, already translated. {time}: that time.",
   "hillRun.ownBest": "{gap}: how much slower or quicker than the player's own best, with its sign.",
   "hillRun.cut": "The time of the last car that goes through. {count} is 8.",
-  "hillRun.againMulligan": "Button: uses a mulligan to drive the run again. {count}: mulligans left."
+  "hillRun.againMulligan": "Button: uses a mulligan to drive the run again. {count}: mulligans left.",
+  "hillRun.queue.after": "At the start of a shootout run, sitting in the car right behind the driver who goes first. {name}: that driver.",
+  "hillRun.queue.moveUp": "The car ahead is gone: the player's car rolls up to the start line. Short.",
+  "hillRun.queue.clearing": "The car ahead stopped on the way: the player waits until it has been taken away."
 }

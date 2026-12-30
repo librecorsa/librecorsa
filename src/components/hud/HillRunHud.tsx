@@ -12,6 +12,7 @@ import { formatDelta, formatDeltaFit, formatLapTime, HUD_GLASS } from "@/compone
 import { Button, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { DeltaBadge } from "@/components/ui/badges";
+import { HillQueueHud } from "@/components/hud/HillQueueHud";
 import { playLineCue } from "@/lib/audio/hud-cues";
 import { Icon, Trend } from "@/components/ui/icons";
 import { SHOOTOUT_ENTRIES } from "@/lib/hillclimb/rivals";
@@ -32,6 +33,7 @@ export const HillRunHud: React.FC<{ hill: HillClimbWeekend; playerName: string; 
   const who = useWho(hill.weekend, playerName, playerCode);
   const view = hill.view;
   if (!view) return null;
+  if (hill.queue && hill.weekend) return <HillQueueHud hill={hill} weekend={hill.weekend} queue={hill.queue} who={who} paused={paused} />;
   const rival = view.target?.driver ? who(view.target.driver).name : null;
   return (
     <div className="flex flex-col items-center gap-2">

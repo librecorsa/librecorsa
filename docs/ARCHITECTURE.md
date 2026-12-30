@@ -18,7 +18,7 @@ A map of the repository showing where each subsystem lives and how the parts con
 | `src/components/` | React components: game shell, `menu/`, `hud/`, `settings/`, `home/`, `account/`, and the UI kit in `ui/` |
 | `src/lib/sim/` | Physics, cars, pit stops (`pit/`), race control, AI, laps, replays, weather, and multiplayer |
 | `src/lib/sim/runtime/` | Sim worker and main-thread bridge |
-| `src/lib/career/`, `src/lib/hillclimb/`, `src/lib/mods/` | Career mode ladders and state; the hill climb weekend's classes, rivals' times, three days of rules and filmed shootout runs (`hill-film.ts`); data-only mod package loader, catalogue, and launcher bridge |
+| `src/lib/career/`, `src/lib/hillclimb/`, `src/lib/mods/` | Career mode ladders and state; the hill climb weekend's classes, rivals' times, three days of rules, filmed shootout runs (`hill-film.ts`) and the queue at the start (`hill-queue.ts`); data-only mod package loader, catalogue, and launcher bridge |
 | `src/lib/render/`, `src/lib/display/`, `src/lib/vr/` | Lighting, sky, cameras, car models, graphics quality, triple screens, and WebXR VR |
 | `src/lib/input/` | Bindings, gamepads, wheels, WebHID force feedback, and telemetry output |
 | `src/lib/net/` | Wire formats, race schedule, results, and online config |

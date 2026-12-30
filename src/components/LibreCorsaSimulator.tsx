@@ -4604,7 +4604,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           hud={settings.hud}
           virtualMirror={virtualMirrorOn}
           gridRulesBanner={gridRules ? <RaceRulesBanner key={gridRules.seq} rules={gridRules.rules} /> : raceQueue.gridSoonBanner}
-          stoodDown={hill.card?.stopped === true}
+          stoodDown={hill.card?.stopped === true || hill.queue?.phase === "away"}
           careerChip={career.testChip ? <CalibrationChip state={career.testChip} /> : hill.view ? <HillRunHud hill={hill} playerName={settings.profile.name} playerCode={settings.profile.code} paused={paused || replayUi.active} /> : null}
           ffbMeter={
             ffbMeterOn

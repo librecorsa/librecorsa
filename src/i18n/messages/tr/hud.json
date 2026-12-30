@@ -2473,6 +2473,11 @@
     "cut": "{count}. sıra: {time}",
     "paddock": "Padoka dön",
     "again": "Tekrar sür",
-    "againMulligan": "Tekrar sür ({count} kaldı)"
+    "againMulligan": "Tekrar sür ({count} kaldı)",
+    "queue": {
+      "after": "{name} çıktıktan sonra sıra sende",
+      "moveUp": "Sıra sende",
+      "clearing": "Yol temizleniyor"
+    }
   }
 }

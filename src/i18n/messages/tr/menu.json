@@ -1694,7 +1694,10 @@
       "firstUp": "İlk sırada",
       "hillLoads": "Parkur hâlâ yükleniyor",
       "leads": "Liderliği aldı",
-      "quickestAt": "En hızlı: {gate}"
+      "quickestAt": "En hızlı: {gate}",
+      "holds": "Hâlâ en hızlı",
+      "falls": "Artık en hızlı değil",
+      "wins": "Finali kazandı"
     },
     "skipToMyRun": "Tırmanışıma geç",
     "skipToResult": "Sonuca geç",

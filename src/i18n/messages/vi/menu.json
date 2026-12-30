@@ -1694,7 +1694,10 @@
       "firstUp": "Mở màn",
       "hillLoads": "Đường đua vẫn đang tải",
       "leads": "Vươn lên dẫn đầu",
-      "quickestAt": "Nhanh nhất tại {gate}"
+      "quickestAt": "Nhanh nhất tại {gate}",
+      "holds": "Vẫn nhanh nhất",
+      "falls": "Không còn nhanh nhất",
+      "wins": "Thắng chung kết"
     },
     "skipToMyRun": "Đến lượt của tôi",
     "skipToResult": "Đến kết quả",

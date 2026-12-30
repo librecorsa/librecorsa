@@ -2473,6 +2473,11 @@
     "cut": "Puesto {count}: {time}",
     "paddock": "Volver al paddock",
     "again": "Otro intento",
-    "againMulligan": "Repetir intento (mulligans: {count})"
+    "againMulligan": "Repetir intento (mulligans: {count})",
+    "queue": {
+      "after": "Sales después de {name}",
+      "moveUp": "Te toca",
+      "clearing": "Se está despejando la pista"
+    }
   }
 }

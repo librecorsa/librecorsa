@@ -2473,6 +2473,11 @@
     "cut": "Place {count}: {time}",
     "paddock": "Back to the paddock",
     "again": "Run again",
-    "againMulligan": "Run again ({count} left)"
+    "againMulligan": "Run again ({count} left)",
+    "queue": {
+      "after": "You go after {name}",
+      "moveUp": "Your turn",
+      "clearing": "The road is being cleared"
+    }
   }
 }

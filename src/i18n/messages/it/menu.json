@@ -1694,7 +1694,10 @@
       "firstUp": "Si comincia con",
       "hillLoads": "La salita è ancora in caricamento",
       "leads": "Passa in testa",
-      "quickestAt": "Miglior tempo: {gate}"
+      "quickestAt": "Miglior tempo: {gate}",
+      "holds": "È ancora il miglior tempo",
+      "falls": "Non è più il miglior tempo",
+      "wins": "Vince lo shootout"
     },
     "skipToMyRun": "Vai alla mia salita",
     "skipToResult": "Vai al risultato",

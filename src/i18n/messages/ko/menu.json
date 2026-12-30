@@ -1694,7 +1694,10 @@
       "firstUp": "첫 순서",
       "hillLoads": "코스를 아직 불러오는 중입니다",
       "leads": "선두로 올라섭니다",
-      "quickestAt": "{gate} 최고 기록"
+      "quickestAt": "{gate} 최고 기록",
+      "holds": "여전히 가장 빠릅니다",
+      "falls": "더는 가장 빠르지 않습니다",
+      "wins": "슛아웃에서 우승했습니다"
     },
     "skipToMyRun": "내 차례까지 건너뛰기",
     "skipToResult": "결과로 건너뛰기",

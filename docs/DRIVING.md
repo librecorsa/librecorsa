@@ -198,7 +198,10 @@ Cars are timed in six classes, sorted by pace: road cars, classics, touring cars
 
 - **Friday, practice:** as many runs as you like, on a green road. You can skip it.
 - **Saturday, qualifying:** two timed runs per car. Your best clean run counts, and the best eight go through.
-- **Sunday, shootout:** one run each, slowest qualifier first. The runs before yours are shown as on television: each rival's car is filmed at the start, both gates and the finish, with the order, the gaps and the clock on the picture. Go on to the next run or skip to your own at any time. With reduced motion, where a car's model can't be loaded, or on Ultra before your first run since opening the game, the times appear without the film.
+- **Sunday, shootout:** one run each, slowest qualifier first. The other runs are shown as on television: each rival's car is filmed at the start, both gates and the finish, with the order, the gaps and the clock on the picture. The cameras stay with a car that may take the lead. Go on to the next run or skip to your own at any time.
+  - **Your turn:** you wait in your car behind the one before you, watch it leave, see its whole run on the TV cameras, and roll up to the line for the marshal's count. **Go to the start** skips it. If that car stops on the way, you wait until the road is clear. A hill with no road behind its start line has no queue.
+  - **Leading:** while your time is the best, the cameras come back to you and your car by the finish after each run, until it is beaten or you have won.
+  - With reduced motion, where a car's model can't be loaded, or on Ultra before your first run since opening the game, the times appear without the film, the queue and the shots of you.
 
 The road rubbers in over the weekend, and the light goes from Friday morning to Sunday evening. Three weather choices: **Classic** (mostly dry), **Dry**, and **Changeable** (showers and a drying road). The paddock shows the chance of rain for the days to come. Between runs you can change the setup and tyres freely, and the car is repaired.
 

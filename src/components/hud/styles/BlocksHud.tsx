@@ -47,6 +47,7 @@ import {
   tyreHeatColor,
   sessionWord,
   playerOutWord,
+  lapClockMs,
 } from "../hud-format";
 import { aeroReadout } from "../aero-label";
 import { pedalLayers } from "../PedalBars";
@@ -410,7 +411,7 @@ const Timing: React.FC<{ t: CarTelemetry; lapInvalid: boolean }> = ({ t, lapInva
         </span>
         <span className="text-[40px] leading-none font-bold" style={lapInvalid ? { color: HUD_LOSS } : undefined}>
           {/* Held at zero on the out-lap, where no lap is timed yet */}
-          {t.outLap ? "00:00.000" : lapClock(t.currentLapTimeMs)}
+          {lapClockMs(t) > 0 ? lapClock(lapClockMs(t)) : "00:00.000"}
         </span>
       </div>
       <div className="w-[150px] text-[13px] leading-none font-bold">

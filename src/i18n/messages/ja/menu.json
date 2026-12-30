@@ -1694,7 +1694,10 @@
       "firstUp": "最初の走者",
       "hillLoads": "コースを読み込んでいます",
       "leads": "トップに立ちました",
-      "quickestAt": "{gate}で最速"
+      "quickestAt": "{gate}で最速",
+      "holds": "トップタイムを維持",
+      "falls": "トップの座を失いました",
+      "wins": "シュートアウトを制しました"
     },
     "skipToMyRun": "自分の番までスキップ",
     "skipToResult": "結果までスキップ",

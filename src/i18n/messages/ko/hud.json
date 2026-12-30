@@ -2473,6 +2473,11 @@
     "cut": "{count}위: {time}",
     "paddock": "패독으로 돌아가기",
     "again": "다시 주행",
-    "againMulligan": "다시 주행 ({count}회 남음)"
+    "againMulligan": "다시 주행 ({count}회 남음)",
+    "queue": {
+      "after": "{name} 다음이 내 차례입니다",
+      "moveUp": "내 차례입니다",
+      "clearing": "도로를 정리하는 중입니다"
+    }
   }
 }

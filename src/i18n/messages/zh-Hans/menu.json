@@ -1694,7 +1694,10 @@
       "firstUp": "首位出场",
       "hillLoads": "赛道仍在加载",
       "leads": "升至领先",
-      "quickestAt": "{gate}最快"
+      "quickestAt": "{gate}最快",
+      "holds": "仍是最快",
+      "falls": "不再是最快",
+      "wins": "赢得决胜赛"
     },
     "skipToMyRun": "跳至我的出场",
     "skipToResult": "跳至结果",

@@ -2473,6 +2473,11 @@
     "cut": "{count}° posto: {time}",
     "paddock": "Torna al paddock",
     "again": "Ripeti la salita",
-    "againMulligan": "Ripeti la salita (mulligan: {count})"
+    "againMulligan": "Ripeti la salita (mulligan: {count})",
+    "queue": {
+      "after": "Parti dopo {name}",
+      "moveUp": "Tocca a te",
+      "clearing": "Si sta liberando la strada"
+    }
   }
 }

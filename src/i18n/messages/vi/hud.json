@@ -2473,6 +2473,11 @@
     "cut": "Vị trí {count}: {time}",
     "paddock": "Về paddock",
     "again": "Chạy lại",
-    "againMulligan": "Chạy lại (còn {count})"
+    "againMulligan": "Chạy lại (còn {count})",
+    "queue": {
+      "after": "Bạn chạy sau {name}",
+      "moveUp": "Đến lượt bạn",
+      "clearing": "Đang dọn đường"
+    }
   }
 }

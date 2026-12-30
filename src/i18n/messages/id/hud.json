@@ -2473,6 +2473,11 @@
     "cut": "Posisi {count}: {time}",
     "paddock": "Kembali ke paddock",
     "again": "Run lagi",
-    "againMulligan": "Ulangi run (mulligan: {count})"
+    "againMulligan": "Ulangi run (mulligan: {count})",
+    "queue": {
+      "after": "Giliranmu setelah {name}",
+      "moveUp": "Giliranmu",
+      "clearing": "Lintasan sedang dibersihkan"
+    }
   }
 }

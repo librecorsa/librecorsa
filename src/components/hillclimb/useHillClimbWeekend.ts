@@ -13,19 +13,23 @@
  *   what must outlive that is kept at module level.
  * - The rivals' times come from the hill as it is loaded (hill-context.ts), so the weekend only moves on there.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { motionMode } from "@/components/ui/motion";
 import { accountActions } from "@/lib/account/account-store";
 import { carById, CARS, type CarId } from "@/lib/cars/car-registry";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
 import type { DriveSession, SessionRace } from "@/lib/drive-session";
+import type { DriverMood } from "@/lib/render/standing-driver";
 import { batchCars, type HillBatchId } from "@/lib/hillclimb/batches";
 import { roadOf, type HillSessionId } from "@/lib/hillclimb/forecast";
 import { hillPaceOf, type VenuePace } from "@/lib/hillclimb/hill-context";
+import type { HillFilmSource } from "@/lib/hillclimb/hill-film";
+import { hillQueueShown, queueFits } from "@/lib/hillclimb/hill-queue";
 import { EMPTY_HILL_SAVE, freshHillSave, loadHillSave, storeHillSave, withoutWeekend, withWeekend, type HillSave } from "@/lib/hillclimb/hill-save";
 import { runClockMs } from "@/lib/hillclimb/hill-solver";
 import { runMs, type HillRun } from "@/lib/hillclimb/pace";
-import { runCard, shootoutSoFar, targetOf, type HillRunCard, type HillTarget } from "@/lib/hillclimb/run-card";
+import { hillDrivers } from "@/lib/hillclimb/rivals";
+import { airRunOf, runCard, shootoutSoFar, targetOf, type HillAirRun, type HillRunCard, type HillTarget } from "@/lib/hillclimb/run-card";
 import { isFestival } from "@/lib/hillclimb/venue";
 import {
   beginRun,
@@ -35,8 +39,10 @@ import {
   newWeekend,
   nextSession,
   PLAYER_ID,
+  playerTurn,
   qualifying,
   recordRun,
+  runningOrder,
   settleLive,
   skyOver,
   startSaturday,
@@ -45,6 +51,7 @@ import {
   type HillContext,
   type HillDrive,
   type HillFormat,
+  type HillRow,
   type HillSettings,
   type HillWeekend,
 } from "@/lib/hillclimb/weekend";
@@ -129,22 +136,22 @@ export interface HillClimbDeps {
 }
 
 /** A rival's turn on Sunday, as it is filmed */
-export interface HillFilmTurn {
+export interface HillFilmTurn extends HillAirRun {
   id: string;
   code: string;
   color: string;
   car: CarId;
-  run: HillRun;
-  /** How the spectators take it (0 to 1) */
-  applause: number;
-  /** Shown from start to finish, not in clips */
-  whole: boolean;
-  /** The quickest run before it */
-  lead: { ms: number; splits: readonly (number | null)[] } | null;
 }
 
 /** The weekend and entry whose shootout intro has played */
 let introFor = "";
+/** The runs that have queued at the start, by weekend and entry: once each, not again for a run taken back */
+const queued = new Set<string>();
+const queueKey = (w: HillWeekend, i: number) => `${w.id}:${i}`;
+/** The car's line is come to from the middle of the road, where it stands to start, over this far (m) */
+const OFF_THE_LINE_M = 45;
+
+const noQueue = () => null;
 
 /** What Sunday's short intro tells: the batch, the car and the time to beat */
 function shootoutShow(w: HillWeekend, plan: HillDrive, target: HillTarget | null): ShowContext {
@@ -210,6 +217,9 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
   const [driving, setDriving] = useState(false);
   const [view, setView] = useState<HillRunView | null>(null);
   const [card, setCard] = useState<HillCardView | null>(null);
+  /** The car the run under way queues behind, and the entry it is for */
+  const [ahead, setAhead] = useState<{ id: string; entry: number } | null>(null);
+  const afterQueue = useRef<(() => void) | null>(null);
   /** The run left before its finish was settled as one without a time: the hub says so once */
   const [settled, setSettled] = useState(false);
   /** The tyre picked for the next run; null: the one its road asks for */
@@ -349,17 +359,16 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
   const cue = useCallback((what: "chime" | "cheer" | "hush", level?: number) => d.session?.hillCue(what, level), [d.session]);
 
   /** Films a rival's run in place of the view from the air, or ends the film; false where there is none to come */
-  const film = useCallback(
-    (turn: HillFilmTurn | null): boolean => {
+  const filmOf = useCallback(
+    (turn: HillFilmTurn): HillFilmSource | null => {
       const p = paceRef.current;
       const w = saveRef.current.weekend;
-      if (!session || !turn || !p?.course.sectors || !w || motionMode() !== "full") {
-        session?.setHillFilm(null);
-        return false;
-      }
+      if (!p?.course.sectors || !w || motionMode() !== "full") return null;
       const physics = carPhysics(turn.car);
       const road = d.track.pointToPoint!;
-      session.setHillFilm({
+      const L = d.track.totalLengthM;
+      const line = p.offsetAt(physics);
+      return {
         car: { id: turn.id, code: turn.code, color: turn.color, car: turn.car, physics },
         ms: runMs(turn.run),
         splits: turn.run.splits,
@@ -368,15 +377,55 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         endS: road.endS,
         runUpM: p.course.runUpM,
         gates: p.course.sectors,
-        offsetM: p.offsetAt(physics),
+        offsetM: (s) => line(s) * Math.min(1, Math.max(0, ((s > L / 2 ? s - L : s) + p.course.runUpM) / OFF_THE_LINE_M)),
         applause: turn.applause,
         whole: turn.whole,
         lead: turn.lead,
-      });
-      return true;
+      };
+    },
+    [d.track]
+  );
+  const film = useCallback(
+    (turn: HillFilmTurn | null): boolean => {
+      const source = turn && filmOf(turn);
+      session?.setHillFilm(source);
+      return Boolean(session && source);
+    },
+    [session, filmOf]
+  );
+  /**
+   * The player's car and driver by the finish, taking the shootout as `mood` says, in place of a film; null: no longer.
+   * False with reduced motion, where they aren't shown. The spot comes up once the car that ran is loaded
+   */
+  const spot = useCallback(
+    (mood: DriverMood | null, car: CarId): boolean => {
+      const on = mood !== null && session !== null && motionMode() === "full";
+      if (on) session.setHillFilm(null);
+      session?.setLeaderSpot(on ? mood : null, car);
+      if (on && (mood === "holds" || mood === "wins")) session.hillCue("cheer", mood === "wins" ? 1 : 0.7);
+      return on;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session]
+  );
+  /**
+   * The car the entry's shootout run queues behind at the start: the one before it in the order, its run not seen yet.
+   * Null where there is no queue: the first car up, a hill without the road for it, reduced motion, or one queued already
+   */
+  const aheadOf = useCallback(
+    (w: HillWeekend, i: number): HillRow | null => {
+      const e = w.entries[i];
+      const road = d.track.pointToPoint;
+      const p = paceRef.current;
+      if (!session || !e || !road || !p?.course.sectors || nextSession(w, i) !== "final" || queued.has(queueKey(w, i)) || motionMode() !== "full") return null;
+      if (!queueFits({ startS: road.startS, lengthM: d.track.totalLengthM, runUpM: p.course.runUpM })) return null;
+      const turn = playerTurn(w, e.batch);
+      const row = turn > 0 ? runningOrder(w, e.batch)[turn - 1] : null;
+      return row?.car ? row : null;
     },
     [session, d.track]
   );
+  const queueSeen = useCallback((w: HillWeekend, i: number) => queued.has(queueKey(w, i)), []);
   const readyFilms = useCallback(
     (turns: readonly Pick<HillFilmTurn, "id" | "code" | "color" | "car">[]) => {
       if (motionMode() === "full") session?.readyHillFilm(turns.map((t) => ({ ...t, physics: carPhysics(t.car) })));
@@ -468,7 +517,15 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
       const begun = beginRun(w, i, c);
       const before = cancelRun(begun, c);
       commitWeekend(before);
-      const target = targetOf(before, i, plan.session, c.recordMs(plan.car));
+      // The car ahead goes off in front of the player: until it is home nothing here knows its time
+      const batch = w.entries[i].batch;
+      const row = plan.session === "final" ? aheadOf(before, i) : null;
+      const driver = row && hillDrivers(before.seed, before.playerCode).get(row.id);
+      const air = row && airRunOf(before, batch, row.id);
+      const queueFilm = row?.car && driver && air ? filmOf({ id: row.id, code: driver.code, color: driver.color, car: row.car, ...air }) : null;
+      if (queueFilm) queued.add(queueKey(before, i));
+      setAhead(queueFilm ? { id: row!.id, entry: i } : null);
+      const target = targetOf(before, i, plan.session, c.recordMs(plan.car), queueFilm ? 1 : 0);
       hillDrive = { weekendId: w.id, entry: i, session: plan.session, before, target, away: false, recorded: false };
       hillScreenResume = false;
       setOpen(false);
@@ -485,6 +542,7 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         damage: plan.damage,
         ghost: plan.ghosts,
         flashback: plan.flashbacks,
+        ahead: queueFilm,
         onJump: () => finishRun({ status: "jump", ms: null, splits: NO_SPLITS }),
         onOut: () => {
           finishRun({ status: "dnf", ms: null, splits: NO_SPLITS });
@@ -496,31 +554,50 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
           stopCard();
         },
       });
-      const rivals = plan.session === "practice" ? [] : plan.session === "final" ? shootoutSoFar(before, i) : qualifying(before, w.entries[i].batch).filter((r) => r.id !== PLAYER_ID);
       const p = d.track.pointToPoint!;
       const gates = course.sectors ?? ([p.finishS / 3, (2 * p.finishS) / 3] as const);
-      const run = target ? c.pace.plan(target.physics, roadOf(w.forecast[plan.session])) : null;
-      setView({
-        session: plan.session,
-        batch: w.entries[i].batch,
-        run: plan.session === "quali2" ? 2 : 1,
-        runs: plan.session === "quali1" || plan.session === "quali2" ? 2 : 1,
-        target,
-        finishS: p.finishS,
-        gates,
-        gateNames: gateNamesOf(gates),
-        heights: Array.from({ length: HILL_STEPS + 1 }, (_, k) => d.track.getSampleAtDistance((p.finishS * k) / HILL_STEPS).position.y),
-        placeAt: (gate, ms) => {
-          const there = rivals.map((r) => (r.ms === null ? null : (r.run?.splits[gate] ?? null))).filter((x): x is number => x !== null);
-          return there.length ? 1 + there.filter((x) => x < ms).length : null;
-        },
-        targetAt: (s) => (target && run ? runClockMs(course, run, target.ms, target.splits, s) : null),
-      });
+      const viewOf = (target: HillTarget | null, unseen: number): HillRunView => {
+        const rivals = plan.session === "practice" ? [] : plan.session === "final" ? shootoutSoFar(before, i, unseen) : qualifying(before, batch).filter((r) => r.id !== PLAYER_ID);
+        const run = target ? c.pace.plan(target.physics, roadOf(w.forecast[plan.session])) : null;
+        return {
+          session: plan.session,
+          batch,
+          run: plan.session === "quali2" ? 2 : 1,
+          runs: plan.session === "quali1" || plan.session === "quali2" ? 2 : 1,
+          target,
+          finishS: p.finishS,
+          gates,
+          gateNames: gateNamesOf(gates),
+          heights: Array.from({ length: HILL_STEPS + 1 }, (_, k) => d.track.getSampleAtDistance((p.finishS * k) / HILL_STEPS).position.y),
+          placeAt: (gate, ms) => {
+            const there = rivals.map((r) => (r.ms === null ? null : (r.run?.splits[gate] ?? null))).filter((x): x is number => x !== null);
+            return there.length ? 1 + there.filter((x) => x < ms).length : null;
+          },
+          targetAt: (s) => (target && run ? runClockMs(course, run, target.ms, target.splits, s) : null),
+        };
+      };
+      setView(viewOf(target, queueFilm ? 1 : 0));
+      // The car ahead is home, or the player went past it: its time is on the board
+      afterQueue.current = queueFilm
+        ? () => {
+            const now = targetOf(before, i, plan.session, c.recordMs(plan.car));
+            if (hillDrive) hillDrive.target = now;
+            setView(viewOf(now, 0));
+          }
+        : null;
       setDriving(true);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d.session, d.track, d.startSession, lendCar, commitWeekend, finishRun, stopCard]
+    [d.session, d.track, d.startSession, lendCar, commitWeekend, finishRun, stopCard, aheadOf, filmOf]
   );
+  const queuePhase = useSyncExternalStore(hillQueueShown.subscribe, hillQueueShown.get, noQueue);
+  const aheadHome = driving && (queuePhase === null || queuePhase === "up");
+  useEffect(() => {
+    if (!aheadHome) return;
+    afterQueue.current?.();
+    afterQueue.current = null;
+  }, [aheadHome]);
+  const skipQueue = useCallback(() => d.session?.skipSoloQueue(), [d.session]);
   const goToStart = useCallback((i: number) => d.whenCircuitReady(() => drive(i)), [d.whenCircuitReady, drive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The drive is the player's own again. A run past its green light and not at the finish has no time */
@@ -529,9 +606,11 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     if (!cur) return;
     if (cur.away && !cur.recorded) finishRun({ status: "quit", ms: null, splits: NO_SPLITS });
     hillDrive = null;
+    afterQueue.current = null;
     setDriving(false);
     setCard(null);
     setView(null);
+    setAhead(null);
     // The next road may ask for another tyre
     setTyre(null);
     d.session?.preRaceShow.arm(null);
@@ -620,6 +699,7 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     /** The entry the paddock is looking at: its next run's sky stands over the hill */
     setEntry,
     film,
+    spot,
     cue,
     readyFilms,
     tyre,
@@ -631,6 +711,11 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     driving,
     view,
     card,
+    aheadOf,
+    queueSeen,
+    /** The car ahead in the queue at the start, and where the queue is; null once the player is on the line */
+    queue: driving && ahead && queuePhase ? { ...ahead, phase: queuePhase } : null,
+    skipQueue,
     backToPaddock,
     watchRun,
     runAgain,

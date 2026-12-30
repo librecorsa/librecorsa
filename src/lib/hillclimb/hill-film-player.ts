@@ -146,6 +146,21 @@ export class HillFilmPlayer {
     return this.on;
   }
 
+  /** The car ahead of the player's on the line, seen from there: the picture isn't the TV cameras' yet */
+  get fromCar(): boolean {
+    return this.reel?.fromCar ?? false;
+  }
+
+  /** On the run's clock now, and when the car leaves (ms) */
+  get clock(): { ms: number; goMs: number } | null {
+    return this.reel ? { ms: this.reel.ms, goMs: this.reel.run.fromMs } : null;
+  }
+
+  /** The film's car doesn't get to the finish */
+  get out(): boolean {
+    return this.source !== null && this.source.ms === null;
+  }
+
   /** The spectators' answer to this frame's moment (0 to 1): the car going, and coming home */
   get applause(): number {
     return this.cheer;

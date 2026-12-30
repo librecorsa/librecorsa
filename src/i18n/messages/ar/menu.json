@@ -1694,7 +1694,10 @@
       "firstUp": "الأول",
       "hillLoads": "ما زال المسار قيد التحميل",
       "leads": "يتصدّر",
-      "quickestAt": "الأسرع عند {gate}"
+      "quickestAt": "الأسرع عند {gate}",
+      "holds": "لا يزال الأسرع",
+      "falls": "لم يعد الأسرع",
+      "wins": "يفوز بالنهائي"
     },
     "skipToMyRun": "إلى محاولتي",
     "skipToResult": "إلى النتيجة",

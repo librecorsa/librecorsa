@@ -2473,6 +2473,11 @@
     "cut": "المركز {count}: {time}",
     "paddock": "العودة إلى البادوك",
     "again": "إعادة المحاولة",
-    "againMulligan": "إعادة المحاولة (المتبقي {count})"
+    "againMulligan": "إعادة المحاولة (المتبقي {count})",
+    "queue": {
+      "after": "دورك بعد {name}",
+      "moveUp": "حان دورك",
+      "clearing": "يجري إخلاء الطريق"
+    }
   }
 }

@@ -1694,7 +1694,10 @@
       "firstUp": "Primeiro a subir",
       "hillLoads": "A subida ainda está carregando",
       "leads": "Assume a liderança",
-      "quickestAt": "Melhor tempo em {gate}"
+      "quickestAt": "Melhor tempo em {gate}",
+      "holds": "Ainda é o melhor tempo",
+      "falls": "Não é mais o melhor tempo",
+      "wins": "Vence a final"
     },
     "skipToMyRun": "Pular para a minha subida",
     "skipToResult": "Pular para o resultado",

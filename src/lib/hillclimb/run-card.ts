@@ -9,7 +9,8 @@ import type { VehicleModelId } from "@/types/f1";
 import { roadOf, type HillSessionId } from "./forecast";
 import type { HillRun } from "./pace";
 import { runMs } from "./pace";
-import { bestOf, cutMs, PLAYER_ID, playerTurn, QUALI_RUNS, qualifying, SHOOTOUT_ENTRIES, shootout, type HillRow, type HillWeekend } from "./weekend";
+import type { HillBatchId } from "./batches";
+import { bestOf, cutMs, PLAYER_ID, playerTurn, QUALI_RUNS, qualifying, runningOrder, SHOOTOUT_ENTRIES, shootout, type HillRow, type HillWeekend } from "./weekend";
 
 /** Whose time it is: the leader's, the player's own best, or the car's best known up this hill */
 export type TargetKind = "leader" | "own" | "record";
@@ -24,17 +25,42 @@ export interface HillTarget {
   physics: VehicleModelId;
 }
 
-/** The shootout as it stands when the player's turn comes */
-export const shootoutSoFar = (w: HillWeekend, i: number): HillRow[] => shootout(w, w.entries[i].batch, Math.max(0, playerTurn(w, w.entries[i].batch)));
+/** The shootout as it stands when the player's turn comes; `unseen` of the runs before it have yet to be seen */
+export const shootoutSoFar = (w: HillWeekend, i: number, unseen = 0): HillRow[] => shootout(w, w.entries[i].batch, Math.max(0, playerTurn(w, w.entries[i].batch) - unseen));
+
+/** What a rival's shootout run is shown with: how the hill takes it, the time to beat by then, and whether all of it */
+export interface HillAirRun {
+  run: HillRun;
+  /** 0 to 1: the lead brings the hill to its feet */
+  applause: number;
+  whole: boolean;
+  lead: { ms: number; splits: readonly (number | null)[] } | null;
+}
+
+export function airRunOf(w: HillWeekend, batch: HillBatchId, id: string): HillAirRun | null {
+  const at = runningOrder(w, batch).findIndex((r) => r.id === id);
+  const run = w.rivals[batch].find((r) => r.id === id)?.final;
+  if (at < 0 || !run) return null;
+  const ms = runMs(run);
+  const home = shootout(w, batch, at).filter((r) => r.ms !== null);
+  const ahead = home.filter((r) => ms !== null && r.ms! < ms).length;
+  return {
+    run,
+    applause: ms === null ? 0 : ahead === 0 ? 1 : ahead < 3 ? 0.7 : 0.45,
+    // The run right before the player's is seen from start to finish
+    whole: at === playerTurn(w, batch) - 1,
+    lead: home.length ? { ms: home[0].ms!, splits: home[0].run?.splits ?? [] } : null,
+  };
+}
 
 /** The time to beat on the entry's next run; `recordMs`: the player's best clean run in the car on a dry road */
-export function targetOf(w: HillWeekend, i: number, session: HillSessionId, recordMs: number | null): HillTarget | null {
+export function targetOf(w: HillWeekend, i: number, session: HillSessionId, recordMs: number | null, unseen = 0): HillTarget | null {
   const e = w.entries[i];
   // (a dry record is no time to beat on a wet road)
   const ownBestMs = roadOf(w.forecast[session]).waterMm > 0 ? null : recordMs;
   const physicsOf = (r: HillRow): VehicleModelId => CAR_META_BY_ID[r.car as keyof typeof CAR_META_BY_ID]?.physics ?? e.physics;
   if (session !== "practice") {
-    const rows = session === "final" ? shootoutSoFar(w, i) : qualifying(w, e.batch);
+    const rows = session === "final" ? shootoutSoFar(w, i, unseen) : qualifying(w, e.batch);
     const lead = rows.find((r) => r.ms !== null && r.id !== PLAYER_ID);
     if (lead?.run) return { kind: "leader", driver: lead.id, ms: lead.ms!, splits: lead.run.splits, physics: physicsOf(lead) };
   }

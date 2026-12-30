@@ -2473,6 +2473,11 @@
     "cut": "{count}位: {time}",
     "paddock": "パドックに戻る",
     "again": "もう一度走る",
-    "againMulligan": "もう一度走る（残り{count}）"
+    "againMulligan": "もう一度走る（残り{count}）",
+    "queue": {
+      "after": "{name}の次があなたの番です",
+      "moveUp": "あなたの番です",
+      "clearing": "コースを片付けています"
+    }
   }
 }

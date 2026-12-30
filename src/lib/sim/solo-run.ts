@@ -6,6 +6,7 @@
  * Only counts and answers here; the session (drive-session.ts) holds the car, lights the gantry and moves things. No
  * DOM, no three.js.
  */
+import type { HillFilmSource } from "@/lib/hillclimb/hill-film";
 import type { DamageLevel } from "./car-damage";
 
 /** Driving time the car stands on its spot before the count begins (s): the tyres settle, the driver looks up */
@@ -23,6 +24,8 @@ export interface SoloRunRules {
   readonly ghost: boolean;
   /** A flashback may take the car back (never past a run that is over) */
   readonly flashback: boolean;
+  /** The car on the line before this one (a shootout): the player queues behind it and moves up once its run is over */
+  readonly ahead?: HillFilmSource | null;
   /** The car is out: put out by a hit, or given up where it stands (the recovery control). Told once a run */
   onOut(): void;
   /** The car has stopped past the finish, or come to the end of its road. Told once a run */

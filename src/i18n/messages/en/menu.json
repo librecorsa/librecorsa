@@ -1692,9 +1692,12 @@
       "nextRun": "Next run",
       "nextUp": "Next up",
       "firstUp": "First up",
-        "hillLoads": "The hill is still loading",
+      "hillLoads": "The hill is still loading",
       "leads": "Takes the lead",
-      "quickestAt": "Quickest at {gate}"
+      "quickestAt": "Quickest at {gate}",
+      "holds": "Still the quickest",
+      "falls": "No longer the quickest",
+      "wins": "Wins the shootout"
     },
     "skipToMyRun": "Skip to my run",
     "skipToResult": "Skip to the result",

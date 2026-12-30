@@ -9,10 +9,13 @@ import { formatLapTime } from "@/components/hud/hud-format";
 import { Button, Card } from "@/components/ui";
 import { MedalBadge } from "@/components/ui/Standings";
 import { Icon } from "@/components/ui/icons";
-import { hillFilmShown } from "@/lib/hillclimb/hill-film";
+import { hillFilmShown, leaderSpotShown } from "@/lib/hillclimb/hill-film";
 import { runMs, type HillRun } from "@/lib/hillclimb/pace";
+import { airRunOf } from "@/lib/hillclimb/run-card";
 import { PLAYER_ID, playerTurn, runningOrder, SHOOTOUT_ENTRIES, shootout, type HillRow, type HillWeekend } from "@/lib/hillclimb/weekend";
-import { TimingTable, timingRows, type HillWho, type TimingRow } from "./hill-ui";
+import type { DriverMood } from "@/lib/render/standing-driver";
+import { TimingTable, type HillWho } from "./hill-ui";
+import { leaderAir, shootoutAir, shootoutRows } from "./shootout-air";
 import { DayStrip } from "./HillPaddock";
 import { MulliganButton, NextRun } from "./NextRun";
 import type { HillClimbWeekend } from "./useHillClimbWeekend";
@@ -25,21 +28,47 @@ const DWELL_MS = 1400;
 const PLATE_HOLD_MS = 1100;
 const PLATE_WAIT_MS = 2600;
 
+/** The leader's spot holds this long as each comes (ms), and is waited for this long at most: the opening one longer,
+ *  as the player's car may still load */
+const SPOT_MS: Record<DriverMood, number> = { waits: 3600, holds: 3400, falls: 4200, wins: 5000 };
+const SPOT_WAIT_MS = 2600;
+const CARD_WAIT_MS = 15000;
+
 /** Runs already seen, by weekend and batch: the screen comes back after every run, and a run is shown once */
 const seen = new Map<string, number>();
 
-/** The run on the hill: the plate over the picture, the run itself, the plate coming back */
-type Stage = "hold" | "run" | "leave";
+/**
+ * The run on the hill: the plate over the picture, the run itself, the leader's spot after it, the plate coming back.
+ * Where the player has just taken the lead it all opens on them: the plate with their name ("card"), their spot
+ * ("first"), then the plate for the next car ("turn")
+ */
+type Stage = "card" | "first" | "turn" | "hold" | "run" | "spot" | "leave";
 
 const noFilm = () => null;
+const noSpot = () => false;
+
+interface Runs {
+  key: string;
+  /** The runs go from here up to there */
+  from: number;
+  until: number;
+  order: readonly HillRow[];
+  finals(id: string): HillRun | null;
+  film(row: HillRow, run: HillRun): boolean;
+  endFilm(): void;
+  /** The player's time leads with this many cars home */
+  leads(home: number): boolean;
+  spot(mood: DriverMood | null): boolean;
+}
 
 /**
- * The runs of a shootout one after another: `n` of them are in the table, the next one is `step` gates up the hill. They
- * go up to `until`. A run with a film goes at the film's pace, one without by itself
+ * The runs of a shootout one after another: `n` of them are in the table, the next one is `step` gates up the hill. A
+ * run with a film goes at the film's pace, one without by itself
  */
-function useRuns(key: string, from: number, until: number, order: readonly HillRow[], finals: (id: string) => HillRun | null, film: (row: HillRow, run: HillRun) => boolean, endFilm: () => void) {
+function useRuns({ key, from, until, order, finals, film, endFilm, leads, spot }: Runs) {
   const [n, setN] = useState(() => Math.min(until, Math.max(from, seen.get(key) ?? 0)));
-  const [stage, setStage] = useState<Stage>("hold");
+  const [stage, setStage] = useState<Stage>(() => (n === from && n < until && leads(n) ? "card" : "hold"));
+  const [mood, setMood] = useState<DriverMood | null>(stage === "card" ? "waits" : null);
   const [timed, setTimed] = useState(0);
   useEffect(() => {
     seen.set(key, n);
@@ -52,14 +81,27 @@ function useRuns(key: string, from: number, until: number, order: readonly HillR
   const filmRef = useRef(film);
   filmRef.current = film;
   const [asked, setAsked] = useState<string | null>(null);
+  const opening = stage === "card" || stage === "first" || stage === "turn";
   useEffect(() => {
+    if (opening) return;
     if (!row || !run) return endFilm();
     setAsked(filmRef.current(row, run) ? row.id : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row?.id, endFilm]);
+  }, [row?.id, opening, endFilm]);
   useEffect(() => endFilm, [endFilm]);
   const shown = useSyncExternalStore(hillFilmShown.subscribe, hillFilmShown.get, noFilm);
   const reel = row && asked === row.id && shown?.id === row.id && shown.state !== "none" ? shown : null;
+
+  // The player beside their car, in place of the film
+  const spotRef = useRef(spot);
+  spotRef.current = spot;
+  const [spotAsked, setSpotAsked] = useState(true);
+  useEffect(() => {
+    if (mood !== null) setSpotAsked(spotRef.current(mood));
+    else spotRef.current(null);
+  }, [mood, n]);
+  useEffect(() => () => void spotRef.current(null), []);
+  const spotOn = useSyncExternalStore(leaderSpotShown.subscribe, leaderSpotShown.get, noSpot);
 
   // A car that is out goes no further than where it stopped
   const last = run && run.ms === null ? run.splits.filter((x) => x !== null).length : 3;
@@ -77,24 +119,52 @@ function useRuns(key: string, from: number, until: number, order: readonly HillR
     // (the hill still loads: the plate stays till it is there to be seen)
     if (stage === "hold" && hillLoads) return;
     if (stage === "hold") return go(waiting ? PLATE_WAIT_MS : reel ? 0 : PLATE_HOLD_MS, () => setStage("run"));
-    if (stage === "leave")
+    // (no spot to be had: on with the runs)
+    if (stage === "card") return go(!spotAsked ? 0 : spotOn ? PLATE_HOLD_MS : CARD_WAIT_MS, () => (spotOn ? setStage("first") : (setMood(null), setStage("hold"))));
+    if (stage === "first") return go(SPOT_MS.waits, () => setStage("turn"));
+    if (stage === "spot") return go(!spotAsked ? 0 : spotOn ? SPOT_MS[mood ?? "waits"] : SPOT_WAIT_MS, () => setStage("leave"));
+    if (stage === "turn" || stage === "leave")
       return go(PLATE_MS, () => {
         setTimed(0);
+        setMood(null);
         setStage("hold");
-        setN((x) => x + 1);
+        if (stage === "leave") setN((x) => x + 1);
       });
-    if (over) return go(DWELL_MS, () => setStage("leave"));
+    if (over)
+      return go(DWELL_MS, () => {
+        // A time that led going into this run: how its driver takes what the run did to it (the film has shown the run)
+        if (!reel || !leads(n)) return setStage("leave");
+        setMood(!leads(n + 1) ? "falls" : n + 1 < order.length ? "holds" : "wins");
+        setStage("spot");
+      });
     if (reel) return;
     return go(STEP_MS[Math.min(timed, STEP_MS.length - 1)], () => setTimed((x) => x + 1));
-  }, [running, stage, waiting, hillLoads, reel !== null, over, timed, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running, stage, waiting, hillLoads, reel !== null, over, timed, n, spotAsked, spotOn, mood]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const next = useCallback(() => setStage("leave"), []);
+  const next = useCallback(() => setStage((s) => (s === "card" || s === "first" || s === "turn" ? "turn" : "leave")), []);
   const skip = useCallback(() => {
     setTimed(0);
+    setMood(null);
     setStage("hold");
     setN(until);
   }, [until]);
-  return { n, step, running, run, out: run !== null && runMs(run) === null && over, filmed: reel !== null && !waiting, covered: running && stage !== "run", hillLoads: running && hillLoads, next, skip };
+  return {
+    n,
+    step,
+    running,
+    run,
+    out: run !== null && runMs(run) === null && over,
+    filmed: reel !== null && !waiting,
+    covered: running && stage !== "run" && stage !== "first" && stage !== "spot",
+    hillLoads: running && hillLoads,
+    /** The leader's spot is up, or on its way: the cars home as it sees them, and how the player takes it */
+    leader: running && mood !== null ? { mood, home: opening ? n : n + 1 } : null,
+    /** The plate is on its way to the car after this one */
+    leaving: stage === "leave",
+    card: stage === "card",
+    next,
+    skip,
+  };
 }
 
 /** Sunday: one batch's shootout, slowest qualifier first, the player's own run in its turn */
@@ -109,15 +179,18 @@ export const HillShootout: React.FC<{
   onAir: (on: boolean) => void;
 }> = ({ hill, weekend, entry, who, onGoToStart, onGarage, onAir }) => {
   const tx = useTranslations("menu.hillClimb");
+  const th = useTranslations("hud.hillRun");
   const e = weekend.entries[entry];
   const batch = e.batch;
   const order = useMemo(() => runningOrder(weekend, batch), [weekend, batch]);
   const turn = playerTurn(weekend, batch);
   const through = turn >= 0;
   const ran = e.final !== null;
-  // The player's own run was driven, not watched: the table opens with it in
-  const from = ran ? turn + 1 : 0;
-  const until = through && !ran ? turn : order.length;
+  // The car right before the player goes off in front of them, at the start: its run is seen there, not here
+  const ahead = through && !ran ? hill.aheadOf(weekend, entry) : null;
+  // The player's own run was driven, not watched: the table opens with it in (and the runs seen on the way to it)
+  const from = ran ? turn + 1 : through && hill.queueSeen(weekend, entry) ? turn : 0;
+  const until = through && !ran ? turn - (ahead ? 1 : 0) : order.length;
   const finals = useCallback(
     (id: string): HillRun | null => (id === PLAYER_ID ? e.final : (weekend.rivals[batch].find((r) => r.id === id)?.final ?? null)),
     [weekend, batch, e.final],
@@ -127,34 +200,40 @@ export const HillShootout: React.FC<{
     (row: HillRow, run: HillRun): boolean => {
       if (!row.car) return false;
       const w = who(row.id);
-      // The place it takes among those already home: the lead brings the hill to its feet
       const ms = runMs(run);
-      const at = order.indexOf(row);
-      const home = shootout(weekend, batch, at).filter((r) => r.ms !== null);
-      const ahead = home.filter((r) => ms !== null && r.ms! < ms).length;
-      return startFilm({
-        id: row.id,
-        code: w.code,
-        color: w.color,
-        car: row.car,
-        run,
-        applause: ms === null ? 0 : ahead === 0 ? 1 : ahead < 3 ? 0.7 : 0.45,
-        // The run right before the player's is seen from start to finish
-        whole: through && !ran && at === turn - 1,
-        lead: home.length ? { ms: home[0].ms!, splits: home[0].run?.splits ?? [] } : null,
-      });
+      const air = airRunOf(weekend, batch, row.id);
+      return air !== null && startFilm({ id: row.id, code: w.code, color: w.color, car: row.car, ...air, run });
     },
-    [startFilm, who, weekend, batch, order, through, ran, turn],
+    [startFilm, who, weekend, batch],
   );
   const endFilm = useCallback(() => void startFilm(null), [startFilm]);
-  const { n, step, running, run, out, filmed, covered, hillLoads, next, skip } = useRuns(`${weekend.id}:${batch}:${ran ? "ran" : "before"}`, from, until, order, finals, film, endFilm);
-  // The next car's model comes in while this one runs
+  const leads = useCallback(
+    (home: number): boolean => {
+      const first = shootout(weekend, batch, home)[0];
+      return first?.id === PLAYER_ID && first.ms !== null;
+    },
+    [weekend, batch],
+  );
+  const { spot: showSpot } = hill;
+  const spot = useCallback((mood: DriverMood | null) => showSpot(mood, e.car), [showSpot, e.car]);
+  const { n, step, running, run, out, filmed, covered, hillLoads, leader, leaving, card, next, skip } = useRuns({
+    key: `${weekend.id}:${batch}:${ran ? "ran" : "before"}`,
+    from,
+    until,
+    order,
+    finals,
+    film,
+    endFilm,
+    leads,
+    spot,
+  });
+  // The next car's model comes in while this one runs, the car ahead of the player at the start among them
   useEffect(() => {
     const row = running ? order[n + 1] : undefined;
-    if (!row?.car || n + 1 >= until) return;
+    if (!row?.car || (n + 1 >= until && !ahead)) return;
     const w = who(row.id);
     readyFilms([{ id: row.id, code: w.code, color: w.color, car: row.car }]);
-  }, [running, n, until, order, who, readyFilms]);
+  }, [running, n, until, order, who, readyFilms, ahead]);
   // The loudspeakers call the first car up; without its film a car home is cheered over the screen
   const { cue } = hill;
   const opens = running && n === from;
@@ -171,12 +250,7 @@ export const HillShootout: React.FC<{
   }, [running, onAir]);
 
   const table = shootout(weekend, batch, n);
-  const lead = table.find((r) => r.ms !== null) ?? null;
-  const rows: TimingRow[] = [
-    ...timingRows(table, who, tx),
-    // Still to go, in the order they go, with the time they qualified on
-    ...order.slice(n).map((r, k) => ({ id: r.id, who: who(r.id), detail: r.car ? carTitle(r.car) : "", place: null, ms: r.ms, gapMs: null, waiting: true, live: running && k === 0, regular: r.regular })),
-  ];
+  const rows = shootoutRows({ table, order, n, running, who, tx });
   const mine = table.find((r) => r.id === PLAYER_ID) ?? null;
   const last = weekend.entries.every((x, i) => i === entry || x.closed);
   const done = !running && (ran || !through);
@@ -184,26 +258,23 @@ export const HillShootout: React.FC<{
   const box = useRef<HTMLDivElement | null>(null);
   useCursorFollowsLayer(box, running ? "watching" : done ? "done" : "run");
 
-  const gates = [hill.gateNames[0] ?? tx("gate", { n: 1 }), hill.gateNames[1] ?? tx("gate", { n: 2 }), tx("finish")];
-  const runner = running ? { who: who(order[n].id), car: order[n].car ? carTitle(order[n].car!) : "" } : null;
-  const plate = <HillPlate cover={covered} next={runner} opening={n === 0 ? tx("air.firstUp") : null} note={hillLoads ? tx("air.hillLoads") : null} />;
-  if (runner) {
-    const ms = runMs(run);
-    const quickest = (at: (r: HillRow) => number | null): number | null => {
-      const all = table.map(at).filter((x): x is number => x !== null);
-      return all.length ? Math.min(...all) : null;
-    };
+  const onPlate = (row: HillRow | undefined) => (row ? { who: who(row.id), car: row.car ? carTitle(row.car) : "" } : null);
+  const plate = (
+    <HillPlate
+      cover={covered}
+      next={!running ? null : card ? onPlate(order[turn]) : onPlate(order.slice(0, until)[leaving ? n + 1 : n])}
+      opening={card ? th("placeSoFar", { place: 1 }) : n === 0 && !leaving ? tx("air.firstUp") : null}
+      note={hillLoads ? tx("air.hillLoads") : null}
+    />
+  );
+  if (running) {
+    const air = leader
+      ? leaderAir({ weekend, batch, order, n: leader.home, mood: leader.mood, who, tx })
+      : shootoutAir({ weekend, batch, order, n, run, step, out, filmed, gateNames: hill.gateNames, who, tx });
     return (
       <div ref={box} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <HillBroadcast
-          title={tx("shootout")}
-          batch={tx(`batch.${batch}`)}
-          count={tx("runsDone", { done: n + 1, of: order.length })}
-          rows={rows}
-          runner={{ ...runner, run, step, out, filmed, place: ms === null ? null : 1 + table.filter((r) => r.ms !== null && r.ms < ms).length }}
-          gates={gates}
-          lead={lead ? { name: who(lead.id).name, ms: lead.ms! } : null}
-          best={[quickest((r) => r.run?.splits[0] ?? null), quickest((r) => r.run?.splits[1] ?? null), quickest((r) => r.ms)]}
+          {...air}
           skipLabel={tx(through && !ran ? "skipToMyRun" : "skipToResult")}
           covered={covered}
           onNext={next}

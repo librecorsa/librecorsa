@@ -2473,6 +2473,11 @@
     "cut": "第 {count} 名：{time}",
     "paddock": "返回围场",
     "again": "再跑一趟",
-    "againMulligan": "重跑这一趟（剩 {count} 次）"
+    "againMulligan": "重跑这一趟（剩 {count} 次）",
+    "queue": {
+      "after": "在{name}之后出场",
+      "moveUp": "轮到你了",
+      "clearing": "正在清理赛道"
+    }
   }
 }

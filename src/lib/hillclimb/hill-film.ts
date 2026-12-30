@@ -40,6 +40,8 @@ export interface HillFilmSource {
   applause: number;
   /** All of it, not only its clips */
   whole?: boolean;
+  /** It goes off right in front of the player, who waits behind it: seen from their car until it is away */
+  queue?: boolean;
   /** The run to beat so far: a car that may beat it is stayed with */
   lead?: { ms: number; splits: readonly (number | null)[] } | null;
 }
@@ -188,6 +190,9 @@ export interface HillClip {
 /** What of a run is shown (s): standing in the box, away from it, before and after a gate, before and after the finish */
 export const CLIP_S = { staged: 1.2, launch: 3.4, before: 2.8, after: 1.4, home: 3.4, over: 3.2 } as const;
 
+/** The car ahead in the queue: it stands through the marshal's count, and is watched this long as it goes (s) */
+export const QUEUE_CLIP_S = { staged: 4.6, launch: 4.8 } as const;
+
 /** From the second gate on a car on course to finish no further than this behind the lead is stayed with (ms) */
 export const THREAT_MS = 500;
 /** A stretch between two gates longer than this is never shown whole, nor is a run longer than `WHOLE_RUN_S` (s) */
@@ -215,10 +220,11 @@ export function staysFrom(marksMs: readonly (number | null)[], lead: HillFilmSou
  */
 export function clipsOf(run: HillFilmRun): HillClip[] {
   const end = Math.min(run.toMs, (run.marksMs[2] ?? run.toMs - 1000 * CLIP_S.over) + 1000 * CLIP_S.over);
-  const start = run.fromMs - 1000 * CLIP_S.staged;
+  const first = run.source.queue ? QUEUE_CLIP_S : CLIP_S;
+  const start = run.fromMs - 1000 * first.staged;
   if (run.source.whole && end - start <= 1000 * WHOLE_RUN_S) return [{ fromMs: start, toMs: end }];
   const stays = staysFrom(run.marksMs, run.source.lead);
-  const clips: HillClip[] = [{ fromMs: start, toMs: run.fromMs + 1000 * CLIP_S.launch }];
+  const clips: HillClip[] = [{ fromMs: start, toMs: run.fromMs + 1000 * first.launch }];
   const add = (fromMs: number, toMs: number, stay = false) => {
     const prev = clips[clips.length - 1];
     // (cut only where there is something to leave out)
@@ -247,6 +253,11 @@ export class HillReel {
 
   get over(): boolean {
     return this.clip >= this.clips.length;
+  }
+
+  /** Its car stands in front of the player's, or has just left: the picture is still the player's own */
+  get fromCar(): boolean {
+    return this.run.source.queue === true && this.ms < this.run.fromMs + 1000 * QUEUE_CLIP_S.launch;
   }
 
   /** The gates (and the finish) passed so far, 0 to 3 */
@@ -319,6 +330,24 @@ export const hillFilmShown = (() => {
       listeners.forEach((listener) => listener());
     },
     get: (): HillFilmShown | null => shown,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+})();
+
+/** The leader's spot has the picture (render/leader-spot.ts), told to the screen as it changes */
+export const leaderSpotShown = (() => {
+  let shown = false;
+  const listeners = new Set<() => void>();
+  return {
+    set(next: boolean): void {
+      if (next === shown) return;
+      shown = next;
+      listeners.forEach((listener) => listener());
+    },
+    get: (): boolean => shown,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => void listeners.delete(listener);

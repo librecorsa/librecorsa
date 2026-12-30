@@ -1694,7 +1694,10 @@
       "firstUp": "Den Anfang macht",
       "hillLoads": "Der Berg wird noch geladen",
       "leads": "Übernimmt die Führung",
-      "quickestAt": "Schnellste Zeit: {gate}"
+      "quickestAt": "Schnellste Zeit: {gate}",
+      "holds": "Weiterhin am schnellsten",
+      "falls": "Nicht mehr am schnellsten",
+      "wins": "Gewinnt das Shootout"
     },
     "skipToMyRun": "Direkt zu meinem Lauf",
     "skipToResult": "Direkt zum Ergebnis",

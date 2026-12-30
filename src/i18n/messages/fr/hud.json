@@ -2473,6 +2473,11 @@
     "cut": "{count}e place : {time}",
     "paddock": "Retour au paddock",
     "again": "Refaire la montée",
-    "againMulligan": "Refaire la montée (reste : {count})"
+    "againMulligan": "Refaire la montée (reste : {count})",
+    "queue": {
+      "after": "Tu passes après {name}",
+      "moveUp": "À toi",
+      "clearing": "On dégage la piste"
+    }
   }
 }
