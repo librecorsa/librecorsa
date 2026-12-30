@@ -1,4 +1,5 @@
 import { unmaskContentKeys } from "@/lib/content-key-mask";
+import { freeBuffer } from "@/lib/loading/free-buffer";
 
 /**
  * Sealed hosted models (docs/HOSTED-CONTENT.md). The car, cockpit and circuit GLBs on librecorsa.org's R2 bucket go up
@@ -122,6 +123,8 @@ async function gunzip(gz: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
       if (filled + value.byteLength > out.byteLength) throw new Error("longer than its gzip trailer says");
       out.set(value, filled);
       filled += value.byteLength;
+      // Each piece freed as it is copied: together they are the whole file again
+      if (value.byteLength === value.buffer.byteLength) freeBuffer(value.buffer);
     }
   } catch (err) {
     // Lets the writing side go too, rather than leaving it waiting for a reader
@@ -166,6 +169,7 @@ export async function openSealed(data: ArrayBuffer, keys?: readonly ContentKey[]
   let plain: ArrayBuffer;
   try {
     plain = await gunzip(new Uint8Array(compressed));
+    freeBuffer(compressed);
   } catch (err) {
     fail("damaged", `a sealed model's contents don't decompress: ${err instanceof Error ? err.message : String(err)}`);
   }

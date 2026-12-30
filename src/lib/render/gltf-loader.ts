@@ -1,8 +1,10 @@
 import { FileLoader, LoaderUtils } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder as ThreeMeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { startDownload, type DownloadProgress } from "@/lib/loading/downloads";
+import { startDownload, stopIdleDownloads, type DownloadProgress } from "@/lib/loading/downloads";
 import { takeEarly } from "@/lib/loading/early-files";
+import { freeBuffer } from "@/lib/loading/free-buffer";
+import { afterQuietSeconds } from "@/lib/loading/quiet-seconds";
 import { activeKtx2Loader, ktx2ReleaseTexels, ktx2TextureCheck } from "@/lib/render/ktx2";
 import { isSealed, openSealed } from "@/lib/sealed-content";
 
@@ -10,8 +12,8 @@ type DecodeArgs = Parameters<typeof ThreeMeshoptDecoder.decodeGltfBufferAsync>;
 
 /** Worker threads stop after this long with nothing to decode, so their memory goes back between loads (ms) */
 const WORKER_IDLE_MS = 15_000;
-/** How long the workers get to answer their first decode before the main thread does it instead (ms) */
-const WORKER_PROBE_MS = 5_000;
+/** How long the workers get to answer their first decode before the main thread does it instead (s) */
+const WORKER_PROBE_S = 5;
 /**
  * Four vertices of four bytes (1..16), meshopt-encoded: the decode every worker start is checked with. A worker that
  * cannot start (a blocked blob: URL, no WebAssembly in workers) would otherwise leave the load waiting forever
@@ -44,7 +46,10 @@ function startWorkers(): Promise<boolean> {
     try {
       ThreeMeshoptDecoder.useWorkers(workerCount());
       const probe = ThreeMeshoptDecoder.decodeGltfBufferAsync(4, 4, new Uint8Array(PROBE_SOURCE), "ATTRIBUTES", "NONE");
-      const out = await Promise.race([probe, new Promise<null>((resolve) => setTimeout(() => resolve(null), WORKER_PROBE_MS))]);
+      const out = await new Promise<Uint8Array | null>((resolve, reject) => {
+        const stop = afterQuietSeconds(WORKER_PROBE_S, () => resolve(null));
+        probe.finally(stop).then(resolve, reject);
+      });
       if (out && out.length === 16 && out.every((b, i) => b === i + 1)) return true;
       console.warn("Model decoding stays on the main thread: its worker threads did not answer");
     } catch (err) {
@@ -57,19 +62,67 @@ function startWorkers(): Promise<boolean> {
   return workersReady;
 }
 
+function stopWorkers(): void {
+  if (pending > 0 || !workersReady) return;
+  const ready = workersReady;
+  workersReady = null;
+  void ready.then((ok) => {
+    // A load that started meanwhile keeps them
+    if (ok && pending === 0 && workersReady === null) ThreeMeshoptDecoder.useWorkers(0);
+  });
+}
+
 /** After a quiet spell the workers stop (their WebAssembly memory with them); the next model starts them again */
 function scheduleIdleStop(): void {
   if (idleTimer !== null) clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    if (pending > 0 || !workersReady) return;
-    const ready = workersReady;
-    workersReady = null;
-    void ready.then((ok) => {
-      // A load that started meanwhile keeps them
-      if (ok && pending === 0 && workersReady === null) ThreeMeshoptDecoder.useWorkers(0);
-    });
+    stopWorkers();
   }, WORKER_IDLE_MS);
+}
+
+/**
+ * Stops the download and decoding threads now where they have nothing to do, rather than after their quiet spell: a
+ * phone's circuit is in, and building its ground needs the memory. The next model starts them again
+ */
+export function stopIdleModelWorkers(): void {
+  stopIdleDownloads();
+  if (pending > 0) return;
+  if (idleTimer !== null) clearTimeout(idleTimer);
+  idleTimer = null;
+  stopWorkers();
+}
+
+/**
+ * Compressed bytes out with the workers at a time. three sends each decode its own copy of its bytes, and a circuit
+ * asks for all of its buffers at once: tens of MB waiting in the workers' queues beside the file they were copied from
+ */
+const DECODING_BYTES = 8 * 1024 * 1024;
+let decoding = 0;
+const turns: { bytes: number; go: () => void }[] = [];
+let nextTurn = 0;
+
+function letDecode(): void {
+  while (nextTurn < turns.length && (decoding === 0 || decoding + turns[nextTurn].bytes <= DECODING_BYTES)) {
+    const turn = turns[nextTurn++];
+    decoding += turn.bytes;
+    turn.go();
+  }
+  if (nextTurn === turns.length) turns.length = nextTurn = 0;
+}
+
+/** Runs `decode` once its bytes fit, in the order asked */
+async function inTurn<T>(bytes: number, decode: () => Promise<T>): Promise<T> {
+  await new Promise<void>((go) => {
+    turns.push({ bytes, go });
+    letDecode();
+  });
+  try {
+    return await decode();
+  } finally {
+    decoding -= bytes;
+    letDecode();
+  }
 }
 
 /**
@@ -90,7 +143,7 @@ export const MeshoptDecoder: typeof ThreeMeshoptDecoder = {
     try {
       // Without workers three decodes on this thread (useWorkers(0) above), with the same result
       await startWorkers();
-      return await ThreeMeshoptDecoder.decodeGltfBufferAsync(...args);
+      return await inTurn(args[2].byteLength, () => ThreeMeshoptDecoder.decodeGltfBufferAsync(...args));
     } finally {
       if (--pending === 0) scheduleIdleStop();
     }
@@ -115,7 +168,7 @@ class SealedGltfLoader extends GLTFLoader {
       (data) => {
         // (as three's load() does around parse: a file that throws fails its load rather than leaving it waiting)
         try {
-          this.parse(data, LoaderUtils.extractUrlBase(url), onLoad, onError);
+          this.open(data, LoaderUtils.extractUrlBase(url), onLoad, onError, () => file.letGo(data));
         } catch (err) {
           onError?.(err);
         }
@@ -125,17 +178,29 @@ class SealedGltfLoader extends GLTFLoader {
   }
 
   override parse(data: ArrayBuffer | string, path: string, onLoad: (gltf: GLTF) => void, onError?: (event: ErrorEvent) => void): void {
+    this.open(data, path, onLoad, onError);
+  }
+
+  /** `parse`, and `read` once nothing reads `data` any more: three's parser copies out what it keeps as it starts */
+  private open(data: ArrayBuffer | string, path: string, onLoad: (gltf: GLTF) => void, onError?: (event: ErrorEvent) => void, read?: () => void): void {
     if (typeof data === "string" || !isSealed(data)) {
-      super.parse(data, path, onLoad, onError);
+      try {
+        super.parse(data, path, onLoad, onError);
+      } finally {
+        read?.();
+      }
       return;
     }
     openSealed(data).then(
       (plain) => {
+        read?.();
         // As three's load() does around parse: a file that throws fails its load rather than leaving it waiting
         try {
           super.parse(plain, path, onLoad, onError);
         } catch (err) {
           onError?.(err as ErrorEvent);
+        } finally {
+          freeBuffer(plain);
         }
       },
       (err: unknown) => {
@@ -154,8 +219,8 @@ export function letGoOfModelFile(gltf: GLTF): void {
   const { parser } = gltf;
   const binary = parser.extensions.KHR_binary_glTF as { body: ArrayBuffer | null } | undefined;
   if (binary) {
-    // (freed here, not at some later garbage collection: every mesh and image has its own copy of its bytes)
-    (binary.body as (ArrayBuffer & { transfer?: (length: number) => ArrayBuffer }) | null)?.transfer?.(0);
+    // (every mesh and image has its own copy of its bytes)
+    freeBuffer(binary.body);
     binary.body = null;
   }
   (parser as unknown as { cache: { removeAll(): void } }).cache.removeAll();

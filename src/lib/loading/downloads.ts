@@ -6,6 +6,8 @@
  *
  * No three.js here: the page's start imports it (start-files.ts).
  */
+import { freeBuffer } from "@/lib/loading/free-buffer";
+
 export interface DownloadProgress {
   loaded: number;
   total: number;
@@ -18,9 +20,13 @@ export interface Download {
   /** Reports the bytes in so far at once, then as more come in */
   onProgress(report: (progress: DownloadProgress) => void): void;
   abort(): void;
+  /** Whoever asked for the file has read it: once all of them have, its memory is freed. Its bytes are gone then */
+  letGo(bytes: ArrayBuffer): void;
 }
 
 interface Entry extends Download {
+  /** Another load asks for the same file */
+  join(): void;
   progress(loaded: number, total: number): void;
   settle(bytes: ArrayBuffer | null, why?: string): void;
 }
@@ -67,6 +73,8 @@ onmessage = async ({ data: { id, url, low } }) => {
       }
       out.set(value, loaded);
       loaded += value.length;
+      // Freed now: a worker with nothing left to do collects no garbage, and held the whole file's pieces until it stopped
+      if (value.length === value.buffer.byteLength) value.buffer.transfer?.(0);
       const now = performance.now();
       if (now - told >= 50) {
         told = now;
@@ -102,6 +110,12 @@ function stop(why: string): void {
   worker?.terminate();
   worker = null;
   for (const entry of [...going.values()]) entry.settle(null, why);
+}
+
+/** Stops the worker now if it has nothing to download, rather than after its quiet spell; the next file starts it again */
+export function stopIdleDownloads(): void {
+  clearTimeout(idleTimer);
+  stopIdle();
 }
 
 function giveUp(why: string): void {
@@ -151,11 +165,15 @@ function start(): Worker {
 export function startDownload(url: string, low = false): Download | null {
   if (!available()) return null;
   const same = byUrl.get(url);
-  if (same) return same;
+  if (same) {
+    same.join();
+    return same;
+  }
   clearTimeout(idleTimer);
   const id = ++ids;
   const reports: ((progress: DownloadProgress) => void)[] = [];
   let last: DownloadProgress | null = null;
+  let readers = 1;
   let resolve!: (bytes: ArrayBuffer) => void;
   let reject!: (err: Error) => void;
   const bytes = new Promise<ArrayBuffer>((ok, no) => {
@@ -178,6 +196,12 @@ export function startDownload(url: string, low = false): Download | null {
     progress(loaded, total) {
       last = { loaded, total, lengthComputable: total > 0 };
       for (const report of reports) report(last);
+    },
+    join() {
+      readers++;
+    },
+    letGo(whole) {
+      if (--readers === 0) freeBuffer(whole);
     },
     settle(whole, why) {
       going.delete(id);

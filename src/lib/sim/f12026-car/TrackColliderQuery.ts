@@ -1228,6 +1228,9 @@ export class TrackColliderQuery implements GroundQuery {
       });
     }
 
+    // The finished collider takes the draft's place: what of it nothing below reads goes before this one's arrays are made
+    if (onto && options.onto?.last) letGo(onto.tris, onto.triVertNormal, onto.cellStart, onto.cellTris, onto.cellSplit, onto.cellSplitK);
+
     // The corners in double precision until the grid is built: the normals, the bounds, the welded vertices and the
     // grid's boxes are worked out from them, as they were from the plain array
     const tri = new Float64Array(triCount * 9);
@@ -1243,7 +1246,7 @@ export class TrackColliderQuery implements GroundQuery {
       this.triUV.set(onto.triUV);
       letGo(before.tri); // (over 130 MB on the Nordschleife, and no longer needed)
       before.tri = new Float64Array(0);
-      if (options.onto?.last) letGo(onto.tris, onto.triLayer, onto.triUVAt, onto.triVertNormal, onto.cellStart, onto.cellTris, onto.cellSplit, onto.cellSplitK);
+      if (options.onto?.last) letGo(onto.triLayer, onto.triUVAt);
     }
     let tFill = firstTri;
     let uvFill = onto ? onto.triUV.length : 0;

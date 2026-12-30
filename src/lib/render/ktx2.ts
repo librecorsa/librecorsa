@@ -4,6 +4,8 @@ import type { KTX2LoaderWorkerConfig } from "three/examples/jsm/loaders/KTX2Load
 import type { GLTFLoaderPlugin, GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { withBasePath } from "@/lib/base-path";
 import { isXboxBrowser } from "@/lib/browser-support";
+import { afterQuietSeconds } from "@/lib/loading/quiet-seconds";
+import { lightCarMemory } from "@/lib/render/car-memory";
 import { deviceGpuClass } from "@/lib/render/gpu-health";
 import { mobileClassGpu } from "@/lib/vr/headset";
 
@@ -49,26 +51,43 @@ let transcoderFailed = false;
 
 /** A 4 x 4 ETC1S texture, transcoded once per loader before a circuit's textures are trusted to arrive */
 const PROBE_KTX2 = "q0tUWCAyMLsNChoKAAAAAAEAAAAEAAAABAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAaAAAACwAAACUAAAAJAAAALgAAAAAAAAAgQAAAAAAAAA5AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAsAAAAAAAAAAIAKACjAQIAAwMAAAgAAAAAAAAAAAA/AAAAAAAAAAAA/////x8AAABLVFh3cml0ZXIAQmFzaXMgVW5pdmVyc2FsIDIuNTAAAAEAAQApAAAABQAAACsAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAABwAQAAAAAAAACBJgIAAAAAABAnAgAJgAAAAAAABAFwAwAAAAAAAAyCPxVrQoAAMFEAAAAAAAA8l8tAJgAAAAAAABACAATAAIAAAAAiAHABAAAAAAAAAIIAAA=";
-/** How long the probe may take once the transcoder has downloaded (ms) */
-const PROBE_MS = 5_000;
+/** How long the probe may take once the transcoder has downloaded (s) */
+const PROBE_S = 5;
 
-function probe(next: KTX2Loader): Promise<void> {
+function probe(parse: KTX2Loader["parse"]): Promise<void> {
   const bytes = Uint8Array.from(atob(PROBE_KTX2), (c) => c.charCodeAt(0));
   return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("the KTX2 transcoder did not answer")), PROBE_MS);
-    next.parse(
+    const stop = afterQuietSeconds(PROBE_S, () => reject(new Error("the KTX2 transcoder did not answer")));
+    parse(
       bytes.buffer,
       (texture) => {
-        clearTimeout(timer);
+        stop();
         texture.dispose();
         resolve();
       },
       (err) => {
-        clearTimeout(timer);
+        stop();
         reject(err);
       }
     );
   });
+}
+
+/**
+ * Starts a loader and probes it before any other texture. A circuit whose file was in before the transcoder had its
+ * textures queued ahead of the probe, which then ran out of time behind them: KTX2 went off for the page, and the phone
+ * loaded the circuit a second time with textures of up to eight times the memory (perhaps some of #633's crashes)
+ */
+export function startKtx2Loader(next: KTX2Loader): Promise<void> {
+  const parse = next.parse.bind(next);
+  const answered = next.init().then(() => probe(parse));
+  next.parse = (buffer, onLoad, onError) => {
+    answered.then(
+      () => parse(buffer, onLoad, onError),
+      (err) => onError?.(err)
+    );
+  };
+  return answered;
 }
 
 /**
@@ -252,7 +271,7 @@ export function acquireKtx2Loader(): KTX2Loader | null {
   if (!loader) {
     const next = desktopWay(mode) ? desktopLoader(mode) : phoneLoader(mode);
     if (!next) return null;
-    ready = next.init().then(() => probe(next));
+    ready = startKtx2Loader(next);
     ready.catch((err) => {
       // A loader released before its probe answered was disposed, not broken
       if (loader !== next) return;
@@ -325,6 +344,22 @@ function releaseTexels(texture: THREE.Texture): void {
   t.onUpdate = null;
 }
 
+/** The KTX2 textures the scene's meshes wear */
+function ktx2Textures(scene: THREE.Object3D): Set<THREE.CompressedTexture> {
+  const found = new Set<THREE.CompressedTexture>();
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      for (const v of Object.values(m)) {
+        const t = v as THREE.CompressedTexture | null;
+        if (t?.isCompressedTexture && t.userData.mimeType === "image/ktx2") found.add(t);
+      }
+    }
+  });
+  return found;
+}
+
 /**
  * Lets a model's KTX2 textures drop their transcoded data once the GPU has it. three keeps a compressed texture's mip
  * data in memory after the upload, which on a phone is the tab's own memory (Monaco: about 110 MB in the iOS
@@ -335,18 +370,35 @@ export function ktx2ReleaseTexels(): GLTFLoaderPlugin {
   return {
     name: "LC_ktx2_release_texels",
     afterRoot: async (result) => {
-      for (const scene of result.scenes) {
-        scene.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-            for (const v of Object.values(m)) {
-              const t = v as THREE.CompressedTexture | null;
-              if (t?.isCompressedTexture && t.userData.mimeType === "image/ktx2") t.onUpdate = releaseTexels;
-            }
-          }
-        });
-      }
+      for (const scene of result.scenes) for (const t of ktx2Textures(scene)) t.onUpdate = releaseTexels;
     },
   };
+}
+
+/** Transcoded bytes handed to the GPU between two turns of the page */
+const UPLOAD_SLICE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Puts a circuit's KTX2 textures on a phone's GPU as soon as they are transcoded, so that their data (about 110 MB for
+ * Monaco) is gone before the ground is built, the most a circuit's load holds at once: the warm-up, which uploads what
+ * is left, comes after it. WebGL only, and only where memory is tight: elsewhere the warm-up keeps the uploads off the
+ * menus' frames. Nothing may ask for a second upload of these textures later (`needsUpdate`, or a clone with another
+ * sampler); the circuit's sharpness changes on the GPU itself (texture-anisotropy.ts).
+ */
+export async function uploadKtx2Textures(scene: THREE.Object3D, current: () => boolean): Promise<void> {
+  const gpu = renderer;
+  if (!gpu || (gpu as unknown as { isWebGPURenderer?: boolean }).isWebGPURenderer === true || !lightCarMemory()) return;
+  const textures = ktx2Textures(scene);
+  let slice = 0;
+  for (const t of textures) {
+    if (slice >= UPLOAD_SLICE_BYTES) {
+      slice = 0;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (!current() || renderer !== gpu) return;
+    }
+    for (const mip of t.mipmaps ?? []) slice += mip.data?.byteLength ?? 0;
+    gpu.initTexture(t);
+  }
+  // One that shares another's picture (a second UV set or transform) uploads nothing of its own, and still held the data
+  for (const t of textures) if (t.onUpdate) releaseTexels(t);
 }

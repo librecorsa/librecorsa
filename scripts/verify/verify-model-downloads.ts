@@ -153,6 +153,18 @@ async function main(): Promise<void> {
   const model = await createGltfLoader().loadAsync(`${ORIGIN}/model.glb`);
   check("a model loads through the worker", model.scene.name === "worker" && asked.length === 1 && asked[0].by === "worker", asked.map((a) => a.by).join(" "));
   asked = [];
+  // Two loads and this one read the same file: it is freed by the last of them, and not before
+  hold();
+  site.set("/shared.glb", { body: glb, chunk: 40, holdAt: 60 });
+  const loads = [1, 2].map(() => createGltfLoader().loadAsync(`${ORIGIN}/shared.glb`));
+  const third = startDownload(`${ORIGIN}/shared.glb`)!;
+  release();
+  const names = (await Promise.all(loads)).map((m) => m.scene.name);
+  const file3 = await third.bytes;
+  const kept = file3.byteLength;
+  third.letGo(file3);
+  check("two loads of one model at once both read it, and the last to let go frees it", names.join() === "worker,worker" && kept === glb.length && file3.byteLength === 0, `${names} ${kept} ${file3.byteLength}`);
+  asked = [];
   check("a missing model fails its load, after three's own try", await createGltfLoader().loadAsync(`${ORIGIN}/none.glb`).then(() => false, () => true), asked.map((a) => a.by).join(" "));
   check("...the worker's first, then the page's", asked.map((a) => a.by).join() === "worker,page");
   asked = [];

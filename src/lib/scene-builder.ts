@@ -11,8 +11,9 @@ import {
   type RacingLineMask,
 } from "@/lib/render/asphalt-sheen";
 import type { RunoffStyle, TrackSamplePoint } from "@/types/f1";
-import { createGltfLoader, letGoOfModelFile, loadBytesQuietly } from "@/lib/render/gltf-loader";
-import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
+import { createGltfLoader, letGoOfModelFile, loadBytesQuietly, stopIdleModelWorkers } from "@/lib/render/gltf-loader";
+import { lightCarMemory } from "@/lib/render/car-memory";
+import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader, uploadKtx2Textures } from "@/lib/render/ktx2";
 import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
 import { modelBuildUrl } from "@/lib/model-builds";
 import { assetProgress } from "@/lib/loading/asset-progress";
@@ -391,7 +392,14 @@ function loadTrackGlb(
     if (taskBegun) assetProgress.progress("track", all);
     else earlyNote = all;
   };
-  const loadScenery = () => Promise.all(sceneryUrls.map((file, i) => loadSceneryInstances(file, bytesOf(i + 1))));
+  const loadScenery = () =>
+    Promise.all(
+      sceneryUrls.map(async (file, i) => {
+        const scenery = await loadSceneryInstances(file, bytesOf(i + 1));
+        if (scenery && current()) await uploadKtx2Textures(scenery, current);
+        return scenery;
+      })
+    );
   // The gate also opens when the circuit is disposed before it would have (so the KTX2 loader is let go): each wait on
   // it starts nothing for a load that is no longer current
   const sceneryLoad = parseGate ? parseGate.then(() => (current() ? loadScenery() : [])) : loadScenery();
@@ -487,6 +495,14 @@ function loadTrackGlb(
         throw new SupersededLoad();
       }
       root.name = "CircuitTrack";
+      // The ground's build, next, is where a circuit's load holds the most: a phone's textures are on the GPU and its
+      // download and decoding threads gone before it
+      await uploadKtx2Textures(root, current);
+      if (!current()) {
+        disposeTree(root);
+        throw new SupersededLoad();
+      }
+      if (lightCarMemory()) stopIdleModelWorkers();
       // `?perf=1`: the circuit's own steps once parsed, in the load report (render/load-profiler.ts)
       noteLoadStep("circuit parsed: colliders");
       const box = new THREE.Box3();
@@ -711,7 +727,11 @@ function loadTrackGlb(
       assetProgress.done("track");
     })
     .catch((err) => {
-      if (err instanceof SupersededLoad || !current()) return;
+      if (err instanceof SupersededLoad || !current()) {
+        // The scenery's textures may be on the GPU already (uploadKtx2Textures)
+        void sceneryLoad.then((files) => files.forEach((scenery) => scenery && disposeTree(scenery)));
+        return;
+      }
       console.warn("Using fallback procedural track geometry:", err);
       // Early bytes that failed before the gate: the track's task fails once it would have begun
       if (parseGate) void parseGate.then(() => current() && assetProgress.fail("track"));
