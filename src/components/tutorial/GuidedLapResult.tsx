@@ -76,7 +76,7 @@ export function GuidedLapResult({
       </div>
       <div className="grid gap-2 phone:landscape:grid-cols-2">
         {next.map(({ id, label, run }, i) => (
-          <Button key={id} block variant={i === 0 ? "primary" : "secondary"} data-nav-default={i === 0 ? "" : undefined} onClick={armed(run)}>
+          <Button key={id} block className={id === "own" ? "phone:landscape:col-span-2" : undefined} variant={i === 0 ? "primary" : "secondary"} data-nav-default={i === 0 ? "" : undefined} onClick={armed(run)}>
             {label}
           </Button>
         ))}
