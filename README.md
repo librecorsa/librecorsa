@@ -172,7 +172,7 @@ Thirty-two circuits (53 layouts) and two hill climbs. **RISE Motordrome** (defau
 - **AI races**: up to 11 AI drivers from Rookie to Alien, qualifying, standing or rolling starts, pit stops in each circuit's pit lane, flags, Virtual Safety Car, wet-weather tyre strategy, and an optional voice spotter.
 - **Time trials and leaderboards**: Weekly Trial, Middle Gear Lap Board, and per-circuit/car online leaderboards where any lap can be loaded as a ghost.
 - **Multiplayer**: private peer-to-peer rooms with full race rules and collisions, plus three open races round the clock with qualifying and a weekly championship: Race A every 15 minutes, Race B every half hour, and the 45-minute Race C every two hours.
-- **Practice tools**: live delta, lap telemetry analysis, ghosts, flashback rewind, instant replay (up to 20 minutes), and shareable setups.
+- **Practice tools**: live delta, a data logger that compares any two laps, ghosts, flashback rewind, instant replay (up to 20 minutes), and shareable setups.
 - **HUD, cameras, and languages**: 17 HUD layouts with a live editor and colour-blind palettes, cockpit, chase, and trackside TV cameras, and 14 languages.
 - **Optional accounts** (Discord, Google, Steam, or passkey) sync your driver names, settings, setups, and personal bests. Anonymous daily totals power the public [stats page](https://librecorsa.org/stats); see the [privacy page](https://librecorsa.org/privacy) for details.
 
