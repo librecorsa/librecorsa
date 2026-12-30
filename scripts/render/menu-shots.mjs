@@ -33,8 +33,13 @@ const OUT = "public/menu";
 /** What a tile shows at most, twice over (OptionTile's `lg` picture) */
 const SIZE = { width: 720, height: 405 };
 
-/** The straight before the woods, the car coming towards the camera under open sky */
-const SPOT = { s: 13300, from: [7.2, -2.3, 0.75], to: [-3, 0, 1.55] };
+/**
+ * The weathers: the car coming towards the camera under open sky, the camera in its headlights' beams (a wet road mirrors
+ * only those)
+ */
+const TOWARDS = { s: 13300, from: [10, -1.7, 0.75], to: [-3, 0.4, 1.1] };
+/** The hours: the same place from above and behind, for the shadows on the road and the light the headlights throw */
+const BEHIND = { s: 13300, from: [-9.5, 1.2, 4.2], to: [16, 0, 0.6] };
 const CLEAR = { weather: "clear", timeOfDay: "afternoon" };
 
 /**
@@ -47,8 +52,8 @@ const SHOTS = [
   { name: "assist-intermediate", s: 14395, side: -2.8, from: [-6.6, -1.4, 1.9], to: [14, -0.8, 0.6], racingLine: true, conditions: CLEAR },
   { name: "assist-sim", s: 14395, from: [8, -2.6, 0.7], to: [-3, 0, 0.8], conditions: CLEAR },
   ...["cockpit", "tv_pod", "chase"].map((camera) => ({ name: `camera-${camera}`, s: 13300, camera, conditions: CLEAR })),
-  ...["clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"].map((weather) => ({ name: `weather-${weather}`, ...SPOT, conditions: { weather, timeOfDay: "midday" } })),
-  ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...SPOT, conditions: { weather: "clear", timeOfDay } })),
+  ...["clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"].map((weather) => ({ name: `weather-${weather}`, ...TOWARDS, conditions: { weather, timeOfDay: "midday" } })),
+  ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...BEHIND, conditions: { weather: "clear", timeOfDay } })),
 ];
 
 const wanted = process.argv.slice(2);
