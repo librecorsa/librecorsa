@@ -1,13 +1,38 @@
 import { driverNameKey, type BoardPage } from "@/lib/net/board-client";
-import type { LeaderboardEntry } from "@/lib/sim/lap-types";
+import { lapGoesOnBoards, lapModCar, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import type { SimRealism } from "@/lib/sim/sim-realism";
+import type { VehicleModelId } from "@/types/f1";
+
+/** What the lap board and the hot lap's target are told of a lap */
+export interface BoardLap {
+  trackId: string;
+  vehicle: VehicleModelId;
+  modCar: string | null;
+  ms: number;
+  /** A board would take it (`lapGoesOnBoards`) */
+  onBoards: boolean;
+  wet: boolean;
+  physics: number;
+  realism: SimRealism;
+}
+
+export const boardLapOf = (rec: LapRecording): BoardLap => ({
+  trackId: rec.trackId,
+  vehicle: rec.vehicle,
+  modCar: lapModCar(rec),
+  ms: rec.lapTimeMs,
+  onBoards: lapGoesOnBoards(rec),
+  wet: rec.conditions?.surface === "wet",
+  physics: rec.conditions?.physicsVersion ?? 0,
+  realism: rec.conditions?.realism ?? "full",
+});
 
 /**
- * A lap ended (`lap`), or its upload came back with the lap's new place (`result`): the game sends these on `window`,
- * and an open-at-lap-end board opens on them
+ * A valid lap of the player's own ended (`lap`), or its upload came back with the lap's new place (`result`): the game
+ * sends these on `window`, and an open-at-lap-end board opens on them
  */
 export const BOARD_LAP_EVENT = "lc:board-lap";
-export type BoardLapDetail = { kind: "lap" } | { kind: "result"; rank: number; total: number | null; realism?: SimRealism };
+export type BoardLapDetail = { kind: "lap"; lap: BoardLap } | { kind: "result"; rank: number; total: number | null; realism?: SimRealism; lap: BoardLap };
 
 /** Sends a lap's end, or its upload's answer, to the lap board */
 export function signalBoardLap(detail: BoardLapDetail): void {

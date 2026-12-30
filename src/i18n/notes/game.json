@@ -733,5 +733,7 @@
   "raceCall.freed": "Message: the start came and the player hadn't come, so their place was given back.",
   "raceCall.freedDetail": "Second line of that message.",
   "raceCall.refused": "Message title: the race server turned the entry down. The reason is on the line below.",
-  "raceCall.booked": "Message after taking a place in a race ahead of time. {time}: its start on the player's clock, e.g. 20:15."
+  "raceCall.booked": "Message after taking a place in a race ahead of time. {time}: its start on the player's clock, e.g. 20:15.",
+  "desktop.presence.hotLap": "Discord status while the player drives alone for lap times. {circuit}: its name.",
+  "desktop.presence.freeRoam": "Discord status while the player drives around a free-roam map. {circuit}: the map's name."
 }

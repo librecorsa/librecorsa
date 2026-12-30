@@ -34,6 +34,7 @@
 | GOAT (badge) | الأعظم | شارة صدارة قائمة الأكثر تتويجًا؛ الاسم والوسم القصير معًا |
 | weekly challenge | التحدي الأسبوعي | |
 | time trial | تجربة الزمن | |
+| hot lap | لفة سريعة | The solo circuit session's name |
 | practice | تدريب | Free practice: تدريب حر |
 | race | سباق | |
 | AI race | سباق ضد الذكاء الاصطناعي | Short: سباق AI |

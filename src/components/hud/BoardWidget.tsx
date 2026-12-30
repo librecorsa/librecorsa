@@ -16,13 +16,14 @@ import type { VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import type { BoardWidgetMode } from "@/lib/settings/player-settings";
 import { HUD_TOGGLE_EVENT } from "@/lib/input/bindings";
-import { fetchBoardPage, fetchCircuitTotals, formatCount, driverNameKey, type BoardPage, type CircuitTotals } from "@/lib/net/board-client";
+import { fetchBoardPage, fetchCircuitTotals, formatCount, driverNameKey } from "@/lib/net/board-client";
 import { lapPhysicsVersion } from "@/lib/sim/lap-types";
 import { Icon } from "@/components/ui/icons/Icon";
 import { PositionBadge } from "@/components/ui/badges/PositionBadge";
 import { InputIcon } from "@/components/board/InputIcon";
 import { LapFlagIcons } from "@/components/board/LapFlagIcons";
 import { HUD_GLASS, HUD_LBL, formatLapTime } from "./hud-format";
+import { boardRead, boardReadKey, keepBoardRead, type BoardRead } from "./board-reads";
 import { BOARD_LAP_EVENT, CHROME_PX, NEAR, ROW_PX, signalBoardLap, TOP, towerLines, type BoardLapDetail } from "./board-data";
 import { SkinButton, skinCss, SkinPanel, skinRootClass, SkinTag, useHudSkin } from "./styles/third-party-skin";
 
@@ -45,13 +46,12 @@ const RESULT_WAIT_MS = 4_000;
 
 const MODES: readonly BoardWidgetMode[] = ["lapEnd", "open", "closed"];
 
-/** What the widget last read for a board, kept across remounts (the HUD hides and comes back) */
-interface Read {
-  at: number;
-  page: BoardPage | null;
-  totals: CircuitTotals | null;
+/** The HUD corner a widget stands in: its first absolutely placed ancestor */
+function cornerOf(el: HTMLElement): HTMLElement | null {
+  let group: HTMLElement | null = el.parentElement;
+  while (group && getComputedStyle(group).position !== "absolute") group = group.parentElement;
+  return group;
 }
-const reads = new Map<string, Read>();
 
 export interface BoardWidgetProps {
   trackId: string;
@@ -86,13 +86,13 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
   const skin = useHudSkin();
   const name = driverName.trim();
   const physics = lapPhysicsVersion(vehicle, trackId);
-  const boardKey = `${trackId}|${vehicle}|${physics}|${realism}|${driverNameKey(name)}`;
+  const boardKey = boardReadKey(trackId, vehicle, physics, realism, name);
   /** The board shown now: a read that answers after the car, circuit or name changed is cached, never shown */
   const shownKey = useRef(boardKey);
   useLayoutEffect(() => {
     shownKey.current = boardKey;
   }, [boardKey]);
-  const [read, setRead] = useState<Read | null>(() => reads.get(boardKey) ?? null);
+  const [read, setRead] = useState<BoardRead | null>(() => boardRead(boardKey));
   /** The place an upload just gave the lap, shown at once while the board is read again */
   const [justSet, setJustSet] = useState<{ rank: number; total: number | null } | null>(null);
 
@@ -108,7 +108,8 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
   const rootRef = useRef<HTMLDivElement | null>(null);
   /**
    * Rows the open tower has room for: down to the HUD panels below it in its corner (`data-hud-floor`: the tyres, the
-   * trace, the key hints), at the HUD's size. Measured when it opens and when the window changes, never per frame.
+   * trace, the key hints), at the HUD's size. Measured when it opens, when the window changes and when what stands
+   * above it in its corner grows (the hot lap's target arrives after its reads), never per frame.
    */
   const [rowsRoom, setRowsRoom] = useState(99);
   useLayoutEffect(() => {
@@ -126,20 +127,26 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
         floor = Math.min(floor, b.top - 10);
       }
       // What its own corner group holds under it (the Telemetry layout's lap analysis) moves down with it
-      let group: HTMLElement | null = el.parentElement;
-      while (group && getComputedStyle(group).position !== "absolute") group = group.parentElement;
+      const group = cornerOf(el);
       const under = group ? Math.max(0, group.getBoundingClientRect().bottom - box.bottom) : 0;
       setRowsRoom(Math.floor(((floor - box.top - under) / scale - CHROME_PX) / ROW_PX));
     };
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    // (its own rows change the corner's height too: the measure lands on the same count, so it settles)
+    const corner = rootRef.current ? cornerOf(rootRef.current) : null;
+    const grown = corner && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (corner) grown?.observe(corner);
+    return () => {
+      window.removeEventListener("resize", measure);
+      grown?.disconnect();
+    };
   }, [open, read]);
 
   /** Reads the board, unless the last read is younger than `freshMs` (0: always) */
   const load = useCallback(
     async (freshMs: number) => {
-      const known = reads.get(boardKey);
+      const known = boardRead(boardKey);
       if (freshMs > 0 && known && Date.now() - known.at < freshMs) {
         setRead(known);
         return;
@@ -149,8 +156,8 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
         fetchCircuitTotals(trackId, vehicle, physics, undefined, realism).catch(() => null),
       ]);
       // A failed read keeps what was shown; a first failed read shows nothing (the board may be off)
-      const next: Read = { at: Date.now(), page: page ?? known?.page ?? null, totals: totals ?? known?.totals ?? null };
-      reads.set(boardKey, next);
+      const next: BoardRead = { at: Date.now(), page: page ?? known?.page ?? null, totals: totals ?? known?.totals ?? null };
+      keepBoardRead(boardKey, next);
       if (shownKey.current !== boardKey) return;
       setRead(next);
       if (page) setJustSet(null);
@@ -160,8 +167,8 @@ const BoardWidgetImpl: React.FC<BoardWidgetProps> = ({ trackId, trackName, vehic
 
   // On mount, and for another circuit, car or name: the board as last read, read again when older than a few minutes
   useEffect(() => {
-    const known = reads.get(boardKey);
-    setRead(known ?? null);
+    const known = boardRead(boardKey);
+    setRead(known);
     if (!known || Date.now() - known.at > REFRESH_OPEN_MS) void load(0);
   }, [boardKey, load]);
 

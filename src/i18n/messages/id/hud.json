@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Kualifikasi",
       "timeTrial": "Time Trial",
+      "hotLap": "Hot lap",
       "practice": "Latihan"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Rekor pribadi",
       "slower": "Lebih lambat"
     }
+  },
+  "hotLap": {
+    "title": "Target hot lap",
+    "target": "Target",
+    "aiLap": "Lap AI",
+    "place": "P{pos}",
+    "first": "Posisi pertama: kalahkan waktumu",
+    "beatYours": "Waktumu yang harus dikalahkan",
+    "beatTheAi": "Kalahkan lap AI",
+    "beatName": "Kamu mengalahkan {name}",
+    "beatAi": "Lap AI terkalahkan",
+    "newBest": "Rekor baru"
   },
   "thirdPartyData": {
     "you": "Kamu",

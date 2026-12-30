@@ -59,7 +59,7 @@ import type { RaceDirectorProps } from "@/components/hud/RaceDirectorDialog";
 import { pageBuild } from "@/lib/build-id";
 import { PHYSICS_VERSION } from "@/lib/sim/lap-types";
 import { GhostPlayer } from "@/lib/sim/lap-recorder";
-import { currentBoardBase, lapBoardClass, lapConditionsNow, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
+import { currentBoardBase, lapBoardClass, lapConditionsNow, lapGoesOnBoards, lapHasModContent, lapModCar, UNNAMED_MOD_CAR, WET_LAP_WATER_MM, type LapConditions, type LapRecording, type LapSummaryData, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import { WALL_HIT_OFF_BOARDS, SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { exportLapFile, importLapFile, listBestLaps, loadBestLap, loadLatestLap, saveBestLapIfFaster, saveLatestLap } from "@/lib/sim/ghost-store";
 import { recordDrivingTime, recordLapDistance } from "@/lib/sim/driver-stats";
@@ -125,6 +125,7 @@ import { brakeSetupOf } from "@/lib/input/v4-brake-map";
 import { applyConditionsChoice, effectiveConditions, resolveTimeOfDay, type RoomConditionsOverride, type SessionConditions } from "@/lib/sim/weather";
 import { getTrackInfo, isFreeRoam, LISTED_TRACKS, trackDefaultTimeOfDay, TRACKS } from "@/lib/track-registry";
 import { noRacesHere, onFreeRoamMap } from "@/lib/free-roam";
+import { soloSessionOf } from "@/lib/session-name";
 import { roomTrackStatus } from "@/lib/mods/room-content";
 import { isRoomAiId, ROOM_AI_ENABLED, roomAiCapFor, type StewardCall } from "@/lib/net/wire";
 import { racePresenceOf, raceRosterOf } from "@/lib/sim/room-ai-roster";
@@ -173,7 +174,7 @@ import { nameProblem } from "@/lib/net/name-filter";
 import { dropEarly } from "@/lib/loading/early-files";
 import { loadCarChoice, saveCarChoice } from "@/lib/settings/car-choice";
 import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTINGS, loadOnboarded, loadPlayerSettings, loadRumble, needsDriverNamePrompt, parsePlayerSettings, pushLibraryRecent, saveOnboarded, toggleLibraryFavorite, type LibraryKind, sanitizeDriverName, savePlayerSettings, saveRumble, type BoardWidgetMode, type PlayerSettings } from "@/lib/settings/player-settings";
-import { signalBoardLap } from "@/components/hud/board-data";
+import { boardLapOf, signalBoardLap } from "@/components/hud/board-data";
 import type { AeroSetupPreset, AssistPreset, CameraMode, LiveTunerPatch, LiveryConfig, PitStrategyState, RaceResultEntry, RaceStatus, TireCompound, TyreSetup, VehicleModelId } from "@/types/f1";
 import { backToLobbyAfterKeptReplay } from "@/lib/sim/replay-buffer";
 import type { SabHudRuntime } from "@/components/hud/sab-hud-source";
@@ -1926,7 +1927,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       if (!summary.autopilot) countUsageLap();
       if (!summary.valid || summary.autopilot) return;
       // The lap board opens at a lap's end (its setting allowing) and shows the new place once the upload answers
-      signalBoardLap({ kind: "lap" });
+      signalBoardLap({ kind: "lap", lap: boardLapOf(recording) });
       // A ghost chosen (or another car's best requested) while this saves wins over it
       const ghostReq = ghostReqRef.current;
       // The upload this lap's card may show the result of (a later card, or a manual upload, takes over)
@@ -1993,7 +1994,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           return upload.then((res) => {
             if (forTrial && !trialMiss) noteTrialAnswer(forTrial, recording, res);
             if (res.ok) setBoardVersion((v) => v + 1);
-            if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: recording.conditions?.realism });
+            if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: recording.conditions?.realism, lap: boardLapOf(recording) });
             if (res.taken) refusedNameRef.current = { name: profile.name, error: res.error ?? "This name is taken" };
             if (!shown()) return;
             // The board holding a faster lap of this driver's (from another device) is no failure: nothing to show
@@ -2032,7 +2033,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     const res = await upload;
     noteTrialAnswerRef.current(null, rec, res);
     if (res.ok) setBoardVersion((v) => v + 1);
-    if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: rec.conditions?.realism });
+    if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: rec.conditions?.realism, lap: boardLapOf(rec) });
     if (res.taken) refusedNameRef.current = { name: as.name, error: res.error ?? "This name is taken" };
     // The card was closed or replaced by another lap meanwhile: this answer is not about the one shown
     if (req !== submitReqRef.current) return;
@@ -3288,7 +3289,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     const res = await upload;
     noteTrialAnswer(trial, shown.rec, res);
     if (res.ok) setBoardVersion((v) => v + 1);
-    if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: shown.rec.conditions?.realism });
+    if (res.ok && res.rank !== undefined) signalBoardLap({ kind: "result", rank: res.rank, total: res.total ?? null, realism: shown.rec.conditions?.realism, lap: boardLapOf(shown.rec) });
     if (res.taken) refusedNameRef.current = { name: as.name, error: res.error ?? "This name is taken" };
   }, [postLapAs, showTrialUpload, noteTrialAnswer]);
   /**
@@ -3780,6 +3781,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const roomLobby = inScheduledRace ? null : lobby;
   const isMpHost = roomLobby !== null && roomLobby.hostId === localPeerId;
   isMpHostRef.current = isMpHost;
+  // What this drive is outside a race, for its name; a hot lap has a target to chase (HotLapPanel.tsx)
+  const soloSession = soloSessionOf({ freeRoam: onFreeRoamMap(), testDay: career.driving && !career.racing, room: lobby !== null || inScheduledRace, pointToPoint: getActivePointToPoint() !== null });
+  const hotLap =
+    settings.hud.hotLapTarget && (soloSession === "hotLap" || soloSession === "hillClimb") && raceKind === "practice" && !qualifying && !timeTrial && !replayUi.active && !watchUi
+      ? { trackId, vehicle: vehicleModel, modCar: lapModCarOf(carId), driverName: settings.profile.name, realism: realismNow, wet: (weatherHud?.waterMm ?? 0) >= WET_LAP_WATER_MM }
+      : null;
   // The broadcast feed shows the race while it watches one; everything else (menus, loading, the room between races)
   // goes under its card
   const broadcastLive = broadcast && phase === "driving" && watchUi !== null && raceKind === "mp" && telemetry.race !== undefined && !loadingVisible;
@@ -4521,6 +4528,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           seatPanel={seatPanel}
           track={track}
           weather={weatherHud}
+          soloSession={soloSession}
+          hotLap={hotLap}
           boostLatch={boostLatch}
           showLaunchHint={launchHint}
           launchHintText={quickMenuOpener ? `${launchHintText} · ${quickMenuOpener} ${tr("hud.quickMenu.title")}` : launchHintText}
@@ -4952,6 +4961,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           qualifying: Boolean(qualifying),
           replay: replayUi.active,
           career: career.driving,
+          solo: soloSession,
           circuit: getTrackInfo(trackId).name,
           car: carById(carId).title,
           lap: telemetry.race?.lap,
@@ -4982,6 +4992,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           raceKind,
           qualifying: Boolean(qualifying),
           career: career.driving,
+          solo: soloSession,
           circuit: getTrackInfo(trackId).name,
           car: carById(carId).title,
           driverName: settings.profile.name,

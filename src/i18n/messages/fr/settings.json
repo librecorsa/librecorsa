@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Écarts par secteur"
     },
+    "hotLapTarget": {
+      "label": "Objectif du tour chrono",
+      "hint": "Le prochain tour à battre, affiché pendant vos tours chrono"
+    },
     "mfdAutoCollapse": {
       "label": "Repli auto du MFD"
     },
@@ -883,9 +887,9 @@
       "hint": "Envoie la télémétrie en direct à un pont local (tableaux de bord, bass shakers)"
     },
     "practiceDamage": {
-      "label": "Dégâts en essais libres",
+      "label": "Dégâts hors course",
       "hints": {
-        "off": "Aucun dégât en essais libres ou en contre-la-montre",
+        "off": "Aucun dégât en tour chrono, en essais libres ou en contre-la-montre",
         "reduced": "Dégâts réduits de moitié ; une voiture détruite repart réparée en tour lancé",
         "full": "Dégâts de course ; une voiture détruite repart réparée en tour lancé"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Mode de séance, horloge, nombre de tours, position et avertissements de limites de piste."
       },
       "timing": {
-        "label": "Chronos d’essais et secteurs",
+        "label": "Chronos au tour et secteurs",
         "hint": "Temps de séance, meilleur, dernier et tour en cours, temps par secteur et historique des tours."
       },
       "deltabest": {

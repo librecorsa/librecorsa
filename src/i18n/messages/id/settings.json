@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Selisih waktu sektor"
     },
+    "hotLapTarget": {
+      "label": "Target hot lap",
+      "hint": "Lap berikutnya yang harus dikalahkan, tampil saat hot lap"
+    },
     "mfdAutoCollapse": {
       "label": "Lipat MFD otomatis"
     },
@@ -883,9 +887,9 @@
       "hint": "Mengirim telemetri langsung ke bridge lokal (dasbor, bass shaker)"
     },
     "practiceDamage": {
-      "label": "Kerusakan latihan",
+      "label": "Kerusakan di luar balapan",
       "hints": {
-        "off": "Tanpa kerusakan di latihan atau Time Trial",
+        "off": "Tanpa kerusakan di hot lap, latihan, atau Time Trial",
         "reduced": "Kerusakan dikurangi setengah; mobil yang hancur memulai ulang flying lap dalam kondisi diperbaiki",
         "full": "Kerusakan balapan; mobil yang hancur memulai ulang flying lap dalam kondisi diperbaiki"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Mode sesi, jam, jumlah lap, posisi, dan pelanggaran batas trek."
       },
       "timing": {
-        "label": "Waktu & sektor latihan",
+        "label": "Waktu lap & sektor",
         "hint": "Waktu lap sesi, terbaik, sebelumnya, dan saat ini, catatan sektor, serta riwayat lap."
       },
       "deltabest": {

@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "予選",
       "timeTrial": "タイムトライアル",
+      "hotLap": "ホットラップ",
       "practice": "プラクティス"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "自己ベスト",
       "slower": "遅い"
     }
+  },
+  "hotLap": {
+    "title": "ホットラップの目標",
+    "target": "目標",
+    "aiLap": "AIのラップ",
+    "place": "P{pos}",
+    "first": "1位：自分のタイムを超えよう",
+    "beatYours": "超えるべき自己タイム",
+    "beatTheAi": "AIのラップを超えよう",
+    "beatName": "{name} を超えました",
+    "beatAi": "AIのラップを超えました",
+    "newBest": "自己ベスト更新"
   },
   "thirdPartyData": {
     "you": "あなた",

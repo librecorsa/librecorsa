@@ -1743,6 +1743,14 @@ export const phoneMap = toggle({
   ...hud("phoneMap"),
 });
 export const splitGaps = toggle({ id: "splitGaps", get label() { return rt("splitGaps.label"); }, ...hud("splitGaps") });
+export const hotLapTarget = toggle({
+  id: "hotLapTarget",
+  get label() { return rt("hotLapTarget.label"); },
+  hint: () => rt("hotLapTarget.hint"),
+  // The Phone HUD has no room for it (F1TelemetryHud)
+  hidden: (env) => drawsPhoneHud(env),
+  ...hud("hotLapTarget"),
+});
 export const mfdAutoCollapse = toggle({
   id: "mfdAutoCollapse",
   get label() { return rt("mfdAutoCollapse.label"); },

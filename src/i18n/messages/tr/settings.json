@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Ara farklar"
     },
+    "hotLapTarget": {
+      "label": "Hızlı tur hedefi",
+      "hint": "Hızlı tur atarken geçilecek sıradaki turu gösterir"
+    },
     "mfdAutoCollapse": {
       "label": "MFD otomatik daralması"
     },
@@ -883,9 +887,9 @@
       "hint": "Yerel bridge’e canlı telemetri gönderir (gösterge ekranları, bass shaker’lar)"
     },
     "practiceDamage": {
-      "label": "Antrenman hasarı",
+      "label": "Yarış dışı hasar",
       "hints": {
-        "off": "Antrenmanda ve zamana karşı modunda hasar yok",
+        "off": "Hızlı turda, antrenmanda ve zamana karşı modunda hasar yok",
         "reduced": "Hasar yarıya iner; araç pert olursa onarılıp uçan tur yeniden başlar",
         "full": "Yarış hasarı; araç pert olursa onarılıp uçan tur yeniden başlar"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Seans modu, saat, tur sayısı, sıra ve pist sınırı ihlalleri."
       },
       "timing": {
-        "label": "Antrenman zamanı ve sektörler",
+        "label": "Tur zamanı ve sektörler",
         "hint": "Seans, en iyi, son ve mevcut tur zamanları, sektör dereceleri ve tur geçmişi."
       },
       "deltabest": {

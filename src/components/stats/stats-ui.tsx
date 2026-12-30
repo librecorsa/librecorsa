@@ -21,7 +21,8 @@ export const NOTE = "lc-body m-0 text-lc-slate";
  * went), so they come from the palette's hues and never volt, and never the crimson of an error.
  */
 export const MODES = [
-  { id: "practice", name: "Practice", swatch: "bg-lc-cyan" },
+  // (every drive that is no race or time trial: hot laps mostly, a room's practice, free roam, career test days)
+  { id: "practice", name: "Hot laps and practice", swatch: "bg-lc-cyan" },
   { id: "time_trial", name: "Time trial", swatch: "bg-lc-purple" },
   { id: "ai_race", name: "Race against AI", swatch: "bg-lc-green" },
   { id: "open_race", name: "Open race", swatch: "bg-lc-amber" },

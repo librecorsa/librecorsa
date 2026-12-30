@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Sür",
+    "hotLap": "Hızlı tur",
     "driveQuickSetup": "Hızlı kurulum",
     "driveTimedRun": "Zamanlı tırmanış",
     "raceAi": "Yapay zeka yarışı",
@@ -67,8 +68,7 @@
     "closePanel": "{panel} kapat",
     "switchPanel": "Panel değiştir",
     "page": "Sayfa",
-    "startRace": "Yarışı başlat",
-    "drive": "Sür"
+    "startRace": "Yarışı başlat"
   },
   "upNext": {
     "region": "Sıradaki",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Kapalı",
     "fuelUseOn": "Açık",
     "fuelUseOffHint": "Her araç sabit miktarda yakıt taşır ve hiç yakmaz",
-    "fuelUseHint": "Yalnızca yarışlarda: her araç, yarış mesafesine ve bir tur fazlasına yetecek yakıtla çıkar ve yaktıkça hafifler. Garajda Başlangıç yakıtını düşürürsen araç hafifler ama yakıtın bitebilir. Antrenman, sıralama ve bir depo yakıtın yetmeyeceği kadar uzun yarışlar sabit yakıtla sürer",
+    "fuelUseHint": "Yalnızca yarışlarda: her araç, yarış mesafesine ve bir tur fazlasına yetecek yakıtla çıkar ve yaktıkça hafifler. Garajda Başlangıç yakıtını düşürürsen araç hafifler ama yakıtın bitebilir. Hızlı tur, antrenman, sıralama ve bir depo yakıtın yetmeyeceği kadar uzun yarışlar sabit yakıtla sürer",
     "fuelTooLong": "Bu yarış için {need, number} kg yakıt gerekiyor. Depo {tank, number} kg alıyor ({car}), bu da {laps, plural, one {# tur} other {# tur}} için yeterli. Bu ayarlarla hiçbir araç yakıt yakmaz.",
     "fuelShortenLaps": "{laps, plural, one {# tur} other {# tur}} yarış",
     "fuelShortenTime": "{minutes} dk yarış",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Yok",
     "pitStopsHint": "Her araç yeni lastik için pit stop yapar. Aşınmış lastikler ve hasar bir aracı yine de pite sokabilir",
     "pickToSetUp": "Yapay zeka yarışı kurmak için bir grid seç. Yarışı başlat’a bastığında başlar",
-    "startWhenReady": "Yarışı kur, sonra Yarışı başlat’a bas. Antrenman o zaman biter",
-    "startQualifyingWhenReady": "Yarışı kur, sonra {minutes} dk sıralama turlarını başlat’a bas. Antrenman o zaman biter",
+    "startWhenReady": "Yarışı kur, sonra Yarışı başlat’a bas. Hızlı turlar o zaman biter",
+    "startQualifyingWhenReady": "Yarışı kur, sonra {minutes} dk sıralama turlarını başlat’a bas. Hızlı turlar o zaman biter",
     "readyToRace": "Yapay zeka yarışı",
     "startRace": "Yarışı başlat"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Araç değiştir",
     "livery": "Kaplama",
     "viewer": "Aracı incele",
-    "drive": "Sür",
     "switchCar": "Araç",
     "prevCar": "Önceki araç",
     "nextCar": "Sonraki araç",

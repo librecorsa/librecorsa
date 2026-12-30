@@ -35,6 +35,8 @@ export interface ShowroomProps {
   trackName: string;
   onOpenCarBrowser: () => void;
   onDrive: () => void;
+  /** What the title's Drive button says (TitleMenu.tsx) */
+  driveLabel: string;
   onClose: () => void;
   onCamera: (state: ShowroomState | null) => void;
   onNudge: (yaw: number, pitch: number, zoom: number) => void;

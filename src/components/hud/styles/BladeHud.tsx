@@ -785,7 +785,7 @@ export const BladeHud: React.FC<HudDesignProps> = ({
       {/* Bottom left: the driver's inputs without a force-feedback wheel (or with the Input trace setting on), the
           wheel's force meter with one; under the touch controls, their steering pad's */}
       {!touch && (ffb || inputs) ? (
-        <div ref={bottomLeftRef} className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
+        <div ref={bottomLeftRef} data-hud-floor className={`absolute flex flex-col items-start gap-2 ${HARD}`} style={{ bottom: cornerBottom("left", leftW, left), left: CORNER_EDGE, ...left }}>
           {inputs ? <BladeInputs pedals={pedals} /> : null}
           {ffb}
           {place === "beside" ? extras : null}

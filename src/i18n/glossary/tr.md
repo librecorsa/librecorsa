@@ -34,6 +34,7 @@
 | GOAT (badge) | GOAT | Spor dilinde yaygın, İngilizce kalır; rozet adı ve kısa etiket |
 | weekly challenge | haftalık mücadele | |
 | time trial | zamana karşı | |
+| hot lap | hızlı tur | The solo circuit session's name |
 | practice | antrenman | |
 | race | yarış | |
 | AI race | yapay zeka yarışı | Dar HUD’da gerekirse `YZ` |

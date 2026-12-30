@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Mengemudi",
+    "hotLap": "Hot lap",
     "driveQuickSetup": "Penyiapan cepat",
     "driveTimedRun": "Run berwaktu",
     "raceAi": "Balapan AI",
@@ -67,8 +68,7 @@
     "closePanel": "Tutup {panel}",
     "switchPanel": "Ganti panel",
     "page": "Halaman",
-    "startRace": "Mulai balapan",
-    "drive": "Mengemudi"
+    "startRace": "Mulai balapan"
   },
   "upNext": {
     "region": "Berikutnya",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Mati",
     "fuelUseOn": "Aktif",
     "fuelUseOffHint": "Setiap mobil membawa bahan bakar dalam jumlah tetap dan tidak menghabiskannya",
-    "fuelUseHint": "Hanya di balapan: setiap mobil mulai dengan bahan bakar untuk jarak balapan plus satu lap dan makin ringan saat bahan bakarnya terpakai. Kurangi Bahan bakar awal di garasi agar lebih ringan, dengan risiko kehabisan bahan bakar. Latihan, kualifikasi, dan balapan yang lebih panjang dari satu tangki penuh tetap memakai jumlah tetap",
+    "fuelUseHint": "Hanya di balapan: setiap mobil mulai dengan bahan bakar untuk jarak balapan plus satu lap dan makin ringan saat bahan bakarnya terpakai. Kurangi Bahan bakar awal di garasi agar lebih ringan, dengan risiko kehabisan bahan bakar. Hot lap, latihan, kualifikasi, dan balapan yang lebih panjang dari satu tangki penuh tetap memakai jumlah tetap",
     "fuelTooLong": "Balapan ini butuh {need, number} kg bahan bakar. Tangki {car} memuat {tank, number} kg, cukup untuk {laps, plural, other {# lap}}. Dengan pengaturan ini, tidak ada mobil yang menghabiskan bahan bakar.",
     "fuelShortenLaps": "Balapan {laps, plural, other {# lap}}",
     "fuelShortenTime": "Balapan {minutes} mnt",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Tidak ada",
     "pitStopsHint": "Semua mobil berhenti untuk ganti ban baru. Ban aus dan kerusakan tetap bisa memaksa mobil masuk pit",
     "pickToSetUp": "Pilih jumlah lawan untuk menyiapkan Balapan AI. Balapan dimulai saat kamu menekan Mulai balapan",
-    "startWhenReady": "Siapkan balapan, lalu tekan Mulai balapan. Sesi latihan berakhir saat itu",
-    "startQualifyingWhenReady": "Siapkan balapan, lalu tekan Mulai kualifikasi {minutes} mnt. Sesi latihan berakhir saat itu",
+    "startWhenReady": "Siapkan balapan, lalu tekan Mulai balapan. Sesi hot lap berakhir saat itu",
+    "startQualifyingWhenReady": "Siapkan balapan, lalu tekan Mulai kualifikasi {minutes} mnt. Sesi hot lap berakhir saat itu",
     "readyToRace": "Balapan AI",
     "startRace": "Mulai balapan"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Ganti mobil",
     "livery": "Livery",
     "viewer": "Lihat mobil",
-    "drive": "Mengemudi",
     "switchCar": "Mobil",
     "prevCar": "Mobil sebelumnya",
     "nextCar": "Mobil berikutnya",

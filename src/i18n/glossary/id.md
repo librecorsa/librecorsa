@@ -32,6 +32,7 @@
 | GOAT (badge) | GOAT | Lazim dipertahankan; nama dan tag pendek lencana |
 | weekly challenge | tantangan mingguan | — |
 | time trial | Time Trial | Lazim dipakai komunitas sim racing Indonesia |
+| hot lap | Hot lap | The solo circuit session's name |
 | practice | Latihan | — |
 | race | Balapan | — |
 | AI race | Balapan AI | — |

@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "走行",
+    "hotLap": "ホットラップ",
     "driveQuickSetup": "クイックセットアップ",
     "driveTimedRun": "タイムアタック",
     "raceAi": "AIレース",
@@ -67,8 +68,7 @@
     "closePanel": "{panel}を閉じる",
     "switchPanel": "パネル切替",
     "page": "ページ",
-    "startRace": "レース開始",
-    "drive": "走行"
+    "startRace": "レース開始"
   },
   "upNext": {
     "region": "次の走行予定",
@@ -662,7 +662,7 @@
     "fuelUseOff": "オフ",
     "fuelUseOn": "オン",
     "fuelUseOffHint": "全車が固定搭載量で走行し、燃料を消費しません",
-    "fuelUseHint": "レース時のみ：全車がレース距離＋1周分の燃料を積んでスタートし、消費に応じて軽くなります。ガレージで搭載量を減らして軽量化できますが、ガス欠のリスクがあります。プラクティス・予選・満タンを超えるレースは固定量になります",
+    "fuelUseHint": "レース時のみ：全車がレース距離＋1周分の燃料を積んでスタートし、消費に応じて軽くなります。ガレージで搭載量を減らして軽量化できますが、ガス欠のリスクがあります。ホットラップ・プラクティス・予選・満タンを超えるレースは固定量になります",
     "fuelTooLong": "このレースには {need, number} kg の燃料が必要です。{car} の搭載量は {tank, number} kg（{laps, plural, other {#周}}分）です。この設定では、どのマシンも燃料を消費しません。",
     "fuelShortenLaps": "{laps, plural, other {#周}}のレースにする",
     "fuelShortenTime": "{minutes}分のレースにする",
@@ -687,8 +687,8 @@
     "pitStopsNone": "なし",
     "pitStopsHint": "全車にタイヤ交換のピットインが義務付けられます。摩耗やダメージで追加のピットインが必要になる場合があります。",
     "pickToSetUp": "AI台数を選んでレースを設定し、「レース開始」を押してください。",
-    "startWhenReady": "レース条件を設定し、「レース開始」を押すとプラクティスを終了して始まります。",
-    "startQualifyingWhenReady": "レース条件を設定し、「{minutes}分間の予選を開始」を押すとプラクティスを終了して予選が始まります。",
+    "startWhenReady": "レース条件を設定し、「レース開始」を押すとホットラップを終了して始まります。",
+    "startQualifyingWhenReady": "レース条件を設定し、「{minutes}分間の予選を開始」を押すとホットラップを終了して予選が始まります。",
     "readyToRace": "AIレース",
     "startRace": "レース開始"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "マシン変更",
     "livery": "リバリー",
     "viewer": "マシンビューアー",
-    "drive": "走行",
     "switchCar": "マシン",
     "prevCar": "前のマシン",
     "nextCar": "次のマシン",

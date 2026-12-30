@@ -28,6 +28,7 @@ import { tokenColor } from "@/components/ui/token-color";
 import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
@@ -220,6 +221,7 @@ const Standings: React.FC<{
   short: boolean;
   narrow: boolean;
 }> = ({ t, deltaS, lapInvalid, gaps, short, narrow }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const laps = useLapHistory(10);
   const clock = useSessionClock();
@@ -235,7 +237,7 @@ const Standings: React.FC<{
     <section aria-label={race ? w.standings : w.laps} className={`${PANEL} flex flex-col gap-1.5 p-2`}>
       <div className="flex items-center justify-between gap-3 px-0.5 font-black">
         <span className="truncate">
-          {race ? w.race : upper(sessionWord(t))}
+          {race ? w.race : solo === "freeRoam" ? null : upper(sessionWord(t, solo))}
           <span className="ps-2">{race?.totalLaps ? w.lapShortOfTotal(lap, race.totalLaps) : onFreeRoamMap() ? upper(untimedLapWord("")) : w.lapShort(lap)}</span>
         </span>
         {/* The session's running time, where the source shows its clock */}

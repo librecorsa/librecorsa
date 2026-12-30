@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Split gaps"
     },
+    "hotLapTarget": {
+      "label": "Hot lap target",
+      "hint": "The next lap to beat, shown while you drive hot laps"
+    },
     "mfdAutoCollapse": {
       "label": "MFD auto-fold"
     },
@@ -883,9 +887,9 @@
       "hint": "Sends live telemetry to a local bridge for dashboards and bass shakers"
     },
     "practiceDamage": {
-      "label": "Practice damage",
+      "label": "Damage outside races",
       "hints": {
-        "off": "No damage in practice or time trial",
+        "off": "No damage in hot laps, practice or time trials",
         "reduced": "Half damage; a wrecked car resets to a flying lap, repaired",
         "full": "Full race damage; a wrecked car resets to a flying lap, repaired"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Session mode, clock, lap count, position and track-limit strikes."
       },
       "timing": {
-        "label": "Practice timing & sectors",
+        "label": "Lap timing & sectors",
         "hint": "Session, best, last and current lap times, sector splits and lap history."
       },
       "deltabest": {

@@ -34,6 +34,7 @@
 | GOAT (badge) | GOAT | 英語のまま（バッジ名・短いタグ） |
 | weekly challenge | ウィークリーチャレンジ | |
 | time trial | タイムトライアル | |
+| hot lap | ホットラップ | The solo circuit session's name |
 | practice | プラクティス | 必要に応じて `フリー走行` |
 | race | レース | |
 | AI race | AIレース | |

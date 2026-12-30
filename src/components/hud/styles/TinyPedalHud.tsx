@@ -49,6 +49,7 @@ import {
   sessionWord,
   speedUnit,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
 import { pedalLayers } from "../PedalBars";
@@ -212,6 +213,7 @@ function useTinyPedalWords() {
 /* ---------------------------------------------------------------- Session bar (top-left header) */
 
 const SessionBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+  const solo = useSoloSession();
   const w = useTinyPedalWords();
   const clock = useSessionClock();
   const lap = useDisplayLap(t);
@@ -220,9 +222,12 @@ const SessionBar: React.FC<{ t: CarTelemetry }> = ({ t }) => {
   const limit = t.trackLimits?.strikesPerPenalty ?? 0;
   return (
     <div aria-label={w.session} className="flex items-stretch gap-0.5 text-[12px] leading-none font-bold">
-      <span className="flex h-6 items-center bg-(--tpd-bg) px-2 text-(--tpd-ink) uppercase">
-        {race ? w.race : sessionWord(t)}
-      </span>
+      {/* (free roam says so in the laps' place) */}
+      {!race && solo === "freeRoam" ? null : (
+        <span className="flex h-6 items-center bg-(--tpd-bg) px-2 text-(--tpd-ink) uppercase">
+          {race ? w.race : sessionWord(t, solo)}
+        </span>
+      )}
       <span className="flex h-6 items-center bg-(--tpd-session-time) px-2 text-(--tpd-ink)">
         {/* (a timed race: the time left) */}
         {raceClockText(race) ?? formatClock(clock)}
@@ -1496,6 +1501,7 @@ export const TinyPedalHud: React.FC<HudDesignProps> = ({
       {/* Bottom-left: Fuel, Pit estimate, Tyre thermal/wear/pressure/brake, Wheel load/slip, Suspension & Friction circle */}
       {!touch && (hasBottomLeftMain || s.frictionCircle) ? (
         <div
+          data-hud-floor
           className="absolute hidden items-end gap-1.5 lg:flex"
           style={{ bottom: EDGE, left: EDGE, ...anchor(scale, "bottom left") }}
         >

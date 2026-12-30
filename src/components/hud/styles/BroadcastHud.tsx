@@ -14,6 +14,7 @@ import {
   sectorDone,
   sessionWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { LibreCorsaMark } from "../../ui/LibreCorsaLogo";
 import {
   formatOnce,
@@ -70,6 +71,7 @@ export const BroadcastTower: React.FC<{
   gaps?: "interval" | "leader";
 }> = ({ t, trackCode = "LC", className = "", lapInvalid, gaps }) => {
   const race = t.race;
+  const solo = useSoloSession();
   const w = useBroadcastWords();
   const lap = useDisplayLap(t);
   return (
@@ -93,7 +95,7 @@ export const BroadcastTower: React.FC<{
                   beside it), as the clock holds at zero */}
               {t.outLap
                 ? w.outLap
-                : w.sessionLap(sessionWord(t), getActivePointToPoint() ? "run" : "lap", lap)}
+                : w.sessionLap(sessionWord(t, solo), getActivePointToPoint() ? "run" : "lap", lap)}
             </>
           )}
         </div>

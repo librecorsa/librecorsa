@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Qualifications",
       "timeTrial": "Contre-la-montre",
+      "hotLap": "Tour chrono",
       "practice": "Essais libres"
     },
     "cornerShort": "V{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Record personnel",
       "slower": "Plus lent"
     }
+  },
+  "hotLap": {
+    "title": "Objectif du tour chrono",
+    "target": "Objectif",
+    "aiLap": "Tour de l’IA",
+    "place": "P{pos}",
+    "first": "Première place : battez votre temps",
+    "beatYours": "Votre temps à battre",
+    "beatTheAi": "Battez le tour de l’IA",
+    "beatName": "Vous avez battu {name}",
+    "beatAi": "Tour de l’IA battu",
+    "newBest": "Nouveau record"
   },
   "thirdPartyData": {
     "you": "Vous",

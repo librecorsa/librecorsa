@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Qualifying",
       "timeTrial": "Time trial",
+      "hotLap": "Hot lap",
       "practice": "Practice"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Personal best",
       "slower": "Slower"
     }
+  },
+  "hotLap": {
+    "title": "Hot lap target",
+    "target": "Target",
+    "aiLap": "AI lap",
+    "place": "P{pos}",
+    "first": "First place: your time to beat",
+    "beatYours": "Your time to beat",
+    "beatTheAi": "Beat the AI’s lap",
+    "beatName": "You beat {name}",
+    "beatAi": "You beat the AI’s lap",
+    "newBest": "New best"
   },
   "thirdPartyData": {
     "you": "You",

@@ -48,6 +48,7 @@ import {
   sessionWord,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout } from "../aero-label";
 import { pedalLayers } from "../PedalBars";
 import { cornerData } from "../TyreBrakeWidget";
@@ -366,6 +367,7 @@ const SessionBlock: React.FC<{ label: string; className?: string; children: Reac
 );
 
 const SessionBlocks: React.FC<{ t: CarTelemetry }> = ({ t }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const lap = useDisplayLap(t);
   const clock = useSessionClock();
@@ -385,7 +387,7 @@ const SessionBlocks: React.FC<{ t: CarTelemetry }> = ({ t }) => {
         </SessionBlock>
       )}
       {/* (a timed race: the time left, shown on more screens: it stands for the race's length) */}
-      <SessionBlock label={race ? w.race : sessionWord(t)} className={`hidden min-w-[164px] ${raceClockText(race) !== null ? "md:flex" : "xl:flex"}`}>
+      <SessionBlock label={race ? w.race : sessionWord(t, solo)} className={`hidden min-w-[164px] ${raceClockText(race) !== null ? "md:flex" : "xl:flex"}`}>
         {raceClockText(race) ?? hms(clock)}
       </SessionBlock>
     </div>

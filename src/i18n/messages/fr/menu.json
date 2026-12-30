@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Conduire",
+    "hotLap": "Tour chrono",
     "driveQuickSetup": "Réglage rapide",
     "driveTimedRun": "Montée chronométrée",
     "raceAi": "Course IA",
@@ -67,8 +68,7 @@
     "closePanel": "Fermer {panel}",
     "switchPanel": "Changer de panneau",
     "page": "Page",
-    "startRace": "Lancer la course",
-    "drive": "Conduire"
+    "startRace": "Lancer la course"
   },
   "upNext": {
     "region": "À suivre",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Désactivée",
     "fuelUseOn": "Activée",
     "fuelUseOffHint": "Chaque voiture embarque une charge de carburant fixe et n’en consomme pas",
-    "fuelUseHint": "En course uniquement : chaque voiture part avec le carburant de la distance plus un tour et s’allège à mesure qu’elle le consomme. Baissez le Carburant au départ au garage pour rouler plus léger, au risque de tomber en panne sèche. Les essais libres, les qualifications et les courses plus longues qu’un plein gardent une charge fixe",
+    "fuelUseHint": "En course uniquement : chaque voiture part avec le carburant de la distance plus un tour et s’allège à mesure qu’elle le consomme. Baissez le Carburant au départ au garage pour rouler plus léger, au risque de tomber en panne sèche. Les tours chrono, les essais libres, les qualifications et les courses plus longues qu’un plein gardent une charge fixe",
     "fuelTooLong": "Cette course demande {need, number} kg de carburant. Le réservoir contient {tank, number} kg ({car}), assez pour {laps, plural, one {# tour} other {# tours}}. Avec ces réglages, aucune voiture ne consommera de carburant.",
     "fuelShortenLaps": "Courir {laps, plural, one {# tour} other {# tours}}",
     "fuelShortenTime": "Courir {minutes} min",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Aucun",
     "pitStopsHint": "Chaque voiture s’arrête pour des pneus neufs. L’usure des pneus et les dégâts peuvent quand même faire rentrer une voiture au stand",
     "pickToSetUp": "Choisissez un plateau pour préparer une course contre l’IA. Elle commence quand vous appuyez sur Lancer la course",
-    "startWhenReady": "Préparez la course, puis appuyez sur Lancer la course. L’essai se termine alors",
-    "startQualifyingWhenReady": "Préparez la course, puis appuyez sur Lancer {minutes} min de qualifications. L’essai se termine alors",
+    "startWhenReady": "Préparez la course, puis appuyez sur Lancer la course. Les tours chrono se terminent alors",
+    "startQualifyingWhenReady": "Préparez la course, puis appuyez sur Lancer {minutes} min de qualifications. Les tours chrono se terminent alors",
     "readyToRace": "Course contre l’IA",
     "startRace": "Lancer la course"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Changer de voiture",
     "livery": "Livrée",
     "viewer": "Examiner",
-    "drive": "Conduire",
     "switchCar": "Voiture",
     "prevCar": "Voiture précédente",
     "nextCar": "Voiture suivante",

@@ -36,6 +36,8 @@ import {
   sessionWord,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
+import type { SoloSession } from "@/lib/session-name";
 import { aeroReadout } from "../aero-label";
 import { isOpenWheelCode } from "@/components/ui/badges/class-colors";
 import { ersButtons } from "../ers-buttons";
@@ -119,7 +121,7 @@ function tyreWearColor(wearPct: number): string {
   return "#ef4444";
 }
 
-function sessionLabel(t: CarTelemetry, w: GrandPrixWords): string {
+function sessionLabel(t: CarTelemetry, w: GrandPrixWords, solo: SoloSession): string {
   if (t.race) {
     if (t.race.phase !== "finished") return w.sessionRace;
     // Out of the race (retired, disqualified): never Finished
@@ -129,7 +131,7 @@ function sessionLabel(t: CarTelemetry, w: GrandPrixWords): string {
   if (t.qualifying) return w.sessionQualifying;
   if (onFreeRoamMap()) return upper(untimedLapWord(""));
   if (t.outLap) return w.sessionOutLap;
-  return upper(sessionWord(t));
+  return upper(sessionWord(t, solo));
 }
 
 function compoundMeta(compound: TireCompound | undefined): { letter: string; color: string } {
@@ -502,6 +504,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
 }) => {
   const units = useUnits();
   const w = useGrandPrixWords();
+  const solo = useSoloSession();
   const pitGap = usePitGap();
   const race = t.race;
   const channels = t.f12026;
@@ -518,7 +521,7 @@ export const GrandPrixHud: React.FC<HudDesignProps> = ({
   const driverName = me?.name?.trim() || w.youName;
   const teamColor = me?.teamColorHex ?? "#22d3ee";
   const comp = compoundMeta(me?.compound ?? compound);
-  const sess = sessionLabel(t, w);
+  const sess = sessionLabel(t, w, solo);
   // No lap times on a free-roam map: the cards keep the driver and the session, and the timing card goes
   const roam = onFreeRoamMap();
   const aero = aeroReadout(t);

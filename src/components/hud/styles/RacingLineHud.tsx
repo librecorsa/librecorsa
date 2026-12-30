@@ -35,6 +35,7 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
@@ -155,6 +156,7 @@ function flagOf(t: CarTelemetry, w: Words): Flag | null {
 }
 
 const RaceHead: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const flag = flagOf(t, w);
   const lapNo = useDisplayLap(t);
@@ -166,9 +168,10 @@ const RaceHead: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
             {w.position(race.position)}
           </b>
         </div>
-      ) : (
+      ) : solo === "freeRoam" ? null : (
+        // (free roam says so in the lap's place)
         <div className={`ml-[5px] flex items-center bg-lc-volt px-[16px] text-lc-void ${SLANT}`}>
-          <b className={`lc-disp text-[20px] leading-none whitespace-nowrap ${UNSLANT}`}>{sessionWord(t)}</b>
+          <b className={`lc-disp text-[20px] leading-none whitespace-nowrap ${UNSLANT}`}>{sessionWord(t, solo)}</b>
         </div>
       )}
       <div className={`-ml-px flex min-w-0 flex-1 items-center gap-[14px] px-4 ${flag ? "" : "mr-[5px]"} ${PLATE} ${SLANT}`}>

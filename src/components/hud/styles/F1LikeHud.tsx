@@ -34,6 +34,7 @@ import {
   speedUnit,
   playerOutWord,
 } from "../hud-format";
+import { useSoloSession } from "../solo-session";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { pedalLayers } from "../PedalBars";
@@ -204,6 +205,7 @@ const RaceState: React.FC<{ t: CarTelemetry; w: Words }> = ({ t, w }) => {
 };
 
 const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t, w, lapInvalid }) => {
+  const solo = useSoloSession();
   const race = t.race;
   const lap = useDisplayLap(t);
   const pitGap = usePitGap();
@@ -212,7 +214,7 @@ const Tower: React.FC<{ t: CarTelemetry; w: Words; lapInvalid: boolean }> = ({ t
     return (
       <section aria-label={w.timing} className={`flex h-10 items-center gap-2.5 overflow-hidden rounded-lc-tile px-3.5 ${HUD_GLASS}`}>
         <span className="lc-disp truncate text-[16px] leading-none text-lc-chalk">
-          {t.outLap ? w.outLap : w.sessionLap(sessionWord(t), kind, lap)}
+          {t.outLap ? w.outLap : w.sessionLap(sessionWord(t, solo), kind, lap)}
         </span>
         {lapInvalid ? <InvalidTag /> : null}
       </section>

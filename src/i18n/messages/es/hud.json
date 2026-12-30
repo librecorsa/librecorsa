@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Clasificación",
       "timeTrial": "Contrarreloj",
+      "hotLap": "Vuelta rápida",
       "practice": "Práctica"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Mejor marca personal",
       "slower": "Más lenta"
     }
+  },
+  "hotLap": {
+    "title": "Objetivo de vuelta rápida",
+    "target": "Objetivo",
+    "aiLap": "Vuelta de la IA",
+    "place": "P{pos}",
+    "first": "Primer puesto: tu tiempo a batir",
+    "beatYours": "Tu tiempo a batir",
+    "beatTheAi": "Bate la vuelta de la IA",
+    "beatName": "Has superado a {name}",
+    "beatAi": "Has batido la vuelta de la IA",
+    "newBest": "Nuevo récord personal"
   },
   "thirdPartyData": {
     "you": "Tú",

@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "开始驾驶",
+    "hotLap": "单圈计时",
     "driveQuickSetup": "快速设置",
     "driveTimedRun": "单趟计时",
     "raceAi": "AI 赛事",
@@ -67,8 +68,7 @@
     "closePanel": "关闭{panel}",
     "switchPanel": "切换面板",
     "page": "翻页",
-    "startRace": "开始赛事",
-    "drive": "开始驾驶"
+    "startRace": "开始赛事"
   },
   "upNext": {
     "region": "下一场设置",
@@ -662,7 +662,7 @@
     "fuelUseOff": "关闭",
     "fuelUseOn": "开启",
     "fuelUseOffHint": "每辆车携带固定油量，不消耗燃油",
-    "fuelUseHint": "仅限正赛：每辆车起跑时携带足够跑完全程外加一圈的燃油，并随燃油消耗变轻。在车库调低起跑油量可以更轻，但可能耗尽燃油。练习赛、排位赛以及长于一箱油的正赛保持固定油量",
+    "fuelUseHint": "仅限正赛：每辆车起跑时携带足够跑完全程外加一圈的燃油，并随燃油消耗变轻。在车库调低起跑油量可以更轻，但可能耗尽燃油。单圈计时、练习赛、排位赛以及长于一箱油的正赛保持固定油量",
     "fuelTooLong": "本场比赛需要 {need, number} kg 燃油。{car} 的油箱可装 {tank, number} kg，足够跑 {laps, plural, other {# 圈}}。按当前设置，所有车辆都不会消耗燃油。",
     "fuelShortenLaps": "跑 {laps, plural, other {# 圈}}",
     "fuelShortenTime": "跑 {minutes} 分钟",
@@ -687,8 +687,8 @@
     "pitStopsNone": "无",
     "pitStopsHint": "每辆车都须进站换上新胎。轮胎磨损或车损仍可能让车辆额外进站",
     "pickToSetUp": "选择参赛车数以设置 AI 赛事。按下“开始赛事”后才会开始",
-    "startWhenReady": "设置好赛事后按“开始赛事”。练习将在此时结束",
-    "startQualifyingWhenReady": "设置好赛事后按“开始 {minutes} 分钟排位赛”。练习将在此时结束",
+    "startWhenReady": "设置好赛事后按“开始赛事”。单圈计时将在此时结束",
+    "startQualifyingWhenReady": "设置好赛事后按“开始 {minutes} 分钟排位赛”。单圈计时将在此时结束",
     "readyToRace": "AI 赛事",
     "startRace": "开始赛事"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "更换车辆",
     "livery": "涂装",
     "viewer": "查看车辆",
-    "drive": "开始驾驶",
     "switchCar": "车辆",
     "prevCar": "上一辆车",
     "nextCar": "下一辆车",

@@ -34,6 +34,7 @@
 | GOAT (badge) | GOAT | Kept in English, common in Spanish sports talk; name and short tag |
 | weekly challenge | desafío semanal | |
 | time trial | contrarreloj | |
+| hot lap | vuelta rápida | The solo circuit session's name |
 | practice | práctica libre | |
 | race | carrera | |
 | AI race | carrera con IA | |

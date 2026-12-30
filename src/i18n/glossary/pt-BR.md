@@ -33,6 +33,7 @@
 | GOAT (badge) | GOAT | Kept in English, common in Brazilian sports talk; name and short tag |
 | weekly challenge | desafio semanal | |
 | time trial | contra o relógio | "Contrarrelógio" where space is short (the title menu's side list) |
+| hot lap | volta rápida | The solo circuit session's name |
 | practice | treino livre | |
 | race | corrida | |
 | AI race | corrida com IA | |

@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Dirigir",
+    "hotLap": "Volta rápida",
     "driveQuickSetup": "Configuração rápida",
     "driveTimedRun": "Subida cronometrada",
     "raceAi": "Corrida com IA",
@@ -67,8 +68,7 @@
     "closePanel": "Fechar {panel}",
     "switchPanel": "Trocar painel",
     "page": "Página",
-    "startRace": "Iniciar corrida",
-    "drive": "Dirigir"
+    "startRace": "Iniciar corrida"
   },
   "upNext": {
     "region": "A seguir",
@@ -662,7 +662,7 @@
     "fuelUseOff": "Desligado",
     "fuelUseOn": "Ligado",
     "fuelUseOffHint": "Todo carro leva uma carga fixa de combustível e não gasta nada",
-    "fuelUseHint": "Só nas corridas: cada carro larga com combustível para a distância mais uma volta e fica mais leve conforme gasta. Diminua o Combustível inicial na garagem para andar mais leve, com o risco de ficar sem combustível. Treino livre, classificação e corridas mais longas que um tanque cheio mantêm uma carga fixa",
+    "fuelUseHint": "Só nas corridas: cada carro larga com combustível para a distância mais uma volta e fica mais leve conforme gasta. Diminua o Combustível inicial na garagem para andar mais leve, com o risco de ficar sem combustível. Voltas rápidas, treino livre, classificação e corridas mais longas que um tanque cheio mantêm uma carga fixa",
     "fuelTooLong": "Esta corrida precisa de {need, number} kg de combustível. No tanque cabem {tank, number} kg ({car}), o bastante para {laps, plural, one {# volta} other {# voltas}}. Com estes ajustes, nenhum carro vai gastar combustível.",
     "fuelShortenLaps": "Correr {laps, plural, one {# volta} other {# voltas}}",
     "fuelShortenTime": "Correr {minutes} min",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Nenhum",
     "pitStopsHint": "Todos os carros param para trocar pneus. Pneus gastos e danos podem forçar uma parada mesmo assim",
     "pickToSetUp": "Escolha um grid para montar uma corrida contra a IA. Ela começa quando você aperta Iniciar corrida",
-    "startWhenReady": "Monte a corrida e aperte Iniciar corrida. O treino termina aí",
-    "startQualifyingWhenReady": "Monte a corrida e aperte Iniciar classificação de {minutes} min. O treino termina aí",
+    "startWhenReady": "Monte a corrida e aperte Iniciar corrida. As voltas rápidas terminam aí",
+    "startQualifyingWhenReady": "Monte a corrida e aperte Iniciar classificação de {minutes} min. As voltas rápidas terminam aí",
     "readyToRace": "Corrida contra a IA",
     "startRace": "Iniciar corrida"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Trocar carro",
     "livery": "Pintura",
     "viewer": "Ver carro",
-    "drive": "Dirigir",
     "switchCar": "Carro",
     "prevCar": "Carro anterior",
     "nextCar": "Próximo carro",

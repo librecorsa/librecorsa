@@ -138,7 +138,7 @@ export default function Rules2026GuidePage() {
             <span className="font-semibold text-lc-chalk">Overtake Mode (<span className="lc-mono">Z</span>):</span>{" "}
             Holds full 350 kW to 337.5 km/h before tapering to 0 kW at 355 km/h, and adds <strong>+0.5 MJ</strong> to
             the lap’s harvest limit (9.0 MJ total). In a race, cross the Overtake Detection Line within 1.0 s of the car
-            ahead to unlock it for the next lap (always on in practice and qualifying).
+            ahead to unlock it for the next lap (always on in hot laps, practice and qualifying).
           </li>
           <li>
             <span className="font-semibold text-lc-chalk">Boost (<span className="lc-mono">Space</span> / <span className="lc-mono">Shift</span> / <span className="lc-mono">B</span>):</span>{" "}

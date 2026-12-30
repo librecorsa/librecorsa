@@ -131,7 +131,9 @@ async function drawn(): Promise<void> {
   check("… and Start race with none", title(0) === "Start race", title(0));
   check("the title's start still drives the qualifying set up", /if \(field && qualifyingMin\) session\?\.startQualifying\(field, qualifyingMin\);/.test(shell) && /const qualifyingMin = settingsRef\.current\.race\.qualifying;/.test(shell));
   const menu = readFileSync(join(root, "src/components/menu/TitleMenu.tsx"), "utf8");
-  check("the pad's Start prompt on the race setup says what the button says", /label: raceOpen \? raceStartWords : tp\("drive"\)/.test(menu) && /const raceStartWords = titleQualifying \? mtx\("drivers\.startQualifying"/.test(menu));
+  // (off the race setup Start drives: it says what the Drive button says, "Hot lap" on a circuit)
+check("the pad's Start prompt on the race setup says what the button says", /label: raceOpen \? raceStartWords : driveLabel\b/.test(menu) && /const raceStartWords = titleQualifying \? mtx\("drivers\.startQualifying"/.test(menu));
+check("… and off it, what the Drive button says", /id: "drive",\s*label: driveLabel,/.test(menu) && /const driveLabel = hotLap \? t\("hotLap"\) : t\("drive"\);/.test(menu));
 }
 
 /** Chromium for the checks that need a real page: Playwright's own, else a system one */

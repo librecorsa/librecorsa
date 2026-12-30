@@ -39,7 +39,9 @@ function check(name: string, ok: boolean, detail = ""): void {
 const EN: Record<string, string> = {
   menu: "In the menus",
   garage: "In the garage",
+  hotLap: "Hot lap at {circuit}",
   practice: "Practice at {circuit}",
+  freeRoam: "Free roam in {circuit}",
   qualifying: "Qualifying at {circuit}",
   race: "Race at {circuit}",
   onlineRace: "Online race at {circuit}",
@@ -58,13 +60,18 @@ const base: PresenceInput = {
   qualifying: false,
   replay: false,
   career: false,
+  solo: "hotLap",
   circuit: "Monza",
   car: "LC26 Prototype",
 };
 
 function presenceWords() {
   const practice = presenceFor(base, t);
-  check("practice", practice.activity === "practice" && practice.details === "Practice at Monza" && practice.state === "LC26 Prototype", JSON.stringify(practice));
+  check("hot lap", practice.activity === "practice" && practice.details === "Hot lap at Monza" && practice.state === "LC26 Prototype", JSON.stringify(practice));
+  const room = presenceFor({ ...base, solo: "practice" }, t);
+  check("a room's practice", room.details === "Practice at Monza", JSON.stringify(room));
+  const roam = presenceFor({ ...base, solo: "freeRoam" }, t);
+  check("free roam", roam.activity === "practice" && roam.details === "Free roam in Monza", JSON.stringify(roam));
   const race = presenceFor({ ...base, raceKind: "ai", lap: 3, totalLaps: 10, position: 4, field: 20 }, t);
   check("race: lap and place", race.activity === "race" && race.details === "Race at Monza" && race.state === "LC26 Prototype · Lap 3/10 · P4/20", JSON.stringify(race));
   const over = presenceFor({ ...base, raceKind: "ai", lap: 11, totalLaps: 10, position: 1, field: 20 }, t);

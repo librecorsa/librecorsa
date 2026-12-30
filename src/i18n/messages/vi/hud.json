@@ -1479,6 +1479,7 @@
     "session": {
       "qualifying": "Phân hạng",
       "timeTrial": "Đua tính giờ",
+      "hotLap": "Vòng nhanh",
       "practice": "Luyện tập"
     },
     "cornerShort": "T{turn}",
@@ -1487,6 +1488,18 @@
       "pb": "Kỷ lục cá nhân",
       "slower": "Chậm hơn"
     }
+  },
+  "hotLap": {
+    "title": "Mục tiêu vòng nhanh",
+    "target": "Mục tiêu",
+    "aiLap": "Vòng của AI",
+    "place": "P{pos}",
+    "first": "Hạng nhất: phá thời gian của bạn",
+    "beatYours": "Thời gian cần phá của bạn",
+    "beatTheAi": "Phá vòng của AI",
+    "beatName": "Bạn đã vượt {name}",
+    "beatAi": "Đã vượt vòng của AI",
+    "newBest": "Kỷ lục mới"
   },
   "thirdPartyData": {
     "you": "Bạn",

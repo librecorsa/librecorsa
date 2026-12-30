@@ -717,6 +717,10 @@
     "splitGaps": {
       "label": "Zwischenabstände"
     },
+    "hotLapTarget": {
+      "label": "Hotlap-Ziel",
+      "hint": "Die nächste Runde, die es zu schlagen gilt, während du Hotlaps fährst"
+    },
     "mfdAutoCollapse": {
       "label": "MFD automatisch einklappen"
     },
@@ -883,9 +887,9 @@
       "hint": "Sendet Live-Telemetrie an lokale Bridge (Dashboards, Bass Shaker)"
     },
     "practiceDamage": {
-      "label": "Schaden im Training",
+      "label": "Schaden außerhalb von Rennen",
       "hints": {
-        "off": "Kein Schaden im Training oder Zeitfahren",
+        "off": "Kein Schaden bei Hotlaps, im Training oder im Zeitfahren",
         "reduced": "Halber Schaden; ein zerstörtes Auto startet repariert in eine fliegende Runde",
         "full": "Rennschaden; ein zerstörtes Auto startet repariert in eine fliegende Runde"
       }
@@ -1156,7 +1160,7 @@
         "hint": "Session-Modus, Uhr, Rundenzahl, Position und Streckenlimit-Verstöße."
       },
       "timing": {
-        "label": "Trainingszeiten & Sektoren",
+        "label": "Rundenzeiten & Sektoren",
         "hint": "Session-, beste, letzte und aktuelle Rundenzeit, Sektorzeiten und Rundenverlauf."
       },
       "deltabest": {

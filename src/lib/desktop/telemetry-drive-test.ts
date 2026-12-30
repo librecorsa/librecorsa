@@ -25,6 +25,7 @@ const base: TelemetryDriveInput = {
   raceKind: "practice",
   qualifying: false,
   career: false,
+  solo: "hotLap",
   circuit: "RISE Motordrome",
   car: "LC-GT3",
   driverName: "Ayşe",
@@ -42,7 +43,9 @@ const d = telemetryDriveFor(base);
 check("a drive", d.driving && d.car === "LC-GT3" && d.circuit === "RISE Motordrome", JSON.stringify(d));
 
 // 2
-check("practice", telemetrySession(base) === "Practice");
+check("hot lap", telemetrySession(base) === "Hot lap");
+check("a room's practice", telemetrySession({ ...base, solo: "practice" }) === "Practice");
+check("free roam and a hill climb", telemetrySession({ ...base, solo: "freeRoam" }) === "Free roam" && telemetrySession({ ...base, solo: "hillClimb" }) === "Hill climb");
 check("qualifying", telemetrySession({ ...base, qualifying: true }) === "Qualifying");
 check("race", telemetrySession({ ...base, raceKind: "ai" }) === "Race");
 check("online", telemetrySession({ ...base, raceKind: "mp", qualifying: true }) === "Online");

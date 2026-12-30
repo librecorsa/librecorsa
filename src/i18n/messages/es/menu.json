@@ -1,6 +1,7 @@
 {
   "title": {
     "drive": "Conducir",
+    "hotLap": "Vuelta rápida",
     "driveQuickSetup": "Configuración rápida",
     "driveTimedRun": "Intento cronometrado",
     "raceAi": "Carrera con IA",
@@ -67,8 +68,7 @@
     "closePanel": "Cerrar {panel}",
     "switchPanel": "Cambiar de panel",
     "page": "Página",
-    "startRace": "Iniciar carrera",
-    "drive": "Conducir"
+    "startRace": "Iniciar carrera"
   },
   "upNext": {
     "region": "A continuación",
@@ -662,7 +662,7 @@
     "fuelUseOff": "No",
     "fuelUseOn": "Sí",
     "fuelUseOffHint": "Cada auto lleva una carga fija de combustible y no gasta nada",
-    "fuelUseHint": "Solo en carreras: cada auto sale con combustible para la distancia más una vuelta y se aligera a medida que lo gasta. Baja el Combustible inicial en el garaje para ir más ligero, a riesgo de quedarte sin combustible. La práctica libre, la clasificación y las carreras más largas que un tanque lleno mantienen una carga fija",
+    "fuelUseHint": "Solo en carreras: cada auto sale con combustible para la distancia más una vuelta y se aligera a medida que lo gasta. Baja el Combustible inicial en el garaje para ir más ligero, a riesgo de quedarte sin combustible. Las vueltas rápidas, la práctica libre, la clasificación y las carreras más largas que un tanque lleno mantienen una carga fija",
     "fuelTooLong": "Esta carrera necesita {need, number} kg de combustible. En el tanque caben {tank, number} kg ({car}), suficientes para {laps, plural, one {# vuelta} other {# vueltas}}. Con estos ajustes, ningún auto gastará combustible.",
     "fuelShortenLaps": "Correr {laps, plural, one {# vuelta} other {# vueltas}}",
     "fuelShortenTime": "Correr {minutes} min",
@@ -687,8 +687,8 @@
     "pitStopsNone": "Ninguno",
     "pitStopsHint": "Todos los autos paran a cambiar neumáticos. El desgaste y los daños pueden hacer entrar a un auto igualmente",
     "pickToSetUp": "Elige una parrilla para preparar una carrera contra la IA. Empieza cuando pulses Iniciar carrera",
-    "startWhenReady": "Prepara la carrera y luego pulsa Iniciar carrera. Ahí termina la práctica",
-    "startQualifyingWhenReady": "Prepara la carrera y luego pulsa Iniciar clasificación de {minutes} min. Ahí termina la práctica",
+    "startWhenReady": "Prepara la carrera y luego pulsa Iniciar carrera. Ahí terminan las vueltas rápidas",
+    "startQualifyingWhenReady": "Prepara la carrera y luego pulsa Iniciar clasificación de {minutes} min. Ahí terminan las vueltas rápidas",
     "readyToRace": "Carrera contra la IA",
     "startRace": "Iniciar carrera"
   },
@@ -1526,7 +1526,6 @@
     "changeCar": "Cambiar auto",
     "livery": "Librea",
     "viewer": "Visor del auto",
-    "drive": "Conducir",
     "switchCar": "Auto",
     "prevCar": "Auto anterior",
     "nextCar": "Auto siguiente",
