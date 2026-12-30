@@ -26,6 +26,9 @@ import {
   type TrackInfo,
 } from "../../src/lib/track-registry";
 import trackIndex from "../../public/tracks/index.json";
+import { modellessTrackRoot } from "../../src/lib/modelless-circuit";
+import { createGroundHit } from "../../src/lib/sim/f12026-car/TrackColliderQuery";
+import { trackColliders } from "../../src/lib/sim/track-colliders";
 
 /** The live site's setting: `NEXT_PUBLIC_HOSTED_CONTENT=1` */
 const HOSTED = process.env.NEXT_PUBLIC_HOSTED_CONTENT === "1";
@@ -127,6 +130,23 @@ check(
   gridOk,
   `${grid.length} slots, min edge margin ${maxLatMargin.toFixed(2)} m, min align ${worstAlign.toFixed(5)}`
 );
+
+// ---- The ground made for a circuit with no model: V4 takes the circuit from it, and never starts without one
+console.log("\nGround without a model");
+const ground = trackColliders(modellessTrackRoot(track)).ground;
+check("the circuit has a road collider for V4", ground !== null);
+if (ground) {
+  const hit = createGroundHit();
+  let roadOk = true;
+  let grassOk = true;
+  for (const s of track.samples) {
+    const on = (lateralM: number): boolean => ground.query(s.position.x + s.binormal.x * lateralM, s.position.z + s.binormal.z * lateralM, s.position.y + 1, hit);
+    if (!on(0) || hit.surface !== "road" || Math.abs(hit.height - s.position.y) > 0.01) roadOk = false;
+    if (!on(s.width / 2 + 8) || hit.surface !== "grass" || Math.abs(hit.height - s.position.y) > 0.05) grassOk = false;
+  }
+  check("road under every sample, at its height", roadOk);
+  check("ground beside the road all the way round", grassOk);
+}
 
 // ---- 3. Headless LC25 full lap on autopilot without leaving the track
 console.log("\nHeadless LC25 autopilot lap");
