@@ -157,7 +157,7 @@ export default function ControlsGuidePage() {
 
       <SiteSection id="controller" title="Xbox, PlayStation & DualSense controllers">
         <p className={READ}>
-          Controllers work out of the box via the browser Gamepad API. Default <strong>GT style</strong> uses the left stick to steer, triggers for throttle/brake, right stick to look around in cockpit views, and face buttons for gears. Choose from five presets: <strong>GT style</strong>, <strong>GT classic</strong>, <strong>Formula style</strong>, <strong>Forza style</strong>, and <strong>Bumper shift</strong>.
+          Controllers work out of the box via the browser Gamepad API. Default <strong>GT style</strong> uses the left stick to steer, triggers for throttle/brake, right stick to look around in cockpit views, and face buttons for gears. Choose from four presets, each on the buttons of the games it is named after: <strong>GT style</strong>, <strong>GT classic</strong>, <strong>Formula style</strong>, and <strong>Forza style</strong>.
         </p>
         <ul className="lc-body m-0 flex max-w-[68ch] list-disc flex-col gap-2.5 ps-5 leading-[1.6] marker:text-lc-dim">
           <li>

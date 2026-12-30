@@ -58,18 +58,18 @@ check('keyboard: Tab still down after a menu holds it again', heldActionsOf(['Ta
   check('keyboard: a rebound handbrake is kept', parsePlayerSettings({ keys: { ...DEFAULT_KEY_BINDINGS, handbrake: ['CapsLock'] } }).keys.handbrake.join() === 'CapsLock');
 }
 check('controller: an action to bind', PAD_ACTIONS.some((a) => a.id === 'handbrake'));
-check('controller: unbound by default', DEFAULT_PAD_BUTTONS.handbrake === null && BUMPER_SHIFT_BUTTONS.handbrake === null);
+check('controller: on B (○) by default, as in Gran Turismo 7', DEFAULT_PAD_BUTTONS.handbrake === 1 && BUMPER_SHIFT_BUTTONS.handbrake === null);
 check(
-  'controller: unbound on every layout (every button has a job)',
-  PAD_LAYOUT_IDS.every((id) => PAD_LAYOUTS[id].buttons.handbrake === null),
+  'controller: on the button its game has it on; none in Formula style (no F1 car has one) and Bumper shift',
+  PAD_LAYOUT_IDS.every((id) => PAD_LAYOUTS[id].buttons.handbrake === { gt: 1, gtClassic: 1, f1: null, forza: 0, bumper: null }[id]),
   PAD_LAYOUT_IDS.map((id) => `${id} ${PAD_LAYOUTS[id].buttons.handbrake}`).join(', '),
 );
 check('controller: the default is still GT style', matchPadLayout(DEFAULT_PAD_BUTTONS) === 'gt');
 {
   const { handbrake: _h, ...oldPad } = PAD_LAYOUTS.f1.buttons;
   check('controller: a save from before it keeps its layout, the handbrake unbound', parsePlayerSettings({ padButtons: oldPad }).padButtons.handbrake === null && matchPadLayout(parsePlayerSettings({ padButtons: oldPad }).padButtons) === 'f1');
-  const bound = rebindPadButton(DEFAULT_PAD_BUTTONS, 'handbrake', 1);
-  check('controller: a bound handbrake is saved', parsePlayerSettings({ padButtons: bound }).padButtons.handbrake === 1 && bound.mfdPage === null);
+  const bound = rebindPadButton(DEFAULT_PAD_BUTTONS, 'handbrake', 3);
+  check('controller: a bound handbrake is saved', parsePlayerSettings({ padButtons: bound }).padButtons.handbrake === 3 && bound.aero === null && bound.mfdPage === 4);
 }
 check('wheel: no button and no axis by default', DEFAULT_WHEEL_SETTINGS.buttons.handbrake === null && DEFAULT_WHEEL_SETTINGS.handbrake === null);
 {
@@ -94,7 +94,7 @@ const WHEEL = 'MOZA R9 Base (Vendor: 346e Product: 0002)';
 const HANDBRAKE = 'USB Handbrake (Vendor: 1234 Product: 5678)';
 const padSettings = (handbrakeButton: number | null, wheel: Partial<WheelSettings> = {}) => ({
   wheel: { ...DEFAULT_WHEEL_SETTINGS, ...wheel },
-  padButtons: handbrakeButton === null ? DEFAULT_PAD_BUTTONS : rebindPadButton(DEFAULT_PAD_BUTTONS, 'handbrake', handbrakeButton),
+  padButtons: handbrakeButton === null ? { ...BUMPER_SHIFT_BUTTONS } : rebindPadButton(DEFAULT_PAD_BUTTONS, 'handbrake', handbrakeButton),
 });
 {
   const reader = new DeviceInputReader();

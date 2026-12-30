@@ -45,7 +45,7 @@ import type { CarTelemetry } from '../../src/types/f1';
 import { OvertakeGrant } from '../../src/lib/sim/overtaking-rules';
 import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
 import { parsePlayerSettings } from '../../src/lib/settings/player-settings';
-import { DEFAULT_KEY_BINDINGS, PAD_LAYOUTS, RETIRED_FORMULA_STYLE_BUTTONS, GT_STYLE_BUTTONS } from '../../src/lib/input/bindings';
+import { DEFAULT_KEY_BINDINGS, PAD_LAYOUTS, RETIRED_PAD_LAYOUTS, GT_STYLE_BUTTONS } from '../../src/lib/input/bindings';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { overtakingRulesForSeason } from '../../src/lib/sim/overtaking-rules';
 import { createFlatTestTrack } from '../lib/flat-track';
@@ -793,7 +793,7 @@ console.log('\n== Saved controls');
   // A save from before Overtake, with Z already the player's for something else: Overtake gets no key, never a clash
   const keys = parsePlayerSettings({ keys: { ...DEFAULT_KEY_BINDINGS, overtake: undefined, mute: ['KeyZ'] } }).keys;
   check('An older key map: Overtake on Z, unless the player already uses Z', keys.overtake.length === 0 && keys.mute[0] === 'KeyZ' && parsePlayerSettings({ keys: { ...DEFAULT_KEY_BINDINGS, overtake: undefined } }).keys.overtake[0] === 'KeyZ');
-  const oldF1 = parsePlayerSettings({ padButtons: { ...RETIRED_FORMULA_STYLE_BUTTONS, overtake: undefined } }).padButtons;
+  const oldF1 = parsePlayerSettings({ padButtons: { ...RETIRED_PAD_LAYOUTS.find((r) => r.layout === 'f1')!.buttons, overtake: undefined } }).padButtons;
   check('An older Formula style pad moves on: Overtake on LB', oldF1.overtake === 4 && oldF1.mfdPage === PAD_LAYOUTS.f1.buttons.mfdPage);
   const oldGt = parsePlayerSettings({ padButtons: { ...GT_STYLE_BUTTONS, overtake: undefined } }).padButtons;
   check('GT style keeps every button; Overtake left to the assist (or a binding)', oldGt.overtake === null && oldGt.boost === GT_STYLE_BUTTONS.boost);

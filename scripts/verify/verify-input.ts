@@ -69,7 +69,8 @@ import {
   WHEEL_FALLBACK_BUTTONS,
   type PadPedalSources,
   rebindPadButton,
-  RETIRED_GT_STYLE_BUTTONS,
+  RETIRED_PAD_LAYOUTS,
+  offeredPadLayouts,
 } from '../../src/lib/input/bindings';
 import {
   anyButtonOrHatDown,
@@ -309,7 +310,7 @@ check('a new player gets GT style; a saved map keeps its buttons, and an action 
   assert.equal(parsePlayerSettings({ padButtons: withFlash }).padButtons.headlightFlash, 1);
 });
 check('GT style as saved before the headlights (L3 the MFD) moves on to GT style as it is now', () => {
-  const { headlightFlash: _flash, ...oldGt } = RETIRED_GT_STYLE_BUTTONS;
+  const { headlightFlash: _flash, ...oldGt } = RETIRED_PAD_LAYOUTS[0].buttons;
   const saved = JSON.parse(JSON.stringify({ ...DEFAULT_PLAYER_SETTINGS, padButtons: oldGt }));
   const reloaded = parsePlayerSettings(saved).padButtons;
   assert.deepEqual(reloaded, PAD_LAYOUTS.gt.buttons);
@@ -319,6 +320,30 @@ check('GT style as saved before the headlights (L3 the MFD) moves on to GT style
   assert.equal(custom.racingLine, 4);
   assert.equal(custom.mfd, 10);
   assert.equal(custom.headlights, null);
+});
+check('a layout as saved before it changed moves on to it as it is now; one changed button keeps the player\'s own map', () => {
+  for (const { layout, until, buttons } of RETIRED_PAD_LAYOUTS) {
+    assert.notDeepEqual(buttons, PAD_LAYOUTS[layout].buttons, `${layout} until ${until} is not what it is now`);
+    assert.deepEqual(parsePlayerSettings(JSON.parse(JSON.stringify({ padButtons: buttons }))).padButtons, PAD_LAYOUTS[layout].buttons, `${layout} until ${until}`);
+    const own = { ...buttons, racingLine: 8, restart: null };
+    assert.deepEqual(parsePlayerSettings({ padButtons: own }).padButtons, own, `${layout} until ${until}, one button changed`);
+  }
+  // Today's layouts are nobody's old one: they load as saved
+  for (const id of PAD_LAYOUT_IDS) assert.deepEqual(parsePlayerSettings({ padButtons: PAD_LAYOUTS[id].buttons }).padButtons, PAD_LAYOUTS[id].buttons, id);
+});
+check('every layout: no button twice, none on a pedal, and what a drive needs on all of them', () => {
+  for (const id of PAD_LAYOUT_IDS) {
+    const { buttons, pedals } = PAD_LAYOUTS[id];
+    const used = PAD_ACTIONS.map((a) => buttons[a.id]).filter((b): b is number => b !== null);
+    assert.equal(new Set(used).size, used.length, `${id}: a button has two actions`);
+    if (pedals === 'triggers') assert.ok(!used.includes(6) && !used.includes(7), `${id}: LT and RT are the pedals`);
+    for (const need of ['shiftUp', 'shiftDown', 'boost', 'aero', 'camera', 'pause', 'restart', 'mfdPage', 'mfdUp', 'mfdDown', 'mfdPrev', 'mfdNext'] as const) assert.notEqual(buttons[need], null, `${id}: ${need}`);
+  }
+});
+check('Bumper shift is offered only to a player who is on it', () => {
+  assert.deepEqual(offeredPadLayouts('gt'), ['gt', 'gtClassic', 'f1', 'forza']);
+  assert.deepEqual(offeredPadLayouts(null), ['gt', 'gtClassic', 'f1', 'forza']);
+  assert.deepEqual(offeredPadLayouts('bumper'), [...PAD_LAYOUT_IDS]);
 });
 check('flash headlights: Y on the keyboard by default, beside the headlights key, and no other action shares it', () => {
   assert.deepEqual(DEFAULT_KEY_BINDINGS.headlightFlash, ['KeyY']);

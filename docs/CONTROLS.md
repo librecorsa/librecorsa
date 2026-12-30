@@ -91,7 +91,8 @@ Xbox and PlayStation controllers work out of the box through the browser's Gamep
 | Active aero | `Y` | `△` |
 | Camera | `RB` | `R1` |
 | Headlights (tap: flash, hold: on / off) | Left stick click | `L3` |
-| MFD (tap: next tab, hold: open / close); show / hide HUD | `B`, `LB` | `○`, `L1` |
+| Handbrake (hold) | `B` | `○` |
+| MFD (tap: next tab, hold: open / close) | `LB` | `L1` |
 | MFD: pick a row, change it (on Info, left / right switch the sheet) | D-pad up / down, left / right | D-pad up / down, left / right |
 | Restart, pause menu | `View`, `Menu` | `Create`, `Options` |
 | Back on the road (free roam) | Hold `View` | Hold `Create` |
@@ -100,15 +101,16 @@ Pressing gear up and gear down simultaneously shifts into neutral. All controlle
 
 - **Feel and vibration:** Choose **Steering feel** (`Smooth`, `Default`, or `Sharp`), toggle **Vibration**, and check rumble with **Test**.
 - **Input check:** Shows live steering, throttle, and brake input as read by the game.
-- **Button layouts:** Choose **GT style**, **GT classic**, **Formula style**, **Forza style**, or **Bumper shift**. **GT classic** maps throttle and brake to the right stick and gear shifts to `RT` / `LT`.
+- **Button layouts:** Choose **GT style** (after Gran Turismo 7), **GT classic** (Gran Turismo 4), **Formula style** (the F1 games), or **Forza style** (Forza Motorsport). **GT classic** maps throttle and brake to the right stick and gear shifts to `RT` / `LT`. **Bumper shift**, the old default, is listed only while you are on it. A saved layout you never changed moves on when the layout does; one with a button of your own stays as it is.
 - **Pedal mapping:** Choose **Triggers** or **Right stick** (push up for throttle, pull down for brake). Or set each pedal yourself: select it, then push a stick one way or press a button. Swirl the stick in a circle instead (or switch on **Any direction** under the pedal) and the whole stick works that pedal, by how far you push it. One stick holds one such pedal and no other, and the stick that steers holds none.
 - **Look around:** In in-car views, the right stick pans the driver's head in any direction and centres on release. Enabled by default, except when pedals or clutch are mapped to the right stick. **Look range** sets maximum pan angle; **Invert look up and down** flips the vertical axis.
 - **Custom button bindings:** Select any slot and press a controller button to rebind it. Buttons mapped to pedals cannot be bound to other actions.
-- **Handbrake:** Unbound in all presets because every button already has a binding. Assigning **Handbrake (hold)** to a button unbinds that button's previous action.
+- **Handbrake:** `B` / `○` in GT style and GT classic, `A` / `✕` in Forza style, as in those games. Formula style has none.
+- **Show / hide HUD:** `RS` / `R3` in Formula and Forza style, `LB` / `L1` in GT classic. GT style leaves it unbound: assign **Show / hide HUD** to a button if you want it there.
 - **Fine tuning:** Adjust **Steering speed**, **Inner dead zone**, **Outer dead zone**, **Stick linearity**, **Throttle curve**, **Brake curve**, **Pedal stick dead zone**, **Trigger rumble**, and **Trigger slip with ABS/TC on**. Trigger rumble requires pedals on the triggers. **Brake curve** is **Car** (one fitted to the brakes of the car you drive) or **Custom**, which adds a slider.
 - **Controller steering assist:** Under **Driving > Assists**. On by default, it caps steering lock to available front-tyre grip and helps catch slides. Fine-tune it under **Driving > Steering help**.
 
-![Controls > Controller, scrolled to Button layout: GT style selected out of GT classic, Formula style, Forza style and Bumper shift, Pedals set to Triggers, and the button of each action below](media/controls/controller-layout.png)
+![Controls > Controller, scrolled to Button layout: GT style selected among the layouts, Pedals set to Triggers, and the button of each action below](media/controls/controller-layout.png)
 
 ## Phone as a steering wheel (SteerLink)
 

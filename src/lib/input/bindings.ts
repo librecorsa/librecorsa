@@ -429,16 +429,17 @@ export const BUMPER_SHIFT_BUTTONS: PadButtonBindings = {
 };
 
 /**
- * Gran Turismo 7: ✕ up, □ down, R1 change view, R3 nitro / overtake, L3 headlights (the switch and the flash on the
- * one button), Options pause. The right thumb is free in a drive. L3 was the MFD's own button: the MFD has none now,
- * since a D-pad press opens it and it folds itself away again
+ * Gran Turismo 7: ✕ up, □ down, ○ handbrake, R1 change view, R3 nitro / overtake, L3 headlights (the switch and the
+ * flash on the one button), Options pause. L1 looks back there; here the right stick looks around, so L1 is the MFD's
+ * pages. △ is reverse there, which our gearbox finds by itself, so it is the aero mode. Showing the HUD has no button:
+ * the eight there are go to what a drive needs.
  */
 export const GT_STYLE_BUTTONS: PadButtonBindings = {
   shiftUp: 0, // A (✕)
   shiftDown: 2, // X (□)
   // Gear up and gear down pressed together are neutral too, on every layout
   neutral: null,
-  handbrake: null,
+  handbrake: 1, // B (○)
   boost: 11, // RS (R3)
   // Every button has a job: bind one, or let the assist use it (GT7 has one nitro / overtake button)
   overtake: null,
@@ -449,12 +450,12 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   aero: 3, // Y (△)
   headlights: 10, // LS (L3)
   mfd: null,
-  mfdPage: 1, // B (○)
+  mfdPage: 4, // LB (L1)
   mfdUp: 12, // D-pad ↑
   mfdDown: 13, // D-pad ↓
   mfdPrev: 14, // D-pad ←
   mfdNext: 15, // D-pad →
-  hud: 4, // LB (L1)
+  hud: null,
   racingLine: null,
   board: null,
   headlightFlash: null,
@@ -473,16 +474,6 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   mpsPreset4: null,
   freeCamera: null,
   tvCamera: null,
-};
-
-/**
- * GT style as it was until 22 Nov 2026 (L3 the MFD, no headlights). A saved map that is exactly this is a player who
- * picked GT style (or kept the default) then, and moves on to GT style as it is now (parsePlayerSettings)
- */
-export const RETIRED_GT_STYLE_BUTTONS: PadButtonBindings = {
-  ...GT_STYLE_BUTTONS,
-  headlights: null,
-  mfd: 10,
 };
 
 /** A new player's buttons: GT style, gears under the right thumb, which also holds Gear up as the clutch at a manual start */
@@ -808,18 +799,21 @@ export function freePedalButtons(bindings: PadButtonBindings, sources: PadPedalS
 export type PadLayout = "gt" | "gtClassic" | "f1" | "forza" | "bumper";
 
 /**
- * Each layout puts what its game has on the same buttons (standard mapping; Xbox names, PlayStation in brackets). An
- * action the game lacks keeps its Bumper shift button when that one is free, else takes a free one. All of them
- * leave the D-pad (the MFD's dials) alone, keep Menu on pause and restart on View: restart is not a rewind, and it must
- * not sit under a thumb. A layout also names its throttle / brake set: the trigger layouts leave RT / LT to them, the
- * stick layout shifts on them and leaves R3 free, since the thumb on the pedal stick can click it.
+ * Each layout puts what its game has on the same buttons (standard mapping; Xbox names, PlayStation in brackets), and
+ * what the game lacks on the buttons left over: the gears, boost, aero mode, camera and MFD on all of them, the
+ * handbrake wherever the game has one. All of them leave the D-pad (the MFD's dials) alone, keep Menu on pause and
+ * restart on View: restart is not a rewind, and it must not sit under a thumb. The MFD's pages button also opens and
+ * closes it (held), so none spends a second button on that. A layout also names its throttle / brake set: the trigger
+ * layouts leave RT / LT to them, the stick layout shifts on them and leaves R3 free, since the thumb on the pedal stick
+ * can click it.
  */
 export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet; buttons: PadButtonBindings }> = {
   // The default
   gt: { get label() { return t("game.padLayouts.gt"); }, pedals: "triggers", buttons: GT_STYLE_BUTTONS },
-  // Classic Gran Turismo on a pad: right stick up throttle, down brake, R2 up, L2 down; the rest as GT style, with
-  // the boost off R3 (now under the pedal thumb) onto ✕ and the HUD onto □, so L1 and the left stick's up / down
-  // stay free (a clutch or a starter can go there). No headlight button found in GT4 to GT6, so none here
+  // Gran Turismo 4 with the pedals on the right stick (up throttle, down brake): R2 up, L2 down, ○ handbrake, R1
+  // nitrous (our boost, under a finger while the thumb holds the throttle). Its Select changes the view, which is our
+  // restart, so the camera is on ✕. L1 (its rear view) has only the HUD: a clutch or a starter can take it. No
+  // headlight button found in GT4 to GT6: L3, as GT style
   gtClassic: {
     get label() { return t("game.padLayouts.gtClassic"); },
     pedals: "stick",
@@ -827,24 +821,24 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftUp: 7, // RT (R2)
       shiftDown: 6, // LT (L2)
       neutral: null,
-      handbrake: null,
-      boost: 0, // A (✕)
+      handbrake: 1, // B (○)
+      boost: 5, // RB (R1)
       overtake: null,
-      camera: 5, // RB (R1)
+      camera: 0, // A (✕)
       pause: 9, // Menu (Options)
       restart: 8, // View (Create)
       flyingLap: null,
       aero: 3, // Y (△)
-      mfd: 10, // LS (L3)
-      mfdPage: 1, // B (○)
+      mfd: null,
+      mfdPage: 2, // X (□)
       mfdUp: 12, // D-pad ↑
       mfdDown: 13, // D-pad ↓
       mfdPrev: 14, // D-pad ←
       mfdNext: 15, // D-pad →
-      hud: 2, // X (□)
+      hud: 4, // LB (L1)
       racingLine: null,
       board: null,
-      headlights: null,
+      headlights: 10, // LS (L3)
       headlightFlash: null,
       pitLimiter: null,
       towToPit: null,
@@ -863,9 +857,9 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       tvCamera: null,
     },
   },
-  // F1 24: A up, X down, B overtake, Y DRS, RB next camera, Menu pause; F1 25's 2026 pack: LB its Overtake / Boost
-  // (EA's controls hub), so Overtake there, and the MFD's pages on the D-pad that opens it. No headlight control found
-  // in the F1 games
+  // F1 25: A up, X down, Y DRS (active aero in the 2026 pack), LB Overtake, RB next camera (F1 24; unset in F1 25), Menu
+  // pause (EA's controls hub). B is its MFD: here it is the boost, which the 2026 cars have beside Overtake, and L3 the
+  // MFD. No headlight control found in the F1 games, and no handbrake: the cars have none
   f1: {
     get label() { return t("game.padLayouts.f1"); },
     pedals: "triggers",
@@ -881,8 +875,8 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       pause: 9, // Menu (Options)
       restart: 8, // View (Create)
       flyingLap: null,
-      mfd: 10, // LS (L3)
-      mfdPage: null,
+      mfd: null,
+      mfdPage: 10, // LS (L3)
       mfdUp: 12, // D-pad ↑
       mfdDown: 13, // D-pad ↓
       mfdPrev: 14, // D-pad ←
@@ -909,8 +903,9 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       tvCamera: null,
     },
   },
-  // Forza: B up, X down (manual layout), RB switch camera, LS toggle convertible, Menu pause. No headlight control
-  // found in Forza Motorsport (its players say the lights follow the time of day)
+  // Forza Motorsport (2023): A handbrake, B up, X down, RB switch camera, Menu pause (Forza Support's default bindings).
+  // LB is its clutch, which our gearbox works by itself: the boost, held by a finger off the shifting thumb. Y is its
+  // rewind, which we don't have: the MFD. No headlight control found (its players say the lights follow the time of day)
   forza: {
     get label() { return t("game.padLayouts.forza"); },
     pedals: "triggers",
@@ -918,15 +913,15 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftUp: 1, // B (○)
       shiftDown: 2, // X (□)
       neutral: null,
-      handbrake: null,
-      boost: 0, // A (✕)
+      handbrake: 0, // A (✕)
+      boost: 4, // LB (L1)
       overtake: null,
       camera: 5, // RB (R1)
       aero: 10, // LS (L3)
       pause: 9, // Menu (Options)
       restart: 8, // View (Create)
       flyingLap: null,
-      mfd: 4, // LB (L1)
+      mfd: null,
       mfdPage: 3, // Y (△)
       mfdUp: 12, // D-pad ↑
       mfdDown: 13, // D-pad ↓
@@ -954,21 +949,37 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       tvCamera: null,
     },
   },
-  // Gears on the bumpers: the default until 17 Nov 2026, so the layout most saved settings still have
+  // Gears on the bumpers: the default until 17 Nov 2026, and SteerLink's. No longer offered (offeredPadLayouts), only
+  // named for the players still on it
   bumper: { get label() { return t("game.padLayouts.bumper"); }, pedals: "triggers", buttons: BUMPER_SHIFT_BUTTONS },
 };
 
 export const PAD_LAYOUT_IDS = Object.keys(PAD_LAYOUTS) as PadLayout[];
 
+/** The layouts to pick from: Bumper shift only for a player who is on it, so their choice still has a name */
+export const offeredPadLayouts = (current: PadLayout | null): PadLayout[] => PAD_LAYOUT_IDS.filter((id) => id !== "bumper" || current === "bumper");
+
+const GT_STYLE_NOV: PadButtonBindings = { ...GT_STYLE_BUTTONS, handbrake: null, mfdPage: 1, hud: 4 };
+const FORMULA_STYLE_NOV: PadButtonBindings = { ...PAD_LAYOUTS.f1.buttons, mfd: 10, mfdPage: null };
 /**
- * Formula style as it was until 23 Nov 2026 (LB the MFD's pages, no Overtake button). A saved map that is exactly this
- * is a player who picked Formula style then, and moves on to it as it is now (parsePlayerSettings)
+ * The layouts as they were. A saved map that is exactly one of these is a player who picked that layout then (or kept
+ * the default), and moves on to it as it is now (parsePlayerSettings)
  */
-export const RETIRED_FORMULA_STYLE_BUTTONS: PadButtonBindings = {
-  ...PAD_LAYOUTS.f1.buttons,
-  overtake: null,
-  mfdPage: 4,
-};
+export const RETIRED_PAD_LAYOUTS: readonly { layout: PadLayout; until: string; buttons: PadButtonBindings }[] = [
+  // L3 the MFD, no headlights
+  { layout: "gt", until: "2026-11-22", buttons: { ...GT_STYLE_NOV, headlights: null, mfd: 10 } },
+  // LB the MFD's pages, no Overtake button
+  { layout: "f1", until: "2026-11-23", buttons: { ...FORMULA_STYLE_NOV, overtake: null, mfdPage: 4 } },
+  // No handbrake on any, no headlights on GT classic, a button of its own to open the MFD
+  { layout: "gt", until: "2026-12-30", buttons: GT_STYLE_NOV },
+  {
+    layout: "gtClassic",
+    until: "2026-12-30",
+    buttons: { ...PAD_LAYOUTS.gtClassic.buttons, handbrake: null, boost: 0, camera: 5, mfd: 10, mfdPage: 1, hud: 2, headlights: null },
+  },
+  { layout: "f1", until: "2026-12-30", buttons: FORMULA_STYLE_NOV },
+  { layout: "forza", until: "2026-12-30", buttons: { ...PAD_LAYOUTS.forza.buttons, handbrake: null, boost: 0, mfd: 4 } },
+];
 
 /** The ready-made layout these bindings and pedals are, or null once the player has rebound a button or moved the pedals */
 export function matchPadLayout(

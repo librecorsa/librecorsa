@@ -103,7 +103,7 @@ async function main(): Promise<void> {
   check("A confirms, and is no gear up", sent.join() === "confirm" && f.pressed.length === 0);
   frame(pad());
   f = frame(pad([4]));
-  check("LB stays the car's outside the map", sent.length === 0 && f.held.includes("hud"));
+  check("LB stays the car's outside the map", sent.length === 0 && f.held.includes("mfdPage"));
   frame(pad());
   quickMenu.setZooming(true);
   f = frame(pad([4]));
@@ -114,12 +114,12 @@ async function main(): Promise<void> {
   quickMenu.listen((key) => key === "back" && quickMenu.close());
   f = frame(pad([1]));
   check("B closes it", !quickMenu.isOpen());
-  check("... and that press never reaches the car", f.pressed.length === 0 && !f.held.includes("mfdPage"), f.pressed.join());
+  check("... and that press never reaches the car: no handbrake", f.pressed.length === 0 && !f.held.includes("handbrake"), f.pressed.join());
   f = frame(pad([1]));
-  check("... nor while it is still held", f.pressed.length === 0 && !f.held.includes("mfdPage"));
+  check("... nor while it is still held", f.pressed.length === 0 && !f.held.includes("handbrake"));
   frame(pad());
   f = frame(pad([1]));
-  check("pressed again, it is the MFD's once more", f.pressed.includes("mfdPage"));
+  check("pressed again, it is the handbrake once more", f.held.includes("handbrake"));
   frame(pad());
   frame(pad([3]));
   frame(pad());

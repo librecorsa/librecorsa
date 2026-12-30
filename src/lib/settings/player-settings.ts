@@ -26,8 +26,7 @@ import {
   BUMPER_SHIFT_BUTTONS,
   GT_STYLE_BUTTONS,
   PAD_LAYOUTS,
-  RETIRED_FORMULA_STYLE_BUTTONS,
-  RETIRED_GT_STYLE_BUTTONS,
+  RETIRED_PAD_LAYOUTS,
   DEFAULT_PAD_BUTTONS,
   KEY_ACTIONS,
   isMfdDialKey,
@@ -1164,10 +1163,9 @@ function parsePadButtons(v: unknown): PadButtonBindings {
     const d = base[id];
     if (!saved.has(id) && d !== null && claimed.has(d)) out[id] = null;
   }
-  // GT style as it was before the headlights took L3 (22 Nov 2026): such a player gets GT style as it is now
-  if (PAD_ACTIONS.every(({ id }) => out[id] === RETIRED_GT_STYLE_BUTTONS[id])) return { ...GT_STYLE_BUTTONS };
-  // Formula style as it was before Overtake took LB (23 Nov 2026): such a player gets Formula style as it is now
-  if (PAD_ACTIONS.every(({ id }) => out[id] === RETIRED_FORMULA_STYLE_BUTTONS[id])) return { ...PAD_LAYOUTS.f1.buttons };
+  // A ready-made layout as it was before it changed: such a player gets it as it is now
+  const retired = RETIRED_PAD_LAYOUTS.find(({ buttons }) => PAD_ACTIONS.every(({ id }) => out[id] === buttons[id]));
+  if (retired) return { ...PAD_LAYOUTS[retired.layout].buttons };
   return out;
 }
 

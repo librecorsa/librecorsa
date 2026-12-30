@@ -11,7 +11,7 @@ import {
   matchPedalSet,
   PAD_ACTIONS,
   PAD_BRAKE_BUTTON,
-  PAD_LAYOUT_IDS,
+  offeredPadLayouts,
   PAD_LAYOUTS,
   PAD_PEDAL_LABELS,
   PAD_PEDALS,
@@ -316,14 +316,15 @@ export function ControllerButtonsCard({ first, essentials }: { first?: boolean; 
   const noGearDown = settings.padButtons.shiftDown === null;
   const gearHint =
     noGearUp && noGearDown ? tx("noGears") : noGearUp ? tx("noGearUp") : noGearDown ? tx("noGearDown") : undefined;
+  const onLayout = matchPadLayout(settings.padButtons, sources, steer);
   const layout: RowDef = choice("tiles", {
     id: "padLayout",
     label: tx("layout"),
-    columns: 3,
+    columns: 2,
     hint: () =>
       gearHint ??
-      (matchPadLayout(settings.padButtons, sources, steer) === null ? tx("customLayout") : undefined),
-    options: PAD_LAYOUT_IDS.map((id) => {
+      (onLayout === null ? tx("customLayout") : undefined),
+    options: offeredPadLayouts(onLayout).map((id) => {
       const { buttons: b, pedals: p } = PAD_LAYOUTS[id];
       const gears = { up: name(b.shiftUp), down: name(b.shiftDown) };
       return {
