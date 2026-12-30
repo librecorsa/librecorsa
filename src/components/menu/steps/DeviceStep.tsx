@@ -75,14 +75,20 @@ const TOUCH_CHOICES: readonly DeviceChoice[] = [
 export const detectedDevice = (pads: readonly Gamepad[] | readonly { id: string; axes: readonly number[] }[]): InputDevice | null =>
   pads.length ? ((pads as readonly Gamepad[]).some(isLikelyWheel) ? "wheel" : "controller") : null;
 
+/** The connected controller, if any, and whose buttons to draw: its own, or those of the last one used */
+function useShownPad(pads: readonly PadState[]) {
+  const { family } = useInputMode();
+  const pad = pads.find((p) => p.mapping === "standard" && !isLikelyWheel(p));
+  return { pad, family: pad ? padFamilyOf(pad.id) : family };
+}
+
 /** A device's picture, what drives on it lit: the keys, or the controller's stick and pedals (live with a connected one) */
 function DevicePicture({ id, pads }: { id: Choice; pads: readonly PadState[] }) {
   const { settings } = useSettingsEnv();
-  const { family } = useInputMode();
+  const { pad, family } = useShownPad(pads);
   if (id === "keyboard") return <KeyboardArt keys={settings.keys} />;
   if (id === "wheel") return <WheelArt />;
   if (id === "controller") {
-    const pad = pads.find((p) => p.mapping === "standard" && !isLikelyWheel(p));
     const { padTuning } = settings;
     // A stick is drawn as its click button: 10 the left, 11 the right
     const stick = (right: boolean) => (right ? 11 : 10);
@@ -91,7 +97,7 @@ function DevicePicture({ id, pads }: { id: Choice; pads: readonly PadState[] }) 
     return (
       <PictureGround>
         <PadArt
-          family={pad ? padFamilyOf(pad.id) : family}
+          family={family}
           look={(b) => (pad?.buttons[b]?.pressed ? "pressed" : drives.has(b) ? "drives" : "rest")}
           axes={pad?.axes ?? []}
           className="h-full"
@@ -115,11 +121,11 @@ const pedalGlyph = (source: PadPedalSource | null): PadButtonName | null => {
 };
 
 /** What steers, drives and brakes on a device as it is set up now: the foot of its card */
-function DeviceControls({ id }: { id: InputDevice }) {
+function DeviceControls({ id, pads }: { id: InputDevice; pads: readonly PadState[] }) {
   // Key names as printed on this keyboard, re-read when the layout is known
   useKeyLayout();
   const { settings } = useSettingsEnv();
-  const { family } = useInputMode();
+  const { family } = useShownPad(pads);
   const tx = useTranslations("setup.inputCheck");
   const txWheel = useTranslations("setup.wheel");
   const txDevice = useTranslations("setup.device");
@@ -202,7 +208,7 @@ export function DeviceTiles({
             </span>
           }
           description={detected === d.id && lead ? name : d.detail}
-          foot={lead && (d.id === "keyboard" || d.id === "controller" || d.id === "wheel") ? <DeviceControls id={d.id} /> : undefined}
+          foot={lead && (d.id === "keyboard" || d.id === "controller" || d.id === "wheel") ? <DeviceControls id={d.id} pads={pads} /> : undefined}
         />
       ))}
     </OptionTileGroup>
