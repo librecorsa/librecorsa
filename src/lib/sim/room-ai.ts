@@ -35,6 +35,7 @@ import { isRoomAiId } from '@/lib/net/wire';
 import { roomAiSkillOf } from './room-ai-roster';
 import { raceTimeLimitS } from './race-length';
 import { stopsRequiredFor } from '@/lib/net/steward/mandatory-stops';
+import { flagNow } from '@/lib/net/steward/race-flags';
 import { roomLocksAidsInYellow } from '@/lib/sim/race-rules';
 import { ROOM_REMOTES, V4RoomRules } from './v4-room-rules';
 
@@ -200,8 +201,10 @@ export class RoomAiDrivers {
     // (a timed race's lap count from the room race once its time is up, race-session.ts `lapsToRun`)
     if (f.frame.phase === 'racing') f.race.lapsToRun(f.frame.raceTimeS);
     field.setRoomClock(f.frame.raceTimeS, f.race.flagOut, f.race.endLaps);
-    field.setRoomVsc(f.race.raceFlag?.kind === 'vsc');
-    field.roomNeutralised = f.race.raceFlag?.kind === 'fcy' || f.race.raceFlag?.kind === 'red';
+    // The race director's flag as it stands for the players (green again once the green called has come)
+    const flag = flagNow(f.race.raceFlag, f.frame.raceTimeS);
+    field.setRoomVsc(flag.kind === 'vsc');
+    field.setRoomLimit(flag.limitKmh ?? null, f.race.raceFlag?.atS);
     field.setRoomHostOff(f.hostPaused || this.standsInNoWay(f, f.race.lapClock.distM, this.setup.hostCar.vxMs));
     field.setRoomRemotes(this.remotesOf(f));
     // (a car V4 would not take is out of the race; the room's grid waits for nobody)
