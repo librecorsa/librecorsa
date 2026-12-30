@@ -1048,7 +1048,9 @@
     "rejoined": "レース復帰",
     "rejoinedDetail": "ピットボックスより（{lap}周目）",
     "noRejoin": "マシンはリタイアしました",
-    "noRejoinDetail": "観戦モードに移行"
+    "noRejoinDetail": "観戦モードに移行",
+    "noAiDrivers": "このレースにAIドライバーは出走しません",
+    "noAiDriversDetail": "ホストの端末ではAI車両を動かせません"
   },
   "raceFlags": {
     "fcy": "フルコースイエロー",

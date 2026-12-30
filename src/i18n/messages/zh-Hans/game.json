@@ -1048,7 +1048,9 @@
     "rejoined": "已回到比赛",
     "rejoinedDetail": "从你的维修区车位，第 {lap} 圈",
     "noRejoin": "你的赛车已退出本场比赛",
-    "noRejoinDetail": "改为观战"
+    "noRejoinDetail": "改为观战",
+    "noAiDrivers": "本场比赛没有 AI 车手",
+    "noAiDriversDetail": "房主的设备无法运行 AI 赛车"
   },
   "raceFlags": {
     "fcy": "全场黄旗",

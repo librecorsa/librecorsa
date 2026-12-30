@@ -253,6 +253,8 @@ export class V4FieldLink implements V4FieldPort {
   private damage: V4DamageLevel = "reduced";
   /** Session inputs this sim lacks or refused, said once */
   private readonly sessionLacks = new Set<string>();
+  /** A room's contact rules as last sent (`setContactRules`); null: none, every pair solid */
+  private contactRules: Float64Array | null = null;
   /** Grid places taken out of V4 (`retire_car` sent) */
   private readonly retiredSent = new Uint8Array(MAX_GRID_CARS);
   /** The field frame last read, and the contacts handed on (−1: none read yet) */
@@ -637,6 +639,24 @@ export class V4FieldLink implements V4FieldPort {
     void this.call(play.controller, "start_race_clock", []).catch(() => undefined);
   }
 
+  /**
+   * A private room's race: which cars pass through which, and which stand aside (`set_contact_rules`, crates/lc-ai
+   * `world/rules.rs`), sent when it changes. Before the frame's `setRemoteCars`, whose bodies it names by their slots
+   */
+  setContactRules(rules: Float64Array): void {
+    const play = this.session();
+    if (this.disposed || !play?.ready) return;
+    const last = this.contactRules;
+    if (last !== null && last.length === rules.length && last.every((x, i) => x === rules[i])) return;
+    this.contactRules = rules.slice();
+    void this.call(play.controller, "set_contact_rules", [this.contactRules.slice()]).catch(() => undefined);
+  }
+
+  /** This sim has no `name`, as it answered when it was called */
+  lacksCall(name: string): boolean {
+    return this.lacks.has(name);
+  }
+
   /** Grid place `slot`'s car is out of the race: V4 parks it (no contacts, no wake), once */
   retire(slot: number): void {
     if (this.disposed || slot <= 0 || slot >= MAX_GRID_CARS) return;
@@ -804,6 +824,8 @@ export class V4FieldLink implements V4FieldPort {
     this.hasFieldStatus.fill(0);
     const play = this.session();
     if (!play) return;
+    // (V4 keeps them until told: the player's car would stay aside, or pass through the next race's cars)
+    if (this.contactRules !== null) void this.call(play.controller, "set_contact_rules", [new Float64Array()]).catch(() => undefined);
     for (let slot = 1; slot < MAX_GRID_CARS; slot++) {
       if (!this.spawned[slot] || this.retiredSent[slot]) continue;
       void this.takeOut(play.controller, slot).then(

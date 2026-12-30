@@ -939,12 +939,6 @@ export interface RoomFieldOptions {
   aiSlots: readonly number[];
   /** The host's car's slot */
   hostSlot: number;
-  /** Contact between an AI car and the host's car this frame: the room's rules (mp-contact.ts) for the pair */
-  pairSolid: (ai: FieldSim) => boolean;
-  /** Contact between two AI cars this frame (absent: always, as in an AI race) */
-  aiPairSolid?: (a: FieldSim, b: FieldSim) => boolean;
-  /** The host's car's side of a contact with an AI car (its damage is the room race's, not the field's) */
-  onHostContact?: (impactMs: number, localX: number, localZ: number) => void;
 }
 
 /** Another player's car as the field sees it in a room's race (`setRoomRemotes`) */
@@ -2026,7 +2020,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       car.compoundsUsed.add(sim.tireCompound);
       car.stintStartLap = 0;
       car.lapStartTyreWear = 0;
-      car.pitLaps = [];
+      car.pitLaps = this.pitLane ? plannedStopLaps(this.raceLaps, this.pitStopsRequired, car.rng) : [];
       car.lastWallDamageMs = sim.telemetry.f12026?.wallImpact?.atMs ?? 0;
       car.craft.reset();
       if (car.control) {
@@ -2263,16 +2257,6 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
         },
       ];
     });
-  }
-
-  /** An AI car's side of a contact with another player's car (room-ai.ts resolves it): its damage, and the knock */
-  public roomCarHit(sim: FieldSim, impactMs: number, localX: number, localZ: number): void {
-    const car = this.cars.find((c) => c.ai === sim);
-    if (!this.room || !car || impactMs <= 1) return;
-    car.contact = true;
-    car.stats.contacts++;
-    const report = car.damage.registerImpact({ localX, localZ, speedMs: impactMs, source: 'car' });
-    if (report) this.incidents.push({ kind: 'damage', code: car.code, isPlayer: false, report, source: 'car' });
   }
 
   public attachTrackRoot(root: THREE.Object3D): void {
@@ -4917,8 +4901,10 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     // Right after a rolling start's green flag drops, the pack is still accelerating away from formation pace
     if (this.rollingGreenAtS > 0 && this.raceTimeS - this.rollingGreenAtS < 8) return false;
     // Off the start everyone is slow; and a finished car on its in-lap is no obstacle anyone races
+    // (one still standing there 10 s on is: the car behind a player who never left the grid waited there for good)
     const early = this.rc.earlyHazard > 0;
-    if (early ? car.distM - car.clock.startDistM < 50 : this.raceTimeS < 10 || car.distM - car.clock.startDistM < 150) return false;
+    const stopped = Math.abs(car.sim.vxMs) < DOUBLE_STOPPED_MS;
+    if (early ? car.distM - car.clock.startDistM < 50 : this.raceTimeS < 10 || (car.distM - car.clock.startDistM < 150 && !stopped)) return false;
     // Slow for this car, at its own pace here (`ownSpeedMs`); under the VSC the whole field runs at its share of it
     const road = this.ownSpeedMs(car, true) * (this.vscActive ? VSC_PACE_SHARE : 1);
     // A slow car (a road car, the back of a long grid) is still getting up to speed well past 10 s: not a hazard until it
@@ -4926,7 +4912,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     // HAZARD_LAUNCH_MAX_S whatever
     if (!early && !car.launched) {
       if (hasLaunched(Math.abs(car.sim.vxMs), road) || this.raceTimeS > HAZARD_LAUNCH_MAX_S) car.launched = true;
-      else if (!(Math.abs(car.sim.vxMs) < DOUBLE_STOPPED_MS && this.raceTimeS > HAZARD_STALL_AFTER_S)) return false;
+      else if (!(stopped && this.raceTimeS > HAZARD_STALL_AFTER_S)) return false;
     }
     const crawling = isHazardSpeed(Math.abs(car.sim.vxMs), road) && !this.queuing(car);
     const now = crawling || Math.abs(this.headingErr(car.sim)) > (early ? 0.6 : 1.2);
@@ -5316,21 +5302,15 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
   // (side-by-side overlap pushes the cars apart laterally; a nose-to-tail hit exchanges speed, restitution 0.2)
   // ---------------------------------------------------------------------------------------------
   private resolveContacts(): void {
+    // (a room's race: V4 has every car, and is told which touch: room-ai.ts)
+    if (this.room) return;
     const L = this.track.totalLengthM;
     for (let a = 0; a < this.cars.length; a++) {
-      // (another player's car in a room's race: each side resolves its own half, room-ai.ts)
-      if (this.offRoad(this.cars[a]) || this.cars[a].remote) continue;
+      if (this.offRoad(this.cars[a])) continue;
       for (let b = a + 1; b < this.cars.length; b++) {
-        if (this.offRoad(this.cars[b]) || this.cars[b].remote) continue;
+        if (this.offRoad(this.cars[b])) continue;
         const A = this.cars[a].sim;
         const B = this.cars[b].sim;
-        // A room's AI car and its host's car touch as the room's rules say for the pair, and two AI cars as its rule
-        // says for two players' cars (room-ai.ts)
-        if (this.room) {
-          if (this.cars[a].isPlayer || this.cars[b].isPlayer) {
-            if (!this.room.pairSolid(this.cars[a].isPlayer ? B : A)) continue;
-          } else if (this.room.aiPairSolid && !this.room.aiPairSolid(A, B)) continue;
-        }
         const ds = wrapHalf(B.sMeters - A.sMeters, L);
         const dLat = B.lateralOffsetM - A.lateralOffsetM;
 
@@ -5401,11 +5381,6 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     this.feltContact(car, impactMs);
     if (impactMs > 1) {
       const local = worldToCarLocal(cx, cz, box.x, box.z, box.fwdX, box.fwdZ);
-      if (this.room && car.isPlayer) {
-        // A room's host's car: the room race keeps its damage
-        this.room.onHostContact?.(impactMs, local.x, local.z);
-        return;
-      }
       if (!this.judgesDamageOf(car)) return;
       const report = car.damage.registerImpact({ localX: local.x, localZ: local.z, speedMs: impactMs, source: 'car' });
       if (report) this.incidents.push({ kind: 'damage', code: car.code, isPlayer: car.isPlayer, report, source: 'car' });

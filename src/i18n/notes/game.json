@@ -387,6 +387,8 @@
   "flags.trackClear": "Race control message: the danger has passed (green flag).",
   "flags.carStopped": "Why the yellow flag is out.",
   "flags.incident": "Why the yellow flag is out: something happened on the track ahead.",
+  "raceControl.noAiDrivers": "Online race control message in a private room: the room's race was set up with computer-driven (AI) cars, but it goes on without them. Shown to every player.",
+  "raceControl.noAiDriversDetail": "Under 'No AI drivers in this race': the AI cars run on the room host's computer or phone, and it can't run them. 'Their cars' are the AI drivers' cars.",
   "raceControl.contactWith": "Online race control message: the player's car touched another car ({car} is its 3-letter code). Shown with 'Under investigation'.",
   "raceControl.underInvestigation": "Under 'Contact with {car}': race control is looking at the contact and will decide in a few seconds.",
   "raceControl.racingIncident": "Race control's decision on a contact: nobody was to blame.",

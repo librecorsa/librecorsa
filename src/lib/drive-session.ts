@@ -12,7 +12,7 @@ import { TURN_METADATA, createTrackSampleBuffer, getActiveTrackMetadata, getActi
 import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
 import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
 import { trackColliders } from "@/lib/sim/track-colliders";
-import { hotLapStartPoint, type SimulatorCar } from "@/lib/sim/simulator-car";
+import { hotLapStartPoint, type FieldSim, type SimulatorCar } from "@/lib/sim/simulator-car";
 import { setCornerRigContext, setCornerRigRenderer, type WheelSeating } from "@/lib/render/corner-rig";
 import { setNodeSession } from "@/lib/render/node-patches";
 import { measureArchRoom, type ArchCorner, type ArchRoomMeasure } from "@/lib/render/arch-room";
@@ -134,7 +134,7 @@ import { shownGuideOf } from "@/lib/sim/shown-line";
 import { sampleProfile, type BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { opponentLiveryOf, SimVisualFxManager } from "@/lib/sim/visual-fx";
-import { raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
+import { aiDriversFor, raceDriversFor, remoteContactBox, remoteContactMass, type AiDriverDef } from "@/lib/sim/ai-opponents";
 import { type CarSimProfile, F12026CarSim } from "@/lib/sim/f12026-car/F12026CarSim";
 import { V4AiField } from "@/lib/sim/v4-ai-field";
 import { advanceSessionCar } from "@/lib/v4-session-car";
@@ -3147,14 +3147,12 @@ export class DriveSession {
      * rigid-body engine, which stands in for V4's cars here; one that is not would be raced on the old physics, so it
      * is refused outright
      */
-    const buildV4Field = (car: SimulatorCar, aiCars?: AiCars): V4AiField => {
+    const v4FieldOf = (car: SimulatorCar, drivers: AiDriverDef[], skill: number): V4AiField => {
       const base = (car as { twin?: SimulatorCar }).twin ?? car;
       if (!(base instanceof F12026CarSim)) throw new Error(`[sim] V4 field: ${carIdNow} is not on the rigid-body engine`);
-      const drivers = driversNow(raceSetupNow().opponents, aiCars);
       const link = new V4FieldLink(() => v4Play, track, console, playerLinesFile, base, drivers.map((d) => carPhysics(d.car ?? carIdNow)));
       v4DriverLink = link;
       const cars = drivers.map((d, i) => V4FieldCar.of((d.car && d.car !== carIdNow ? classCarOf(d.car) : null) ?? base, i + 1, link));
-      readyFieldModels(drivers);
       // The player's place is V4's car 0; the car the player drives goes where the field puts it, and V4's car with it
       // (V4 drives the session's car, so a race run again gives it the rest it came to at the first start: `base.vehicle`)
       const player = V4FieldPlayerCar.ofPlayer(base, link, car, () => {
@@ -3162,7 +3160,12 @@ export class DriveSession {
         v4PitLane.respawned();
         v4Lap?.restart();
       }, base.vehicle);
-      return new V4AiField(link, track, player, drivers, getTrackEnv(), cars, aiSkillNow(), console, aiSeedParam);
+      return new V4AiField(link, track, player, drivers, getTrackEnv(), cars, skill, console, aiSeedParam);
+    };
+    const buildV4Field = (car: SimulatorCar, aiCars?: AiCars): V4AiField => {
+      const drivers = driversNow(raceSetupNow().opponents, aiCars);
+      readyFieldModels(drivers);
+      return v4FieldOf(car, drivers, aiSkillNow());
     };
     this.takeAiField = () => buildV4Field(physics);
     this.takeOneCarField = () => buildV4Field(physics, "same");
@@ -7793,7 +7796,7 @@ export class DriveSession {
     const roomAiHost = new RoomAiHost();
     /** Their qualifying times, made on the host from a reference lap (they never drive in qualifying) */
     const roomAiQualifying = new RoomAiQualifying();
-    const roomCars: SimulatorCar[] = [];
+    const roomCars: FieldSim[] = [];
     const remoteWake: WakeEmitterCar[] = [];
     /** Other players on this circuit last frame (a room's lobby included): the mirror's auto mode shows for them */
     let peersOnTrack = 0;
@@ -10176,11 +10179,9 @@ export class DriveSession {
       let carStepped = true;
       const roomAi = roomAiHost.sync(mpRace, mpFrame, {
         mp: multiplayerSync,
-        track,
-        // (its contact pushes wait for the car's next step)
-        car: heldContacts.of(physics),
-        environment: trackEnv,
-        trackRoot,
+        v4: !v4Requested || v4Wait.isLost || v4Play?.failed != null ? "failed" : v4Play?.ready ? "ready" : "starting",
+        makeField: (count, skill) => v4FieldOf(physics, aiDriversFor(count), skill),
+        car: physics,
         trackId,
         inPitlane: isInPitlaneAt,
       });
@@ -10563,9 +10564,11 @@ export class DriveSession {
             queueMicrotask(() => this.restartFlyingLap());
           }
         }
-      } else if (roomAi) {
-        // The host's car waits (pause menu, seat panel), the room race and its AI cars don't: their road goes on
-        trackEnv.update(dtSeconds, roomAi.sims(), remoteWake);
+      } else if (roomAiHost.running) {
+        // The host's car waits (pause menu, seat panel, a replay) or isn't in the race, the room race and its AI cars
+        // don't: V4 runs on with that car standing aside (room-ai.ts), and their road with it
+        trackEnv.update(simDtS, roomAi?.sims() ?? [], remoteWake);
+        v4Play?.frame({}, dtSeconds, nowMs);
       }
       // (a car not driven this frame takes them all the same)
       heldContacts.release(physics);
@@ -11412,7 +11415,8 @@ export class DriveSession {
         // also pass through cleanly instead of hitting a paused, spawning, or pitlane car)
         let nearestPeerDistM = Infinity;
         for (const p of latestRemotePeers) {
-          if (p.isAiPeer) continue;
+          // (a room's AI cars, on its host, count: they are in V4's world with this car)
+          if (p.isAiPeer && !p.bot) continue;
           const d = Math.hypot(p.position.x - pos.x, p.position.z - pos.z);
           if (d < nearestPeerDistM) nearestPeerDistM = d;
         }
@@ -11511,7 +11515,8 @@ export class DriveSession {
         const otc = onlineCar(onlineTailCar);
         // V4's car takes no push on the TS shadow: the solid cars go to V4 as bodies (`v4RemoteFeed`) and V4 resolves
         // the contact, so the room's own contact rule holds on the car driven
-        const v4Remote = otc.fromV4 && v4Play !== null ? v4Play : null;
+        // (and with a room's AI cars in V4 the bodies go for them, whatever this car does)
+        const v4Remote = v4Play !== null && (otc.fromV4 || roomAi !== null) ? v4Play : null;
         if (v4Remote !== v4RemoteFedTo) {
           // (a session no longer fed has its bodies emptied; a new one starts with every car forgotten)
           if (v4RemoteFedTo !== null) {
@@ -11538,11 +11543,17 @@ export class DriveSession {
         };
         // Read V4's car-0 remote incidents before begin() clears last frame's slot map
         if (v4Remote && !aiField) {
-          v4RemoteIncidents.drain(v4Remote.controller.transport?.view, v4RemoteFeed, (peerId, impactMs) => {
-            const p = tailPeers.find((peer) => peer.peerId === peerId);
-            if (p) onPeerHit(p, impactMs);
-            else roomTraffic?.hit(peerId, impactMs);
-          });
+          v4RemoteIncidents.drain(
+            v4Remote.controller.transport?.view,
+            v4RemoteFeed,
+            (peerId, impactMs) => {
+              const hit = (peer: InterpolatedPeerState) => peer.peerId === peerId;
+              const p = tailPeers.find(hit) ?? roomAiDrawn.find(hit);
+              if (p) onPeerHit(p, impactMs);
+              else roomTraffic?.hit(peerId, impactMs);
+            },
+            (place) => roomAi?.idAt(place) ?? null
+          );
         }
         if (v4Remote) v4RemoteFeed.begin();
         const pos = otc.fromV4 ? otc.pos : physics.worldPosition;
@@ -11586,20 +11597,21 @@ export class DriveSession {
         if (mpRace?.directorHost && mpFrame?.phase === "racing") mpRace.directorTick(hostMs);
         latestRemotePeers = tailPeers;
         // The host's AI cars, once the players are drawn for this frame (their wake is the road's own: not in remoteWake)
+        roomAiDrawn = [];
         if (roomAi && mpRace && mpFrame) {
           roomAiDrawn = roomAiHost.frame(
             {
-              dtS: dtSeconds,
+              dtS: simDtS,
+              pageDtS: dtSeconds,
+              nowMs,
               hostMs,
               frame: mpFrame,
               race: mpRace,
               players: tailPeers,
               // (not driven this frame: the pause menu, the seat panel, a replay; a ghost to everyone then)
               hostPaused: !driving,
-              // (always a ghost to them while V4 drives: the room's AI cars are not in V4's world)
-              hostSafetyGhost: localSafety.ghost || away || otc.fromV4,
+              hostSafetyGhost: localSafety.ghost || away || !otc.fromV4,
             },
-            nowMs,
             multiplayerSync,
           );
           tailPeers.push(...roomAiDrawn);
@@ -11669,6 +11681,8 @@ export class DriveSession {
           });
           if (v4Remote && !away) play.feed(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
         }
+        // (V4 hears which cars touch before the bodies it goes by)
+        if (v4Remote) roomAi?.judgeContacts(v4RemoteFeed, Math.max(0, (performance.now() - nowMs) / 1000));
         if (v4Remote) v4Remote.setRemoteCars(v4RemoteFeed.end());
         // (drawn see-through as the tail judged them)
         if (tailLater) for (let i = 0; i < playersDrawn; i++) samePeers[i].passThrough = tailPeers[i].passThrough;
@@ -13598,9 +13612,10 @@ export class DriveSession {
               v4Pos.copy(v4LatePos);
               v4Quat.copy(v4LateQuat);
               // The AI cars from the same poses, so every car is drawn at one time
-              if (driving && !podium.playing && aiField instanceof V4AiField) {
-                aiField.redrawLate();
-                for (const slot of aiField.aiSlots()) if (!slot.removed) visualFx.moveOpponent(slot.peer, displayLead);
+              const lateField = roomAi ? roomAi.field : driving && aiField instanceof V4AiField ? aiField : null;
+              if (lateField && !podium.playing) {
+                lateField.redrawLate();
+                for (const slot of lateField.aiSlots()) if (!slot.removed) visualFx.moveOpponent(slot.peer, displayLead);
               }
             }
           }

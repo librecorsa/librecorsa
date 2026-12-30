@@ -22,7 +22,7 @@ In rooms and open races, other drivers see your **Name**, three-letter **Code**,
 Ground rules for rooms:
 
 - **Host presence:** The host must keep the game tab open. If a room cannot be found, guests are prompted to check the code and make sure the host still has the game open.
-- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). Rooms have no AI cars for now: they can't drive on the new physics there yet. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
+- **Capacity and reconnects:** On `librecorsa.org`, a room holds the host plus up to 23 guests (24 cars), capped by the circuit's starting grid (currently 20 places on every circuit). Up to 6 AI drivers can join the race (2 when the host is on a phone or tablet); they take grid places too. If the host briefly loses connectivity, their client reopens the room automatically under the same code.
 - **Large rooms route through the server:** Up to 8 cars, vehicle state travels directly between players (relayed by the host when needed) for lowest latency. When a 9th car joins, the room server takes over relay at 20 Hz, matching open races, so no player's upload has to carry the whole grid. It switches back to direct once the room drops to 6 cars. Lobby control, starts, and race control stay with the host either way.
 - **Version matching:** Everyone in a room must run the same build. A mismatched client sees `"This room runs another version of LibreCorsa. Everyone in it needs to reload the page."`
 - **Hill climbs:** Multiplayer is disabled on hill-climb venues, which are single-car timed runs.
@@ -47,12 +47,18 @@ Ground rules for rooms:
 | Race | **Qualifying** | **Off**, 3, 5, or 10 min (best clean lap sets the grid) |
 | Race | **Grid order** | **Qualifying**, **Reverse**, or **Random** (overridden by qualifying when enabled) |
 | Race | **Start** | **Standing** or **Rolling**. Selecting a car class defaults to its series start (**Rolling** for GT3 and prototypes, **Standing** for others) until you pick one manually; **Any car** keeps the current setting |
+| Race | **AI drivers** | **None**, or up to 6, in the host's car (see [AI drivers](#ai-drivers)) |
+| Race | **AI level** | **Rookie** to **Alien**, as in an AI race |
 | Race | **Launch** | **Assisted** or **Manual** (standing starts only) |
 | Rules | **Rules** | **Classic**, **Auto**, **Open-wheel**, or **Endurance** |
 | Rules | **Track limits** | **On** or **Off** |
 | Rules | **Penalties** | **On** or **Off** (time penalties for track limits and jump starts) |
 | Rules | **Damage** | **Off**, **Reduced**, or **Full** |
 | Rules | **Collisions** | **On** (default, with safety guards), **Ghosted lap 1** (no contact on lap 1), or **Off** |
+
+#### AI drivers
+
+The host's device runs the room's AI drivers, on the same physics and at the same pace as in an AI race. They only race: they stay off the track in practice, and their qualifying times are set without driving. They follow the room's start, collisions, damage, pit stops and flags, and get a place in the results, but no safety rating and no lap on a leaderboard. They keep racing while the host is in the pause menu. If the host leaves, they leave too. If the host's device can't run them, the race goes on without them and race control says so on every screen.
 
 How track-limits rule sets score off-track strikes:
 

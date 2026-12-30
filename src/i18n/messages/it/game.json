@@ -1048,7 +1048,9 @@
     "rejoined": "Di nuovo in gara",
     "rejoinedDetail": "Dal tuo box, al giro {lap}",
     "noRejoin": "La tua auto è fuori da questa gara",
-    "noRejoinDetail": "La guardi da spettatore"
+    "noRejoinDetail": "La guardi da spettatore",
+    "noAiDrivers": "Nessun pilota IA in questa gara",
+    "noAiDriversDetail": "Il dispositivo dell’host non riesce a far girare le loro auto"
   },
   "raceFlags": {
     "fcy": "Full Course Yellow",

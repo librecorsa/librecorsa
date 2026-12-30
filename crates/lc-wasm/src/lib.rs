@@ -615,6 +615,15 @@ impl WasmSimWorld {
         self.world.set_remote_cars(feed).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// A room's race on its host: which cars pass through which and which stand aside (`SimWorld::set_contact_rules`):
+    /// 41 bit masks (the places aside, each place's places, each place's remote cars), or none for every pair solid.
+    ///
+    /// # Errors
+    /// Not such numbers.
+    pub fn set_contact_rules(&mut self, numbers: &[f64]) -> Result<(), JsValue> {
+        self.world.set_contact_rules(numbers).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// The limits the AI driver of the car at grid place `car_idx` plans on, for the page's caps to read the same
     /// numbers: `[grip, n, then n rows of speed (m/s), cornering (g), braking (g), full-throttle acceleration (g)]`,
     /// level ground, before the grip share (the plan's braking at `v` is `braking_g(v) · 9.80665 · grip`, linear

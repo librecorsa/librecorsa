@@ -116,6 +116,7 @@ This is the physics the game ran before V4. It still runs underneath for the ses
 - **Driving:** `ai-mpc.ts` follows the racing line, `ai-racecraft.ts` handles spatial decisions around nearby cars (overlap, corner ownership), and `ai-learning.ts` lets each car adapt corner by corner during a session.
 - **Planning:** `speed-profile.ts` and `sim/ai/` (grip limits, speed plan, and local planner).
 - **Tuning** is data-driven in `public/ai/<class>.json`, with per-circuit and per-section overrides.
+- **In a private room** the host runs the AI cars in its own V4 world (`sim/room-ai.ts`), on the room race's clock, and sends each as a player's car. V4 resolves every contact there once; the page judges which cars touch by the room's rules and tells V4 (`sim/v4-room-rules.ts`, `crates/lc-ai/src/world/rules.rs`).
 - **`npm run race:headless`** (`scripts/physics/race-headless.ts`) runs a full-physics race without rendering.
 
 [Race AI](race-ai.md) explains how these layers work together.

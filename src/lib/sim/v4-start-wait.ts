@@ -82,6 +82,11 @@ export class V4StartWait {
     this.opts.lost(kind, why);
   }
 
+  /** V4 can't run here (`lost`) */
+  get isLost(): boolean {
+    return this.state === "lost";
+  }
+
   /** The session ends: nothing more is told */
   dispose(): void {
     this.state = "over";

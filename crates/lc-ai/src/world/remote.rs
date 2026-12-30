@@ -435,6 +435,7 @@ impl SimWorld {
         if self.physics_model != PhysicsModel::V4 {
             return;
         }
+        let rules = self.contact_rules;
         let Some(r) = self.remote.as_deref_mut() else { return };
         for row in &mut r.budget {
             for b in row {
@@ -457,7 +458,7 @@ impl SimWorld {
             for k in 0..MAX_REMOTE_CARS {
                 let Some(body) = r.bodies[k] else { continue };
                 let t = body.age_s + since;
-                if t > REMOTE_MAX_AGE_S {
+                if t > REMOTE_MAX_AGE_S || rules.as_ref().is_some_and(|c| c.apart_from_remote(slot.car_index, k)) {
                     continue;
                 }
                 let ob = body.obb(t, &r.pushes[k].since(self.steps + 1, t, [body.vel[0], body.vel[2]]));

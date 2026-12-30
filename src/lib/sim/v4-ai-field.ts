@@ -19,7 +19,7 @@ import type { BuiltTrackData } from "@/lib/track-data";
 import type { CarTelemetry, DnfReason, PlayerDamageStatus, RacingLineId, TireCompound, TrackSamplePoint } from "@/types/f1";
 import type { CarDamage, TerminalDamageReason } from "./car-damage";
 import type { RaceFuelLap } from "./race-fuel";
-import { AiOpponentField, type AiDriverDef } from "./ai-opponents";
+import { AiOpponentField, type AiDriverDef, type RoomFieldOptions } from "./ai-opponents";
 import type { HazardSpan } from "./ai-racecraft";
 import { aiSkillModifiers } from "./ai-tuning";
 import { LapClock } from "./race-session";
@@ -67,6 +67,10 @@ export interface V4FieldLinkLike {
   startRace?(seed: number, raceCount: number): void;
   /** Lights out: syncs V4's lap-1 race clock to the green-flag moment */
   startRaceClock?(): void;
+  /** A room's race: which cars pass through which, and which stand aside (v4-room-rules.ts) */
+  setContactRules?(rules: Float64Array): void;
+  /** This sim has no world call `name`, as it answered when it was called */
+  lacksCall?(name: string): boolean;
   /** The race's damage level, for every AI car */
   setDamageLevel?(level: "off" | "reduced" | "full"): void;
   /** Grid place `slot`'s driver for V4: pace (0.5..1.05) and aggression (0..1) */
@@ -187,6 +191,9 @@ const V4_STEP_S = 0.002;
 /** `CAR_STATUS_FLAG.TERMINAL_DAMAGE`, and it | `RETIRED` (abi.ts; not imported, so the sim takes nothing of the transport) */
 const V4_WRECKED = 1 << 5;
 const V4_OUT_OF_RACE = (1 << 4) | V4_WRECKED;
+/** In V4's incidents another player's car online is this plus its slot (v4-remote-cars.ts `REMOTE_INCIDENT_BASE`), a wall 255 */
+const V4_REMOTE_FROM = 32;
+const V4_WALL = 255;
 
 /** The smallest change of pace worth telling V4's driver */
 const PACE_STEP = 0.002;
@@ -199,6 +206,9 @@ const PAGE_WET_PACE: boolean = false;
 
 /** A race's start waits for its cars no longer than this without an answer from V4 (s, of the page's driven frames) */
 const START_SILENT_S = 10;
+
+/** The world calls a room's race can't do without */
+const V4_ROOM_NEEDS = ["load_ai_track_json", "enable_ai_driver", "set_contact_rules"] as const;
 
 /** What V4AiField reads and sets of the field's own cars (`FieldCar`, private to it) */
 interface FieldCarView {
@@ -257,7 +267,8 @@ export class V4AiField extends AiOpponentField<FieldSim> {
    * cars apart by then), and those of V4's told to race control (`told`)
    */
   readonly contactCheck = { v4: 0, v4Walls: 0, field: 0, told: 0 };
-  private standingStart = false;
+  /** The cars are on V4's hold until the race goes (a standing start, and any start of a room's race) */
+  private heldStart = false;
   /** The pace each V4 driver was last given, by grid place */
   private readonly paceSent: number[] = [];
   private lastPhase = "";
@@ -286,11 +297,18 @@ export class V4AiField extends AiOpponentField<FieldSim> {
   private startWaitedS = 0;
   private startSilentS = 0;
   private startAnswers = 0;
+  /** Cars that did not get into V4 for this race */
+  private leftOut = 0;
   /** The race's pit stops were dropped (V4 has no pit lane), once */
   private pitsDropped = false;
   /** The page's time of the drawn frame, set before `update` (drive-session.ts), for the drawn cars' easing; NaN: none */
   drawnFrameMs = NaN;
   private readonly drawnEase = new V4DrawnEase();
+  /**
+   * A room's race: a contact V4 recorded between the AI car at grid place `slot` and the other player's car in remote
+   * slot `remote` (v4-remote-cars.ts)
+   */
+  onRemoteContact: ((slot: number, remote: number, impactMs: number) => void) | null = null;
 
   /** The player's car-to-car contact counter in this field (V4's contacts of car 0, and the field's own), as the TS car's */
   get playerCarContact(): CarTelemetry["carContact"] {
@@ -312,7 +330,8 @@ export class V4AiField extends AiOpponentField<FieldSim> {
     super(v4Track, v4Player, drivers, v4Environment, { skill, peers: cars, ...(seed !== undefined ? { seed } : {}) });
     this.sendDrivers();
     link.onIncident = (a, b, kind, _severity, impactMs) => {
-      if (kind === 0 && b !== 255) {
+      if (kind === 0 && b >= V4_REMOTE_FROM && b !== V4_WALL) this.onRemoteContact?.(a, b - V4_REMOTE_FROM, impactMs);
+      else if (kind === 0 && b !== V4_WALL) {
         this.contactCheck.v4++;
         if (this.v4Contacts.length < 3 * 64) this.v4Contacts.push(a, b, impactMs);
       } else this.contactCheck.v4Walls++;
@@ -360,6 +379,41 @@ export class V4AiField extends AiOpponentField<FieldSim> {
   }
 
   override startRace(standing: boolean): void {
+    this.beforeStart();
+    super.startRace(standing);
+    // A standing start: each AI car on V4's grid hold (stationary, first gear, revs in the launch window) until the
+    // lights; a rolling one: free, the formation's pace caps hold it
+    this.afterStart(standing);
+    // The ring for this grid on this device, before the first save (wasm memory never shrinks: never filled and cut)
+    this.link.prepareSnapshots?.(v4SnapshotSlots(this.fieldCars.length, v4SnapshotBudgetMib(snapshotDevice())));
+  }
+
+  /**
+   * A room's race: V4's cars held on the grid until the room race goes (`roomGo`), a rolling start's in formation as
+   * every player's car is. Nothing goes back in a room, so V4 keeps no snapshots of it. The field is made anew for each
+   * race (room-ai.ts)
+   */
+  override startRoomRace(opts: RoomFieldOptions): void {
+    this.beforeStart();
+    super.startRoomRace(opts);
+    this.afterStart(true);
+  }
+
+  /** Which of a room's cars pass through which in V4, and which stand aside (v4-room-rules.ts) */
+  setRoomRules(rules: Float64Array): void {
+    this.link.setContactRules?.(rules);
+  }
+
+  /**
+   * A room's race can't be run on this V4: none of its cars got in, or the sim lacks its drivers or the room's contact
+   * rules (without them the cars of a ghost room would hit each other)
+   */
+  get roomLost(): boolean {
+    if (!this.inRoom) return false;
+    return (!this.startWaiting && this.leftOut > 0 && this.leftOut === this.aiSlots().length) || V4_ROOM_NEEDS.some((name) => this.link.lacksCall?.(name) === true);
+  }
+
+  private beforeStart(): void {
     this.guarded.length = 0;
     this.pitsDropped = false;
     this.damageTaken.fill(Number.NaN);
@@ -367,23 +421,22 @@ export class V4AiField extends AiOpponentField<FieldSim> {
     this.damageResyncAtS = Infinity;
     this.playerKnockedAtS = this.hitAtS = -Infinity;
     this.link.setDamageLevel?.(this.damageLevel);
-    super.startRace(standing);
+  }
+
+  private afterStart(held: boolean): void {
     for (const c of this.pitCars) c.v4PitAsk = null;
     const dice = this as unknown as { seed: number; raceCount: number };
     this.link.startRace?.(dice.seed, dice.raceCount);
     // (the race setup's aggression is the race's)
     this.sendDrivers();
-    // A standing start: each AI car on V4's grid hold (stationary, first gear, revs in the launch window) until the
-    // lights; a rolling one: free, the formation's pace caps hold it
-    this.standingStart = standing;
+    this.heldStart = held;
     this.lastPhase = this.phaseNow;
     this.snapshots.length = 0;
     this.nextSnapshotS = 0;
-    // The ring for this grid on this device, before the first save (wasm memory never shrinks: never filled and cut)
-    this.link.prepareSnapshots?.(v4SnapshotSlots(this.fieldCars.length, v4SnapshotBudgetMib(snapshotDevice())));
-    for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, standing ? 1 : 0);
+    for (const c of this.fieldCars) if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, held ? 1 : 0);
     this.startWaiting = true;
     this.startWaitedS = this.startSilentS = 0;
+    this.leftOut = 0;
   }
 
   /**
@@ -409,6 +462,7 @@ export class V4AiField extends AiOpponentField<FieldSim> {
       c.retired = c.removed = true;
       c.retiredAtS = this.raceClockS;
       c.control?.retire();
+      this.leftOut++;
       this.log.info(`[sim] V4 race: car ${slot} did not get into V4; the race starts without it`);
     }
     return false;
@@ -600,7 +654,7 @@ export class V4AiField extends AiOpponentField<FieldSim> {
     const phase = this.phaseNow;
     if (this.lastPhase === "lights" && phase === "racing") {
       this.link.startRaceClock?.();
-      if (this.standingStart) {
+      if (this.heldStart) {
         for (const c of this.fieldCars) {
           if (c.ai?.slot !== undefined) this.link.setHold(c.ai.slot, 0, Math.max(0, Math.round(c.launchReactS / V4_STEP_S)));
         }
@@ -608,7 +662,7 @@ export class V4AiField extends AiOpponentField<FieldSim> {
     }
     this.lastPhase = phase;
     this.retireInV4();
-    if (phase === "racing") this.saveSnapshot();
+    if (phase === "racing" && !this.inRoom) this.saveSnapshot();
     this.drawnEase.begin(this.drawnFrameMs);
     this.placeDrawn();
   }

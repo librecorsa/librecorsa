@@ -259,6 +259,7 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "withdraw_car",
   "settle_ahead",
   "set_car_hold",
+  "set_contact_rules",
   "snapshot_capacity",
   "snapshot_save",
   "snapshot_restore",

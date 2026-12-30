@@ -307,8 +307,6 @@
       "setByQualifying": "予選結果で決定",
       "aiDrivers": "AIドライバー",
       "aiDriversNone": "なし",
-      "aiDriversOff": "現在はオフ",
-      "aiDriversOffHint": "現在、オンラインルームにAIカーはいません。新しい物理では、ルームでまだ動作しないためです。",
       "aiDriversHintMax": "レースのみ（フリー走行・予選は除く）。あなたの端末で最大{max}台まで動作します。",
       "aiDriversHintPhoneMax": "レースのみ（フリー走行・予選は除く）。スマホ・タブレットでは最大{max}台まで動作します。",
       "start": "スタート方式",

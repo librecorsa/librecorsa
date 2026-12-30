@@ -7,10 +7,11 @@
  *   NEXT_PUBLIC_HOSTED_CONTENT=1 npx tsx scripts/verify/verify-online-sim-worker.ts
  *
  * 1. The same driver (a pad's controls, a wheel's) and the same recorded stream of the other cars as drawn give the
- *    same car to the bit, the same contacts and the same race (lap clock, the host's AI cars, race control's calls,
- *    the results) with the car on the page or in the worker: on the host with its AI cars, and on a guest, whether
- *    the page shares memory with the worker (`sim-shared.ts`: the desktop app) or only sends it messages. A car on the
- *    worker's own clock (a pad's in practice) does not: the measure of why online runs in lockstep.
+ *    same car to the bit, the same contacts and the same race (lap clock, race control's calls, the results) with the
+ *    car on the page or in the worker: on the host and on a guest, whether the page shares memory with the worker
+ *    (`sim-shared.ts`: the desktop app) or only sends it messages. A car on the worker's own clock (a pad's in
+ *    practice) does not: the measure of why online runs in lockstep. (A host with AI drivers is on Physics V4:
+ *    verify-room-ai-race.ts.)
  * 2. A stalled page (60 ms every second): the worker runs the car on, its force feedback with it, the late frame's
  *    work judges nothing on a car that ran past it, and the room stays in sync.
  * 3. Old and new together: a worker's client and a page's client race each other over the unchanged wire.
@@ -292,7 +293,6 @@ interface SideRun {
   safe: LocalSafetyState;
   damageFeed: PlayerDamageFeed;
   latestPeers: readonly InterpolatedPeerState[];
-  roomAiDrawn: InterpolatedPeerState[];
   reportedAt: Map<string, number>;
   recorded: Map<number, InterpolatedPeerState[]>;
   /** The car after each step: [frame, ...pose] */
@@ -303,8 +303,6 @@ interface SideRun {
   pushes: number[];
   /** The lap clock after each update: `frame dist laps finish` */
   laps: string[];
-  /** The host's AI cars after each of its frames: [frame, ...poses] */
-  ai: number[][];
   /** Frames whose work skipped contact: the worker's state was from past the frame, or from before it */
   away: number[];
   /** Frames whose work had a state from before the frame: the frame's own was not here yet */
@@ -409,14 +407,12 @@ class SessionRoomRace extends RoomRaceHarness {
         safe: { ghost: false, reason: null },
         damageFeed: new PlayerDamageFeed(),
         latestPeers: [],
-        roomAiDrawn: [],
         reportedAt: new Map(),
         recorded: new Map(),
         poses: [],
         contacts: [],
         pushes: [],
         laps: [],
-        ai: [],
         away: [],
         behind: [],
         onTime: null,
@@ -490,12 +486,9 @@ class SessionRoomRace extends RoomRaceHarness {
     s.frame = frame;
     const racing = frame?.phase === 'racing';
     const isHost = s === this.host;
-    const roomAi = isHost
-      ? this.roomAi.sync(race, frame, { mp, track, car: r.held.of(s.car), environment: s.env, trackRoot: root, trackId: this.opts.trackId, inPitlane: this.inPit })
-      : null;
-    const dtS = isHost && this.hostDtS !== null ? this.hostDtS : this.dtS;
+    const dtS = this.dtS;
     // The road under the cars, from where they are now (the car as the last step left it, no push yet)
-    s.env.update(dtS, roomAi ? [s.car, ...roomAi.sims()] : [s.car], s.remoteWake);
+    s.env.update(dtS, [s.car], s.remoteWake);
     const stepped = !race || racing;
     if (r.simHost) {
       r.simHost.lockstep = r.spec.mode === 'worker';
@@ -580,7 +573,7 @@ class SessionRoomRace extends RoomRaceHarness {
     });
 
     const interpolated = mp.update(nowMs, packetOf(s.car, s, this.opts.vehicle, this.opts.trackId, race, r.safe.ghost));
-    let same = interpolated.filter((p) => !p.bot || (race !== null && p.race?.id === race.start.id));
+    let same = interpolated;
     if (r.spec.record) r.recorded.set(frameNo, keepPeers(same));
     if (r.spec.replay) same = keepPeers(r.spec.replay.get(frameNo) ?? []);
     placePeersWhereDrawn(same, track.projectWorldToTrack, track.totalLengthM);
@@ -620,11 +613,6 @@ class SessionRoomRace extends RoomRaceHarness {
         race.stewardTick(hostMs);
       }
       r.latestPeers = players;
-      if (roomAi && race && frame) {
-        r.roomAiDrawn = this.roomAi.frame({ dtS, hostMs, frame, race, players, hostPaused: false, hostSafetyGhost: r.safe.ghost || away }, nowMs, mp);
-        players.push(...r.roomAiDrawn);
-        r.ai.push([frameNo, ...roomAi.sims().flatMap(poseOf)]);
-      }
       if (race && frame) race.ingestPeers(players, racing ? frame.raceTimeS : 0);
       const guardSelf = { x: pos.x, z: pos.z, vx: vel.x, vz: vel.z, brake: car.telemetry.brake };
       touchOtherPlayers(
@@ -657,13 +645,12 @@ class SessionRoomRace extends RoomRaceHarness {
       if (tailLater) for (let i = 0; i < drawn; i++) same[i].passThrough = players[i].passThrough;
       if (race && frame && race.damage && racing) r.damageFeed.update(race.damage, car);
     });
-    if (tailLater && roomAi && race && frame) same.push(...r.roomAiDrawn);
     s.peers = same;
   }
 }
 
 // ---- Running a room race -------------------------------------------------------------------------------------------
-const OPTS: RoomRaceOptions = { trackId: TRACK, vehicle: VEHICLE, aiDrivers: 3, laps: 1, collisions: 'on', stewards: true, damage: 'reduced', oneWayMs: 30 };
+const OPTS: RoomRaceOptions = { trackId: TRACK, vehicle: VEHICLE, aiDrivers: 0, laps: 1, collisions: 'on', stewards: true, damage: 'reduced', oneWayMs: 30 };
 /** Racing frames run at most: the room's flag and results come well before */
 const RACE_FRAMES = 6000;
 /** Every run's seed: the same room, the same ids, the same lights */
@@ -780,7 +767,7 @@ for (const subject of ['host', 'guest'] as const) {
     const worker = replayOf('worker');
     const sharing = replayOf('worker', true);
     const pick = (o: Outcome) => (subject === 'host' ? o.host : o.guest);
-    const label = `${subject === 'host' ? 'host (3 AI cars)' : 'guest'}, ${device}`;
+    const label = `${subject}, ${device}`;
     const replayed = compareTracks(pick(live).poses, pick(page).poses);
     check(`${label}: the recorded room replayed on the page drives the car as the room did`, replayed.worst === 0, `${replayed.frames} frames`);
     const car = compareTracks(pick(page).poses, pick(worker).poses);
@@ -792,10 +779,6 @@ for (const subject of ['host', 'guest'] as const) {
     );
     check(`${label}: the same contacts, the same pushes`, same(pick(page).contacts, pick(worker).contacts) && same(pick(page).pushes.map(String), pick(worker).pushes.map(String)) && pushes > 0, `${pick(worker).contacts.length} contact frame(s), ${sum(pick(worker).pushes)} push(es)`);
     check(`${label}: the same lap clock, frame by frame`, same(pick(page).laps, pick(worker).laps) && pick(page).laps.length > 0, subject === 'host' ? page.hostLap : page.guestLap);
-    if (subject === 'host') {
-      const ai = compareTracks(page.host.ai, worker.host.ai);
-      check(`${label}: the room's AI cars, to the bit`, ai.worst === 0 && ai.frames > 1000, ai.worst === 0 ? `${ai.frames} frames` : `first apart at frame ${ai.firstFrame}, worst ${ai.worst.toExponential(2)}`);
-    }
     const outcomeKeys = ['hostResult', 'guestResult', 'hostCalls', 'guestCalls', 'hostDamage', 'guestDamage', 'hostLap', 'guestLap'] as const;
     const apart = outcomeKeys.filter((k) => page[k] !== worker[k]);
     check(
@@ -809,7 +792,6 @@ for (const subject of ['host', 'guest'] as const) {
     // The page sharing memory with the worker: the same again, to the bit
     const sharedCar = compareTracks(pick(worker).poses, pick(sharing).poses);
     const sharedApart = outcomeKeys.filter((k) => worker[k] !== sharing[k]);
-    const sharedAi = subject === 'host' ? compareTracks(worker.host.ai, sharing.host.ai).worst : 0;
     // (a worker that keeps up is never held back a frame)
     const counted = (o: Outcome) => {
       const n = pick(o).simHost!.lockstepFrames;
@@ -818,7 +800,6 @@ for (const subject of ['host', 'guest'] as const) {
     check(
       `${label}: sharing memory with the worker, the same car, contacts, laps and race to the bit`,
       sharedCar.worst === 0 &&
-        sharedAi === 0 &&
         sharedApart.length === 0 &&
         same(pick(worker).contacts, pick(sharing).contacts) &&
         same(pick(worker).pushes.map(String), pick(sharing).pushes.map(String)) &&

@@ -1048,7 +1048,9 @@
     "rejoined": "Back in the race",
     "rejoinedDetail": "From your pit box, on lap {lap}",
     "noRejoin": "Your car is out of this race",
-    "noRejoinDetail": "Watching it instead"
+    "noRejoinDetail": "Watching it instead",
+    "noAiDrivers": "No AI drivers in this race",
+    "noAiDriversDetail": "The host's device can't run their cars"
   },
   "raceFlags": {
     "fcy": "Full-course yellow",

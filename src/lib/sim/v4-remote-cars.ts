@@ -164,7 +164,7 @@ export class V4RemoteFeed {
 /**
  * Reads car 0's remote-car contact incidents (`REMOTE_INCIDENT_BASE + k`, `kind === 0`) out of V4's triple-buffered
  * `FieldFrame` ring once a frame, resolving each slot through `feed.peerAt(k)` and handling cursor rewind after a
- * snapshot restore or reset.
+ * snapshot restore or reset. On a room's host with AI cars in the same world, car 0's contacts with those too.
  */
 export class V4RemoteIncidentReader {
   private readonly fieldSlot: AcquiredSlot = { slot: 0, seq: 0 };
@@ -177,12 +177,14 @@ export class V4RemoteIncidentReader {
 
   /**
    * Acquires the newest `FieldFrame` (if newer than last read) and invokes `onHit(peerId, impactMs)` for each new
-   * car-0 vs remote-car contact whose slot maps to a known peer in `feed`. Returns the number of routed contacts.
+   * car-0 vs remote-car contact whose slot maps to a known peer in `feed`, and for each with the car `aiAt` names at a
+   * grid place (a room's AI car). Returns the number of routed contacts.
    */
   drain(
     view: SimSharedBufferView | null | undefined,
     feed: Pick<V4RemoteFeed, "peerAt">,
-    onHit: (peerId: string, impactMs: number) => void
+    onHit: (peerId: string, impactMs: number) => void,
+    aiAt?: (gridPlace: number) => string | null
   ): number {
     if (!view || !view.acquire("field", this.fieldSlot) || this.fieldSlot.seq === this.lastFieldSeq) return 0;
     const base = view.fieldOffset(this.fieldSlot.slot);
@@ -200,11 +202,9 @@ export class V4RemoteIncidentReader {
       if (inc.get(IncidentEntry.f.kind) !== 0) continue;
       const carA = inc.get(IncidentEntry.f.car_a);
       const carB = inc.get(IncidentEntry.f.car_b);
-      let remoteCar = -1;
-      if (carA === 0 && carB >= REMOTE_INCIDENT_BASE) remoteCar = carB;
-      else if (carB === 0 && carA >= REMOTE_INCIDENT_BASE) remoteCar = carA;
-      else continue;
-      const peerId = feed.peerAt(remoteCar - REMOTE_INCIDENT_BASE);
+      if (carA !== 0 && carB !== 0) continue;
+      const other = carA === 0 ? carB : carA;
+      const peerId = other >= REMOTE_INCIDENT_BASE ? feed.peerAt(other - REMOTE_INCIDENT_BASE) : (aiAt?.(other) ?? null);
       if (peerId === null) continue;
       const impactMs = inc.get(IncidentEntry.f.impact_ms);
       this.carContact = { speedMs: impactMs, seq: (this.carContact?.seq ?? 0) + 1 };

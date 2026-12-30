@@ -274,6 +274,13 @@ const slotOf = (f: Float32Array, k: number) => f.subarray(k * REMOTE_CAR_FLOATS,
     if (p) routed.push(`${p.driverCode}:${impactMs}`);
   });
   check("6. routes decoded peerId and impactMs into peer onHit callback", routed.join() === "CAR:8.5", routed.join());
+
+  // A room's host: its AI cars are at V4's grid places 1 up; without a name for one, no contact of the player's
+  const bots: string[] = [];
+  const named = (slot: number) => (slot === 2 ? "bot_2" : null);
+  publish(6, [{ a: 0, b: 2, kind: 0, impactMs: 6 }, { a: 2, b: 0, kind: 0, impactMs: 7 }, { a: 0, b: 1, kind: 0, impactMs: 9 }], 3);
+  const nBots = reader.drain(view, feed, (peerId, impactMs) => bots.push(`${peerId}:${impactMs}`), named);
+  check("6. a room's AI car by its grid place, on either side of the record; one with no name is not", nBots === 2 && bots.join() === "bot_2:6,bot_2:7", bots.join());
 }
 
 console.log(failures === 0 ? `All ${checks} V4 remote car checks passed.` : `${failures} of ${checks} checks failed.`);

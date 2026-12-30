@@ -1,30 +1,34 @@
 /**
- * A private room's AI drivers (Discussion #275), run on the room's host: up to two AI cars in the race, from the grid
- * to the flag, never in the room's practice or qualifying (laps there go to the lap boards, and an AI car would give
- * a tow).
+ * A private room's AI drivers (Discussion #275), run on the room's host: a few AI cars in the race, from the grid to
+ * the flag, never in the room's practice or qualifying (laps there go to the lap boards, and an AI car would give a
+ * tow).
  *
- * The cars are an AI field (`AiOpponentField`) in room mode on the host's page, beside the host's own car: the field
- * runs on the room race's clock (its lights, its rolling start's green, its flag), races the host's car and the other
- * players' (stand-ins posed where each is drawn) as it races a player's, and touches the host's car only as the room's
- * rules allow. Guests see each AI car as any player's car: the host sends its state under a reserved id its lobby
- * lists (`publishBots`), and each guest predicts, draws and touches it as it does a player's.
+ * The cars are a V4 field (`V4AiField`) in room mode in the host's own V4 world, with the host's car (grid place 0) and
+ * the other players' cars as bodies (v4-remote-cars.ts): the field runs on the room race's clock (its lights, its
+ * rolling start's green, its flag) and races the host's car and the other players' (stand-ins posed where each is
+ * drawn) as it races a player's. Guests see each AI car as any player's car: the host sends its state under a reserved
+ * id its lobby lists (`publishBots`), and each guest predicts, draws and touches it as it does a player's.
  *
- * Contact with another player's car is each side's half, as between two players: the host resolves the AI car's half
- * against where the player is drawn (`resolvePlayerVsRemoteCar`), the player's game its own, both by the same rules
- * (mp-contact.ts). Two AI cars touch each other as two players' cars do under the room's rule: never in Ghost mode,
- * not on the opening lap under its ghost, else always (`aiPairSolid`). Race control weighs contact with an AI car, so
- * the blame lands on the right player, but never calls an AI car (`RaceSteward.setExempt`). The AI cars finish, retire
- * and are classified in the host's result book as any car is; they never prove a driver key and have no safety rating.
+ * V4 resolves every contact in the host's world, once; which cars touch is the room's rules (mp-contact.ts), judged
+ * here for each pair each frame and handed to V4 (`judgeContacts`, v4-room-rules.ts). An AI car and the host's car touch
+ * as in a solo race. An AI car and another player's car are each side's half, as between two players: V4 moves the AI
+ * car alone, against where the player is drawn, and the player's game its own car. Two AI cars touch each other as two
+ * players' cars do under the room's rule: never in Ghost mode, not on the opening lap under its ghost, else always.
+ *
+ * The room race and its AI cars never wait for the host: paused, in a menu, watching or in a replay, its car stands
+ * aside in V4 and the world runs on. Where V4 can't run the cars at all the race goes on without them (`RoomAiHost`).
+ *
+ * Race control weighs contact with an AI car, so the blame lands on the right player, but never calls an AI car
+ * (`RaceSteward.setExempt`). The AI cars finish, retire and are classified in the host's result book as any car is; they
+ * never prove a driver key and have no safety rating.
  */
-import type * as THREE from 'three';
-import type { BuiltTrackData } from '@/lib/track-data';
 import type { CollisionMode, NetworkVehiclePacket, PeerRaceProgress, RaceStartInfo, RoomAiDriver } from '@/lib/net/wire';
 import type { InterpolatedPeerState } from './multiplayer-sync';
 import type { MultiplayerRace, MultiplayerRaceFrame } from './race-session';
 import type { FieldSim, SimulatorCar } from './simulator-car';
-import type { TrackEnvironment } from './track-environment';
-import { AiOpponentField, resolvePlayerVsRemoteCar, type RoomCarState, type RoomRemoteInput } from './ai-opponents';
-import { aiDriversFor } from './ai-drivers';
+import type { RoomCarState, RoomRemoteInput } from './ai-opponents';
+import type { V4AiField } from './v4-ai-field';
+import type { V4RemoteFeed } from './v4-remote-cars';
 import { evaluatePeerContact, type PeerContactVerdict } from './mp-contact';
 import { steerAngleOf, wheelRpmOf } from './car-pose';
 import { isRoomAiId } from '@/lib/net/wire';
@@ -32,37 +36,42 @@ import { roomAiSkillOf } from './room-ai-roster';
 import { raceTimeLimitS } from './race-length';
 import { stopsRequiredFor } from '@/lib/net/steward/mandatory-stops';
 import { roomLocksAidsInYellow } from '@/lib/sim/race-rules';
+import { ROOM_REMOTES, V4RoomRules } from './v4-room-rules';
 
-/** The longest step the AI cars take in one frame (s): a host back from a hidden tab doesn't leap its cars */
-export const ROOM_AI_MAX_STEP_S = 0.1;
 /** One contact report per pair this often at most (ms), as a player's game sends them */
 const CONTACT_REPORT_GAP_MS = 1500;
+/**
+ * A car standing still (under this speed, m/s) this long into the race (s), which cars pass through now (Ghost mode, the
+ * opening lap's ghost): one whose player never left the grid. The AI cars drive on through it, as the players do
+ */
+const STANDING_MS = 2;
+const STANDING_FROM_S = 4;
+/** The host's car's grid place in its V4 world */
+const HOST_PLACE = 0;
 
 export interface RoomAiSetup {
-  track: BuiltTrackData;
-  /** The host's car (the field's `player`: it is stepped by the page, never by the field) */
-  hostCar: SimulatorCar;
-  /** The road the host drives on (the page updates it, the AI cars among its cars) */
-  environment: TrackEnvironment;
+  /** The V4 field of this race's AI cars, new (`RoomAiHostContext.makeField`) */
+  field: V4AiField;
+  /** The host's car: it follows V4's car 0 */
+  hostCar: Pick<SimulatorCar, 'worldPosition' | 'vxMs'>;
   start: RaceStartInfo;
   /** The lobby's AI drivers for this race (their ids on the grid) */
   roster: readonly RoomAiDriver[];
   localPeerId: string;
-  /** AI skill 0-100 */
-  skill: number;
   trackId: string;
   /** Is a world point in the pit lane (the page's test for every car) */
   inPitlane: (x: number, z: number, y: number) => boolean;
   /** An AI car went out of the race (wrecked): its id */
   onRetired?: (id: string) => void;
-  /** The race's seed (lap-to-lap errors, mistakes, launches): a headless test replays a race with it; absent: random */
-  seed?: number;
 }
 
 /** What the page hands the AI cars each frame of the race */
 export interface RoomAiFrame {
-  /** The frame's step (s; held to ROOM_AI_MAX_STEP_S) */
+  /** How far V4's world has moved on since the last frame (s; v4-sim-clock.ts): 0 while it stands still */
   dtS: number;
+  /** The page's own time since the last frame (s), and the frame's time (ms) */
+  pageDtS: number;
+  nowMs: number;
   /** The host's clock (ms) */
   hostMs: number;
   frame: MultiplayerRaceFrame;
@@ -78,7 +87,9 @@ export interface RoomAiFrame {
 interface BotCar {
   id: string;
   driver: RoomAiDriver;
-  state: RoomCarState;
+  state: RoomCarState<FieldSim>;
+  /** Its grid place in V4 */
+  slot: number;
   /** Its finish is in the host's result book */
   filed: boolean;
   retiredSent: boolean;
@@ -90,49 +101,47 @@ interface BotCar {
 
 /** The host's AI cars in one room race */
 export class RoomAiDrivers {
-  readonly field: AiOpponentField;
+  readonly field: V4AiField;
   /** The AI drivers' ids, in roster order */
   readonly ids: readonly string[];
   private readonly cars: BotCar[];
   private readonly start: RaceStartInfo;
   private readonly collisions: CollisionMode;
-  private readonly aiSimList: SimulatorCar[];
+  private readonly aiSimList: FieldSim[];
+  private readonly rules = new V4RoomRules();
+  /** The grid places the room's rules are judged for: the host's car's and the AI cars' */
+  private readonly places: readonly number[];
+  /** The pairs of a grid place and another player's car that touch this frame ("1>peer_x") */
+  private readonly touching = new Set<string>();
   private frameNow: RoomAiFrame | null = null;
   private going = false;
   private formation = false;
   /** Page time the last update took (ms) */
   lastUpdateMs = 0;
-  /** Frames each AI car resolved its half of a contact with each player's car ("bot_1>peer_x") */
+  /** Contacts of each AI car with each other player's car, as V4 recorded them ("bot_1>peer_x") */
   readonly playerContacts = new Map<string, number>();
 
   constructor(private readonly setup: RoomAiSetup) {
-    const { start, roster } = setup;
+    const { start, roster, field } = setup;
     this.start = start;
     this.collisions = start.collisions;
-    const drivers = aiDriversFor(roster.length).slice(0, roster.length);
-    this.field = new AiOpponentField(setup.track, setup.hostCar, drivers, setup.environment, {
-      skill: setup.skill,
-      damage: start.rules?.damage ?? 'off',
-      trackId: setup.trackId,
-      ...(setup.seed !== undefined ? { seed: setup.seed } : {}),
-    });
+    this.field = field;
+    field.damageLevel = start.rules?.damage ?? 'off';
     // The overtaking aids under a yellow as the room's rules have them (only the open-wheel classes have any)
-    this.field.lockAidsInYellow = roomLocksAidsInYellow('f1', start.rules?.preset);
+    field.lockAidsInYellow = roomLocksAidsInYellow('f1', start.rules?.preset);
     // (a timed race's laps are the room's estimate: the stints read it, the room race says when its time is up)
-    this.field.raceLaps = start.laps;
-    this.field.raceMinutes = start.raceMinutes;
+    field.raceLaps = start.laps;
+    field.raceMinutes = start.raceMinutes;
     // The room's mandatory stops: the AI cars plan them (none without a pit lane); the host judges every car's
-    this.field.pitStopsRequired = stopsRequiredFor(start.rules?.pitStops, start.laps, true);
-    this.field.startRoomRace({
+    field.pitStopsRequired = stopsRequiredFor(start.rules?.pitStops, start.laps, true);
+    field.startRoomRace({
       standing: start.startType !== 'rolling',
       fieldSize: start.grid.length,
       aiSlots: roster.map((a) => Math.max(0, start.grid.indexOf(a.id))),
       hostSlot: Math.max(0, start.grid.indexOf(setup.localPeerId)),
-      pairSolid: (ai) => this.hostPairSolid(ai),
-      aiPairSolid: (a, b) => this.aiPairSolid(a, b),
-      onHostContact: (impactMs, localX, localZ) => this.hostHit(impactMs, localX, localZ),
     });
-    const states = this.field.roomCars();
+    field.onRemoteContact = (slot, remote, impactMs) => this.playerContact(slot, remote, impactMs);
+    const states = field.roomCars();
     this.cars = roster.map((driver, i) => {
       const state = states[i];
       const peer = state.peer;
@@ -144,26 +153,38 @@ export class RoomAiDrivers {
       peer.liveryId = driver.liveryId;
       peer.trackId = setup.trackId;
       peer.bot = true;
-      return { id: driver.id, driver, state, filed: false, retiredSent: false, ghost: false, reportedAt: new Map() };
+      return { id: driver.id, driver, state, slot: i + 1, filed: false, retiredSent: false, ghost: false, reportedAt: new Map() };
     });
     this.ids = this.cars.map((c) => c.id);
     this.aiSimList = this.cars.map((c) => c.state.sim);
+    this.places = [HOST_PLACE, ...this.cars.map((c) => c.slot)];
+    // (V4's answer to the first ones says whether it knows them at all: `lost`)
+    this.sendRules();
+  }
+
+  /** V4 can't run this race's cars: it lacks what a room's race needs, or none of them got into it */
+  get lost(): boolean {
+    return this.field.roomLost;
+  }
+
+  /** The AI car at V4's grid place `slot` (null: none there) */
+  idAt(slot: number): string | null {
+    return this.cars.find((c) => c.slot === slot)?.id ?? null;
   }
 
   /** The AI cars' physics (the page's road and wake take them among its cars) */
-  sims(): readonly SimulatorCar[] {
+  sims(): readonly FieldSim[] {
     return this.aiSimList;
   }
 
   /**
-   * One frame of the race, after the other players' cars were drawn for it: the AI cars step on the room race's clock,
-   * touch the players' cars, and file their finishes. Returns the AI cars as the host draws them (with their race
-   * progress, for the room race's standings)
+   * One frame of the race, after the other players' cars were drawn for it: the AI cars follow V4 on the room race's
+   * clock and file their finishes. Returns the AI cars as the host draws them (with their race progress, for the room
+   * race's standings). `judgeContacts` comes after it, once the host's own contacts are judged
    */
   update(f: RoomAiFrame): InterpolatedPeerState[] {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     this.frameNow = f;
-    const dt = Math.min(ROOM_AI_MAX_STEP_S, Math.max(0, f.dtS));
     const field = this.field;
     if (f.frame.phase === 'racing' && !this.going) {
       this.going = true;
@@ -181,14 +202,13 @@ export class RoomAiDrivers {
     field.setRoomClock(f.frame.raceTimeS, f.race.flagOut, f.race.endLaps);
     field.setRoomVsc(f.race.raceFlag?.kind === 'vsc');
     field.roomNeutralised = f.race.raceFlag?.kind === 'fcy' || f.race.raceFlag?.kind === 'red';
-    field.setRoomHostOff(f.hostPaused);
-    field.setRoomRemotes(this.remotesOf(f.players));
-    field.update(dt);
+    field.setRoomHostOff(f.hostPaused || this.standsInNoWay(f, f.race.lapClock.distM, this.setup.hostCar.vxMs));
+    field.setRoomRemotes(this.remotesOf(f));
+    // (a car V4 would not take is out of the race; the room's grid waits for nobody)
+    field.startWaits(f.pageDtS);
+    field.drawnFrameMs = f.nowMs;
+    field.update(f.dtS);
     for (const car of this.cars) car.ghost = this.ghostOf(car);
-    if (f.frame.phase === 'racing') {
-      for (const car of this.cars) this.touchPlayers(car, f, dt);
-      this.reportHostContacts(f);
-    }
     for (const car of this.cars) this.file(car, f);
     const out: InterpolatedPeerState[] = [];
     for (const car of this.cars) {
@@ -196,6 +216,9 @@ export class RoomAiDrivers {
       const peer = car.state.peer;
       peer.race = this.progressOf(car);
       peer.hazard = car.ghost;
+      // (the host's race control and race director read these as each player's packets say them)
+      peer.inPit = this.pitLaneNow(car);
+      peer.offTrack = car.state.sim.telemetry.offTrack === true;
       // Drawn see-through to the host while it and the host's car pass through each other (the opening lap's ghost, a
       // hazard), as each guest draws it by the same rules
       peer.passThrough = this.hostPairVerdict(car)?.passThrough ?? false;
@@ -206,14 +229,15 @@ export class RoomAiDrivers {
     return out;
   }
 
-  /** The AI cars' state packets, for `MultiplayerSyncManager.publishBots` (none once a car is taken away) */
+  /**
+   * The AI cars' state packets, for `MultiplayerSyncManager.publishBots` (none once a car is taken away): each where the
+   * host draws it, at the frame's time, as a player's game sends its own car
+   */
   packets(): Omit<NetworkVehiclePacket, 'timestampMs' | 'seq' | 'sendDelayMs'>[] {
     return this.cars.flatMap((car) => {
       if (car.state.removed) return [];
       const sim = car.state.sim;
-      const v = sim.worldVelocity;
-      const p = sim.worldPosition;
-      const q = sim.worldQuaternion;
+      const { position: p, quaternion: q, linearVelocity: v } = car.state.peer;
       return [
         {
           peerId: car.id,
@@ -225,7 +249,7 @@ export class RoomAiDrivers {
           trackId: this.setup.trackId,
           pos: [p.x, p.y, p.z],
           quat: [q.x, q.y, q.z, q.w],
-          linVel: v ? [v.x, v.y, v.z] : [0, 0, 0],
+          linVel: [v.x, v.y, v.z],
           angVel: [0, sim.yawRateRadS, 0],
           steerAngle: steerAngleOf(sim.steerAngleNorm),
           wheelRPMs: [wheelRpmOf(sim.wheels[0].spinVel), wheelRpmOf(sim.wheels[1].spinVel), wheelRpmOf(sim.wheels[2].spinVel), wheelRpmOf(sim.wheels[3].spinVel)],
@@ -235,7 +259,7 @@ export class RoomAiDrivers {
           speedKmh: sim.telemetry.speedKmh,
           race: this.progressOf(car),
           hz: car.ghost || undefined,
-          pit: car.state.inPit || this.inPit(sim) || undefined,
+          pit: this.pitLaneNow(car) || undefined,
           off: sim.telemetry.offTrack || undefined,
         },
       ];
@@ -247,9 +271,7 @@ export class RoomAiDrivers {
     return this.cars.flatMap((car) => {
       if (car.state.removed) return [];
       const sim = car.state.sim;
-      const v = sim.worldVelocity;
-      const p = sim.worldPosition;
-      const q = sim.worldQuaternion;
+      const { position: p, quaternion: q, linearVelocity: v } = car.state.peer;
       return [
         {
           id: car.id,
@@ -257,14 +279,14 @@ export class RoomAiDrivers {
             timestampMs: hostMs,
             pos: [p.x, p.y, p.z],
             quat: [q.x, q.y, q.z, q.w],
-            linVel: v ? [v.x, v.y, v.z] : [0, 0, 0],
+            linVel: [v.x, v.y, v.z],
             angVel: [0, sim.yawRateRadS, 0],
             speedKmh: sim.telemetry.speedKmh,
             brake: sim.telemetry.brake,
             throttle: sim.telemetry.throttle,
             trackS: sim.sMeters,
             race: this.progressOf(car),
-            pit: car.state.inPit || this.inPit(sim),
+            pit: this.pitLaneNow(car),
             off: sim.telemetry.offTrack,
           },
         },
@@ -292,22 +314,29 @@ export class RoomAiDrivers {
     return raceTimeLimitS(this.start);
   }
 
-  private inPit(sim: SimulatorCar): boolean {
-    const p = sim.worldPosition;
-    return this.setup.inPitlane(p.x, p.z, p.y);
+  /** In the pit lane: on a stop, or by the page's test for every car */
+  private pitLaneNow(car: BotCar): boolean {
+    const p = car.state.sim.worldPosition;
+    return car.state.inPit || this.setup.inPitlane(p.x, p.z, p.y);
   }
 
   /** An AI car no player's car touches now: in the pit lane, spun or stopped, retired */
   private ghostOf(car: BotCar): boolean {
-    return car.state.retired || car.state.incident || car.state.inPit || this.inPit(car.state.sim);
+    return car.state.retired || car.state.incident || this.pitLaneNow(car);
+  }
+
+  /** A player's car (its race distance and speed) standing where every AI car passes through it: nothing to go round */
+  private standsInNoWay(f: RoomAiFrame, distM: number, speedMs: number): boolean {
+    if (f.frame.phase !== 'racing' || f.frame.raceTimeS < STANDING_FROM_S || Math.abs(speedMs) >= STANDING_MS) return false;
+    return this.collisions === 'off' || (f.race.ghostsOpeningLap && !f.race.openingLapDone(distM));
   }
 
   /** The other players in this race, as the field's stand-ins take them */
-  private remotesOf(players: readonly InterpolatedPeerState[]): RoomRemoteInput[] {
+  private remotesOf(f: RoomAiFrame): RoomRemoteInput[] {
     const out: RoomRemoteInput[] = [];
-    for (const p of players) {
+    for (const p of f.players) {
       if (p.bot || p.isAiPeer || isRoomAiId(p.peerId) || p.ghost || p.stale) continue;
-      if (p.race?.id !== this.start.id) continue;
+      if (p.race?.id !== this.start.id || this.standsInNoWay(f, p.race.dist, p.speedKmh / 3.6)) continue;
       const slot = this.start.grid.indexOf(p.peerId);
       out.push({
         id: p.peerId,
@@ -329,10 +358,45 @@ export class RoomAiDrivers {
     return out;
   }
 
-  /** The AI car `ai` and the host's car touch this frame: the room's rules, as a player's game judges a pair */
-  private hostPairSolid(ai: FieldSim): boolean {
-    const car = this.cars.find((c) => c.state.sim === ai);
-    return car ? (this.hostPairVerdict(car)?.solid ?? false) : false;
+  /**
+   * After the host's own contacts were judged (`touchOtherPlayers`, its solid cars in `feed`): the other players' cars
+   * an AI car touches go to V4 as well, and V4 is told which cars pass through which. Before `feed` goes to V4 itself.
+   * `ageS`: how old the players' drawn poses are (s)
+   */
+  judgeContacts(feed: V4RemoteFeed, ageS: number): void {
+    const f = this.frameNow;
+    if (!f) return;
+    const touching = this.touching;
+    touching.clear();
+    // (what is in the feed by now, the host's car touches)
+    for (let k = 0; k < ROOM_REMOTES; k++) {
+      const id = feed.peerAt(k);
+      if (id !== null) touching.add(`${HOST_PLACE}>${id}`);
+    }
+    for (const p of f.players) {
+      if (p.bot || p.isAiPeer || isRoomAiId(p.peerId)) continue;
+      let any = false;
+      for (const car of this.cars) {
+        if (car.state.removed || !this.playerPairSolid(car, p, f)) continue;
+        touching.add(`${car.slot}>${p.peerId}`);
+        any = true;
+      }
+      if (any) feed.add(p, ageS);
+    }
+    this.sendRules(feed);
+  }
+
+  private sendRules(feed?: V4RemoteFeed): void {
+    const rules = this.rules;
+    rules.begin();
+    // Not driven (or not on the grid at all): the host's car is out of play, and goes on as it was once driven again
+    if (this.frameNow?.hostPaused) rules.aside(HOST_PLACE);
+    this.cars.forEach((car, i) => {
+      if (!(this.hostPairVerdict(car)?.solid ?? false)) rules.apart(HOST_PLACE, car.slot);
+      for (let j = i + 1; j < this.cars.length; j++) if (!this.aiPairSolid(car, this.cars[j])) rules.apart(car.slot, this.cars[j].slot);
+    });
+    if (feed) rules.remotes(feed, this.places, (place, id) => this.touching.has(`${place}>${id}`));
+    this.field.setRoomRules(rules.numbers);
   }
 
   /**
@@ -341,15 +405,14 @@ export class RoomAiDrivers {
    * car's own lap clock), then only once the pair is first seen clear (`ClearHold`); under full contact (`on`) always,
    * as in an AI race
    */
-  private aiPairSolid(a: FieldSim, b: FieldSim): boolean {
+  private aiPairSolid(ca: BotCar, cb: BotCar): boolean {
     if (this.collisions === 'off') return false;
     const f = this.frameNow;
     if (!f || !f.race.ghostsOpeningLap) return true;
-    const ca = this.cars.find((c) => c.state.sim === a);
-    const cb = this.cars.find((c) => c.state.sim === b);
-    if (!ca || !cb) return true;
     if (!f.race.openingLapDone(ca.state.clock.distM) || !f.race.openingLapDone(cb.state.clock.distM)) return false;
-    return !(f.race.clearHold?.blocks(`${ca.id}>${cb.id}`, a.worldPosition.x, a.worldPosition.z, b.worldPosition.x, b.worldPosition.z) ?? false);
+    const a = ca.state.sim.worldPosition;
+    const b = cb.state.sim.worldPosition;
+    return !(f.race.clearHold?.blocks(`${ca.id}>${cb.id}`, a.x, a.z, b.x, b.z) ?? false);
   }
 
   /** The room's rules for the AI car and the host's car this frame, as a player's game judges a pair (null: no frame) */
@@ -362,7 +425,7 @@ export class RoomAiDrivers {
     return evaluatePeerContact({
       collisionMode: this.collisions,
       localSafetyGhost: f.hostSafetyGhost,
-      peer: { isAiPeer: false, contactReady: true, hazard: car.ghost, inPitlane: car.state.inPit || this.inPit(ai) },
+      peer: { isAiPeer: false, contactReady: true, hazard: car.ghost, inPitlane: this.pitLaneNow(car) },
       race: {
         sameRace: true,
         phase: f.frame.phase,
@@ -374,75 +437,49 @@ export class RoomAiDrivers {
     });
   }
 
-  /** The host's car's side of a contact with an AI car: its damage, as from a player's car */
-  private hostHit(impactMs: number, localX: number, localZ: number): void {
+  /** The room's rules for the AI car and another player's car this frame, judged as the player's game judges its own */
+  private playerPairSolid(car: BotCar, p: InterpolatedPeerState, f: RoomAiFrame): boolean {
+    const sameRace = p.race?.id === this.start.id;
+    const active = sameRace && f.race.collisionsActiveBetween(f.frame, car.id, p.peerId);
+    const at = car.state.sim.worldPosition;
+    return evaluatePeerContact({
+      collisionMode: this.collisions,
+      localSafetyGhost: car.ghost,
+      peer: {
+        isAiPeer: false,
+        contactReady: p.contactReady,
+        stale: p.stale,
+        desync: p.desync,
+        hazard: p.hazard,
+        ghost: p.ghost,
+        inPitlane: this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
+      },
+      race: {
+        sameRace,
+        phase: f.frame.phase,
+        collisionsActiveWithPeer: active,
+        finished: car.state.clock.finishTimeS !== null || (sameRace && p.race?.fin !== null),
+        guardBlocked: active && (f.race.clearHold?.blocks(`${car.id}>${p.peerId}`, at.x, at.z, p.position.x, p.position.z) ?? false),
+        guardRammed: false,
+      },
+    }).solid;
+  }
+
+  /**
+   * V4 recorded a contact between an AI car and the other player's car in remote slot `remote`: race control hears of
+   * it as from the player (the player's own game reports it too), as a call can only be theirs
+   */
+  private playerContact(slot: number, remote: number, impactMs: number): void {
     const f = this.frameNow;
-    if (!f?.race.damage || f.frame.phase !== 'racing' || impactMs <= 2) return;
-    f.race.damage.registerImpact({ localX, localZ, speedMs: impactMs, source: 'car' });
-  }
-
-  /** The AI car's half of its contacts with the players' cars, judged as each player's game judges its own */
-  private touchPlayers(car: BotCar, f: RoomAiFrame, dt: number): void {
-    const sim = car.state.sim;
-    if (car.state.removed) return;
-    const finished = car.state.clock.finishTimeS !== null;
-    for (const p of f.players) {
-      if (p.bot || p.isAiPeer || isRoomAiId(p.peerId)) continue;
-      const sameRace = p.race?.id === this.start.id;
-      const active = sameRace && f.race.collisionsActiveBetween(f.frame, car.id, p.peerId);
-      const at = sim.worldPosition;
-      const verdict = evaluatePeerContact({
-        collisionMode: this.collisions,
-        localSafetyGhost: car.ghost,
-        peer: {
-          isAiPeer: false,
-          contactReady: p.contactReady,
-          stale: p.stale,
-          desync: p.desync,
-          hazard: p.hazard,
-          ghost: p.ghost,
-          inPitlane: this.setup.inPitlane(p.position.x, p.position.z, p.position.y),
-        },
-        race: {
-          sameRace,
-          phase: f.frame.phase,
-          collisionsActiveWithPeer: active,
-          finished: finished || (sameRace && p.race?.fin !== null),
-          guardBlocked: active && (f.race.clearHold?.blocks(`${car.id}>${p.peerId}`, at.x, at.z, p.position.x, p.position.z) ?? false),
-          guardRammed: false,
-        },
-      });
-      if (!verdict.solid) continue;
-      const v = sim.worldVelocity;
-      const closingMs = v ? Math.hypot(v.x - p.linearVelocity.x, v.z - p.linearVelocity.z) : 0;
-      if (!resolvePlayerVsRemoteCar(sim, p, dt)) continue;
-      const key = `${car.id}>${p.peerId}`;
-      this.playerContacts.set(key, (this.playerContacts.get(key) ?? 0) + 1);
-      this.field.roomCarHit(sim, closingMs, ...localPoint(sim, p.position));
-      // Race control hears of it as from the player (the player's own game reports it too): a call can only be theirs
-      if (f.race.stewardHost && closingMs > 0) {
-        const last = car.reportedAt.get(p.peerId) ?? -Infinity;
-        if (f.hostMs - last > CONTACT_REPORT_GAP_MS) {
-          car.reportedAt.set(p.peerId, f.hostMs);
-          f.race.stewardContact(p.peerId, car.id, f.hostMs, closingMs, f.hostMs);
-        }
-      }
-    }
-  }
-
-  /** Contacts the field had between an AI car and the host's car, for race control (from the host's car) */
-  private reportHostContacts(f: RoomAiFrame): void {
-    if (!f.race.stewardHost) return;
-    for (const inc of this.field.incidents) {
-      if (inc.kind !== 'contact' || inc.aIsPlayer === inc.bIsPlayer || inc.impactMs <= 0.5) continue;
-      const code = inc.aIsPlayer ? inc.b : inc.a;
-      const car = this.cars.find((c) => c.state.code === code);
-      if (!car) continue;
-      const last = car.reportedAt.get(this.setup.localPeerId) ?? -Infinity;
-      if (f.hostMs - last <= CONTACT_REPORT_GAP_MS) continue;
-      car.reportedAt.set(this.setup.localPeerId, f.hostMs);
-      f.race.stewardContact(this.setup.localPeerId, car.id, f.hostMs, inc.impactMs, f.hostMs);
-    }
+    const car = this.cars.find((c) => c.slot === slot);
+    const peerId = this.rules.peerAt(remote);
+    if (!f || !car || peerId === null) return;
+    const key = `${car.id}>${peerId}`;
+    this.playerContacts.set(key, (this.playerContacts.get(key) ?? 0) + 1);
+    if (!f.race.stewardHost || f.frame.phase !== 'racing') return;
+    if (f.hostMs - (car.reportedAt.get(peerId) ?? -Infinity) <= CONTACT_REPORT_GAP_MS) return;
+    car.reportedAt.set(peerId, f.hostMs);
+    f.race.stewardContact(peerId, car.id, f.hostMs, impactMs, f.hostMs);
   }
 
   /** An AI car's finish into the host's result book, or its retirement */
@@ -467,20 +504,7 @@ export class RoomAiDrivers {
   }
 }
 
-/** Where on the AI car (its own frame: +x left, +z ahead) a car at `other` touched it, on the edge of its box */
-function localPoint(sim: SimulatorCar, other: THREE.Vector3): [number, number] {
-  const q = sim.worldQuaternion;
-  const fx = 2 * (q.x * q.z + q.w * q.y);
-  const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-  const dx = other.x - sim.worldPosition.x;
-  const dz = other.z - sim.worldPosition.z;
-  const ahead = dx * fx + dz * fz;
-  const left = dx * fz - dz * fx;
-  const scale = Math.max(Math.abs(ahead) / 2.5, Math.abs(left) / 1, 1e-6);
-  return [left / scale, ahead / scale];
-}
-
-/** What the host's page lends its room AI: the manager's lobby and send, the road and the host's car */
+/** What the host's page lends its room AI: the manager's lobby and send, its V4 session and the host's car */
 export interface RoomAiHostContext {
   mp: {
     readonly isHost: boolean;
@@ -490,10 +514,11 @@ export interface RoomAiHostContext {
     setRoomAiOut(id: string): void;
     publishBots(nowMs: number, packets: ReturnType<RoomAiDrivers['packets']>): void;
   };
-  track: BuiltTrackData;
+  /** The session's V4: it has the host's car, is on its way (the host's page still loads), or won't come */
+  v4: 'ready' | 'starting' | 'failed';
+  /** A new V4 field of `count` AI cars like the host's (grid places 1 up) at `skill` (0-100), in the host's V4 world */
+  makeField: (count: number, skill: number) => V4AiField;
   car: SimulatorCar;
-  environment: TrackEnvironment;
-  trackRoot: THREE.Object3D | null;
   trackId: string;
   inPitlane: (x: number, z: number, y: number) => boolean;
 }
@@ -501,60 +526,98 @@ export interface RoomAiHostContext {
 /**
  * The host page's room AI from race to race: made when a room race with AI drivers starts on the host (its car on the
  * grid), dropped when that race is over. Nothing else ever makes AI cars in a room: not its practice, not its
- * qualifying
+ * qualifying.
+ *
+ * The race waits for nobody: with the host's page still loading at the lights, they go once V4 is there, as the host's own
+ * car does. V4 may not run them at all: it failed on this device, is a build without what a room's race needs, or took
+ * none of the cars in. Then they are out of the race on every screen, which says so; nothing else drives them
  */
 export class RoomAiHost {
-  /** A headless test's race seed (`RoomAiSetup.seed`); unset in the game */
-  seed?: number;
   private drivers: RoomAiDrivers | null = null;
-  private key: { raceId: string; car: SimulatorCar } | null = null;
+  private raceId: string | null = null;
+  private car: SimulatorCar | null = null;
+  private gaveUp = false;
   /** Page time the last making of the AI cars took (ms): a hitch on the host's first frame of the race */
   lastBuildMs = 0;
 
-  /** The AI cars of the room race on track, made for it on its first frame (null: none, or not the host) */
+  /**
+   * The AI cars of the room race on track, made for it on its first frame with V4 there (null: none, none yet, or not
+   * the host)
+   */
   sync(race: MultiplayerRace | null, frame: MultiplayerRaceFrame | null, ctx: RoomAiHostContext): RoomAiDrivers | null {
     const mp = ctx.mp;
     const want = race && mp.isHost && !mp.inScheduledRace && race.start.grid.some(isRoomAiId) ? race : null;
     if (!want) {
-      this.drivers = null;
-      this.key = null;
+      this.drop();
+      this.raceId = null;
       return null;
     }
-    if (this.key?.raceId === want.start.id && (this.key.car === ctx.car || frame?.phase === 'racing')) return this.drivers;
+    if (this.raceId !== want.start.id) {
+      this.drop();
+      this.raceId = want.start.id;
+      this.gaveUp = false;
+    }
+    if (this.gaveUp) return null;
+    const racing = frame?.phase === 'racing';
+    if (ctx.v4 === 'failed' || this.drivers?.lost) {
+      this.giveUp(want, mp);
+      return null;
+    }
+    if (this.drivers && (this.car === ctx.car || racing)) return this.drivers;
     // A new race, or the host's car changed before the start (the room's class swapped it): the AI cars made in it
+    if (ctx.v4 !== 'ready') return this.drivers;
     const roster = (mp.lobby?.ai ?? []).filter((a) => want.start.grid.includes(a.id));
-    this.key = { raceId: want.start.id, car: ctx.car };
+    // (the ones before go first: their grid places in V4 are the new ones')
+    this.drop();
+    if (roster.length === 0) return null;
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    this.drivers =
-      roster.length === 0
-        ? null
-        : new RoomAiDrivers({
-            track: ctx.track,
-            hostCar: ctx.car,
-            environment: ctx.environment,
-            start: want.start,
-            roster,
-            localPeerId: mp.localPeerId,
-            skill: roomAiSkillOf(mp.lobby?.settings ?? {}),
-            trackId: ctx.trackId,
-            inPitlane: ctx.inPitlane,
-            onRetired: (id) => mp.setRoomAiOut(id),
-            ...(this.seed !== undefined ? { seed: this.seed } : {}),
-          });
-    if (this.drivers && ctx.trackRoot) this.drivers.field.attachTrackRoot(ctx.trackRoot);
+    this.car = ctx.car;
+    this.drivers = new RoomAiDrivers({
+      field: ctx.makeField(roster.length, roomAiSkillOf(mp.lobby?.settings ?? {})),
+      hostCar: ctx.car,
+      start: want.start,
+      roster,
+      localPeerId: mp.localPeerId,
+      trackId: ctx.trackId,
+      inPitlane: ctx.inPitlane,
+      onRetired: (id) => mp.setRoomAiOut(id),
+    });
     this.lastBuildMs = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
     return this.drivers;
   }
 
+  /** The AI cars leave V4's world */
+  private drop(): void {
+    this.drivers?.field.dispose();
+    this.drivers = null;
+    this.car = null;
+  }
+
+  private giveUp(race: MultiplayerRace, mp: RoomAiHostContext['mp']): void {
+    this.gaveUp = true;
+    this.drop();
+    // (one already home keeps its result)
+    for (const id of race.start.grid.filter(isRoomAiId)) {
+      race.retireCar(id);
+      mp.setRoomAiOut(id);
+    }
+    race.sayNoAiDrivers();
+  }
+
+  /** The race on track has AI cars, here or on their way: V4 runs on whatever the host's own car does */
+  get running(): boolean {
+    return this.raceId !== null && !this.gaveUp;
+  }
+
   /**
-   * A frame of the race on the host, after the other players' cars were drawn for it: the AI cars step and touch,
-   * their states go to every guest and to race control. Returns them as the host draws them
+   * A frame of the race on the host, after the other players' cars were drawn for it: the AI cars follow V4, their
+   * states go to every guest and to race control. Returns them as the host draws them
    */
-  frame(f: RoomAiFrame, nowMs: number, mp: RoomAiHostContext['mp']): InterpolatedPeerState[] {
+  frame(f: RoomAiFrame, mp: RoomAiHostContext['mp']): InterpolatedPeerState[] {
     const drivers = this.drivers;
     if (!drivers) return [];
     const peers = drivers.update(f);
-    mp.publishBots(nowMs, drivers.packets());
+    mp.publishBots(f.nowMs, drivers.packets());
     if (f.race.stewardHost && f.frame.phase === 'racing') {
       for (const s of drivers.stewardStates(f.hostMs)) f.race.stewardIngest(s.id, s.pkt, f.hostMs);
     }

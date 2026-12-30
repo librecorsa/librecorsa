@@ -1048,7 +1048,9 @@
     "rejoined": "已回到比賽",
     "rejoinedDetail": "從你的維修區車位，第 {lap} 圈",
     "noRejoin": "你的賽車已退出本場比賽",
-    "noRejoinDetail": "改為觀戰"
+    "noRejoinDetail": "改為觀戰",
+    "noAiDrivers": "本場比賽沒有 AI 車手",
+    "noAiDriversDetail": "房主的裝置無法執行 AI 賽車"
   },
   "raceFlags": {
     "fcy": "全場黃旗",

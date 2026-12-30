@@ -806,6 +806,7 @@ impl SimWorld {
             return;
         };
         let track = self.ai.as_deref().map(|f| Arc::clone(&f.track));
+        let rules = self.contact_rules;
         let limit_ms = lane.target_limit_ms();
         let release_m = lane.release_m();
         let first_m = lane.path[0].m;
@@ -821,6 +822,10 @@ impl SimWorld {
                     }
                     slot.pit.clear();
                 }
+                continue;
+            }
+            // (a car standing aside waits where it is, its stop with it)
+            if rules.as_ref().is_some_and(|r| r.aside(slot.car_index)) {
                 continue;
             }
 
