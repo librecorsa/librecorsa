@@ -4438,7 +4438,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     careerRound: career.racing
       ? { restartNote: career.canRestart ? tx("restartMulligan", { count: career.mulligansLeft }) : null, live: career.livePanel }
       : undefined,
-    careerDrive: notTheirDrive,
+    careerDrive: career.driving,
+    savedReplay: savedReplays.watching,
     onHostP2PRoom: handleHostP2PRoom,
     onJoinP2PRoom: handleJoinP2PRoom,
     // The Multiplayer panel's own (both menus spread these props onto it): the name it asks for before hosting or

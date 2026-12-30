@@ -189,10 +189,13 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
   careerRound?: { restartNote: string | null; live?: CareerLivePanel | null };
   /**
    * Driving for the career (a round or a test day): the season's car (the garage can't change it) and no online play
-   * from here (a room joined mid-round would leave the round unfinished). The same while a saved replay is on screen, in
-   * its own car
+   * from here (a room joined mid-round would leave the round unfinished)
    */
   careerDrive?: boolean;
+  /**
+   * A saved replay is on screen, in its own car: nothing here to drive, so no restarts, race, garage, corners or room
+   */
+  savedReplay?: boolean;
   onTogglePause: () => void;
   /** Opens the controls setup (keyboard / controller / wheel) */
   onOpenControls?: () => void;
@@ -380,11 +383,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   // A career round's qualifying is practice against the clock: its restart is a flying lap at the car's own pace, free,
   // as the restart key's is (a mulligan is the race's restart, and the grid start has no place in qualifying)
   const careerQualifying = Boolean(career && props.onEndQualifying);
-  const canRestart = !guest && !careerQualifying && (!career || career.restartNote !== null);
+  const canRestart = !guest && !props.savedReplay && !careerQualifying && (!career || career.restartNote !== null);
   // The player's own race against the AI: one Restart race, by the start chosen in its race settings (no second rolling
   // restart beside it)
   const ownAiRace = aiOpponents && !mpRace && !career;
-  const canFly = !mpRace && !guest && (!career || careerQualifying) && !ownAiRace;
+  const canFly = !mpRace && !guest && !props.savedReplay && (!career || careerQualifying) && !ownAiRace;
   // Rows changed since the race started wait for a restart: Restart race becomes Apply & restart race
   const { appliedRaceSetup, raceSetup } = props;
   const pendingRestart = useMemo(
@@ -495,22 +498,22 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
         // What a driver changes mid-session: camera, mirror, HUD, the input's own rows, sound and graphics
         { id: "settings" as const, label: tx("tabs.quick"), icon: "options" as const },
         ...(conditionsPanel ? [{ id: "conditions" as const, label: tx("tabs.conditions"), icon: "conditions" as const }] : []),
-        { id: "setup" as const, label: tx("tabs.garage"), icon: "garage" as const },
+        ...(props.savedReplay ? [] : [{ id: "setup" as const, label: tx("tabs.garage"), icon: "garage" as const }]),
         // No jumping round the circuit in an online race; a free-roam map has no corners to practise nor laps to list,
         // but streets to find the way in
-        ...(mpRace || career || freeRoam ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
+        ...(mpRace || career || freeRoam || props.savedReplay ? [] : [{ id: "corners" as const, label: tx("tabs.corners"), icon: "corners" as const }]),
         ...(streets ? [{ id: "map" as const, label: tx("tabs.map"), icon: "freeRoam" as const }] : []),
-        ...(props.careerDrive ? [] : [{ id: "multiplayer" as const, label: tx("tabs.multiplayer"), icon: "multiplayer" as const }]),
+        ...(props.careerDrive || props.savedReplay ? [] : [{ id: "multiplayer" as const, label: tx("tabs.multiplayer"), icon: "multiplayer" as const }]),
         ...(leaderboardPanel && !freeRoam ? [{ id: "leaderboard" as const, label: tx("tabs.lapTimes"), icon: "lapTimes" as const }] : []),
         // A bug report from where it happened: the car's place on the circuit and a picture of the scene go with it. The
         // title menu's name for the same form
         ...(props.reportFacts ? [{ id: "report" as const, label: tx("tabs.feedback"), icon: "feedback" as const }] : []),
       ] satisfies { id: Panel; label: string; icon: IconName }[],
-    [leaderboardPanel, mpRace, career, freeRoam, streets, props.careerDrive, conditionsPanel, props.reportFacts, tx]
+    [leaderboardPanel, mpRace, career, freeRoam, streets, props.careerDrive, props.savedReplay, conditionsPanel, props.reportFacts, tx]
   );
   // The race's field and rules, where this session has them to change: not a career round, and in practice not on a
   // hill climb (one car on the road at a time: there is no race to start) nor in free roam
-  const raceRules = Boolean(props.onChangeRaceSetup) && (aiOpponents || mpRace || !noRacesHere());
+  const raceRules = Boolean(props.onChangeRaceSetup) && !props.savedReplay && (aiOpponents || mpRace || !noRacesHere());
   // Practice with the switch to a race at hand: the rail offers the race itself
   const raceOffered = raceRules && !aiOpponents && !mpRace && Boolean(props.onToggleAiOpponents);
   const raceLabel = raceOffered ? tx("actions.raceTheAi") : tx("actions.raceSettings");
@@ -581,7 +584,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             },
           ]
         : []),
-      ...(freeRoam && !watchingRoom
+      ...(freeRoam && !watchingRoom && !props.savedReplay
         ? [
             {
               id: "road",
@@ -701,6 +704,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       startWord,
       restartAndResume,
       watchingRoom,
+      props.savedReplay,
       roadControl,
       backOnRoadAndResume,
       onEndQualifying,
