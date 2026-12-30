@@ -1,5 +1,6 @@
 import { accountActions, getAccountState } from "@/lib/account/account-store";
 import { defaultPlayerSettings, type PlayerSettings } from "@/lib/settings/player-settings";
+import { REPLAY_DATABASE } from "@/lib/replay/replay-library";
 
 /**
  * Everything the game keeps in this browser, for Settings > Profile and data. Keys are listed by what they hold; the
@@ -91,7 +92,7 @@ export async function clearSavedData(): Promise<void> {
     await Promise.race([accountActions.signOut(), new Promise<void>((resolve) => setTimeout(resolve, 4000))]);
   }
   // The databases first (they are asynchronous); the keys go right before the reload, so nothing can save them back
-  for (const name of [LAP_DATABASE, LATEST_LAP_DATABASE]) {
+  for (const name of [LAP_DATABASE, LATEST_LAP_DATABASE, REPLAY_DATABASE]) {
     await new Promise<void>((resolve) => {
       try {
         const req = indexedDB.deleteDatabase(name);

@@ -3,7 +3,7 @@
  * player's own times and the AI's lap in, a target out), so scripts/verify/verify-hot-lap-ladder.ts can hold it.
  *
  * With a lap on the circuit's board for the car driven, the target is the next place up: the slowest other driver still
- * faster than the player's best. First place has their own time to beat. Without a lap there, or without a board, it is
+ * faster than the player's best, where the rows read reach down to it. First place has their own time to beat. Without a lap there, or without a board, it is
  * their own best on this device, and with no lap anywhere the AI's lap.
  */
 import { driverNameKey, type BoardPage } from "./board-client";
@@ -48,7 +48,10 @@ export function hotLapTarget({ board, boardPaceMs, ownMs, aiMs }: LadderInput): 
       // Of the rows still faster, the slowest; of two on the same time, the lower place
       if (!next || row.ms > next.ms || (row.ms === next.ms && row.pos > next.pos)) next = row;
     }
-    if (next) return { kind: "place", pos: next.pos, name: next.name, ms: next.ms, mineMs: pace };
+    // Places not read may lie under it (the top of the board is read whole, and only the few rows round the player's): a
+    // lap quicker than all of those is measured against itself until the board is read again
+    const under = next === null ? 0 : next.pos + 1;
+    if (next && (board.me.pos === under || board.rows.some((r) => r.pos === under))) return { kind: "place", pos: next.pos, name: next.name, ms: next.ms, mineMs: pace };
     return { kind: board.me.pos === 1 ? "first" : "best", ms: pace, mineMs: pace };
   }
   if (ownMs !== null) return { kind: "best", ms: ownMs, mineMs: ownMs };

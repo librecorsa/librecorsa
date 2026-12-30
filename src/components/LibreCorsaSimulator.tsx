@@ -104,7 +104,7 @@ import { trialEventById } from "@/lib/net/qualifying-events";
 import { countUsageLap, useUsageCounter } from "@/lib/net/use-usage-counter"; // polish:E
 import { timeTrialRulesFor, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { timeTrialLockOf } from "@/lib/sim/time-trial-lock";
-import { careerOverlay, GUIDED_OVERLAY, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
+import { careerOverlay, conditionsUnderOverlay, GUIDED_OVERLAY, holdDriveRules, holdRulesOverlay, overlayAfterConditions, overlayAfterOwnEdit, overlayWithoutLine, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
 import { holdRoomRacingLine, racingLineHeld, roomRacingLineRule, withRoomRacingLine } from "@/lib/sim/room-racing-line";
 import { enterRaceConditions, scheduledRaceRules, type RaceRulesSummary } from "@/lib/sim/race-entry";
 import { withRaceAids } from "@/lib/sim/race-aids";
@@ -177,6 +177,7 @@ import { webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { nameProblem } from "@/lib/net/name-filter";
 import { dropEarly } from "@/lib/loading/early-files";
 import { loadCarChoice, saveCarChoice } from "@/lib/settings/car-choice";
+import { savedReplayBorrows, savedReplayCar, savedReplayWaiting, useSavedReplays } from "@/components/replay/useSavedReplays";
 import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTINGS, loadOnboarded, loadPlayerSettings, loadRumble, needsDriverNamePrompt, parsePlayerSettings, pushLibraryRecent, saveOnboarded, toggleLibraryFavorite, type LibraryKind, sanitizeDriverName, savePlayerSettings, saveRumble, type BoardWidgetMode, type PlayerSettings } from "@/lib/settings/player-settings";
 import { boardLapOf, signalBoardLap } from "@/components/hud/board-data";
 import type { AeroSetupPreset, AssistPreset, CameraMode, LiveTunerPatch, LiveryConfig, PitStrategyState, RaceResultEntry, RaceStatus, TireCompound, TyreSetup, VehicleModelId } from "@/types/f1";
@@ -310,6 +311,9 @@ let streetsRoomCar: CarId | null = null;
  * them): no car is loaded only to be swapped by enforceLobbyCar
  */
 const openingCar = (): CarId => {
+  // A circuit mounted to watch a saved replay opens in its car
+  const saved = savedReplayCar(ACTIVE_TRACK_ID);
+  if (saved) return saved;
   const freeRoam = onFreeRoamMap();
   const own = loadCarChoice(freeRoam);
   const mp = getMultiplayerManager();
@@ -413,7 +417,8 @@ export interface LibreCorsaSimulatorProps {
   /** Title menu circuit picker */
   /** Switches circuit: settles once the load lands (the scene remounts) or fails (the old circuit stays) */
   /** `remember: false`: the circuit is for this drive only (a career round), not the one the game opens on next */
-  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<void>;
+  /** Resolves to false when the circuit was not mounted: it could not be loaded, or another was picked meanwhile (TrackGate.tsx) */
+  onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<boolean | void>;
   /** Mounts the circuit again from scratch (a new canvas and WebGL context), after the GPU context was lost */
   onRestart?: () => void;
 }
@@ -604,6 +609,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     pendingRaceStart === null &&
     pendingQualifying === null &&
     !guidedLapPending() &&
+    !savedReplayWaiting(trackId) &&
     !careerStartPending();
   /**
    * The menus, once offered, stay offered: a circuit that finishes downloading meanwhile warms up behind the ready
@@ -674,7 +680,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * race against the AI while it runs. The menus grey those rows out and the handlers refuse edits to them, so the
    * saved settings stay as they were (a time trial's are held by `trialLock`)
    */
-  const rulesHeld = rulesOverlay?.source === "online" || (rulesOverlay?.source === "weekly" && raceKind === "ai");
+  const rulesHeld = rulesOverlay?.source === "online" || rulesOverlay?.source === "replay" || (rulesOverlay?.source === "weekly" && raceKind === "ai");
   const rulesHeldRef = useRef(rulesHeld);
   rulesHeldRef.current = rulesHeld;
   /**
@@ -1070,6 +1076,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     [session]
   );
 
+  /** A saved replay left some other way than its exit button (useSavedReplays) */
+  const savedLeavingRef = useRef<() => void>(() => {});
   /** Leaves the car for the title menu: out of any race (the multiplayer one properly), the car back on the grid */
   const leaveSession = useCallback(() => {
     endMpRace(true);
@@ -1080,6 +1088,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     clearSessionState();
     session?.car.resetToStartGrid(false);
     setPhase("title");
+    savedLeavingRef.current();
     accountActions.pushSoon();
   }, [session, endMpRace, clearSessionState, setPhase, setRulesOverlay]);
 
@@ -1292,8 +1301,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       showMpCarNotice(tr("game.simulator.racingLineHeld"));
       return;
     }
-    setSettings((prev) => ({ ...prev, racingLine: !prev.racingLine }));
-  }, [showMpCarNotice]);
+    // The switch of the line on screen: a lesson's own may be over one the player keeps off
+    const on = !settingsRef.current.racingLine;
+    if (!on) setRulesOverlay(overlayWithoutLine);
+    setSettings((prev) => ({ ...prev, racingLine: on }));
+  }, [showMpCarNotice, setRulesOverlay]);
 
   const handleToggleMute = useCallback(() => session?.toggleMute(), [session]);
   // The music alone: a press also unlocks the audio, so the first press on a silent menu starts the music
@@ -1488,8 +1500,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const setMouseSteer = useCallback((enabled: boolean) => setPreference("mouseSteer", enabled), [setPreference]);
 
   const handleChangeSettings = useCallback((update: (prev: PlayerSettings) => PlayerSettings) => {
+    // (switched off as shown: see handleToggleRacingLine)
+    if (settingsRef.current.racingLine && !update(settingsRef.current).racingLine) setRulesOverlay(overlayWithoutLine);
     setSettings((prev) => holdDriveRules(prev, update(prev), trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null));
-  }, []);
+  }, [setRulesOverlay]);
 
   /** Recentre tilt (the touch controls' button, the pause menu): the screen's tilt as straight ahead, kept on the device */
   const calibrateTilt = useCallback((zeroDeg: number) => {
@@ -1518,17 +1532,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   /** Weather and time of day: saved, and the session on track switches to them (the weather starts over) */
   const handleChangeConditions = useCallback((conditions: SessionConditions) => {
+    // The panel shows a drive's rules over the player's conditions: what they didn't touch of them is not theirs
+    const overlay = rulesOverlayRef.current;
+    if (!rulesHeldRef.current && !trialLockRef.current) setRulesOverlay(overlayAfterConditions(overlay, conditions));
     // The panel shows the circuit's own time of day until the player picks one: only that pick is saved as theirs
     setSettings((prev) => {
+      const own = resolveTimeOfDay(prev.conditions, prev.timeOfDayChosen, trackTimeOfDay);
       const next = {
         ...prev,
-        ...applyConditionsChoice(
-          prev.conditions,
-          prev.timeOfDayChosen,
-          resolveTimeOfDay(prev.conditions, prev.timeOfDayChosen, trackTimeOfDay),
-          conditions,
-          trackTimeOfDay
-        ),
+        ...applyConditionsChoice(prev.conditions, prev.timeOfDayChosen, own, conditionsUnderOverlay(overlay, own, conditions), trackTimeOfDay),
       };
       // A time trial keeps its dry track, a race its own conditions
       return holdDriveRules(prev, next, trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null);
@@ -1539,7 +1551,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       setRoomConditions(null);
       mp.setLobbySettings({ weather: conditions.weather, timeOfDay: conditions.timeOfDay, timeScale: conditions.timeScale });
     }
-  }, [trackTimeOfDay]);
+  }, [trackTimeOfDay, setRulesOverlay]);
   const ownConditions = useMemo(
     () => resolveTimeOfDay(settings.conditions, settings.timeOfDayChosen, trackTimeOfDay),
     [settings.conditions, settings.timeOfDayChosen, trackTimeOfDay]
@@ -1879,6 +1891,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     session?.lapRecorder.setContext({ personalBestMs: rec?.lapTimeMs ?? null });
   }, [session, trackId, currentBoard, track]);
 
+  /** The logger was opened from the car, which drives on once it closes */
+  const driveOnAfterLoggerRef = useRef(false);
   // The latest lap is this car's: a mod car's own, apart from its vehicle model's own car's
   const latestModCar = lapModCarOf(carId);
   useEffect(() => {
@@ -1886,6 +1900,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setSessionLaps([]);
     let cancelled = false;
     setLogger((l) => l && { ...l, open: false });
+    driveOnAfterLoggerRef.current = false;
     void loadLatestLap(trackId, vehicleModel, latestModCar)
       .then((rec) => {
         if (!cancelled) setLatestLap(rec);
@@ -2402,6 +2417,30 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     sess.openKeptReplay({ fromStart: true, play: true });
   }, [whenCircuitReady, startSession, handleBackToLobby]);
 
+  /** Watching and saving replays on this device (the title's Replays panel, the replay bar, the results card) */
+  const savedReplays = useSavedReplays({
+    session,
+    trackId,
+    carId,
+    phase,
+    assetsReady,
+    replayActive: replayUi.active,
+    inRoom: lobby !== null || p2pStatus.state === "connected" || p2pStatus.roomCode.length > 0 || raceEntry.state === "joining" || raceEntry.state === "joined",
+    onSelectTrack,
+    changeCar,
+    startSession,
+    leaveSession,
+    whenCircuitReady,
+    setRulesOverlay,
+    getTrackEnv,
+    trackTimeOfDay,
+    setLoadingVisible,
+    openPanel: () => setTitleOpenRequest((prev) => ({ panel: "replays", seq: (prev?.seq ?? 0) + 1 })),
+    soloKind: soloSessionOf({ freeRoam: onFreeRoamMap(), testDay: career.driving && !career.racing, room: lobby !== null || raceEntry.state === "joining" || raceEntry.state === "joined", pointToPoint: getActivePointToPoint() !== null }),
+    leavingRef: savedLeavingRef,
+    runKey: `${sessionSeq}:${telemetry.runId}`,
+  });
+
   /** The Settings screen, over the title menu or the pause menu, and where it opens */
   const [settingsOpen, setSettingsOpen] = useState<{ from: "title" | "pause"; category?: SettingsCategory; tab?: string } | null>(null);
   // Settings > Display > HUD > Edit layout: the live HUD's layout editor stands in for Settings until Done or Cancel
@@ -2429,7 +2468,6 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     driveOnAfterSettingsRef.current = false;
   }, [session]);
   // The data logger, over the pause menu, the title menu or the drive itself (the lap summary's button)
-  const driveOnAfterLoggerRef = useRef(false);
   const openDataLogger = useCallback(
     (board: LeaderboardEntry | null = null) => {
       // From the car the session pauses under it, as under Settings, and drives on once it closes
@@ -3039,12 +3077,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   // Recently driven / raced, for the browsers: the car and circuit in use once the save is read, then every change
   useEffect(() => {
-    if (!settingsHydrated) return;
+    // A saved replay's circuit and car are not the player's recent ones
+    if (!settingsHydrated || savedReplayCar(trackId) || savedReplays.watching) return;
+    const borrowed = savedReplayBorrows(trackId);
     setSettings((prev) => {
-      const next = pushLibraryRecent(pushLibraryRecent(prev.library, "cars", carId), "circuits", trackId);
+      const cars = pushLibraryRecent(prev.library, "cars", carId);
+      const next = borrowed ? cars : pushLibraryRecent(cars, "circuits", trackId);
       return next === prev.library ? prev : { ...prev, library: next };
     });
-  }, [settingsHydrated, carId, trackId]);
+  }, [settingsHydrated, carId, trackId, savedReplays.watching]);
 
   // Multiplayer: lobby, race start / abort from the host, link quality
   useEffect(() => {
@@ -3892,7 +3933,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   }, [broadcast, session, raceKind, trackId]);
   // polish:E the anonymous usage counter: what is driven, where, in which mode, for how long (nothing per player)
   useUsageCounter({
-    driving: phase === "driving",
+    driving: phase === "driving" && !savedReplays.watching,
     paused,
     trackId,
     vehicle: vehicleModel,
@@ -4124,20 +4165,24 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       const [drivenTrack, drivenCar] = d.pair.split("|");
       recordDrivingTime(sliceMs / 1000, drivenCar || carId, drivenTrack || trackId);
     }
-    d.since = phase === "driving" && !paused ? now : null;
+    // (watching a saved replay is no driving)
+    d.since = phase === "driving" && !paused && !savedReplays.watching ? now : null;
     if (d.pair !== pair) {
       d.pair = pair;
       d.ms = 0;
     }
-  }, [phase, paused, trackId, carId]);
+  }, [phase, paused, trackId, carId, savedReplays.watching]);
+  /** The last time on track was watching a saved replay: no note or support card after it */
+  const watchedDrive = useRef(false);
   useEffect(() => {
     const was = lastPhase.current;
     lastPhase.current = phase;
     if (phase === "driving") {
+      watchedDrive.current = savedReplays.watching;
       setSupportNote(null);
       setSupportCard(null);
     }
-    if (phase !== "title" || was !== "driving" || isStoreBuild()) return;
+    if (phase !== "title" || was !== "driving" || watchedDrive.current || isStoreBuild()) return;
     // A room or a race entry takes the title's place: a note written as shown there would never have been seen
     if (roomLobby !== null || inScheduledRace) return;
     const items: PromptItem[] = [];
@@ -4303,6 +4348,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const menuProps = {
     telemetry,
     lastRaceReplay: keptReplay ? { ...keptReplay, onWatch: handleWatchLastRace } : null,
+    replaysPanel: savedReplays.panel,
     settings,
     onChangeSettings: handleChangeSettings,
     steerLockDeg,
@@ -4742,6 +4788,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               : undefined
           }
           onOpenReplay={raceKind !== "mp" && p2pStatus.state !== "connected" && p2pStatus.roomCode.length === 0 && replayAvailable ? handleOpenPauseReplay : undefined}
+          saveReplay={savedReplays.save && replayAvailable ? { onSave: savedReplays.save, state: savedReplays.saveState } : undefined}
           replayView={replayUi.active ? (replayUi.view ?? null) : null}
           watch={
             watchUi
@@ -4774,6 +4821,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   cars: replayUi.cars,
                   lapMarkers: replayUi.lapMarkers,
                   kept: replayUi.kept,
+                  onSave: savedReplays.save ?? undefined,
+                  saveState: savedReplays.saveState,
                   windowMinutes: replayUi.windowMinutes,
                   flashbackReachMinutes: replayUi.flashbackReachMinutes,
                   hudShown: settings.hud.replayHud,

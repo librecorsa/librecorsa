@@ -361,6 +361,7 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   onCloseResults?: () => void;
   onRestartRace?: () => void;
   onWatchReplay?: () => void;
+  saveReplay?: React.ComponentProps<typeof RaceResults>["saveReplay"];
   onOpenReplay?: () => void;
   onBackToLobby?: () => void;
   backToLobbyLabel?: string;
@@ -1458,6 +1459,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             onClose={handleCloseResults}
             onRestart={props.onRestartRace}
             onWatchReplay={props.onWatchReplay}
+            saveReplay={props.saveReplay}
             onBackToLobby={props.onBackToLobby}
             backLabel={props.backToLobbyLabel}
             trackLimitStrikes={telemetry.trackLimits?.totalStrikes ?? 0}

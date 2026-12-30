@@ -70,6 +70,8 @@ interface RaceResultsProps {
   onClose?: () => void;
   onRestart?: () => void;
   onWatchReplay?: () => void;
+  /** Keeps the race's replay on the device; `saved` once it is */
+  saveReplay?: { onSave: () => void; state: "idle" | "saving" | "saved" | "failed" };
   onBackToLobby?: () => void;
   /** What going back leads to: Continue, the room's lobby, or (after a scheduled race) the races */
   backLabel?: string;
@@ -120,6 +122,8 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
     a.onClose !== b.onClose ||
     a.onRestart !== b.onRestart ||
     a.onWatchReplay !== b.onWatchReplay ||
+    a.saveReplay?.state !== b.saveReplay?.state ||
+    a.saveReplay?.onSave !== b.saveReplay?.onSave ||
     a.onBackToLobby !== b.onBackToLobby ||
     a.race.resultsFinal !== b.race.resultsFinal ||
     a.race.totalLaps !== b.race.totalLaps ||
@@ -154,7 +158,7 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
   return true;
 }
 
-const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, series, report, exportResults, support }) => {
+const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, saveReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, series, report, exportResults, support }) => {
   const [reporting, setReporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const reportDrivers = useMemo(() => (race.results ?? []).filter((r) => !r.isPlayer).map((r) => ({ code: r.driverCode, name: r.name })), [race.results]);
@@ -478,6 +482,11 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
                 data-nav-default={startHere("replay")}
               >
                 {tx("watchReplay")}
+              </Button>
+            ) : null}
+            {saveReplay ? (
+              <Button variant="ghost" icon={<Icon name={saveReplay.state === "saved" ? "check" : saveReplay.state === "failed" ? "download" : "downloaded"} />} loading={saveReplay.state === "saving"} disabled={saveReplay.state === "saved"} onClick={saveReplay.onSave}>
+                {saveReplay.state === "saved" ? tx("replaySaved") : saveReplay.state === "failed" ? tx("downloadReplay") : tx("saveReplay")}
               </Button>
             ) : null}
             {onBackToLobby ? (

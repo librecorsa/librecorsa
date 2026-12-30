@@ -142,6 +142,23 @@ check("whether the rows read reach the place above", () => {
   assert.equal(coversPlaceAbove(read, 8), false, "nothing read round place 7");
 });
 
+check("no place is named across rows that were not read", () => {
+  // The board as the lap board reads it: the top seven, then the places round the player's (P48 to P52)
+  const row = (pos: number, mine = false) => ({ pos, name: mine ? "Player" : `D${pos}`, ms: 80_000 + pos * 100, mine });
+  const read: LadderBoard = { rows: [...[1, 2, 3, 4, 5, 6, 7].map((p) => row(p)), row(48), row(49), row(50, true), row(51), row(52)], me: { pos: 50, ms: 85_000 } };
+  assert.deepEqual(hotLapTarget(input({ board: read })), { kind: "place", pos: 49, name: "D49", ms: 84_900, mineMs: 85_000 });
+  // A lap not posted, still behind P48: that place is the next one
+  assert.equal(hotLapTarget(input({ board: read, boardPaceMs: 84_850 }))?.ms, 84_800);
+  // Quicker than every row round the player's: P7 is not the next place, so the lap itself is the one to beat
+  assert.deepEqual(hotLapTarget(input({ board: read, boardPaceMs: 84_000 })), { kind: "best", ms: 84_000, mineMs: 84_000 });
+  // Just posted, the old rows still held
+  assert.deepEqual(hotLapTarget(input({ board: withPostedLap(read, 40, 84_000) })), { kind: "best", ms: 84_000, mineMs: 84_000 });
+  // Up among the top seven, all of them read: a place again
+  assert.equal(hotLapTarget(input({ board: withPostedLap(read, 6, 80_550) }))?.ms, 80_500);
+  // Posted right under the last row of the top read
+  assert.equal(hotLapTarget(input({ board: withPostedLap(read, 8, 80_750) }))?.ms, 80_700);
+});
+
 check("only a solo circuit drive is a hot lap", () => {
   const of = (over: Partial<Parameters<typeof soloSessionOf>[0]>) => soloSessionOf({ freeRoam: false, testDay: false, room: false, pointToPoint: false, ...over });
   assert.equal(of({}), "hotLap");

@@ -9,7 +9,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME } from "@/lib/site";
 // the desktop app's own requests (launcher/update.go, launcher/toolchain.go).
 // Change this page in the same commit as anything that changes what is stored or sent.
 const DESCRIPTION = "What LibreCorsa keeps in your browser, what it sends online and when, and how to have it removed.";
-const UPDATED = "22 December 2026";
+const UPDATED = "30 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -41,6 +41,11 @@ export default function PrivacyPage() {
           None of it leaves your device except as described below, and clearing this site’s data in your browser
           removes all of it. Telemetry out, if you switch it on, goes only to the bridge program running on your own
           computer, which passes it to that computer or to a device on your own network.
+        </p>
+        <p className={READ}>
+          Replays you save are kept there too: where the cars were, with the drivers’ names and paint colours as the
+          session showed them, those of other players in an online race included. They are never uploaded or synced with
+          an account. A replay file you download and send to someone shows them the same, and you choose who gets it.
         </p>
       </SiteSection>
 

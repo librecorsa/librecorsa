@@ -228,7 +228,8 @@ export default function DataLogger({
 
   // Play: the cursor moves as lap A (else B) did, in its time
   useEffect(() => {
-    if (!playing || !lead) return;
+    // (closed, it stays mounted for its way out)
+    if (!open || !playing || !lead) return;
     let raf = 0;
     let last = performance.now();
     let time = timeAtDistance(lead, cursor.get());
@@ -247,7 +248,7 @@ export default function DataLogger({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, rate, lead, cursor]);
+  }, [open, playing, rate, lead, cursor]);
 
   const togglePlay = () => setPlaying((p) => (lead ? !p : false));
   const moveTo = (s: number) => {
@@ -805,7 +806,8 @@ export default function DataLogger({
           {empty ? null : transport}
         </div>
       </Overlay>
-      {picking ? (
+      {/* Closed from outside (a race starting, the pause ending), the logger takes its picker with it */}
+      {open && picking ? (
         <LapPicker
           open
           side={picking}

@@ -18,10 +18,13 @@
 import { scheduledRaceRules, withTrialRules } from '../../src/lib/sim/race-entry';
 import {
   careerOverlay,
+  conditionsUnderOverlay,
   GUIDED_OVERLAY,
   holdDriveRules,
   holdRulesOverlay,
+  overlayAfterConditions,
   overlayAfterOwnEdit,
+  overlayWithoutLine,
   SCHEDULED_RACE_GRIP,
   scheduledEntryOverlay,
   scheduledRaceConditions,
@@ -405,6 +408,34 @@ function main(): void {
     check('guided: the player\'s own settings untouched', !own.racingLine && own.racingLineStyle === style && own.conditions.weather === 'heavy_rain');
     const edited = overlayAfterOwnEdit(GUIDED_OVERLAY, own, { ...own, racingLineStyle: { ...style, opacity: 0.5 } });
     check('guided: the line changed in the middle is the player\'s again, the dry track stays', edited?.racingLine === undefined && edited?.conditions?.weather === 'clear' && withRulesOverlay(own, edited).racingLine === false, JSON.stringify(edited));
+
+    // The line switched off as it is shown, over an own switch that was off all along: off at once, nothing of theirs saved
+    const lineOff = overlayWithoutLine(GUIDED_OVERLAY);
+    check('guided: the line switched off is off at the first press, the dry track stays', lineOff?.racingLine === undefined && lineOff?.conditions?.weather === 'clear' && !withRulesOverlay(own, lineOff).racingLine, JSON.stringify(lineOff));
+    check('guided: an overlay with no line is left as it is, one with nothing else is gone', overlayWithoutLine(lineOff) === lineOff && overlayWithoutLine({ source: 'guided', racingLine: true }) === null && overlayWithoutLine(null) === null);
+
+    // The Conditions panel hands back all it showed, the lesson's dry track among it
+    const nodes = [{ weather: 'light_rain' }] as unknown as PlayerSettings['conditions']['weatherNodes'];
+    const forecast = { ...own.conditions, weatherNodes: nodes };
+    const shown = withRulesOverlay({ ...own, conditions: forecast }, GUIDED_OVERLAY).conditions;
+    for (const [what, edit] of [['time of day', { timeOfDay: 'noon' }], ['clock', { timeScale: 3 }], ['grip', { surfacePreset: 'heavy' }]] as const) {
+      const next = { ...shown, ...edit } as PlayerSettings['conditions'];
+      const kept = conditionsUnderOverlay(GUIDED_OVERLAY, forecast, next);
+      check(`guided: a new ${what} saves the player's own weather and forecast, not the lesson's`, kept.weather === 'heavy_rain' && kept.weatherNodes === nodes && Object.entries(edit).every(([k, v]) => kept[k as keyof typeof kept] === v) && overlayAfterConditions(GUIDED_OVERLAY, next) === GUIDED_OVERLAY, JSON.stringify(kept));
+    }
+    const noForecast = conditionsUnderOverlay(GUIDED_OVERLAY, own.conditions, { ...shown, timeScale: 3 });
+    check('guided: no forecast of their own: none is saved', !('weatherNodes' in noForecast) && noForecast.weather === 'heavy_rain');
+    // Their own weather picked again: nothing of theirs changes, so the lesson's has to give way here
+    const rain = { ...shown, weather: 'heavy_rain' as const };
+    const picked = overlayAfterConditions(GUIDED_OVERLAY, rain);
+    check('guided: a weather picked is the weather, their own included, with no old forecast over it', picked?.conditions === undefined && picked?.racingLine === true && conditionsUnderOverlay(GUIDED_OVERLAY, forecast, rain).weatherNodes === undefined, JSON.stringify(picked));
+    // A career round's time of day: its clock moved takes the time with it, as a free edit does
+    const round = careerOverlay({ weather: 'light_rain', timeOfDay: 'dusk' });
+    const roundShown = withRulesOverlay(own, round).conditions;
+    const faster = overlayAfterConditions(round, { ...roundShown, timeScale: 5 });
+    check('round over: a new clock takes the time of day too, the weather stays the round\'s', faster?.conditions?.timeOfDay === undefined && faster?.timeOfDayChosen === undefined && faster?.conditions?.weather === 'light_rain', JSON.stringify(faster));
+    const wetter = conditionsUnderOverlay(round, own.conditions, { ...roundShown, weather: 'dynamic' });
+    check('round over: a new weather leaves their own time of day as it was', wetter.weather === 'dynamic' && wetter.timeOfDay === own.conditions.timeOfDay, JSON.stringify(wetter));
   }
 
   console.log(failures.length === 0 ? '\nAll session rules checks passed' : `\n${failures.length} failed:\n  ${failures.join('\n  ')}`);

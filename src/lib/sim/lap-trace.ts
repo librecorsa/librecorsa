@@ -192,6 +192,9 @@ export function buildLapTrace(rec: LapRecording, { lengthM, loopLengthM = length
   return trace;
 }
 
+/** The most samples either side a window takes: far more than one holds on the move, and an end to it with the car parked */
+const WINDOW_SAMPLES = 240;
+
 const clampG = (g: number) => (Number.isFinite(g) ? Math.max(-MAX_G, Math.min(MAX_G, g)) : 0);
 
 /** The rate the speed changes: a line fitted to it over ±LONG_WINDOW_S, which takes out its 0.1 km/h steps */
@@ -203,16 +206,18 @@ function longitudinalG(trace: LapTrace): void {
   for (let i = 0; i < n; i++) {
     while (from < i - 1 && t[i] - t[from] > LONG_WINDOW_S + 1e-6) from++;
     while (to < n - 1 && (to <= i || t[to + 1] - t[i] <= LONG_WINDOW_S + 1e-6)) to++;
+    const a = Math.max(from, i - WINDOW_SAMPLES);
+    const b = Math.min(to, i + WINDOW_SAMPLES);
     let st = 0;
     let sv = 0;
-    for (let j = from; j <= to; j++) {
+    for (let j = a; j <= b; j++) {
       st += t[j];
       sv += speedKmh[j] / 3.6;
     }
-    const k = to - from + 1;
+    const k = b - a + 1;
     let num = 0;
     let den = 0;
-    for (let j = from; j <= to; j++) {
+    for (let j = a; j <= b; j++) {
       const dt = t[j] - st / k;
       num += dt * (speedKmh[j] / 3.6 - sv / k);
       den += dt * dt;
@@ -237,8 +242,8 @@ function lateralG(trace: LapTrace): void {
     while (from < i && u[i] - u[from] > half) from++;
     while (to < n - 1 && u[to + 1] - u[i] <= half) to++;
     // At least two samples either side, where the lap has them
-    const a = Math.max(0, Math.min(from, i - 2));
-    const b = Math.min(n - 1, Math.max(to, i + 2));
+    const a = Math.max(0, i - WINDOW_SAMPLES, Math.min(from, i - 2));
+    const b = Math.min(n - 1, i + WINDOW_SAMPLES, Math.max(to, i + 2));
     // Least squares of x and z on [1, w, w²], w the distance from this sample
     let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, x0 = 0, x1 = 0, x2 = 0, z0 = 0, z1 = 0, z2 = 0;
     for (let j = a; j <= b; j++) {
