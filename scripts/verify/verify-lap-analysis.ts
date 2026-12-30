@@ -1,13 +1,15 @@
 /**
- * Checks lap telemetry analysis (`src/lib/sim/lap-analysis.ts`): S/F wrap unwrapping, uniform resampling,
- * real circuit sector splits, structured sector & corner insights, cross-car PB isolation, and invalid-lap handling.
+ * Checks the player's lap list (`src/lib/sim/lap-analysis.ts`): real circuit sector splits, cross-car PB isolation,
+ * invalid-lap handling and which laps the data logger sets side by side. The comparison itself (wrap, gap, corners,
+ * insights, G) is verify-lap-logger.ts.
  * Run: npx tsx scripts/verify/verify-lap-analysis.ts
  */
 import "../lib/needs-rise";
 import assert from "node:assert/strict";
 import {
-  analyzeLaps,
   buildLapChoices,
+  opponentFor,
+  ownBestAgainst,
   resolveSectorSplits,
   sectorSplitsFromSamples,
   selectCarBestLap,
@@ -15,7 +17,7 @@ import {
 } from "../../src/lib/sim/lap-analysis";
 import { LAP_SAMPLE_STRIDE, lapPhysicsVersion, type LapRecording } from "../../src/lib/sim/lap-types";
 import { getActiveTrackData, TURN_METADATA } from "../../src/lib/track-data";
-import type { TurnMetadata, VehicleModelId } from "../../src/types/f1";
+import type { VehicleModelId } from "../../src/types/f1";
 
 let passed = 0;
 function check(name: string, fn: () => void): void {
@@ -26,51 +28,24 @@ function check(name: string, fn: () => void): void {
 
 const TRACK_M = 4000;
 const SPLITS: [number, number] = [1100, 2700];
-const TURNS: TurnMetadata[] = [
-  { number: 1, name: "Hairpin", complexName: "Turn 1", sApprox: 800, sector: 1, direction: "right", elevationM: 0, bankingDeg: 0, apexSpeedKmh: 90, gear: 2, description: "" },
-  { number: 2, name: "Chicane", complexName: "Turn 2", sApprox: 2200, sector: 2, direction: "left", elevationM: 0, bankingDeg: 0, apexSpeedKmh: 130, gear: 3, description: "" },
-];
-
-/** Builds a synthetic lap recording with controllable pace, corner apex speeds, and braking point */
+/** A synthetic lap recording of a car and a time: the list cares about no more than that */
 function makeLap(opts: {
   trackId?: string;
   vehicle?: VehicleModelId;
   recordedAt?: number;
   physicsVersion?: number;
   sectorTimesMs?: [number, number, number];
-  apexDeltaKmh?: number;
-  brakeShiftM?: number;
-  wrapFirstSample?: boolean;
 }): LapRecording {
   const trackId = opts.trackId ?? "test-circuit";
   const vehicle = opts.vehicle ?? "lc26";
   const sectorTimesMs = opts.sectorTimesMs ?? [20_000, 22_000, 18_000];
   const lapTimeMs = sectorTimesMs[0] + sectorTimesMs[1] + sectorTimesMs[2];
-  const apexDelta = opts.apexDeltaKmh ?? 0;
-  const brakeShift = opts.brakeShiftM ?? 0;
 
   const data: number[] = [];
   const count = 200;
   for (let i = 0; i < count; i++) {
     const frac = i / (count - 1);
-    let s = frac * TRACK_M;
-    const t = frac * (lapTimeMs / 1000);
-    const angle = frac * Math.PI * 2;
-    const x = Math.cos(angle) * 500;
-    const z = Math.sin(angle) * 500;
-
-    // Corner 1 around s = 800 m: braking zone [700 + shift, 790], apex min speed around 800
-    const nearT1 = Math.exp(-(((s - 800) / 45) ** 2));
-    const speedKmh = 260 - 160 * nearT1 + apexDelta * nearT1;
-    const brakeStart = 700 + brakeShift;
-    const braking = s >= brakeStart && s <= 795;
-    const throttle = braking ? 0 : 1;
-    const brake = braking ? 0.85 : 0;
-    const steer = nearT1 * 0.6;
-    const gear = speedKmh < 120 ? 2 : speedKmh < 190 ? 4 : 7;
-
-    if (opts.wrapFirstSample && i === 0) s = TRACK_M - 3;
-    data.push(t, s, x, 0, z, 0, 0, 0, 1, speedKmh, throttle, brake, steer, gear);
+    data.push(frac * (lapTimeMs / 1000), frac * TRACK_M, 0, 0, 0, 0, 0, 0, 1, 240, 1, 0, 0, 7);
   }
   assert.equal(data.length, count * LAP_SAMPLE_STRIDE);
 
@@ -117,48 +92,6 @@ check("resolveSectorSplits keeps valid custom splits and falls back to thirds fo
 
   const fallbackReversed = resolveSectorSplits(TRACK_M, [3000, 1000]);
   assert.ok(Math.abs(fallbackReversed.fractions[0] - 1 / 3) < 1e-9);
-});
-
-console.log("Lap analysis & insights");
-check("analyzeLaps unwraps S/F samples, applies real sector splits, and extracts sector + corner insights", () => {
-  const ref = makeLap({ sectorTimesMs: [20_000, 22_000, 18_000], recordedAt: 1000, wrapFirstSample: true });
-  const cmp = makeLap({
-    sectorTimesMs: [20_050, 22_380, 17_990],
-    apexDeltaKmh: -12,
-    brakeShiftM: -18,
-    recordedAt: 2000,
-  });
-
-  const res = analyzeLaps(ref, cmp, TURNS, { sectorSplitsM: SPLITS });
-  assert.equal(res.points.length, 220);
-  assert.deepEqual(res.sectorSplitsM, SPLITS);
-  assert.equal(res.totalDeltaMs, 420);
-  assert.equal(res.sectors[1].deltaMs, 380);
-  assert.ok(res.points[0].s === 0 && Math.abs(res.points[res.points.length - 1].s - TRACK_M) < 1e-6);
-
-  const sectorInsight = res.insights.find((i) => i.kind === "sector");
-  assert.ok(sectorInsight && sectorInsight.kind === "sector" && sectorInsight.sector === 2 && sectorInsight.tone === "loss");
-
-  const apexInsight = res.insights.find((i) => i.kind === "apex");
-  assert.ok(apexInsight && apexInsight.kind === "apex" && apexInsight.turnNumber === 1 && apexInsight.tone === "loss");
-  assert.ok(apexInsight.speedDiffKmh <= -10);
-
-  const brakeInsight = res.insights.find((i) => i.kind === "brake");
-  assert.ok(brakeInsight && brakeInsight.kind === "brake" && brakeInsight.turnNumber === 1 && brakeInsight.diffM < -6);
-});
-
-check("identical laps produce zero delta and no spurious insights", () => {
-  const lap = makeLap({});
-  const res = analyzeLaps(lap, lap, TURNS, { sectorSplitsM: SPLITS });
-  assert.equal(res.totalDeltaMs, 0);
-  assert.equal(res.insights.length, 0);
-  assert.ok(res.points.every((p) => p.deltaS === 0));
-});
-
-check("empty lap data degrades gracefully without crashing", () => {
-  const empty: LapRecording = { ...makeLap({}), data: [] };
-  const res = analyzeLaps(empty, empty, TURNS, { sectorSplitsM: SPLITS });
-  assert.equal(res.points.length, 0);
 });
 
 console.log("Car-scoped personal best & invalid lap filtering");
@@ -228,6 +161,26 @@ check("buildLapChoices deduplicates when all-time best and latest lap are the sa
   });
   assert.equal(built.choices.length, 1);
   assert.equal(built.defaultRefId, built.defaultCmpId);
+});
+
+check("the data logger's list holds the saved bests of every car once, and picks the laps to set side by side", () => {
+  const best = makeLap({ sectorTimesMs: [20_000, 22_000, 18_000], recordedAt: 1000, physicsVersion: lapPhysicsVersion("lc26", "test-circuit") });
+  const latest = makeLap({ sectorTimesMs: [21_000, 22_000, 18_000], recordedAt: 2000, physicsVersion: lapPhysicsVersion("lc26", "test-circuit") });
+  const otherCar = makeLap({ vehicle: "amg-gt3", sectorTimesMs: [15_000, 15_000, 15_000], recordedAt: 3000 });
+  const built = buildLapChoices({ allTimeBest: best, latestLap: latest, savedBests: [best, otherCar] });
+  assert.equal(built.choices.length, 3);
+  // The newest lap against the best of the same car, not the faster lap of another one
+  assert.equal(opponentFor(latest, built.choices), best);
+  // The best itself against the player's next lap of the same car
+  assert.equal(opponentFor(best, built.choices), latest);
+  // With no other lap of the car, any other lap; with no other lap at all, none
+  assert.equal(opponentFor(otherCar, built.choices), best);
+  assert.equal(opponentFor(best, buildLapChoices({ allTimeBest: best }).choices), null);
+  // Against a board lap: the player's best in that car, else their fastest in any
+  assert.equal(ownBestAgainst("lc26", built.choices), best);
+  assert.equal(ownBestAgainst("amg-gt3", built.choices), otherCar);
+  assert.equal(ownBestAgainst("liana", built.choices), otherCar);
+  assert.equal(ownBestAgainst("liana", []), null);
 });
 
 console.log(`\n${passed} checks passed`);

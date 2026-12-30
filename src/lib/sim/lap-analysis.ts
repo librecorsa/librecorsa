@@ -1,5 +1,5 @@
-import { isCurrentLapPhysics, LAP_SAMPLE_STRIDE, lapModCar, type LapRecording, type LapSample } from "./lap-types";
-import type { TurnMetadata, VehicleModelId } from "@/types/f1";
+import { isCurrentLapPhysics, LAP_SAMPLE_STRIDE, lapModCar, type LapRecording } from "./lap-types";
+import type { VehicleModelId } from "@/types/f1";
 
 export interface SessionLapEntry {
   recording: LapRecording;
@@ -9,93 +9,12 @@ export interface SessionLapEntry {
   lapNumber?: number;
 }
 
-export interface AnalysisPoint {
-  s: number;
-  progress: number;
-  deltaS: number;
-  refTimeS: number;
-  cmpTimeS: number;
-  refSpeedKmh: number;
-  cmpSpeedKmh: number;
-  refThrottle: number;
-  cmpThrottle: number;
-  refBrake: number;
-  cmpBrake: number;
-  refSteer: number;
-  cmpSteer: number;
-  refGear: number;
-  cmpGear: number;
-  refLongG: number;
-  cmpLongG: number;
-  refX: number;
-  refZ: number;
-  cmpX: number;
-  cmpZ: number;
-}
-
-export interface SectorComparison {
-  sector: 1 | 2 | 3;
-  refMs: number;
-  cmpMs: number;
-  deltaMs: number;
-}
-
-export type LapInsight =
-  | {
-      id: string;
-      kind: "sector";
-      tone: "gain" | "loss";
-      sector: 1 | 2 | 3;
-      /** Signed delta in seconds: positive = slower, negative = faster */
-      deltaS: number;
-    }
-  | {
-      id: string;
-      kind: "apex";
-      tone: "gain" | "loss";
-      turnNumber: number;
-      turnName?: string;
-      /** Signed minimum-speed difference in km/h: positive = faster, negative = slower */
-      speedDiffKmh: number;
-      s: number;
-    }
-  | {
-      id: string;
-      kind: "brake";
-      tone: "gain" | "info";
-      turnNumber: number;
-      turnName?: string;
-      /** Signed braking-point shift in metres: negative = earlier, positive = later */
-      diffM: number;
-      s: number;
-    };
-
-export interface LapAnalysisResult {
-  refLapMs: number;
-  cmpLapMs: number;
-  totalDeltaMs: number;
-  trackLengthM: number;
-  /** Distance along the lap (m) where Sector 1 ends and Sector 2 ends */
-  sectorSplitsM: [number, number];
-  /** Normalized lap progress (0..1) of the two sector split lines */
-  sectorFractions: [number, number];
-  points: AnalysisPoint[];
-  sectors: SectorComparison[];
-  insights: LapInsight[];
-}
-
 export interface LapChoice {
   id: string;
   kind: "best" | "latest" | "session";
   recording: LapRecording;
   valid: boolean;
   lapNumber?: number;
-}
-
-const GRID_POINTS = 220;
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 /**
@@ -176,27 +95,31 @@ export function selectCarBestLap(
   return currentBest ?? legacyBest;
 }
 
-function lapKeyOf(r: LapRecording): string {
+const hasSamples = (r: LapRecording | null | undefined): r is LapRecording => !!r && r.data.length >= LAP_SAMPLE_STRIDE;
+
+/** One lap, however many places hold it (the session, the saved bests, the latest lap) */
+export function lapKeyOf(r: LapRecording): string {
   return `${r.trackId}|${r.vehicle}|${r.recordedAt}|${Math.round(r.lapTimeMs)}`;
 }
 
 /**
- * Deduplicates the all-time best, persisted latest lap, and current-session laps into a picker list,
- * choosing the fastest valid lap as default reference and the most recent lap as default comparison.
+ * The player's own laps of one circuit as one list: the best, this session's laps, the latest lap and the saved bests of
+ * every car and board, each lap once. The default reference is the fastest valid one of the best and the session, the
+ * default comparison the newest lap driven.
  */
 export function buildLapChoices(params: {
   sessionLaps?: readonly SessionLapEntry[];
   allTimeBest?: LapRecording | null;
   latestLap?: LapRecording | null;
+  savedBests?: readonly LapRecording[];
 }): {
   choices: LapChoice[];
   defaultRefId: string | null;
   defaultCmpId: string | null;
 } {
-  const sessionLaps = (params.sessionLaps ?? []).filter((e) => e.recording.data.length >= LAP_SAMPLE_STRIDE);
-  const allTimeBest =
-    params.allTimeBest && params.allTimeBest.data.length >= LAP_SAMPLE_STRIDE ? params.allTimeBest : null;
-  const latestLap = params.latestLap && params.latestLap.data.length >= LAP_SAMPLE_STRIDE ? params.latestLap : null;
+  const sessionLaps = (params.sessionLaps ?? []).filter((e) => hasSamples(e.recording));
+  const allTimeBest = hasSamples(params.allTimeBest) ? params.allTimeBest : null;
+  const latestLap = hasSamples(params.latestLap) ? params.latestLap : null;
 
   const byKey = new Map<string, LapChoice>();
   const choices: LapChoice[] = [];
@@ -258,6 +181,10 @@ export function buildLapChoices(params: {
     if (!defaultCmp) defaultCmp = addedLatest;
   }
 
+  (params.savedBests ?? []).filter(hasSamples).forEach((recording, i) => {
+    add({ id: `saved-${i}`, kind: "best", recording, valid: true });
+  });
+
   if (!defaultRef) {
     // Only invalid session laps exist so far: use the fastest available session lap as baseline
     const fastestAny = choices.reduce<LapChoice | null>(
@@ -275,249 +202,27 @@ export function buildLapChoices(params: {
   };
 }
 
-function decodeSamples(rec: LapRecording): LapSample[] {
-  const raw = rec.data;
-  const out: LapSample[] = [];
-  for (let i = 0; i + LAP_SAMPLE_STRIDE <= raw.length; i += LAP_SAMPLE_STRIDE) {
-    out.push({
-      t: raw[i],
-      s: raw[i + 1],
-      x: raw[i + 2],
-      y: raw[i + 3],
-      z: raw[i + 4],
-      qx: raw[i + 5],
-      qy: raw[i + 6],
-      qz: raw[i + 7],
-      qw: raw[i + 8],
-      speedKmh: raw[i + 9],
-      throttle: raw[i + 10],
-      brake: raw[i + 11],
-      steer: raw[i + 12],
-      gear: raw[i + 13],
-    });
-  }
-  if (out.length > 1) {
-    const trackLen =
-      rec.trackLengthM && rec.trackLengthM > 10 ? rec.trackLengthM : Math.max(...out.map((p) => p.s), 1);
-    const n = out.length;
-    for (let i = 0; i < n; i++) {
-      let s = out[i].s;
-      if (i < n * 0.25 && s > trackLen * 0.75) s -= trackLen;
-      else if (i > n * 0.75 && s < trackLen * 0.25) s += trackLen;
-      out[i].s = Math.max(0, Math.min(trackLen, s));
-    }
-    out.sort((a, b) => a.s - b.s);
-  }
-  return out;
-}
-
-/** Sample a sorted array of LapSamples at distance `s` (m) */
-function sampleAtDistance(samples: readonly LapSample[], s: number, trackLen: number): LapSample {
-  if (samples.length === 0) {
-    return {
-      t: 0, s: 0, x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1,
-      speedKmh: 0, throttle: 0, brake: 0, steer: 0, gear: 1,
-    };
-  }
-  if (samples.length === 1 || s <= samples[0].s) return samples[0];
-  const last = samples[samples.length - 1];
-  if (s >= last.s) return last;
-
-  let lo = 0;
-  let hi = samples.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (samples[mid].s <= s) lo = mid;
-    else hi = mid;
-  }
-  const a = samples[lo];
-  const b = samples[hi];
-  const span = b.s - a.s;
-  const f = span > 1e-4 ? Math.max(0, Math.min(1, (s - a.s) / span)) : 0;
-  const clampedLen = Math.max(1, trackLen);
-  return {
-    t: lerp(a.t, b.t, f),
-    s: Math.min(clampedLen, Math.max(0, s)),
-    x: lerp(a.x, b.x, f),
-    y: lerp(a.y, b.y, f),
-    z: lerp(a.z, b.z, f),
-    qx: a.qx,
-    qy: a.qy,
-    qz: a.qz,
-    qw: a.qw,
-    speedKmh: lerp(a.speedKmh, b.speedKmh, f),
-    throttle: lerp(a.throttle, b.throttle, f),
-    brake: lerp(a.brake, b.brake, f),
-    steer: lerp(a.steer, b.steer, f),
-    gear: f < 0.5 ? a.gear : b.gear,
-  };
+/**
+ * The lap to hold `lap` against: the fastest other valid one, of the same car where there is one (a lap of another car
+ * shows the car's difference more than the driver's). Null when there is no other
+ */
+export function opponentFor(lap: LapRecording, choices: readonly LapChoice[]): LapRecording | null {
+  const key = lapKeyOf(lap);
+  const others = choices.filter((c) => c.valid && lapKeyOf(c.recording) !== key).map((c) => c.recording);
+  return fastestOfCar(others, lap.vehicle, lapModCar(lap));
 }
 
 /**
- * Compares two recorded laps (`ref` = baseline/reference, `cmp` = target lap)
- * on a uniform distance grid and extracts sector deltas and structured corner insights.
+ * The player's lap to compare with a board lap of `vehicle`: their best in that car (on today's physics first), else their
+ * fastest lap in any car, which the logger says is another car
  */
-export function analyzeLaps(
-  ref: LapRecording,
-  cmp: LapRecording,
-  turns: readonly TurnMetadata[] = [],
-  options?: { sectorSplitsM?: readonly [number, number] | null },
-): LapAnalysisResult {
-  const refSamples = decodeSamples(ref);
-  const cmpSamples = decodeSamples(cmp);
-  const trackLengthM = Math.max(
-    ref.trackLengthM || 0,
-    cmp.trackLengthM || 0,
-    refSamples[refSamples.length - 1]?.s ?? 0,
-    cmpSamples[cmpSamples.length - 1]?.s ?? 0,
-    1000,
-  );
-  const { splitsM: sectorSplitsM, fractions: sectorFractions } = resolveSectorSplits(
-    trackLengthM,
-    options?.sectorSplitsM,
-  );
-
-  const points: AnalysisPoint[] = [];
-  if (refSamples.length > 0 && cmpSamples.length > 0) {
-    for (let i = 0; i < GRID_POINTS; i++) {
-      const progress = i / (GRID_POINTS - 1);
-      const s = progress * trackLengthM;
-      const r = sampleAtDistance(refSamples, s, trackLengthM);
-      const c = sampleAtDistance(cmpSamples, s, trackLengthM);
-      points.push({
-        s,
-        progress,
-        deltaS: c.t - r.t,
-        refTimeS: r.t,
-        cmpTimeS: c.t,
-        refSpeedKmh: r.speedKmh,
-        cmpSpeedKmh: c.speedKmh,
-        refThrottle: r.throttle,
-        cmpThrottle: c.throttle,
-        refBrake: r.brake,
-        cmpBrake: c.brake,
-        refSteer: r.steer,
-        cmpSteer: c.steer,
-        refGear: r.gear,
-        cmpGear: c.gear,
-        refLongG: 0,
-        cmpLongG: 0,
-        refX: r.x,
-        refZ: r.z,
-        cmpX: c.x,
-        cmpZ: c.z,
-      });
-    }
-
-    // Derive longitudinal G from speed vs time
-    for (let i = 1; i < points.length; i++) {
-      const prev = points[i - 1];
-      const cur = points[i];
-      const dtRef = Math.max(0.02, cur.refTimeS - prev.refTimeS);
-      const dtCmp = Math.max(0.02, cur.cmpTimeS - prev.cmpTimeS);
-      cur.refLongG = (cur.refSpeedKmh - prev.refSpeedKmh) / 3.6 / (dtRef * 9.81);
-      cur.cmpLongG = (cur.cmpSpeedKmh - prev.cmpSpeedKmh) / 3.6 / (dtCmp * 9.81);
-    }
-    if (points.length > 1) {
-      points[0].refLongG = points[1].refLongG;
-      points[0].cmpLongG = points[1].cmpLongG;
-    }
-  }
-
-  const sectors: SectorComparison[] = ([0, 1, 2] as const).map((idx) => {
-    const refMs = ref.sectorTimesMs?.[idx] ?? 0;
-    const cmpMs = cmp.sectorTimesMs?.[idx] ?? 0;
-    return {
-      sector: (idx + 1) as 1 | 2 | 3,
-      refMs,
-      cmpMs,
-      deltaMs: cmpMs - refMs,
-    };
-  });
-
-  const insights = buildInsights(points, sectors, turns, trackLengthM);
-
-  return {
-    refLapMs: ref.lapTimeMs,
-    cmpLapMs: cmp.lapTimeMs,
-    totalDeltaMs: cmp.lapTimeMs - ref.lapTimeMs,
-    trackLengthM,
-    sectorSplitsM,
-    sectorFractions,
-    points,
-    sectors,
-    insights,
-  };
+export function ownBestAgainst(vehicle: VehicleModelId, choices: readonly LapChoice[]): LapRecording | null {
+  return fastestOfCar(choices.filter((c) => c.valid).map((c) => c.recording), vehicle, null);
 }
 
-function buildInsights(
-  points: readonly AnalysisPoint[],
-  sectors: readonly SectorComparison[],
-  turns: readonly TurnMetadata[],
-  trackLengthM: number,
-): LapInsight[] {
-  const out: LapInsight[] = [];
-
-  // 1. Largest sector gain or loss
-  const validSectors = sectors.filter((s) => s.refMs > 0 && s.cmpMs > 0);
-  if (validSectors.length > 0) {
-    const biggest = [...validSectors].sort((a, b) => Math.abs(b.deltaMs) - Math.abs(a.deltaMs))[0];
-    if (Math.abs(biggest.deltaMs) >= 40) {
-      const lost = biggest.deltaMs > 0;
-      out.push({
-        id: `sector-${biggest.sector}`,
-        kind: "sector",
-        tone: lost ? "loss" : "gain",
-        sector: biggest.sector,
-        deltaS: biggest.deltaMs / 1000,
-      });
-    }
-  }
-
-  // 2. Corner-by-corner minimum speed & braking point insights
-  for (const turn of turns) {
-    const winStart = Math.max(0, turn.sApprox - 140);
-    const winEnd = Math.min(trackLengthM, turn.sApprox + 60);
-    const windowPts = points.filter((p) => p.s >= winStart && p.s <= winEnd);
-    if (windowPts.length < 4) continue;
-
-    const refMin = windowPts.reduce((m, p) => (p.refSpeedKmh < m.refSpeedKmh ? p : m), windowPts[0]);
-    const cmpMin = windowPts.reduce((m, p) => (p.cmpSpeedKmh < m.cmpSpeedKmh ? p : m), windowPts[0]);
-    const minSpeedDiff = cmpMin.cmpSpeedKmh - refMin.refSpeedKmh;
-
-    if (Math.abs(minSpeedDiff) >= 5) {
-      out.push({
-        id: `apex-${turn.number}`,
-        kind: "apex",
-        tone: minSpeedDiff > 0 ? "gain" : "loss",
-        turnNumber: turn.number,
-        turnName: turn.name || undefined,
-        speedDiffKmh: minSpeedDiff,
-        s: turn.sApprox,
-      });
-    }
-
-    // Braking onset approaching the corner (before apex, never past it into the next corner)
-    const entryPts = windowPts.filter((p) => p.s <= turn.sApprox + 10);
-    const refBrakePt = entryPts.find((p) => p.refBrake >= 0.25);
-    const cmpBrakePt = entryPts.find((p) => p.cmpBrake >= 0.25);
-    if (refBrakePt && cmpBrakePt) {
-      const brakeDiffM = cmpBrakePt.s - refBrakePt.s;
-      if (Math.abs(brakeDiffM) >= 6) {
-        out.push({
-          id: `brake-${turn.number}`,
-          kind: "brake",
-          tone: brakeDiffM < 0 ? "info" : "gain",
-          turnNumber: turn.number,
-          turnName: turn.name || undefined,
-          diffM: brakeDiffM,
-          s: cmpBrakePt.s,
-        });
-      }
-    }
-
-    if (out.length >= 5) break;
-  }
-
-  return out.slice(0, 5);
+function fastestOfCar(laps: readonly LapRecording[], vehicle: VehicleModelId, modCar: string | null): LapRecording | null {
+  if (laps.length === 0) return null;
+  const fastest = (list: readonly LapRecording[]) =>
+    list.reduce<LapRecording | null>((best, l) => (!best || l.lapTimeMs < best.lapTimeMs ? l : best), null);
+  return selectCarBestLap(laps, laps[0].trackId, vehicle, modCar) ?? fastest(laps);
 }

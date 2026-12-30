@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isTextEntry } from "@/components/menu/focus-hover";
-import { focusables, tabStops, useFocusNav, useMoveHandler, type Dir } from "@/components/menu/useFocusNav";
+import { focusables, tabStops, useFocusNav, useMoveHandler, type Dir, type FocusNavOptions } from "@/components/menu/useFocusNav";
 import { boxesAround, restoreFocus, type FocusReturn } from "./focusable";
 import { inheritsZoom, isTopLayer, LAYER_ATTR, pressAnswered, pushLayer, topLayerSurface, useBackLayer, useLayerRoot } from "./layers";
 import { usePresence } from "./Presence";
@@ -53,6 +53,8 @@ export interface OverlayProps {
    * method's composition is the input method's, and Esc in an untouched (or empty) field still closes
    */
   fieldEscape?: FieldEscape;
+  /** What its menu navigation does with LB / RB, Y and Menu (a screen with tabs or an action of its own) */
+  navOptions?: Pick<FocusNavOptions, "onPrevTab" | "onNextTab" | "onAlt" | "onStart">;
   children: React.ReactNode;
 }
 
@@ -100,6 +102,7 @@ export function Overlay({
   layerClassName,
   modal = true,
   fieldEscape = "close",
+  navOptions,
   children,
   ...aria
 }: OverlayProps) {
@@ -132,7 +135,7 @@ export function Overlay({
   // Not modal, it runs the menu navigation only while the cursor is in it, and remembers where the cursor came from
   const [holding, setHolding] = useState(false);
   const cameFrom = useRef<FocusReturn | null>(null);
-  useFocusNav(panelRef, { enabled: open && (modal || holding), onBack: dismiss, autoFocus: false });
+  useFocusNav(panelRef, { ...navOptions, enabled: open && (modal || holding), onBack: dismiss, autoFocus: false });
   useBackLayer(open, dismiss);
   const handBack = () => {
     const back = cameFrom.current;

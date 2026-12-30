@@ -41,6 +41,7 @@ import { Select } from "@/components/ui/Select";
 import { SettingRow } from "@/components/ui/SettingRow";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Toggle } from "@/components/ui/Toggle";
+import { cx } from "@/components/ui/styles";
 import { Icon } from "@/components/ui/icons/Icon";
 import { filterBadgesForContext, type BadgeContext } from "@/lib/net/awards";
 import { DriverProfileModal } from "./DriverProfileModal";
@@ -91,6 +92,8 @@ export interface OnlineBoardProps {
   onRaceGhost?: (entry: LeaderboardEntry) => void;
   /** Applies the car setup saved with a lap (offered on rows with `hasSetup` matching the player's car) */
   onApplySetup?: (entry: LeaderboardEntry) => Promise<void> | void;
+  /** Opens the data logger on a lap beside the player's best; offered on `ghostCircuit` only, as the ghost is */
+  onCompareLap?: (entry: LeaderboardEntry) => void;
   ghostCircuit?: string;
   /** At the foot of the card, under the pager (the driver key) */
   footer?: React.ReactNode;
@@ -106,6 +109,25 @@ export interface OnlineBoardProps {
   scopeOverride?: { vehicle: VehicleModelId; seq: number } | null;
   className?: string;
 }
+
+/** The button that opens the data logger on a lap: as the ghost's, a round icon in a row, worded on its own */
+const CompareLap: React.FC<{ onClick: () => void; label?: string; driver?: string }> = ({ onClick, label, driver }) => {
+  const tx = useTranslations("board.online");
+  return label ? (
+    <Button size="sm" variant="secondary" icon={<Icon name="compare" />} onClick={onClick}>
+      {label}
+    </Button>
+  ) : (
+    <IconButton
+      size="sm"
+      variant="secondary"
+      icon={<Icon name="compare" />}
+      aria-label={tx("compareOf", { driver: driver ?? "" })}
+      title={tx("compare")}
+      onClick={onClick}
+    />
+  );
+};
 
 /** The player's own car's board, or the other car's a record jump opened (there is no every-car board: one per car) */
 type Scope = "mine" | "other";
@@ -164,6 +186,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   boardVersion = 0,
   onRaceGhost,
   onApplySetup,
+  onCompareLap,
   ghostCircuit,
   footer,
   boardChoice,
@@ -393,6 +416,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   };
 
   const ghostsHere = Boolean(onRaceGhost) && circuit === ghostCircuit;
+  const compareHere = Boolean(onCompareLap) && circuit === ghostCircuit;
   const applySetup = (entry: LeaderboardEntry, rowKey: string) => {
     if (!onApplySetup || applyingKey) return;
     setApplyingKey(rowKey);
@@ -409,6 +433,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       <ApplySetup driver={e.name} loading={applyingKey === rowKey} onClick={() => applySetup(e, rowKey)} />
     ) : null;
     const ghostBtn = ghostsHere ? <RaceGhost driver={e.name} onClick={() => onRaceGhost?.(e)} /> : null;
+    const compareBtn = compareHere && e.id ? <CompareLap driver={e.name} onClick={() => onCompareLap?.(e)} /> : null;
     return {
       key: rowKey,
       rank: pos,
@@ -431,9 +456,11 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
       sectorsMs: e.sectorTimesMs,
       mine: myKey !== "" && driverNameKey(e.name) === myKey,
       action:
-        setupBtn || ghostBtn ? (
-          <span className="inline-flex items-center gap-1.5">
+        setupBtn || compareBtn || ghostBtn ? (
+          // On a narrow screen at most two wide, so the driver keeps room
+          <span className={cx("inline-flex items-center gap-1.5", setupBtn && compareBtn && ghostBtn ? "max-sm:grid max-sm:grid-cols-2" : "max-sm:flex-col")}>
             {setupBtn}
+            {compareBtn}
             {ghostBtn}
           </span>
         ) : undefined,
@@ -592,7 +619,14 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
           total={total}
           lapMs={me.entry.lapTimeMs}
           detail={me.pos === 1 ? tx("fastestOnBoard") : ahead ? behind(me.entry.lapTimeMs, ahead.lapTimeMs, ahead.name) : ""}
-          action={ahead && ghostsHere ? <RaceGhost onClick={() => onRaceGhost?.(ahead)} label={tx("raceGhostAhead")} /> : undefined}
+          action={
+            ahead && (ghostsHere || (compareHere && ahead.id)) ? (
+              <span className="flex flex-wrap items-center justify-end gap-2">
+                {compareHere && ahead.id ? <CompareLap onClick={() => onCompareLap?.(ahead)} label={tx("compareAhead")} /> : null}
+                {ghostsHere ? <RaceGhost onClick={() => onRaceGhost?.(ahead)} label={tx("raceGhostAhead")} /> : null}
+              </span>
+            ) : undefined
+          }
         />
       ) : null}
 
