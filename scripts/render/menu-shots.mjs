@@ -1,0 +1,124 @@
+/**
+ * The photographs on the menu's choice tiles (public/menu/): the driving assists, the starting cameras, the weathers and
+ * the hours of the day, taken in the game itself. One car at one place on one circuit, so two tiles differ by what the
+ * choice changes. Take them again when the look of the game changes.
+ *
+ * They ship with the repository, so they show only what may be shared from it: the LC-GT3 on the Nürburgring
+ * Nordschleife, from librecorsa/lc-gt3 and librecorsa/nordschleife (CREDITS.md, "Menu pictures").
+ * To run it, put those repositories' files in public/cars/lc-gt3-r3/ and public/tracks/nordschleife/ (gitignored, for the
+ * capture only) and start the game with NEXT_PUBLIC_HOSTED_CONTENT=1 NEXT_PUBLIC_HOSTED_ALLOW=lc-gt3,nordschleife.
+ *
+ * Usage: node scripts/render/menu-shots.mjs [name ...]     (`weather` takes them all, `time-dusk` one)
+ *
+ * Env:
+ *   BASE      a running copy of the game that has both (default http://localhost:3000)
+ *   QUALITY   the graphics preset (default ultra)
+ *   FRAMES    frames drawn before each picture, for the clouds and the anti-aliasing to settle (default 60)
+ *   SCALE     device pixels per pixel of the 960 x 540 page (default 1.5)
+ *   ARGS      more browser arguments, space separated
+ *   CHROME, HEADLESS   as in very-low-harness.mjs
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import sharp from "sharp";
+
+process.env.CAR = "lc-gt3";
+process.env.TRACK = "nordschleife";
+const { launch, openGame } = await import("./very-low-harness.mjs");
+
+const BASE = process.env.BASE ?? "http://localhost:3000";
+const QUALITY = process.env.QUALITY ?? "ultra";
+const FRAMES = Number(process.env.FRAMES ?? 60);
+const OUT = "public/menu";
+/** What a tile shows at most, twice over (OptionTile's `lg` picture) */
+const SIZE = { width: 720, height: 405 };
+
+/** The straight before the woods, the car coming towards the camera under open sky */
+const SPOT = { s: 13300, from: [7.2, -2.3, 0.75], to: [-3, 0, 1.55] };
+const CLEAR = { weather: "clear", timeOfDay: "afternoon" };
+
+/**
+ * `side`: the car, metres right of the middle. `from` and `to`: the camera and what it looks at, as [metres along the
+ * circuit from the car, metres right of the middle, metres up]
+ */
+const SHOTS = [
+  // Beginner and Intermediate have the racing line, Sim has the road alone
+  { name: "assist-beginner", s: 14395, side: -2.8, from: [-10, -1.2, 4.6], to: [16, -0.5, 0], racingLine: true, conditions: CLEAR },
+  { name: "assist-intermediate", s: 14395, side: -2.8, from: [-6.6, -1.4, 1.9], to: [14, -0.8, 0.6], racingLine: true, conditions: CLEAR },
+  { name: "assist-sim", s: 14395, from: [8, -2.6, 0.7], to: [-3, 0, 0.8], conditions: CLEAR },
+  ...["cockpit", "tv_pod", "chase"].map((camera) => ({ name: `camera-${camera}`, s: 13300, camera, conditions: CLEAR })),
+  ...["clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"].map((weather) => ({ name: `weather-${weather}`, ...SPOT, conditions: { weather, timeOfDay: "midday" } })),
+  ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...SPOT, conditions: { weather: "clear", timeOfDay } })),
+];
+
+const wanted = process.argv.slice(2);
+const shots = SHOTS.filter(({ name }) => !wanted.length || wanted.some((w) => name === w || name.startsWith(`${w}-`)));
+if (!shots.length) throw new Error(`no such picture: ${wanted.join(" ")}`);
+mkdirSync(OUT, { recursive: true });
+
+/** In the page: the settings the picture is about, and the car put at its place */
+function setUp({ s, side = 0, camera, racingLine = false, conditions }) {
+  const sim = window.__lcSim;
+  sim.patchSettings((p) => ({ ...p, racingLine, camera: camera ?? p.camera, conditions: { ...p.conditions, timeScale: 0, ...conditions } }));
+  window.__lcTeleport(s, side);
+  if (camera) sim.session.setCameraOverride(null);
+}
+
+/** In the page: the free camera at `from`, looking at `to`, both along the circuit from where the car stands */
+function lookFrom({ from, to }) {
+  const track = window.__lcTrackSamples();
+  const car = window.__lcV4.drawn();
+  const near = track.reduce((best, p, i) => (Math.hypot(p[0] - car.x, p[2] - car.z) < Math.hypot(track[best][0] - car.x, track[best][2] - car.z) ? i : best), 0);
+  const at = ([along, side, up]) => {
+    // On from sample to sample until the metres are used up, then the rest of the way to the next one
+    const step = Math.sign(along) || 1;
+    const next = (i) => (i + step + track.length) % track.length;
+    let i = near;
+    let left = Math.abs(along);
+    let gap = Math.hypot(track[next(i)][0] - track[i][0], track[next(i)][2] - track[i][2]);
+    while (left > gap) {
+      left -= gap;
+      i = next(i);
+      gap = Math.hypot(track[next(i)][0] - track[i][0], track[next(i)][2] - track[i][2]);
+    }
+    const [a, b, t] = [track[i], track[next(i)], left / gap];
+    const mix = (k) => a[k] + (b[k] - a[k]) * t;
+    const [x, z] = [mix(0) + mix(3) * side, mix(2) + mix(4) * side];
+    return [x, (window.__lcGroundAt(x, z)?.height ?? mix(1)) + up, z];
+  };
+  window.__lcPlaceCamera(...at(from), ...at(to));
+}
+
+/** In the page: `n` more frames drawn */
+const drawn = (page, n) => page.evaluate((left) => new Promise((done) => {
+  const frame = () => (left-- > 0 ? requestAnimationFrame(frame) : done());
+  frame();
+}), n);
+
+const browser = await launch(BASE, (process.env.ARGS ?? "").split(" ").filter(Boolean));
+try {
+  const { page, errors } = await openGame(browser, BASE, QUALITY, { context: { viewport: { width: 960, height: 540 }, deviceScaleFactor: Number(process.env.SCALE ?? 1.5) } });
+  await page.getByRole("button", { name: /^drive\b/i }).first().click({ timeout: 60000 });
+  await page.waitForFunction(() => window.__lcV4?.reads?.() && window.__lcSim.state().assetsReady, null, { timeout: 900000, polling: 1000 });
+  // The picture alone: no HUD, no notices
+  await page.addStyleTag({ content: "body * { visibility: hidden !important } canvas.menu-shot { visibility: visible !important }" });
+  await page.evaluate(() => window.__lcRenderer.domElement.classList.add("menu-shot"));
+  for (const shot of shots) {
+    await page.evaluate(setUp, shot);
+    await drawn(page, 4);
+    // The game takes its own camera back as a drive begins, which can be after the first picture's was placed
+    for (let tries = 0; ; tries++) {
+      if (shot.from) await page.evaluate(lookFrom, shot);
+      await drawn(page, FRAMES);
+      const view = await page.evaluate(() => window.__lcSim.session.getSnapshot().cameraOverride);
+      if (view === (shot.from ? "free" : null)) break;
+      if (tries === 2) throw new Error(`${shot.name}: the camera didn't stay where it was put (${view})`);
+    }
+    const png = await page.screenshot({ timeout: 300000 });
+    const { size } = await sharp(png).resize(SIZE).webp({ quality: 74, effort: 6 }).toFile(join(OUT, `${shot.name}.webp`));
+    console.log(`${shot.name}: ${(size / 1024).toFixed(0)} KB (${QUALITY}, ${await page.evaluate(() => (window.__lcSim.state().webgpu ? "WebGPU" : "WebGL"))})`);
+  }
+  if (errors.length) console.warn(errors.join("\n"));
+} finally {
+  await browser.close();
+}
