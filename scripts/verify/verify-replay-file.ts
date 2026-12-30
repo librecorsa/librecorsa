@@ -29,7 +29,7 @@ import { REPLAY_CAR_STRIDE, REPLAY_CHUNK_SIZE, REPLAY_FIELD } from "../../src/li
 import { REPLAY_FLAG_OFF_TRACK, REPLAY_FLAG_PIT, ReplayBuffer } from "../../src/lib/sim/replay-buffer";
 import { DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
 import { packReplay, type ReplayCapture } from "../../src/lib/replay/replay-capture";
-import { planReplayOpen, savedViewOf } from "../../src/lib/replay/replay-open";
+import { afterSavedReplay, planReplayOpen, savedViewOf } from "../../src/lib/replay/replay-open";
 import { replayFileName } from "../../src/lib/replay/replay-library";
 import { replayOverlay } from "../../src/lib/sim/session-rules";
 import { carSkinFor, showCarSkin } from "../../src/lib/cars/car-skins";
@@ -368,8 +368,53 @@ async function main(): Promise<void> {
     await assert.rejects(decodeReplayFile(forge(many, frames), { maxCarFrames: REPLAY_FILE_LIMITS.carFramesPhone }), (e: unknown) => e instanceof ReplayFileError && e.code === "tooBig");
   });
 
+  /** 200 frames at 20 Hz of the player, each field as `fill` leaves it */
+  const written = async (fill: (d: Float32Array, o: number, i: number) => void): Promise<Uint8Array> => {
+    const data = new Float32Array(200 * REPLAY_CAR_STRIDE).fill(Number.NaN);
+    for (let i = 0; i < 200; i++) fill(data, i * REPLAY_CAR_STRIDE, i);
+    const times = Float64Array.from({ length: 200 }, (_, i) => i / 20);
+    return (await encodeReplayFile({ header: sane, ids: ["player"], keep: [0], parts: [{ times, data, cols: 1 }], damage: [], events: [] })).bytes;
+  };
+  const place = (d: Float32Array, o: number, i: number): void => d.set([i, 0, 0, 0, 0, 0, 1], o);
+
+  await check("a car with no place is refused, one with no speed or pedals stands still", async () => {
+    assert.equal(await code(await written((d, o, i) => void (d[o] = i))), "damaged");
+    // Its height missing from one frame on
+    assert.equal(await code(await written((d, o, i) => (place(d, o, i), i > 90 && (d[o + REPLAY_FIELD.y] = Number.NaN)))), "damaged");
+    const { buffer } = savedViewOf(await decodeReplayFile(await written(place)));
+    for (const tS of [0, 3.33, 9.9]) {
+      const shown = buffer.frameAt(tS)!.cars[0];
+      for (const [k, v] of Object.entries(shown)) if (typeof v === "number") assert.ok(Number.isFinite(v), `${k} is ${v} at ${tS} s`);
+      assert.equal(shown.speedKmh, 0);
+      assert.equal(shown.distM, undefined, "a distance nobody recorded");
+    }
+  });
+
+  await check("a car that went further than one can drive is refused", async () => {
+    const at = (perFrame: number) => written((d, o, i) => (place(d, o, i), void (d[o + REPLAY_FIELD.distM] = i * perFrame)));
+    assert.equal(await code(await at(5)), "ok");
+    assert.equal(await code(await at(5000)), "damaged");
+  });
+
+  await check("names: no invisible characters, and no pile of marks on one letter", () => {
+    const named = readReplayHeader(forge({ ...sane, driver: { ...sane.driver, name: `A\u061cB\ufeffC\u2060D e${"\u0301".repeat(30)} \u0e17\u0e35\u0e48` } }, new Uint8Array(0))).driver.name;
+    assert.doesNotMatch(named, /[\u061c\ufeff\u2060]/);
+    assert.ok((named.match(/\u0301/g) ?? []).length <= 4, named);
+    assert.ok(named.includes("\u0e17\u0e35\u0e48"), "a Thai syllable with its vowel and tone kept");
+  });
+
+  await check("a race that starts over a saved replay is not left", () => {
+    assert.equal(afterSavedReplay("mp"), "stay");
+    assert.equal(afterSavedReplay("ai"), "stay");
+    assert.equal(afterSavedReplay("practice"), "leave");
+    assert.equal(afterSavedReplay(undefined), "leave");
+  });
+
   await check("a phone's cap is smaller than a desktop's", async () => {
     await assert.rejects(decodeReplayFile(good, { maxCarFrames: 100 }), (e: unknown) => e instanceof ReplayFileError && e.code === "tooBig");
+    // It isn't even unpacked past what that many frames could take
+    const raw = Math.ceil(REPLAY_FILE_LIMITS.rawBytes / 2);
+    await assert.rejects(decodeReplayFile(forge(sane, new Uint8Array(10), raw), { maxCarFrames: REPLAY_FILE_LIMITS.carFramesPhone }), (e: unknown) => e instanceof ReplayFileError && e.code === "tooBig");
   });
 
   await check("too short to watch is said so", async () => {

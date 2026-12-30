@@ -189,7 +189,8 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
   careerRound?: { restartNote: string | null; live?: CareerLivePanel | null };
   /**
    * Driving for the career (a round or a test day): the season's car (the garage can't change it) and no online play
-   * from here (a room joined mid-round would leave the round unfinished)
+   * from here (a room joined mid-round would leave the round unfinished). The same while a saved replay is on screen, in
+   * its own car
    */
   careerDrive?: boolean;
   onTogglePause: () => void;

@@ -177,7 +177,7 @@ import { webHidFfb, wheelFfb } from "@/lib/input/wheel-ffb";
 import { nameProblem } from "@/lib/net/name-filter";
 import { dropEarly } from "@/lib/loading/early-files";
 import { loadCarChoice, saveCarChoice } from "@/lib/settings/car-choice";
-import { savedReplayBorrows, savedReplayCar, savedReplayWaiting, useSavedReplays } from "@/components/replay/useSavedReplays";
+import { savedReplayBorrows, savedReplayCar, savedReplayReturning, savedReplayWaiting, useSavedReplays } from "@/components/replay/useSavedReplays";
 import { clampFov, codeFromName, confirmDriverProfileName, DEFAULT_PLAYER_SETTINGS, loadOnboarded, loadPlayerSettings, loadRumble, needsDriverNamePrompt, parsePlayerSettings, pushLibraryRecent, saveOnboarded, toggleLibraryFavorite, type LibraryKind, sanitizeDriverName, savePlayerSettings, saveRumble, type BoardWidgetMode, type PlayerSettings } from "@/lib/settings/player-settings";
 import { boardLapOf, signalBoardLap } from "@/components/hud/board-data";
 import type { AeroSetupPreset, AssistPreset, CameraMode, LiveTunerPatch, LiveryConfig, PitStrategyState, RaceResultEntry, RaceStatus, TireCompound, TyreSetup, VehicleModelId } from "@/types/f1";
@@ -305,6 +305,8 @@ const roomCarSwitch = (rule: { vehicle?: VehicleModelId; carClass: CarClassRule 
 };
 /** The car a room's or a race's rule put the player in on a free-roam map (enforceLobbyCar); null when none has */
 let streetsRoomCar: CarId | null = null;
+/** A room a join link asked for that waits for the title menu, kept across a remount for another circuit (`joinLink`) */
+let heldJoinLink: { room: string; held: boolean } | null = null;
 /**
  * The car a circuit or a free-roam map opens with: its own last choice. Where the room's car rule leaves that one out,
  * the car the player comes from is kept if it is allowed (a GT3 room going out on the streets, a race starting from
@@ -2637,9 +2639,13 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    * A room a desktop app's librecorsa://join/ link asked for while the game ran (DesktopIntegrations), until it is taken:
    * at once on the title out of any room, else once the player is back there (desktop/join-link.ts). `held`: it waited
    */
-  const [joinLink, setJoinLink] = useState<{ room: string; held: boolean } | null>(null);
-  const handleJoinLink = useCallback((room: string) => setJoinLink({ room, held: false }), []);
-  const linkOnTitle = phase === "title" && !career.open;
+  const [joinLink, setJoinLinkNow] = useState(heldJoinLink);
+  const setJoinLink = useCallback((next: typeof heldJoinLink) => {
+    heldJoinLink = next;
+    setJoinLinkNow(next);
+  }, []);
+  const handleJoinLink = useCallback((room: string) => setJoinLink({ room, held: false }), [setJoinLink]);
+  const linkOnTitle = phase === "title" && !career.open && !savedReplayReturning(trackId);
   const linkInRoom = lobby !== null;
   useEffect(() => {
     if (!joinLink) return;
@@ -2653,7 +2659,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     setInviteRoom(joinLink.room);
     if (act === "join") getMultiplayerManager().joinRoom(joinLink.room);
     setTitleOpenRequest((prev) => ({ panel: "multiplayer", seq: (prev?.seq ?? 0) + 1 }));
-  }, [joinLink, linkOnTitle, linkInRoom, broadcast]);
+  }, [joinLink, linkOnTitle, linkInRoom, broadcast, setJoinLink]);
 
   // The title opens on the lobby by itself once (back to the lobby, or a ?room= invite): used up when the title is left
   const prevPhaseRef = useRef(phase);
@@ -2879,12 +2885,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const handleLeaveWithCar = useCallback(
     (next: CarId) => {
       // (a career round's car is the round's: the menus' own car change is off there too)
-      if (career.driving) return;
+      if (career.driving || savedReplays.watching) return;
       handleChangeCar(next);
       if (carIdRef.current !== next) return;
       showCarChangedToast(tr("game.simulator.carChangedTo", { name: carById(next).title }));
     },
-    [handleChangeCar, showCarChangedToast, career.driving]
+    [handleChangeCar, showCarChangedToast, career.driving, savedReplays.watching]
   );
   /**
    * The browser is why it runs slowly (browser-advice.ts): said once per device, in the title menu or the pause menu,
@@ -4345,9 +4351,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       ? { kind: "ultraOnWebGL", onTryAgain: retryWebGPU }
       : null;
 
+  /** The car on track is not the player's to change, nor the place to start a race or a room from: a career drive, a saved replay */
+  const notTheirDrive = career.driving || savedReplays.watching;
   const menuProps = {
     telemetry,
-    lastRaceReplay: keptReplay ? { ...keptReplay, onWatch: handleWatchLastRace } : null,
+    lastRaceReplay: keptReplay && !savedReplays.watching ? { ...keptReplay, onWatch: handleWatchLastRace } : null,
     replaysPanel: savedReplays.panel,
     settings,
     onChangeSettings: handleChangeSettings,
@@ -4374,7 +4382,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     gamepadRumble,
     aiOpponents: raceKind === "ai",
     // A career round is raced on its own terms: its field, skill, setup and car are not the pause menu's to change
-    onToggleAiOpponents: career.driving ? undefined : handleToggleAiOpponents,
+    onToggleAiOpponents: notTheirDrive ? undefined : handleToggleAiOpponents,
     aiSkill: settings.aiSkill,
     onChangeAiSkill: career.driving ? undefined : handleChangeAiSkill,
     raceSetup: settings.race,
@@ -4386,7 +4394,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     onChangeRaceSetup: career.driving ? undefined : handleChangeRaceSetup,
     carId,
     vehicleModel,
-    onChangeCar: career.driving ? noCarChange : handleChangeCar,
+    onChangeCar: notTheirDrive ? noCarChange : handleChangeCar,
     onToggleGamepadAssist: handleToggleGamepadAssist,
     onToggleGamepadRumble: handleToggleGamepadRumble,
     p2pStatus,
@@ -4430,7 +4438,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     careerRound: career.racing
       ? { restartNote: career.canRestart ? tx("restartMulligan", { count: career.mulligansLeft }) : null, live: career.livePanel }
       : undefined,
-    careerDrive: career.driving,
+    careerDrive: notTheirDrive,
     onHostP2PRoom: handleHostP2PRoom,
     onJoinP2PRoom: handleJoinP2PRoom,
     // The Multiplayer panel's own (both menus spread these props onto it): the name it asks for before hosting or

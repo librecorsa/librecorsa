@@ -127,17 +127,20 @@ export async function replayFileBytes(id: string): Promise<Uint8Array | null> {
 
 export const cleanReplayName = (name: string): string => Array.from(name.replace(/[\u0000-\u001f\u007f]/g, " ").trim()).slice(0, REPLAY_NAME_MAX).join("");
 
+/** False when it couldn't be, or the replay is gone (deleted in another tab) */
 export async function renameReplay(id: string, name: string): Promise<boolean> {
+  let found = false;
   try {
     await transact([LIST], "readwrite", (tx) => {
       const store = tx.objectStore(LIST);
       const req = store.get(id);
       req.onsuccess = () => {
+        found = Boolean(req.result);
         if (req.result) store.put({ ...(req.result as SavedReplayEntry), name: cleanReplayName(name) });
       };
       return () => undefined;
     });
-    return true;
+    return found;
   } catch {
     return false;
   }

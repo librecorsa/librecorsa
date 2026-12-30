@@ -304,7 +304,10 @@ async function pipe(bytes: Uint8Array, through: GenericTransformStream, cap: num
 /** Text from a file: no control, bidi or zero-width characters, no angle brackets, and no longer than asked */
 function cleanText(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
-  const flat = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069<>]/g, " ");
+  const flat = v
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff<>]/g, " ")
+    // More marks on one letter than any script writes run over the lines round it
+    .replace(/(\p{M}{4})\p{M}+/gu, "$1");
   return Array.from(flat.replace(/\s+/g, " ").trim()).slice(0, max).join("");
 }
 
@@ -553,6 +556,14 @@ export interface DecodedReplay {
   events: ReplayEvent[];
 }
 
+/** What a car in a frame can't be drawn without, and what is 0 when it isn't known (s, lap and distM may be missing) */
+const PLACE_FIELDS = [REPLAY_FIELD.y, REPLAY_FIELD.z, REPLAY_FIELD.qx, REPLAY_FIELD.qy, REPLAY_FIELD.qz, REPLAY_FIELD.qw];
+const DRIVE_FIELDS = [REPLAY_FIELD.speedKmh, REPLAY_FIELD.steer, REPLAY_FIELD.throttle, REPLAY_FIELD.brake, REPLAY_FIELD.gear, REPLAY_FIELD.rpm, REPLAY_FIELD.flags];
+
+/** How far a recording may say a car went: this fast (m/s) all the way, and a few of the longest laps for a count put right */
+const DIST_MAX_MS = 200;
+const DIST_SLACK_M = 100_000;
+
 function readPayload(raw: Uint8Array, header: ReplayHeader, maxCarFrames: number): Omit<DecodedReplay, "header"> {
   const r = new Reader(raw);
   const cols = header.cars.length;
@@ -621,6 +632,21 @@ function readPayload(raw: Uint8Array, header: ReplayHeader, maxCarFrames: number
         }
       }
     }
+    // A car is there where its x is: it has a place then, and the rest is at rest where the file says nothing
+    let least = Infinity;
+    let most = -Infinity;
+    for (let i = 0; i < frames; i++) {
+      const { data } = parts[i >>> REPLAY_CHUNK_SHIFT];
+      const o = ((i % REPLAY_CHUNK_SIZE) * cols + col) * STRIDE;
+      if (Number.isNaN(data[o])) continue;
+      for (const f of PLACE_FIELDS) if (Number.isNaN(data[o + f])) bad("a car with no place");
+      for (const f of DRIVE_FIELDS) if (Number.isNaN(data[o + f])) data[o + f] = 0;
+      const dist = data[o + REPLAY_FIELD.distM];
+      if (dist < least) least = dist;
+      if (dist > most) most = dist;
+    }
+    // More laps than a car could have driven would keep the timing busy for seconds
+    if (most - least > DIST_SLACK_M + DIST_MAX_MS * last * REPLAY_TIME_STEP_S) bad("further than a car can drive");
   }
   const events: ReplayEvent[] = [];
   const count = r.count(REPLAY_FILE_LIMITS.events, "events");
@@ -672,7 +698,9 @@ export async function decodeReplayFile(bytes: Uint8Array, opts: { maxCarFrames?:
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const rawLength = view.getUint32(at, true);
   const packedLength = view.getUint32(at + 4, true);
-  if (rawLength > REPLAY_FILE_LIMITS.rawBytes) throw new ReplayFileError("tooBig", "unpacked size");
+  const maxCarFrames = opts.maxCarFrames ?? REPLAY_FILE_LIMITS.carFrames;
+  // A device that holds fewer frames unpacks as much less
+  if (rawLength > REPLAY_FILE_LIMITS.rawBytes * Math.min(1, maxCarFrames / REPLAY_FILE_LIMITS.carFrames)) throw new ReplayFileError("tooBig", "unpacked size");
   if (at + 8 + packedLength !== bytes.length) bad("cut short");
   let raw: Uint8Array;
   try {
@@ -684,7 +712,7 @@ export async function decodeReplayFile(bytes: Uint8Array, opts: { maxCarFrames?:
   }
   if (raw.length !== rawLength) bad("shorter than it says");
   try {
-    return { header, ...readPayload(raw, header, opts.maxCarFrames ?? REPLAY_FILE_LIMITS.carFrames) };
+    return { header, ...readPayload(raw, header, maxCarFrames) };
   } catch (err) {
     // Anything else a made-up payload could trip over is a damaged file too
     throw err instanceof ReplayFileError ? err : new ReplayFileError("damaged", String(err));
