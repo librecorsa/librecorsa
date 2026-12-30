@@ -61,8 +61,8 @@ function KeyLayoutRow() {
   const current = matchKeyLayout(settings.keys);
   const letters = wasdLetters();
   const title = (id: KeyLayout) => (id === "wasd" ? letters : tx("layoutArrows"));
-  // Where the MFD's dials are
-  const mfdOn = (id: KeyLayout) => (id === "wasd" ? tx("layoutMfdOnArrows") : tx("layoutMfdOn", { keys: letters }));
+  // Which keys drive and which work the MFD
+  const detail = (id: KeyLayout) => tx(id === "wasd" ? "layoutWasdDetail" : "layoutArrowsDetail", { keys: letters });
   const apply = (id: KeyLayout) => update((s) => ({ ...s, keys: keyLayoutBindings(id) }));
   const pick = (id: KeyLayout) => {
     if (current !== null) {
@@ -74,7 +74,17 @@ function KeyLayoutRow() {
   };
   return (
     <>
-      <SettingRow label={tx("layout")} hint={current === null ? tx("customLayout") : undefined} hintLive="polite" stacked>
+      <SettingRow
+        label={tx("layout")}
+        hint={
+          <>
+            {current === null ? <span className="block text-lc-chalk">{tx("customLayout")}</span> : null}
+            {tx("mfdWhat")}
+          </>
+        }
+        hintLive="polite"
+        stacked
+      >
         <OptionTileGroup aria-label={tx("layout")} columns={2} className="w-full">
           {KEY_LAYOUT_IDS.map((id) => (
             <OptionTile
@@ -82,8 +92,14 @@ function KeyLayoutRow() {
               checked={id === current}
               onSelect={() => pick(id)}
               title={title(id)}
-              description={mfdOn(id)}
-              picture={<KeyLayoutArt drive={clusterOf(id, DRIVE_CLUSTER)} mfd={clusterOf(id, MFD_CLUSTER)} />}
+              description={detail(id)}
+              picture={
+                <KeyLayoutArt
+                  drive={clusterOf(id, DRIVE_CLUSTER)}
+                  mfd={clusterOf(id, MFD_CLUSTER)}
+                  captions={{ drive: tx("layoutDrive"), mfd: tx("layoutMfd") }}
+                />
+              }
             />
           ))}
         </OptionTileGroup>

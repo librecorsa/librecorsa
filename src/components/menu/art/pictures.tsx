@@ -28,14 +28,26 @@ export function KeyboardArt({ keys }: { keys: KeyBindings }) {
   return <Picture name={`keyboard-${drive.map((k) => k + keyLabel(k)).join()}-${keyLabel("KeyQ")}`} svg={() => keyboardScene(keys)} />;
 }
 
-/** A key layout: the keys that drive lit, the MFD's beside them (left out in a phone's narrow frame) */
-export function KeyLayoutArt({ drive, mfd }: { drive: readonly string[]; mfd: readonly string[] }) {
+/**
+ * A key layout: the keys that drive lit, the MFD's beside them, each half captioned with what it does. A phone's narrow
+ * frame has the driving keys alone, and the tile's own line says the rest
+ */
+export function KeyLayoutArt({ drive, mfd, captions }: { drive: readonly string[]; mfd: readonly string[]; captions: { drive: string; mfd: string } }) {
   useKeyLayout();
   const name = `keys-${[...drive, ...mfd].map((k) => k + keyLabel(k)).join()}`;
+  // The letters are left and the arrows right, as on the keyboard, in every reading direction
+  const halves = drive[0].startsWith("Arrow") ? (["mfd", "drive"] as const) : (["drive", "mfd"] as const);
   return (
     <>
       <Picture name={`${name}-wide`} svg={() => keyLayoutScene(drive, mfd, true)} className="phone:hidden" />
       <Picture name={name} svg={() => keyLayoutScene(drive, mfd, false)} className="hidden phone:block" />
+      <span dir="ltr" className="absolute inset-x-0 top-2 grid grid-cols-2 phone:hidden">
+        {halves.map((half) => (
+          <span key={half} dir="auto" className={cx("truncate px-2 text-center text-lc-caption font-semibold", half === "drive" ? "text-lc-chalk" : "text-lc-fog")}>
+            {captions[half]}
+          </span>
+        ))}
+      </span>
     </>
   );
 }
