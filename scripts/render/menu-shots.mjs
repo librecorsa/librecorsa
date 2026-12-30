@@ -106,6 +106,11 @@ try {
   for (const shot of shots) {
     await page.evaluate(setUp, shot);
     await drawn(page, 4);
+    // New weather or light: the drive stands still, with nothing drawn, until the lights' shaders are made
+    await page.waitForFunction(() => {
+      const { paused, preparingLights } = window.__lcSim.session.getSnapshot();
+      return !paused && !preparingLights;
+    }, null, { timeout: 600000, polling: 500 });
     // The game takes its own camera back as a drive begins, which can be after the first picture's was placed
     for (let tries = 0; ; tries++) {
       if (shot.from) await page.evaluate(lookFrom, shot);
