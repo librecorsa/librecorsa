@@ -309,6 +309,11 @@
     "mod": "インストール済みMOD",
     "modDetail": "MODパッケージから導入されたサーキットです。LibreCorsa 未検証のため、ラップはオンラインボードの対象外です。"
   },
+  "circuitCommunity": {
+    "badge": "コミュニティ",
+    "filter": "コミュニティ制作コース",
+    "detail": "プレイヤーがLibreCorsaのために制作したコース。"
+  },
   "circuitType": {
     "permanent": "常設",
     "street": "市街地",

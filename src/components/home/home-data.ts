@@ -59,6 +59,8 @@ export interface HomeVenue {
   layouts: HomeLayout[];
   /** Scenic golden-hour still for the Drive tile; null when this copy has none */
   hero: HomeVenueHero | null;
+  /** The driver name of the player who built it for LibreCorsa (track-registry `community`); null for any other venue */
+  community: string | null;
   /** Where its model comes from (its layouts share one); null when there is no source to show */
   source: ModelSource | null;
   /** The modder who gave permission for it to be included (CREDITS.md), shown on the Home tab; null otherwise */

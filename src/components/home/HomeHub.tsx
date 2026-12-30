@@ -29,6 +29,7 @@ import { FeaturedBadges } from "./FeaturedBadges";
 import { SupportButton } from "@/components/SupportButton";
 import { day, GAME_FACTS, whatsNewCommitsUrl, type HomeCar, type HomeData, type HomeLayout, type HomeLivery, type HomeQualityTexts, type HomeVenue } from "./home-data";
 import { useLocalizedHome } from "./home-labels";
+import { CommunityBadge } from "@/components/ui/badges/CommunityBadge";
 import { CarQualityTag, carQualityText, CarThumb, CircuitQualityTag, OutlineThumb } from "./home-ui";
 import styles from "./HomeHub.module.css";
 import { useCarLiveries, useCircuitOutlines } from "@/lib/home/home-lazy-data";
@@ -601,6 +602,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     <span className="lc-body">{layout.layout}</span>
                     <span className="lc-mono text-lc-ui-sm text-lc-fog">{lengthOf(layout)}</span>
                     <CircuitQualityTag layout={layout} text={data.qualityText} size="sm" className={styles.grade} />
+                    {venue.community ? <CommunityBadge maker={venue.community} size="sm" className={styles.grade} /> : null}
                     {venue.permissionBy ? <span className="lc-hint">{tx("includedWithPermission", { author: venue.permissionBy })}</span> : null}
                   </span>
                   {layout.outline ? (
@@ -871,10 +873,15 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                           media={
                             <OutlineThumb
                               outline={shown.outline}
-                              className={cx("p-4 pt-10", multi ? "pb-10" : undefined, on ? "text-lc-chalk" : "text-lc-slate")}
+                              className={cx("p-4", v.community ? "pt-14" : "pt-10", multi ? "pb-10" : undefined, on ? "text-lc-chalk" : "text-lc-slate")}
                             />
                           }
-                          overlay={<CircuitQualityTag layout={shown} text={data.qualityText} size="sm" />}
+                          overlay={
+                            <>
+                              <CircuitQualityTag layout={shown} text={data.qualityText} size="sm" />
+                              {v.community ? <CommunityBadge maker={v.community} size="sm" /> : null}
+                            </>
+                          }
                           title={v.name}
                           meta={
                             <>

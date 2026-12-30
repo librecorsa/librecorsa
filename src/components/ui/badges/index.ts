@@ -9,6 +9,7 @@ export { PlayerTag } from "./PlayerTag";
 export { AiTag } from "./AiTag";
 export { PenaltyBadge, type Penalty } from "./PenaltyBadge";
 export { QualityBadge } from "./QualityBadge";
+export { CommunityBadge } from "./CommunityBadge";
 export { SessionBadge, type SessionKind } from "./SessionBadge";
 export { DeltaBadge, formatDelta } from "./DeltaBadge";
 export { StateBadge, type ContentState } from "./StateBadge";

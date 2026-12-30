@@ -309,6 +309,11 @@
     "mod": "已安裝的模組",
     "modDetail": "來自你安裝的模組套件。LibreCorsa 尚未驗證此模組，其單圈紀錄不會上傳至線上圈速榜。"
   },
+  "circuitCommunity": {
+    "badge": "社群",
+    "filter": "社群賽道",
+    "detail": "由玩家為 LibreCorsa 製作。"
+  },
   "circuitType": {
     "permanent": "常設賽道",
     "street": "街道賽道",

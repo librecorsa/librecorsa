@@ -309,6 +309,11 @@
     "mod": "Installierte Mods",
     "modDetail": "Aus einem Mod-Paket, das du installiert hast. LibreCorsa hat es nicht geprüft, und seine Runden bleiben außerhalb der Online-Bestenlisten."
   },
+  "circuitCommunity": {
+    "badge": "COMMUNITY",
+    "filter": "Community-Strecken",
+    "detail": "Von jemandem aus der Community für LibreCorsa gebaut."
+  },
   "circuitType": {
     "permanent": "Permanent",
     "street": "Stadtkurs",

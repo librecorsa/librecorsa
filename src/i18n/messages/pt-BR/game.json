@@ -309,6 +309,11 @@
     "mod": "Mods instalados",
     "modDetail": "Vem de um pacote de mods que você instalou. O LibreCorsa não o verificou, e as voltas nele ficam fora dos rankings online."
   },
+  "circuitCommunity": {
+    "badge": "COMUNIDADE",
+    "filter": "Circuitos da comunidade",
+    "detail": "Criado para o LibreCorsa por alguém da comunidade."
+  },
   "circuitType": {
     "permanent": "Permanente",
     "street": "De rua",

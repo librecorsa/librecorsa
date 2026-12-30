@@ -309,6 +309,11 @@
     "mod": "Yüklü modlar",
     "modDetail": "Yüklediğin bir mod paketinden gelir. LibreCorsa bunu denetlemedi; turları çevrimiçi tur tablolarına girmez."
   },
+  "circuitCommunity": {
+    "badge": "TOPLULUK",
+    "filter": "Topluluk pistleri",
+    "detail": "LibreCorsa için bir oyuncu tarafından yapıldı."
+  },
   "circuitType": {
     "permanent": "Kalıcı",
     "street": "Sokak",
