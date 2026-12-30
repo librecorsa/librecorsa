@@ -35,6 +35,7 @@ import { replayOverlay } from "../../src/lib/sim/session-rules";
 import { carSkinFor, showCarSkin } from "../../src/lib/cars/car-skins";
 import { CARS } from "../../src/lib/cars/car-registry";
 import { TRACKS } from "../../src/lib/track-registry";
+import type { ReplayCarLook } from "../../src/lib/drive-session";
 import type { ReplayCarState } from "../../src/lib/sim/lap-types";
 
 let passed = 0;
@@ -385,8 +386,8 @@ async function main(): Promise<void> {
   const capture: ReplayCapture = {
     snapshot: online.snapshot()!,
     present: online.carIds(),
-    looks: new Map([
-      [peer, { code: "ZED", color: "#112233", carId: real, name: "Zed", liveryId: "custom", customLivery: { primary: "#000000", secondary: "#111111", accent: "#222222", image: "data:image/png;base64,AAAA" } as never }],
+    looks: new Map<string, ReplayCarLook>([
+      [peer, { code: "ZED", color: "#112233", carId: real, name: "Zed", liveryId: "custom", customLivery: { primary: "#000000", secondary: "#111111", accent: "#222222", image: "data:image/png;base64,AAAA" } as never, isAiPeer: false }],
       ["ai_1", { code: "BOT", color: "#445566", isAiPeer: true }],
     ]),
     driver: { code: "ALP", color: "#CCFF00", name: "Alp", carId: real },
@@ -433,9 +434,9 @@ async function main(): Promise<void> {
   await check("a replay's weather is held for the drive, its paint never saved", () => {
     const overlay = replayOverlay({ ...DEFAULT_SESSION_CONDITIONS, weather: "heavy_rain", timeOfDay: "dusk" });
     assert.equal(overlay.source, "replay");
-    assert.equal(overlay.conditions.weather, "heavy_rain");
-    assert.equal(overlay.conditions.timeOfDay, "dusk");
-    assert.equal(overlay.conditions.timeScale, 0);
+    assert.equal(overlay.conditions?.weather, "heavy_rain");
+    assert.equal(overlay.conditions?.timeOfDay, "dusk");
+    assert.equal(overlay.conditions?.timeScale, 0);
     const painted = CARS.find((c) => (c.skins?.length ?? 0) > 1)!;
     const own = carSkinFor(painted.id)!.id;
     const other = painted.skins!.find((s) => s.id !== own)!.id;
