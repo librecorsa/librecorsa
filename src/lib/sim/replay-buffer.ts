@@ -8,7 +8,10 @@ import type { CarTelemetry, PlayerDamageStatus } from "@/types/f1";
 import type { ReplayCarState, ReplayFrame } from "./lap-types";
 import { nlerpQuat } from "./lap-recorder";
 import { carHasDrs } from "./overtaking-rules";
+import { REPLAY_CAR_STRIDE as CAR_STRIDE, REPLAY_FIELD, REPLAY_CHUNK_SHIFT as CHUNK_SHIFT, REPLAY_CHUNK_SIZE as CHUNK_SIZE, type ReplayPart } from "./replay-fields";
 import { packWheelFx, unpackWheelFx } from "./tyre-slide-fx";
+
+export { REPLAY_FIELD };
 
 export interface ReplayBufferOptions {
   /** Seconds of history kept (default 1200 = 20 minutes) */
@@ -33,33 +36,7 @@ const DEFAULT_HZ = 20;
 const DEFAULT_MAX_CARS = 32;
 /** Tolerance so frames pushed exactly 1/hz apart are not dropped by float error (s) */
 const TIME_EPS_S = 1e-6;
-/** 512 frames per lazily-allocated chunk (~25.6 s at 20 Hz) */
-const CHUNK_SHIFT = 9;
-const CHUNK_SIZE = 1 << CHUNK_SHIFT;
 const CHUNK_MASK = CHUNK_SIZE - 1;
-/** Float32 fields per car: x, y, z, qx, qy, qz, qw, speedKmh, steer, throttle, brake, gear, rpm, s, lap, distM, flags */
-const CAR_STRIDE = 17;
-
-/** Where each value sits in a car's recorded fields (`ReplayBuffer.field`) */
-export const REPLAY_FIELD = {
-  x: 0,
-  y: 1,
-  z: 2,
-  qx: 3,
-  qy: 4,
-  qz: 5,
-  qw: 6,
-  speedKmh: 7,
-  steer: 8,
-  throttle: 9,
-  brake: 10,
-  gear: 11,
-  rpm: 12,
-  s: 13,
-  lap: 14,
-  distM: 15,
-  flags: 16,
-} as const;
 
 /** The flags field's bits: in the pit lane, gear guessed from the speed, every wheel off the track, sparks off its plank */
 export const REPLAY_FLAG_PIT = 1;
@@ -86,6 +63,23 @@ export interface ReplayEvent {
 const EVENT_MERGE_S = 1;
 /** Most events kept: older ones go first (a race with this many contacts has had enough of them shown) */
 const MAX_EVENTS = 4000;
+
+/** The player car's damage from `tS` on (`pushPlayerDamage`) */
+export interface ReplayDamageEntry {
+  tS: number;
+  damage: PlayerDamageStatus | undefined;
+}
+
+/** `ReplayBuffer.snapshot` */
+export interface ReplaySnapshot {
+  /** Each column's car id */
+  ids: string[];
+  parts: ReplayPart[];
+  damage: ReplayDamageEntry[];
+  events: ReplayEvent[];
+  /** The window scrolled: the recording is the end of a longer run */
+  windowed: boolean;
+}
 
 interface ReplayChunk {
   times: Float64Array;
@@ -153,7 +147,7 @@ export class ReplayBuffer {
   /** Monotonic sequence index of the next frame to write (`count = tailSeq - headSeq`) */
   private tailSeq = 0;
   /** Sparse change-only log of the player car's damage state across the recorded window */
-  private readonly damageLog: { tS: number; damage: PlayerDamageStatus | undefined }[] = [];
+  private readonly damageLog: ReplayDamageEntry[] = [];
   /** Sparse log of contacts, wall hits and best laps across the recorded window, oldest first */
   private readonly eventLog: ReplayEvent[] = [];
 
@@ -495,6 +489,73 @@ export class ReplayBuffer {
       }
     }
     return out;
+  }
+
+  /**
+   * The recording as it stands, for a saved replay (replay-file.ts): every column's id, and the frames as views of the
+   * ring's chunks, not copied. Read them before anything is recorded into the ring again (a replay open records nothing)
+   */
+  snapshot(): ReplaySnapshot | null {
+    if (this.count === 0) return null;
+    const parts: ReplayPart[] = [];
+    let seq = this.headSeq;
+    while (seq < this.tailSeq) {
+      const chunk = this.chunks.get(seq >>> CHUNK_SHIFT)!;
+      const from = seq & CHUNK_MASK;
+      const to = Math.min(CHUNK_SIZE, from + (this.tailSeq - seq));
+      const stride = chunk.carCols * CAR_STRIDE;
+      parts.push({ times: chunk.times.subarray(from, to), data: chunk.data.subarray(from * stride, to * stride), cols: chunk.carCols });
+      seq += to - from;
+    }
+    const start = this.startS;
+    // The damage in force when the window starts, and every change after it
+    let first = 0;
+    while (first + 1 < this.damageLog.length && this.damageLog[first + 1].tS <= start + TIME_EPS_S) first++;
+    return {
+      ids: [...this.carIdsList],
+      parts,
+      damage: this.damageLog.slice(first).map((d) => ({ tS: d.tS, damage: ReplayBuffer.cloneDamage(d.damage) })),
+      events: this.events().map((e) => ({ ...e })),
+      windowed: this.windowFull,
+    };
+  }
+
+  /**
+   * A recording read back from a file: `parts` of REPLAY_CHUNK_SIZE frames (the last may be padded past `frames`),
+   * each holding every column of `ids`. For watching only: nothing is pushed into it
+   */
+  static restore(saved: {
+    ids: readonly string[];
+    parts: readonly ReplayPart[];
+    frames: number;
+    damage: readonly ReplayDamageEntry[];
+    events: readonly ReplayEvent[];
+    windowed: boolean;
+    hz: number;
+  }): ReplayBuffer {
+    const { frames, parts, ids } = saved;
+    const durationS = frames > 0 ? parts[parts.length - 1].times[(frames - 1) & CHUNK_MASK] - parts[0].times[0] : 0;
+    const buffer = new ReplayBuffer({ maxSeconds: Math.max(1, Math.round(durationS)), hz: saved.hz, maxCars: Math.max(1, ids.length) });
+    for (let k = 0; k < parts.length; k++) buffer.chunks.set(k, { times: parts[k].times, carCols: parts[k].cols, data: parts[k].data });
+    buffer.tailSeq = frames;
+    ids.forEach((id, col) => {
+      let firstSeq = Number.POSITIVE_INFINITY;
+      let lastSeq = -1;
+      for (let seq = 0; seq < frames; seq++) {
+        const chunk = parts[seq >>> CHUNK_SHIFT];
+        if (Number.isNaN(chunk.data[((seq & CHUNK_MASK) * chunk.cols + col) * CAR_STRIDE])) continue;
+        firstSeq = Math.min(firstSeq, seq);
+        lastSeq = seq;
+      }
+      buffer.carIdsList.push(id);
+      buffer.carIdToCol.set(id, col);
+      buffer.carFirstSeq.push(firstSeq);
+      buffer.carLastSeq.push(lastSeq);
+    });
+    buffer.damageLog.push(...saved.damage.map((d) => ({ tS: d.tS, damage: d.damage })));
+    buffer.eventLog.push(...saved.events);
+    buffer.scrolled = saved.windowed;
+    return buffer;
   }
 
   /**
