@@ -1,38 +1,64 @@
 import { cameraScene } from "./driving-scenes";
 import { svg } from "./road";
-import { block, type Camera, draw, type Face, type Ink, patchesSvg, tone, type V3 } from "./scene";
-import { steeringWheel } from "./steering-wheel";
+import { type Tone, tone } from "./scene";
 
 /** The other devices of the setup, as SVG text, in the same flat tones as the keyboard */
 const W = 720;
 const H = 352;
 const desk = () => `<rect width="${W}" height="${H}" fill="${tone("well")}"/>`;
 
-const METAL: Ink = { dark: "titanium", light: "slate" };
-const BASE: Ink = { dark: "carbon", light: "line" };
-const PAD: Ink = { dark: "line", light: "fog" };
-const HOLE: Ink = { dark: "void", light: "void", flat: true };
+/** An outlined part, as the controller's (`PadArt`) */
+const part = (d: string, fill: Tone, edge: Tone = "dim", width = 2) => `<path d="${d}" fill="${tone(fill)}" stroke="${tone(edge)}" stroke-width="${width}" stroke-linejoin="round"/>`;
+const box = (x: number, y: number, w: number, h: number, r: number, fill: Tone, edge: Tone | null = null) =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${tone(fill)}"${edge ? ` stroke="${tone(edge)}" stroke-width="2"` : ""}/>`;
+const disc = (x: number, y: number, r: number, fill: Tone, edge: Tone = "dim") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${tone(fill)}" stroke="${tone(edge)}" stroke-width="2"/>`;
 
-/** A pedal: its face leaning back on an arm, with a row of slots */
-function pedal(x: number, w: number, y0: number, y1: number): Face[] {
-  const lean = (y: number) => y * 0.3;
-  const face = (a: number, b: number, c: number, d: number, off: number, ink: Ink): Face => ({ p: [[a, c, lean(c) - off], [b, c, lean(c) - off], [b, d, lean(d) - off], [a, d, lean(d) - off]], ink, two: true, bias: off * 4 });
-  const slots = Math.round((y1 - y0) / 0.034);
-  return [
-    ...block([[x - 0.012, 0, 0.03], [x + 0.012, 0, 0.03], [x + 0.012, 0, 0.06], [x - 0.012, 0, 0.06], [x - 0.012, y1 - 0.02, lean(y1) + 0.01], [x + 0.012, y1 - 0.02, lean(y1) + 0.01], [x + 0.012, y1 - 0.02, lean(y1) + 0.04], [x - 0.012, y1 - 0.02, lean(y1) + 0.04]], METAL),
-    ...block([[x - w, y0, lean(y0) - 0.012], [x + w, y0, lean(y0) - 0.012], [x + w, y0, lean(y0)], [x - w, y0, lean(y0)], [x - w, y1, lean(y1) - 0.012], [x + w, y1, lean(y1) - 0.012], [x + w, y1, lean(y1)], [x - w, y1, lean(y1)]], PAD),
-    ...Array.from({ length: slots }, (_, i) => face(x - w * 0.62, x + w * 0.62, y0 + 0.017 + i * 0.034, y0 + 0.027 + i * 0.034, 0.013, HOLE)),
-  ];
+/** A pedal: its face on an arm, lit like every control the player drives with, three slots cut through it */
+function pedal(x: number, top: number, w: number, h: number): string {
+  const slots = Math.round(h / 26);
+  return (
+    box(x - 7, top + h - 12, 14, 262 - top - h + 12, 0, "slate", "dim") +
+    box(x - w / 2, top, w, h, 9, "chalk") +
+    Array.from({ length: slots }, (_, i) => box(x - w * 0.3, top + (h * (i + 0.5)) / slots - 3.5, w * 0.6, 7, 3.5, "well")).join("")
+  );
 }
 
-/** A formula wheel turned into a corner, and its two pedals */
+/** A racing wheel straight on, and its two pedals beside it: brake wide, throttle long */
 export function wheelScene(): string {
-  const a = 0.2;
-  const cam: Camera = { at: [0.035, 0.05, -0.75], look: [0.066, -0.008, 0], fov: 19.5, w: W, h: H };
-  const wheel = steeringWheel((x, y, d = 0): V3 => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), -d]).map((f, i) => ({ ...f, bias: i * 0.01 }));
-  const feet: Camera = { at: [-0.25, 0.42, -1.3], look: [-0.2, 0.1, 0], fov: 17, w: W, h: H };
-  const pedals = [...block([[-0.13, -0.02, -0.08], [0.13, -0.02, -0.08], [0.13, -0.02, 0.16], [-0.13, -0.02, 0.16], [-0.13, 0, -0.08], [0.13, 0, -0.08], [0.13, 0, 0.16], [-0.13, 0, 0.16]], BASE), ...pedal(-0.06, 0.038, 0.09, 0.2), ...pedal(0.065, 0.024, 0.05, 0.22)];
-  return svg(W, H, desk() + patchesSvg(draw(pedals, feet)) + patchesSvg(draw(wheel, cam)));
+  // Drawn about the wheel's middle; the left half of each part, then its mirror image
+  const both = (half: string) => `${half}<g transform="scale(-1 1)">${half}</g>`;
+  const paddle = part("M-96 -62L-158 -92Q-172 -96 -172 -80V-34Q-172 -24 -162 -24L-100 -20Z", "titanium");
+  const grip = part(
+    "M-104 -96C-124 -104 -146 -98 -157 -80C-172 -54 -178 -18 -174 20C-171 54 -162 84 -146 104C-134 119 -112 122 -100 110C-91 101 -92 90 -98 79C-109 58 -116 34 -117 8C-118 -14 -115 -34 -108 -52C-101 -68 -92 -90 -104 -96Z",
+    "carbon",
+  );
+  // Where the thumb rests: the grip's inner face, a tone up
+  const thumb = `<path d="M-117 -78C-136 -66 -147 -34 -148 -2C-148 32 -141 62 -127 86" fill="none" stroke="${tone("line")}" stroke-width="7" stroke-linecap="round"/>`;
+  const plate = part(
+    "M0 -98H88C104 -98 114 -92 119 -80L127 -54C131 -40 131 -26 128 -12L118 36C113 58 101 74 82 84L58 96C50 100 42 102 32 102H-32C-42 102 -50 100 -58 96L-82 84C-101 74 -113 58 -118 36L-128 -12C-131 -26 -131 -40 -127 -54L-119 -80C-114 -92 -104 -98 -88 -98Z",
+    "line",
+  );
+  const lights = Array.from({ length: 11 }, (_, i) => box(-66 + i * 12.2, -86, 9.4, 8, 2, i < 7 ? "chalk" : "slate")).join("");
+  const readouts = both(box(-60, -60, 34, 9, 2, "slate") + box(-60, -45, 34, 20, 2, "titanium") + box(-60, -19, 34, 9, 2, "titanium"));
+  const gear = `<path d="M7 -58L-13 -23H16M7 -40V-12" fill="none" stroke="${tone("chalk")}" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const buttons = both([-64, -34, -4].map((y, i) => disc(-97 + i * 1.5, y, 10.5, "well")).join(""));
+  const rotary = (x: number, y: number, deg: number) => disc(x, y, 21, "titanium") + `<g transform="rotate(${deg} ${x} ${y})">${disc(x, y, 14, "well")}<path d="M${x} ${y - 4}V${y - 12}" stroke="${tone("chalk")}" stroke-width="4" stroke-linecap="round"/></g>`;
+  const wheel =
+    both(paddle) +
+    both(grip + thumb) +
+    plate +
+    box(-70, -70, 140, 68, 7, "void", "dim") +
+    lights + readouts + gear + buttons +
+    rotary(-62, 38, -40) + rotary(0, 58, 0) + rotary(62, 38, 35);
+  return svg(
+    W,
+    H,
+    desk() +
+      `<g transform="translate(262 172) scale(1.18)">${wheel}</g>` +
+      part("M530 262H660L682 292Q684 300 676 300H514Q506 300 508 292Z", "titanium") +
+      pedal(564, 118, 54, 92) +
+      pedal(632, 78, 38, 146),
+  );
 }
 
 /** The phone in the player's hands: tilted to steer, or flat with the slider; the pedals on it where the player has them */
