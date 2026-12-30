@@ -233,7 +233,7 @@ const F1TelemetryHud = lazy(loadTelemetryHud);
 const CareerScreen = lazy(() => import("@/components/career/CareerScreen").then((m) => ({ default: m.CareerScreen })));
 const SettingsScreen = lazy(() => import("@/components/settings/SettingsScreen").then((m) => ({ default: m.SettingsScreen })));
 const FirstRunWizard = lazy(() => import("@/components/menu/FirstRunWizard").then((m) => ({ default: m.FirstRunWizard })));
-const LapTelemetryModal = lazy(() => import("@/components/hud/LapTelemetryModal").then((m) => ({ default: m.LapTelemetryModal })));
+const DataLogger = lazy(() => import("@/components/logger/DataLogger"));
 
 const DEFAULT_ASSIST_PRESET: AssistPreset = DEFAULT_PLAYER_SETTINGS.assistPreset;
 /** A lap record's car: records are per vehicle model, named after its first car */
@@ -259,6 +259,11 @@ const modCarLabel = (modCar: string, vehicle: VehicleModelId): string =>
     : isCarId(modCar)
       ? carById(modCar).title
       : (parseModContentId(modCar)?.localId ?? modCar);
+/** A lap's car by name: its mod car's when it was driven in one */
+const lapCarName = (lap: Pick<LapRecording, "trackId" | "vehicle" | "mod" | "modCar">): string => {
+  const mod = lapModCar(lap);
+  return mod ? modCarLabel(mod, lap.vehicle) : vehicleLabel(lap.vehicle);
+};
 /** Every personal best in this browser (Lap times switches circuit and car without reloading the scene) */
 const loadAllLocalLaps = () => listBestLaps().then((laps) => laps.map((lap) => lapToEntry(lap, "local")));
 /** The place an upload's answer gives the lap on its board (and on the week's challenge); null when it failed or said none */
@@ -779,10 +784,11 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const [sessionLaps, setSessionLaps] = useState<SessionLapEntry[]>([]);
   const [allTimeBestLap, setAllTimeBestLap] = useState<LapRecording | null>(null);
   const [latestLap, setLatestLap] = useState<LapRecording | null>(null);
-  const [analysisOpen, setAnalysisOpen] = useState(false);
-  /** The lap analysis has opened once: its chunk is in, and it stays mounted to leave with its motion */
-  const [analysisLoaded, setAnalysisLoaded] = useState(false);
-  if (analysisOpen && !analysisLoaded) setAnalysisLoaded(true);
+  /**
+   * The data logger: null until it first opens (its chunk loads then), then kept mounted to leave with its motion. `seq`
+   * mounts it anew for each opening, `board` is the board lap it was opened on, `over` the screen it opened over
+   */
+  const [logger, setLogger] = useState<{ open: boolean; seq: number; board: LeaderboardEntry | null; over: AppPhase } | null>(null);
   const trackTurns = useMemo(() => [...TURN_METADATA], [track]);
   const trackSectorSplitsM = useMemo(
     () => sectorSplitsFromSamples(track.samples, track.pointToPoint?.finishS ?? track.totalLengthM),
@@ -1872,7 +1878,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     // This visit's laps are compared with this car's on this circuit only
     setSessionLaps([]);
     let cancelled = false;
-    setAnalysisOpen(false);
+    setLogger((l) => l && { ...l, open: false });
     void loadLatestLap(trackId, vehicleModel, latestModCar)
       .then((rec) => {
         if (!cancelled) setLatestLap(rec);
@@ -2415,6 +2421,24 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     if (driveOnAfterSettingsRef.current) session?.endPause();
     driveOnAfterSettingsRef.current = false;
   }, [session]);
+  // The data logger, over the pause menu, the title menu or the drive itself (the lap summary's button)
+  const driveOnAfterLoggerRef = useRef(false);
+  const openDataLogger = useCallback(
+    (board: LeaderboardEntry | null = null) => {
+      // From the car the session pauses under it, as under Settings, and drives on once it closes
+      if (phase === "driving" && !session?.getSnapshot().paused) {
+        session?.togglePause();
+        driveOnAfterLoggerRef.current = true;
+      }
+      setLogger((l) => ({ open: true, seq: (l?.seq ?? 0) + 1, board, over: phase }));
+    },
+    [session, phase]
+  );
+  const closeDataLogger = useCallback(() => {
+    setLogger((l) => l && { ...l, open: false });
+    if (driveOnAfterLoggerRef.current) session?.endPause();
+    driveOnAfterLoggerRef.current = false;
+  }, [session]);
   // Signed out with accounts on: the Lap times panel and the first lap on a board offer Settings > Account
   const signedOut = useAccountState().phase === "signed-out";
   // Every way out of the pause (the touch pause button, a wheel's pause button, a race restart) closes it too
@@ -2428,6 +2452,16 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     }
     if (settingsOpen?.from === "title" && phase !== "title") setSettingsOpen(null);
   }, [settingsOpen, paused, phase]);
+  // The logger goes the same way: with the pause it was opened in, or the screen it was opened over
+  const loggerPausedRef = useRef(paused);
+  useEffect(() => {
+    const resumed = loggerPausedRef.current && !paused;
+    loggerPausedRef.current = paused;
+    if (logger?.open && (resumed || phase !== logger.over)) {
+      setLogger({ ...logger, open: false });
+      driveOnAfterLoggerRef.current = false;
+    }
+  }, [logger, paused, phase]);
 
   /** First-run setup again, from Settings > Controls > Device: back where Settings was opened from when done */
   const runSetupAgain = useCallback(() => {
@@ -4385,11 +4419,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       modCarLabel,
       carTag: carBoardTag,
       local: localLaps,
-      sessionLaps,
-      allTimeBestLap,
-      latestLap,
-      turns: trackTurns,
-      sectorSplitsM: trackSectorSplitsM,
+      onOpenLogger: () => openDataLogger(),
+      onCompareLap: (entry: LeaderboardEntry) => openDataLogger(entry),
       remoteEnabled: boardOn,
       remoteStatus: boardState === null ? ("unknown" as const) : boardState === "unreachable" ? ("unreachable" as const) : ("off" as const),
       boardVersion,
@@ -4552,7 +4583,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onOvertake={handleOvertake}
           onChangeLiveTuner={handleChangeLiveTuner}
           paused={paused}
-          pauseMenuCovered={settingsOpen?.from === "pause"}
+          pauseMenuCovered={settingsOpen?.from === "pause" || Boolean(logger?.open)}
           onOpenControls={() =>
             // A wheel whose pedals are not set up yet opens on its calibration (the HUD's "pedals not set up" too)
             settings.wheel.steer !== null && (!settings.wheel.throttle || !settings.wheel.brake)
@@ -4582,7 +4613,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   summary: lapSummary.summary,
                   onClose: closeLapSummary,
                   onSaveGhost: () => exportLapFile(lapSummary.recording),
-                  onAnalyze: sessionLaps.length > 0 || allTimeBestLap || latestLap ? () => setAnalysisOpen(true) : undefined,
+                  onAnalyze: sessionLaps.length > 0 || allTimeBestLap || latestLap ? () => openDataLogger() : undefined,
                   // Laps post themselves: the button is there with that turned off, or to retry a failed upload (a board
                   // that hasn't answered yet is asked again by the press)
                   onSubmit:
@@ -5119,17 +5150,22 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         onOtherCircuit={() => void onSelectTrack?.(DEFAULT_TRACK_ID)}
       />
       {/* Loaded the first time it opens, then kept mounted, so it leaves with its motion */}
-      {analysisLoaded ? (
+      {logger ? (
         <Suspense fallback={null}>
-          <LapTelemetryModal
-            open={analysisOpen && (sessionLaps.length > 0 || Boolean(allTimeBestLap) || Boolean(latestLap))}
-            sessionLaps={sessionLaps}
-            bestLap={allTimeBestLap}
-            latestLap={latestLap}
+          <DataLogger
+            key={logger.seq}
+            open={logger.open}
+            onClose={closeDataLogger}
+            board={logger.board}
+            track={track}
+            trackName={getTrackInfo(trackId).name}
             turns={trackTurns}
             sectorSplitsM={trackSectorSplitsM}
-            trackName={getTrackInfo(trackId).name}
-            onClose={() => setAnalysisOpen(false)}
+            sessionLaps={sessionLaps}
+            allTimeBest={allTimeBestLap}
+            latestLap={latestLap}
+            vehicle={vehicleModel}
+            carName={lapCarName}
           />
         </Suspense>
       ) : null}

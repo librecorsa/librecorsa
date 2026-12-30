@@ -2,20 +2,17 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl/react";
-import { isVehicleModelId, VEHICLE_MODEL_IDS, type TurnMetadata, type VehicleModelId } from "@/types/f1";
+import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import { boardChoiceOf, boardChoiceOfLap, boardChoices, lapModCar, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
-import type { SessionLapEntry } from "@/lib/sim/lap-analysis";
-import { LapTelemetryView } from "./LapTelemetryView";
 import { boardLabel } from "@/lib/net/leaderboard";
 import { boardWords } from "@/lib/net/board-words";
-import { Button, Card, IconButton, EmptyState, ScreenTransition, Segmented, Select, SettingRow, notifications, notify } from "@/components/ui";
+import { Button, Card, IconButton, EmptyState, Segmented, Select, SettingRow, notifications, notify } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { OnlineBoard, type BoardCarTag } from "@/components/board/OnlineBoard";
 import { BoardKindNote } from "@/components/board/BoardKindNote";
 import { LapConditionBadges } from "@/components/board/LapConditionBadges";
 import { BoardTable, type BoardRow } from "@/components/board/board-table";
 import { formatDelta, formatLapTime } from "./hud-format";
-import { useCursorFollowsLayer } from "@/components/career/layer-focus";
 
 // The board table's parts live with the online board (src/components/board): the weekly challenge reads them from here
 export { BoardError, BoardSkeleton, BoardTable, MyPlace, type BoardRow } from "@/components/board/board-table";
@@ -46,16 +43,10 @@ export interface LeaderboardPanelProps {
   carTag?: (vehicle: VehicleModelId) => BoardCarTag;
   /** This car's best laps on this circuit, saved in this browser */
   local: LeaderboardEntry[];
-  /** Completed laps from the current driving session, for lap telemetry comparison */
-  sessionLaps?: readonly SessionLapEntry[];
-  /** All-time personal best lap recording for this track and car */
-  allTimeBestLap?: LapRecording | null;
-  /** Most recent completed lap recording (persisted across refreshes) */
-  latestLap?: LapRecording | null;
-  /** Circuit turn metadata for corner-by-corner telemetry observations */
-  turns?: readonly TurnMetadata[];
-  /** Real circuit sector split distances (m) along the lap */
-  sectorSplitsM?: readonly [number, number] | null;
+  /** Opens the data logger on the loaded circuit's laps */
+  onOpenLogger?: () => void;
+  /** Opens the data logger on a board lap beside the player's best (a row's button) */
+  onCompareLap?: (entry: LeaderboardEntry) => void;
   /** Every personal best saved in this browser, any circuit and car: lets the panel switch circuit and car */
   loadAllLocal?: () => Promise<LeaderboardEntry[]>;
   /** This site has an online board */
@@ -130,11 +121,8 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   modCarLabel,
   carTag = NEUTRAL_TAG,
   local,
-  sessionLaps,
-  allTimeBestLap = null,
-  latestLap = null,
-  turns,
-  sectorSplitsM = null,
+  onOpenLogger,
+  onCompareLap,
   loadAllLocal,
   remoteEnabled,
   remoteStatus = "off",
@@ -165,10 +153,6 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   // a refusal also stays here, for one that never reached storage (the lap no longer saved)
   const [posting, setPosting] = useState<ReadonlySet<string>>(() => new Set());
   const [postErrors, setPostErrors] = useState<Readonly<Record<string, string>>>({});
-  const [subTab, setSubTab] = useState<"times" | "analysis">("times");
-  const panelRef = useRef<HTMLDivElement>(null);
-  // Times and Analysis swap with a slide: a cursor in the one leaving lands on the other's first control
-  useCursorFollowsLayer(panelRef, subTab);
 
   // A setup applied from a lap says so as a notification (docs/DESIGN.md section 11), over the screen open now, its Undo
   // the notification's action. It lives exactly as long as the notice it shows: taken back when the game clears the
@@ -431,48 +415,18 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
       </div>
     ) : null;
 
-  const analysisShown = subTab === "analysis" && Boolean(sessionLaps || allTimeBestLap || latestLap);
+  // The logger's laps are the loaded circuit's: not offered while the panel shows another
+  const logger = onOpenLogger && circuit === here ? onOpenLogger : null;
   return (
-    <div ref={panelRef} className="flex flex-col gap-3 text-lc-chalk">
-      {sessionLaps ? (
-        <div className="flex items-center justify-between gap-2">
-          <Segmented
-            aria-label={tx("viewLabel")}
-            size="sm"
-            value={subTab}
-            onChange={(v) => setSubTab(v as "times" | "analysis")}
-            options={[
-              { id: "times", label: tx("tabTimes") },
-              { id: "analysis", label: tx("tabAnalysis") },
-            ]}
-          />
-        </div>
-      ) : null}
-
-      {/* Times and Analysis slide in from their tab's side */}
-      <ScreenTransition
-        id={analysisShown ? "analysis" : "times"}
-        direction="lateral"
-        index={analysisShown ? 1 : 0}
-        layerClassName="flex flex-col gap-3"
-      >
-      {analysisShown ? (
-        (sessionLaps && sessionLaps.length > 0) || allTimeBestLap || latestLap ? (
-          <LapTelemetryView
-            sessionLaps={sessionLaps ?? []}
-            bestLap={allTimeBestLap}
-            latestLap={latestLap}
-            turns={turns}
-            sectorSplitsM={sectorSplitsM}
-          />
-        ) : (
-          <EmptyState icon={<Icon name="lapTimes" />}>{tx("analysisEmpty")}</EmptyState>
-        )
-      ) : (
-        <>
+    <div className="flex flex-col gap-3 text-lc-chalk">
       {/* Toolbar: the sheet around the panel already names it, and the board below names the circuit */}
-      {onImportGhost || onExportBest ? (
+      {logger || onImportGhost || onExportBest ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {logger ? (
+            <Button size="sm" variant="secondary" className="me-auto" icon={<Icon name="dataLogger" />} onClick={logger}>
+              {tx("dataLogger")}
+            </Button>
+          ) : null}
           {onImportGhost ? (
             <>
               <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
@@ -504,6 +458,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
           boardVersion={boardVersion}
           onRaceGhost={onRaceGhost}
           onApplySetup={onApplySetup}
+          onCompareLap={onCompareLap}
           ghostCircuit={here}
           footer={driverKey}
           boardChoice={choice.id}
@@ -578,9 +533,6 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
           {remoteStatus === "unreachable" ? tx("offline") : tx("disabled")}
         </p>
       )}
-        </>
-      )}
-      </ScreenTransition>
     </div>
   );
 };

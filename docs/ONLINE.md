@@ -232,11 +232,12 @@ Invalid laps display **Invalid: track limits**, **Invalid: touched a barrier** o
 - **Fixed factory setup:** Locks chassis and tyre setup to the factory baseline (lowest fuel), and **Semi** assists so every driver runs an identical car.
 - **`S.T.I.G.` badge:** Middle Gear never expires and awards no weekly medals. Instead, whoever holds **P1** on the current shipping physics revision wears the live **`S.T.I.G.`** badge across the boards; it transfers automatically when the record is beaten.
 
-### Ghosts, setups, and lap telemetry
+### Ghosts, setups, and the data logger
 
 - **Racing ghosts:** Toggle your personal best ghost in Settings, or click **Race ghost** on any row of an open or time-trial board for your loaded circuit to load that driver's lap onto the track. You can also export and import `.json` ghost files from the lap summary card or pause menu (**Lap times**) — see [Exported lap files](TELEMETRY.md#exported-lap-files) for the JSON schema.
 - **Applying setups:** Every uploaded lap embeds its car setup (minus setup name and fuel load). Click **Apply setup** on any row for your current car to load that setup into your Garage (disabled on fixed-setup trials).
-- **Driver profiles and telemetry analysis:** Click any driver on a board to open their **Driver Profile** (best laps, rankings, and cross-circuit ratings), and use **Lap telemetry analysis** to compare speed, pedal traces, and sector splits against another lap.
+- **Driver profiles:** Click any driver on a board to open their **Driver Profile** (best laps, rankings, and cross-circuit ratings).
+- **Data logger:** Compare any two laps of a circuit, yours or from a board: speed and gap over distance, pedals, steering and gears, both driving lines, G forces and where each corner's time goes. Open it from the compare button on a board row (your best against that lap) or from **Lap times**. A board lap is read once when you choose it.
 
 ### Hall of Fame and driver badges
 
