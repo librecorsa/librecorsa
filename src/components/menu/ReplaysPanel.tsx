@@ -76,7 +76,11 @@ export const ReplaysPanel: React.FC<ReplaysPanelProps> = ({ blocked, opening, on
 
   const saveName = async () => {
     if (!renaming) return;
-    await renameReplay(renaming.id, renaming.name);
+    const { id } = renaming;
+    if (!(await renameReplay(id, renaming.name))) {
+      const there = (await listReplays())?.some((e) => e.id === id);
+      notify({ tone: there ? "danger" : "caution", title: tx(there ? "saveFailed" : "errors.gone") });
+    }
     setRenaming(null);
     void refresh();
   };

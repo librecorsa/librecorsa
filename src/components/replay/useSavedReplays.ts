@@ -17,7 +17,7 @@ import { pageBuild } from "@/lib/build-id";
 import { packReplay } from "@/lib/replay/replay-capture";
 import { decodeReplay } from "@/lib/replay/replay-codec";
 import { addReplay, deliverReplayFile, replayFileBytes, type SavedReplayEntry } from "@/lib/replay/replay-library";
-import { planReplayOpen, savedViewOf, type ReplayOpenPlan } from "@/lib/replay/replay-open";
+import { afterSavedReplay, planReplayOpen, savedViewOf, type ReplayOpenPlan } from "@/lib/replay/replay-open";
 import { replayOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
 import { REPLAY_FILE_EXT, REPLAY_FILE_LIMITS, ReplayFileError, type DecodedReplay, type ReplayHeader, type ReplaySessionKind } from "@/lib/sim/replay-file";
 import { resolveTimeOfDay, type TimeOfDayId } from "@/lib/sim/weather";
@@ -37,11 +37,14 @@ let viewing: {
   saved: Opened;
   plan: Extract<ReplayOpenPlan, { ok: true }>;
   back: { trackId: string; carId: CarId };
-  stage: "waiting" | "watching";
+  /** "left": something else took its place on this circuit (a race); the player's own car and circuit are still to give back */
+  stage: "waiting" | "watching" | "left";
   seenActive: boolean;
 } | null = null;
 /** Back on the title menu with the library open, once the player's own circuit is up */
 let reopenOn: string | null = null;
+/** The player's own circuit, on its way back after a replay on another */
+let returningTo: string | null = null;
 /** A circuit switched to for a replay: not one the player picked, until they are off it */
 let borrowedTrack: string | null = null;
 
@@ -49,6 +52,8 @@ let borrowedTrack: string | null = null;
 export const savedReplayCar = (trackId: string): CarId | null => (savedReplayWaiting(trackId) ? viewing!.plan.carId : null);
 /** A saved replay waits for this circuit: the loading screen holds for it */
 export const savedReplayWaiting = (trackId: string): boolean => viewing?.stage === "waiting" && viewing.plan.trackId === trackId;
+/** This circuit is about to go for the player's own: what the title menu is asked for now (a join link) waits for that one */
+export const savedReplayReturning = (trackId: string): boolean => returningTo !== null && returningTo !== trackId;
 /** Whether this circuit is only up for a saved replay: not one for the player's recent ones */
 export function savedReplayBorrows(trackId: string): boolean {
   if (borrowedTrack !== null && borrowedTrack !== trackId && !viewing) borrowedTrack = null;
@@ -70,7 +75,7 @@ export interface SavedReplaysInput {
   startSession: (race: SessionRace) => void;
   leaveSession: () => void;
   whenCircuitReady: (run: () => void) => void;
-  setRulesOverlay: (next: RulesOverlay) => PlayerSettings;
+  setRulesOverlay: (next: RulesOverlay | null | ((prev: RulesOverlay | null) => RulesOverlay | null)) => PlayerSettings;
   getTrackEnv: () => TrackEnvironment;
   trackTimeOfDay: TimeOfDayId | undefined;
   setLoadingVisible: (on: boolean) => void;
@@ -112,7 +117,7 @@ export function useSavedReplays(input: SavedReplaysInput): SavedReplays {
     unkept.current = null;
     setSaveState("idle");
   }, [input.replayActive, input.runKey]);
-  /** A new replay parked to be read once the circuit is in: renders again */
+  /** A new replay parked to be read once the circuit is in, or a circuit that didn't come: renders again */
   const [waitingSeq, setWaitingSeq] = useState(0);
   const latest = useRef(input);
   latest.current = input;
@@ -126,6 +131,20 @@ export function useSavedReplays(input: SavedReplaysInput): SavedReplays {
     [say, tx]
   );
 
+  /** The player's own circuit back, when the replay was on another */
+  const giveBack = useCallback((own: string) => {
+    const { trackId, onSelectTrack } = latest.current;
+    if (own === trackId || !onSelectTrack) return;
+    returningTo = own;
+    void Promise.resolve(onSelectTrack(own, { remember: false })).then((landed) => {
+      if (landed !== false || returningTo !== own) return;
+      // It didn't come (TrackGate says why): nothing waits for it
+      returningTo = null;
+      reopenOn = null;
+      setWaitingSeq((n) => n + 1);
+    });
+  }, []);
+
   /** The player's own car and circuit back */
   const restore = useCallback(() => {
     const v = viewing;
@@ -133,11 +152,9 @@ export function useSavedReplays(input: SavedReplaysInput): SavedReplays {
     viewing = null;
     setWatching(false);
     showCarSkin(null);
-    const { trackId, changeCar, onSelectTrack } = latest.current;
-    changeCar(v.back.carId, { remember: false });
-    // Only a real switch of circuit: a mount on the player's own picks its saved car itself
-    if (v.back.trackId !== trackId) void onSelectTrack?.(v.back.trackId, { remember: false });
-  }, []);
+    latest.current.changeCar(v.back.carId, { remember: false });
+    giveBack(v.back.trackId);
+  }, [giveBack]);
 
   /** The replay's own exit, back to the library */
   const close = useCallback(() => {
@@ -145,17 +162,37 @@ export function useSavedReplays(input: SavedReplaysInput): SavedReplays {
     if (!v) return;
     reopenOn = v.back.trackId;
     viewing = null;
-    const { leaveSession, changeCar, onSelectTrack, trackId } = latest.current;
+    const { leaveSession, changeCar } = latest.current;
     setWatching(false);
     showCarSkin(null);
     leaveSession();
     changeCar(v.back.carId, { remember: false });
-    if (v.back.trackId !== trackId) void onSelectTrack?.(v.back.trackId, { remember: false });
+    giveBack(v.back.trackId);
+  }, [giveBack]);
+
+  /**
+   * Something else is on now where the replay was: it is not left for the menu. On its circuit, the player's own car and
+   * circuit wait until they leave what is on (`restore`); on another, that is where they are now
+   */
+  const makeWay = useCallback(() => {
+    const v = viewing;
+    if (!v) return;
+    const { trackId, session, setRulesOverlay, getTrackEnv, trackTimeOfDay } = latest.current;
+    setWatching(false);
+    showCarSkin(null);
+    if (v.plan.trackId !== trackId) {
+      viewing = null;
+      return;
+    }
+    v.stage = "left";
+    const next = setRulesOverlay((prev) => (prev?.source === "replay" ? null : prev));
+    // (an online race brings its own weather)
+    if (session?.race.kind !== "mp") getTrackEnv().setConditions(resolveTimeOfDay(next.conditions, next.timeOfDayChosen, trackTimeOfDay));
   }, []);
 
   /** Left some other way (a race called, the pause menu's way out): put back quietly */
   input.leavingRef.current = () => {
-    if (viewing?.stage === "watching") restore();
+    if (viewing && viewing.stage !== "waiting") restore();
   };
 
   const start = useCallback(() => {
@@ -193,10 +230,17 @@ export function useSavedReplays(input: SavedReplaysInput): SavedReplays {
   // The replay closed (its exit button, or anything that closes one)
   useEffect(() => {
     const v = viewing;
-    if (!v || v.stage !== "watching") return;
+    if (!v || v.stage === "waiting") return;
+    if (v.plan.trackId !== input.trackId) return makeWay();
+    if (v.stage === "left") return;
     if (input.replayActive) v.seenActive = true;
-    else if (v.seenActive) close();
-  }, [input.replayActive, close]);
+    // Only out of the practice it plays in: a race that started closed the replay itself, and must not be left
+    else if (v.seenActive) (afterSavedReplay(input.session?.race.kind) === "leave" ? close : makeWay)();
+  }, [input.replayActive, input.trackId, input.session, close, makeWay]);
+
+  useEffect(() => {
+    if (returningTo === input.trackId) returningTo = null;
+  }, [input.trackId]);
 
   // Back on the title, on the player's own circuit: the library they came from
   useEffect(() => {

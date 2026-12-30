@@ -4,6 +4,8 @@ import { decodeReplayFile, encodeReplayFile, ReplayFileError, type ReplayEncodeI
 export type ReplayJob = { kind: "encode"; input: ReplayEncodeInput } | { kind: "decode"; bytes: Uint8Array; maxCarFrames: number };
 
 const scope = self as unknown as Worker;
+// Loaded: only now are the recording's own buffers handed over (replay-codec.ts)
+scope.postMessage({ up: true });
 
 scope.onmessage = async (event: MessageEvent<ReplayJob>) => {
   const job = event.data;

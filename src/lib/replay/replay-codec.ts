@@ -12,16 +12,23 @@ function run<T>(job: ReplayJob, transfer: Transferable[], inline: () => Promise<
   }
   return new Promise<T>((resolve, reject) => {
     const done = () => worker.terminate();
-    worker.onmessage = (e: MessageEvent<{ ok?: T; error?: ReplayFileErrorCode }>) => {
+    let up = false;
+    worker.onmessage = (e: MessageEvent<{ up?: true; ok?: T; error?: ReplayFileErrorCode }>) => {
+      if (e.data.up) {
+        up = true;
+        worker.postMessage(job, transfer);
+        return;
+      }
       done();
       if (e.data.ok !== undefined) resolve(e.data.ok);
       else reject(new ReplayFileError(e.data.error ?? "damaged"));
     };
     worker.onerror = (e) => {
       done();
-      reject(new Error(`replay worker: ${e.message}`));
+      // It never loaded (offline, or a page older than the site now): the buffers are still here
+      if (up) reject(new Error(`replay worker: ${e.message}`));
+      else inline().then(resolve, reject);
     };
-    worker.postMessage(job, transfer);
   });
 }
 

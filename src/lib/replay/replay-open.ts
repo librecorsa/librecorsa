@@ -47,3 +47,10 @@ export function savedViewOf({ header, frames, parts, damage, events }: DecodedRe
     driver: header.driver,
   };
 }
+
+/**
+ * A saved replay on screen closed: its practice is left for the menu, unless a race started over it and closed it. That
+ * goes on (leaving an online one the player hosts would end it for the whole room)
+ */
+export const afterSavedReplay = (raceKind: "practice" | "ai" | "mp" | undefined): "leave" | "stay" =>
+  raceKind === undefined || raceKind === "practice" ? "leave" : "stay";
