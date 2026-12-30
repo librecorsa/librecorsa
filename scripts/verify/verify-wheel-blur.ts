@@ -83,14 +83,15 @@ const meshesUnder = (o: THREE.Object3D): THREE.Mesh[] => {
   return out;
 };
 
+/** Whether vertex `i` of a worked-out rim is on its face: not its barrel, which faces straight across the axle, nor the edge at its inner end, which faces the car */
+const onFace = (disc: THREE.Mesh, i: number): boolean => disc.geometry.getAttribute("normal").getX(i) * disc.geometry.getAttribute("normal").getX(0) > 0;
+
 /** The worked-out rim's opacity at radius `r` (read along its spoke at angle 0) */
 function opacityAt(disc: THREE.Mesh, r: number): number {
   const position = disc.geometry.getAttribute("position");
   const colour = disc.geometry.getAttribute("color");
   const spoke: [number, number][] = [];
-  const normal = disc.geometry.getAttribute("normal");
-  // (the face's own vertices: the barrel's face straight across the axle)
-  for (let i = 0; i < position.count; i++) if (Math.abs(position.getZ(i)) < 1e-7 && position.getY(i) >= 0 && normal.getX(i) !== 0) spoke.push([position.getY(i), colour.getW(i)]);
+  for (let i = 0; i < position.count; i++) if (Math.abs(position.getZ(i)) < 1e-7 && position.getY(i) >= 0 && onFace(disc, i)) spoke.push([position.getY(i), colour.getW(i)]);
   spoke.sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < spoke.length; i++) {
     const [ra, a] = spoke[i - 1];
@@ -146,6 +147,7 @@ const colourAt = (mesh: THREE.Mesh, r: number): THREE.Vector3 => {
   let best = 0;
   let gap = Infinity;
   for (let i = 0; i < position.count; i++) {
+    if (!onFace(mesh, i)) continue;
     const d = Math.abs(position.getY(i) - r) + Math.abs(position.getZ(i));
     if (d < gap) [best, gap] = [i, d];
   }
@@ -198,6 +200,69 @@ const colourAt = (mesh: THREE.Mesh, r: number): THREE.Vector3 => {
   const plain = colourAt(discOf(attach(handWheel(other).spin, false)!), 0.14);
   check("A picture that can't be read: the car's colour for its rim", named.z > 0.4 && named.x < 0.1, named.toArray().map((v) => v.toFixed(2)).join(" "));
   check("...else a dark metal", Math.max(plain.x, plain.y, plain.z) < 0.1, plain.toArray().map((v) => v.toFixed(2)).join(" "));
+}
+/** A deep wheel as a car's is: a tyre with an outside only, and a rim with a barrel, an edge at each end and a cover or spokes */
+function deepWheel(isLeft: boolean, closed: boolean): THREE.Group {
+  const s = isLeft ? 1 : -1;
+  const spin = new THREE.Group();
+  const rubber = new THREE.MeshStandardMaterial({ name: "tyre" });
+  const metal = new THREE.MeshStandardMaterial({ name: "rim", color: 0x404048 });
+  const profile = [[0.255, -0.126], [0.3, -0.14], [0.36, -0.112], [0.36, 0.112], [0.3, 0.14], [0.255, 0.126]].map(([r, x]) => new THREE.Vector2(r, x));
+  const tyre = new THREE.Mesh(new THREE.LatheGeometry(profile, 48).rotateZ(-Math.PI / 2), rubber);
+  tyre.name = "WHEEL_LF_TYRE";
+  spin.add(tyre);
+  const add = (name: string, geometry: THREE.BufferGeometry, side: THREE.Side = THREE.DoubleSide) => {
+    const mesh = new THREE.Mesh(geometry, Object.assign(metal.clone(), { side }));
+    mesh.name = name;
+    spin.add(mesh);
+  };
+  add("BARREL", new THREE.CylinderGeometry(0.22, 0.22, 0.252, 48, 1, true).rotateZ(Math.PI / 2));
+  for (const x of [-0.126, 0.126]) add("EDGE", new THREE.RingGeometry(0.22, 0.257, 48).rotateY(Math.PI / 2).translate(x, 0, 0));
+  if (closed) add("COVER", new THREE.CircleGeometry(0.22, 48).rotateY(Math.PI / 2).translate(s * 0.1, 0, 0));
+  else for (let i = 0; i < 10; i++) add("SPOKE", new THREE.PlaneGeometry(0.03, 0.2).translate(0, 0.12, 0).rotateY(Math.PI / 2).rotateX((i / 5) * Math.PI).translate(s * 0.1, 0, 0));
+  return spin;
+}
+/** The share of a wheel's opening (inside its tyre's bead, at the end nearer the eye) through which nothing of it is seen */
+function seenThrough(spin: THREE.Group, eye: THREE.Vector3): number {
+  spin.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  spin.traverseVisible((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+  });
+  const ray = new THREE.Raycaster();
+  let rays = 0;
+  let through = 0;
+  for (let y = -0.25; y <= 0.25; y += 0.02) {
+    for (let z = -0.25; z <= 0.25; z += 0.02) {
+      if (Math.hypot(y, z) > 0.25) continue;
+      ray.set(eye, new THREE.Vector3(Math.sign(eye.x) * 0.126, y, z).sub(eye).normalize());
+      const hits = ray.intersectObjects(meshes, false);
+      const colour = (h: THREE.Intersection) => (h.object as THREE.Mesh).geometry.getAttribute("color");
+      const left = hits.reduce((l, h) => l * (1 - (colour(h) && h.face ? (colour(h).getW(h.face.a) + colour(h).getW(h.face.b) + colour(h).getW(h.face.c)) / 3 : 1)), 1);
+      rays++;
+      if (left > 0.9) through++;
+    }
+  }
+  return through / rays;
+}
+for (const isLeft of [true, false]) {
+  for (const closed of [true, false]) {
+    const spin = deepWheel(isLeft, closed);
+    const blur = attachWheelBlur(spin, "WHEEL_LF", { isLeft, tyreRadiusM: 0.36, ownMaterials: true })!;
+    // The driver's eye, a chase camera, and one beside the car
+    const s = isLeft ? 1 : -1;
+    const eyes = [new THREE.Vector3(-0.8 * s, 0.45, -1.5), new THREE.Vector3(-0.8 * s, 1.2, -6), new THREE.Vector3(2 * s, 0.6, -2)];
+    updateWheelBlur(blur, 0);
+    const rest = eyes.map((eye) => seenThrough(spin, eye));
+    updateWheelBlur(blur, 1);
+    const speed = eyes.map((eye) => seenThrough(spin, eye));
+    const print = (v: number[]) => v.map((x) => `${(100 * x).toFixed(1)} %`).join(", ");
+    check(
+      `A ${closed ? "closed" : "spoked"} ${isLeft ? "left" : "right"} wheel at speed isn't seen through, from the cockpit, behind or beside the car`,
+      blur.blurred.visible && !blur.solid.visible && speed.every((v) => v < 0.01),
+      `${print(speed)} (at rest ${print(rest)})`
+    );
+  }
 }
 for (const [side, kept] of [
   [16, false],

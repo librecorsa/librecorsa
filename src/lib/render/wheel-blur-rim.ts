@@ -6,7 +6,8 @@ import * as THREE from "three";
  * radius it takes the share of the circle that is covered (the ring's opacity), the mean colour there, the mean depth
  * and the mean way the surface faces (so a dished cover keeps its shine). That gives a surface of revolution with colour
  * and opacity per vertex: a bright lip stays a bright ring, spokes become a soft band with the brake disc showing
- * through, a hub or a wheel cover stays solid. An open rim gets its barrel behind it, or one would see through the car.
+ * through, a hub or a wheel cover stays solid. Behind the face come the rim's barrel and the edge at its inner end: a
+ * tyre has no inside, so without them one would see through an open rim from outside, and through any rim from the car.
  * No textures, so the AI field's pool instances it.
  */
 
@@ -26,8 +27,12 @@ const OPEN = 0.95;
 /** Faces of the rim's barrel: farther out than this share of the rim, facing the axle or away from it */
 const BARREL_FROM = 0.65;
 const BARREL_FACING = 0.85;
-/** A barrel is no deeper than this (m) */
-const BARREL_DEPTH_M = 0.3;
+/** A barrel is no deeper than this (m): a Formula 1 car's rear rim and a little more */
+const BARREL_DEPTH_M = 0.4;
+/** A closed rim shallower than this (m) has no barrel to stand in for, and no rim that shallow an inner edge */
+const BARREL_LEAST_M = 0.05;
+/** Where a closed rim that shows no barrel of its own gets one (share of the rim) */
+const CLOSED_BARREL = 0.9;
 /** A textured rim whose picture can't be read, on a car that names no colour for it: a dark metal (linear) */
 const DARK_METAL: readonly [number, number, number] = [0.07, 0.07, 0.075];
 
@@ -391,18 +396,25 @@ function buildRim(parts: readonly RimPart[], options: RimOptions): RimLook | nul
     return ring;
   };
 
-  // An open rim's barrel: the face of the rim inwards from the lip, so nothing is seen through the car
+  // The rim's barrel: the face of the rim inwards from the lip, so nothing is seen through the car
   const share = (ring: number) => covered[ring] / Math.max(1, total[ring]);
   let lip = RINGS - 1;
   while (lip > 0 && share(lip) < OPEN) lip--;
   while (lip > 0 && share(lip) >= OPEN) lip--;
   const open = Array.from({ length: RINGS }, (_, i) => share(i)).some((v, i) => v < OPEN && i > RINGS * 0.3 && i < lip + 1);
-  const barrel = open ? barrelOf(parts, s, radius, options.colour, ((lip + 1) / RINGS) * radius) : null;
+  let barrel = barrelOf(parts, s, radius, options.colour, open ? ((lip + 1) / RINGS) * radius : CLOSED_BARREL * radius);
+  if (barrel && !open) {
+    // (behind the cover: out to the farthest part of the rim it would stand proud of the averaged face)
+    const at = nearest(Math.min(RINGS - 1, Math.floor((barrel.radius / radius) * RINGS)));
+    barrel.front = Math.min(barrel.front, sum[at * 6 + 3] / Math.max(1, covered[at]));
+    if (barrel.front - barrel.back < BARREL_LEAST_M) barrel = null;
+  }
+  const edge = barrel !== null && barrel.front - barrel.back >= BARREL_LEAST_M;
 
-  // Vertex rings: the axle, each ring's middle, the edge; then the barrel's two
+  // Vertex rings: the axle, each ring's middle, the edge; then the barrel's two and its inner edge's two
   const rows = RINGS + 2;
   const round = SEGMENTS + 1;
-  const count = (rows + (barrel ? 2 : 0)) * round;
+  const count = (rows + (barrel ? 2 : 0) + (edge ? 2 : 0)) * round;
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
   const colours = new Float32Array(count * 4);
@@ -443,6 +455,18 @@ function buildRim(parts: readonly RimPart[], options: RimOptions): RimLook | nul
     }
     for (let seg = 0; seg < SEGMENTS; seg++) {
       const a = rows * round + seg;
+      const b = a + round;
+      if (s > 0) indices.push(a, b + 1, b, a, a + 1, b + 1);
+      else indices.push(a, b, b + 1, a, b + 1, a + 1);
+    }
+    // From its inner end out to the tyre, facing the car
+    for (let row = 0; edge && row < 2; row++) {
+      for (let seg = 0; seg < round; seg++) {
+        put((rows + 2 + row) * round + seg, s * barrel.back, row === 0 ? barrel.radius : radius, (seg / SEGMENTS) * Math.PI * 2, -s, 0, barrel.colour, 1);
+      }
+    }
+    for (let seg = 0; edge && seg < SEGMENTS; seg++) {
+      const a = (rows + 2) * round + seg;
       const b = a + round;
       if (s > 0) indices.push(a, b + 1, b, a, a + 1, b + 1);
       else indices.push(a, b, b + 1, a, b + 1, a + 1);
@@ -488,6 +512,8 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
   let faces = 0;
   let front = -Infinity;
   let back = Infinity;
+  // (a hub or a stub axle may reach farther in than the rim does)
+  let rimBack = Infinity;
   for (const part of parts) {
     const geometry = part.mesh.geometry;
     const position = geometry.getAttribute("position");
@@ -510,6 +536,8 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
       for (let k = 0; k < 3; k++) {
         front = Math.max(front, v[k].x * s);
         back = Math.min(back, v[k].x * s);
+        const reach = Math.hypot(v[k].y, v[k].z);
+        if (reach >= BARREL_FROM * radius && reach <= radius * 1.001) rimBack = Math.min(rimBack, v[k].x * s);
       }
       const c = [tint[0], tint[1], tint[2]];
       if (picture) {
@@ -530,7 +558,7 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
   return {
     radius: at,
     front,
-    back: Math.max(front - BARREL_DEPTH_M, back),
+    back: Math.max(front - BARREL_DEPTH_M, rimBack < Infinity ? rimBack : back),
     colour: area > 0 ? rgb.map((c) => c / area) : all.map((c) => c / faces),
   };
 }
