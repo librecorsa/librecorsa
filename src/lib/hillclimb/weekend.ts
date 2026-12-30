@@ -301,6 +301,9 @@ export function recordRun(w: HillWeekend, i: number, run: HillRun, ctx: HillCont
   return { ...next, rivals: runAll(next, ctx, session, true, [e.batch]) };
 }
 
+/** The player left the line before the green: nothing is used */
+export const cancelRun = (w: HillWeekend, ctx: Pick<HillContext, "now">): HillWeekend => (w.live ? touched(w, ctx, { live: null }) : w);
+
 /** A page closed or left during a timed run: the run is used */
 export function settleLive(w: HillWeekend, ctx: HillContext): HillWeekend {
   if (!w.live) return w;

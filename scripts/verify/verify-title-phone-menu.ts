@@ -22,8 +22,10 @@ const root = join(__dirname, "..", "..");
 const title = readFileSync(join(root, "src/components/menu/TitleMenu.tsx"), "utf8");
 const shell = readFileSync(join(root, "src/components/menu/menu-shell.tsx"), "utf8");
 
-const firstGroup = /<HeroAction id=\{drive\.id\} label=\{drive\.label\} detail=\{drive\.detail\} onClick=\{drive\.run!\}(?: sound="start")? \/>\s*\{byId\(\["race", "career", "multiplayer", "challenge"\]\)\.map\(\(item\) => row\(item, "lg"\)\)\}/;
-check("Multiplayer is in the title screen's first group, after Drive, Race the AI and Career", firstGroup.test(title));
+const firstGroup = /<HeroAction id=\{drive\.id\} label=\{drive\.label\} detail=\{drive\.detail\} onClick=\{drive\.run!\}(?: sound="start")? \/>\s*\{byId\(modes\)\.map\(\(item\) => row\(item, "lg"\)\)\}/;
+// A hill climb has its weekend where the other circuits have Race the AI
+const modes = /const modes = hillClimb \? \["weekend", "career", "multiplayer", "challenge"\] : \["race", "career", "multiplayer", "challenge", "weekend"\];/;
+check("Multiplayer is in the title screen's first group, after Drive, Race the AI and Career", firstGroup.test(title) && modes.test(title));
 const item = title.slice(title.indexOf('id: "multiplayer",'), title.indexOf('id: "multiplayer",') + 400);
 check("... on every screen (the item has no `hidden`, the group no breakpoint that hides it)", !/hidden/.test(item.slice(0, item.indexOf("},"))));
 

@@ -64,8 +64,13 @@ export function paceFrom(times: HillTimes, board: BoardTimes): HillPace {
   };
 }
 
-export function hillPaceOf(track: BuiltTrackData, trackId: string, lines: PlayerLines | null): HillPace | null {
+/** The loaded hill's pace, with the course it was worked out on */
+export interface VenuePace extends HillPace {
+  course: HillCourse;
+}
+
+export function hillPaceOf(track: BuiltTrackData, trackId: string, lines: PlayerLines | null): VenuePace | null {
   const course = hillCourseOf(track);
   if (!course) return null;
-  return paceFrom(new HillTimes(course, (physics) => lineOffsets(track, lines, physics)), BOARD[trackId] ?? {});
+  return { ...paceFrom(new HillTimes(course, (physics) => lineOffsets(track, lines, physics)), BOARD[trackId] ?? {}), course };
 }

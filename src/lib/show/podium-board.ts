@@ -21,7 +21,9 @@ export type BoardGap =
   | { kind: "laps"; count: number }
   | { kind: "running" }
   | { kind: "dnf" }
-  | { kind: "dsq" };
+  | { kind: "dsq" }
+  /** Words of its own (the points of a festival's tally) */
+  | { kind: "text"; text: string };
 
 export interface BoardEntry {
   position: number;

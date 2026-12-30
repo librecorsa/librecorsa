@@ -51,6 +51,9 @@ export interface HillRunPlan {
   splitsS: [number, number] | null;
   /** Speed over the finish line (m/s) */
   finishMs: number;
+  /** Time since the start line at every `stepM` metres of road from it (s), up to the step past the finish */
+  clockS: Float32Array;
+  stepM: number;
 }
 
 const COMBINED_EXP = 2;
@@ -104,6 +107,7 @@ export function solveHillRun(course: HillCourse, limits: CarLimits, road: HillRo
   // Forward from rest, noting when each line is crossed
   const lines = [0, course.sectors?.[0] ?? NaN, course.sectors?.[1] ?? NaN, finishS];
   const crossed = lines.map(() => NaN);
+  const marks = new Float64Array(to + 1);
   let finishMs = 0;
   let v = 0;
   let t = 0;
@@ -128,6 +132,7 @@ export function solveHillRun(course: HillCourse, limits: CarLimits, road: HillRo
       }
     });
     t += after(len);
+    if (i + 1 >= 0) marks[i + 1] = t;
     v = next;
   }
   const [start, first, second, finish] = crossed;
@@ -135,7 +140,29 @@ export function solveHillRun(course: HillCourse, limits: CarLimits, road: HillRo
     timeS: finish - start,
     splitsS: Number.isFinite(first) && Number.isFinite(second) ? [first - start, second - start] : null,
     finishMs,
+    clockS: Float32Array.from(marks, (m) => Math.max(0, m - start)),
+    stepM: ds,
   };
+}
+
+/**
+ * The clock of a run (ms) as it passed `s` metres of road, from its two splits and its time: between the lines it goes
+ * as the car's calculated run does. Null before the start line or past the finish
+ */
+export function runClockMs(course: { finishS: number; sectors: readonly [number, number] | null }, plan: HillRunPlan, ms: number, splits: readonly [number | null, number | null], s: number): number | null {
+  if (!(s >= 0) || s > course.finishS) return null;
+  const at = (d: number) => {
+    const x = Math.min(plan.clockS.length - 1, d / plan.stepM);
+    const i = Math.min(plan.clockS.length - 2, Math.floor(x));
+    return plan.clockS[i] + (plan.clockS[i + 1] - plan.clockS[i]) * (x - i);
+  };
+  const gates = course.sectors && splits[0] !== null && splits[1] !== null ? [0, course.sectors[0], course.sectors[1], course.finishS] : [0, course.finishS];
+  const clock = gates.length === 4 ? [0, splits[0]!, splits[1]!, ms] : [0, ms];
+  let k = 0;
+  while (k < gates.length - 2 && s > gates[k + 1]) k++;
+  const a = at(gates[k]);
+  const span = at(gates[k + 1]) - a;
+  return clock[k] + (clock[k + 1] - clock[k]) * (span > 0 ? Math.min(1, (at(s) - a) / span) : 0);
 }
 
 /** The times of any car up one hill, each solved once per road state */

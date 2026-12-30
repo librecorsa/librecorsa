@@ -59,6 +59,17 @@ export interface ShowContext {
   timeOfDay: TimeOfDayId;
   /** A test day (no race: no field, terms or table), its car and target; absent for a round */
   test?: ShowTestDay;
+  /** A run at an event outside the career (its car and the time to beat in `test`); no series or round is shown */
+  event?: ShowEvent;
+}
+
+/** A hill climb weekend's shootout, as its intro names it */
+export interface ShowEvent {
+  id: "hillShootout";
+  /** hillclimb/batches.ts id: the overlay names it */
+  batch: string;
+  /** The festival's weekend, or another hill's */
+  festival: boolean;
 }
 
 /** The code's driver, or a stand-in built from the code alone (a car the career did not name) */

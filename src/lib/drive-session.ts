@@ -165,6 +165,7 @@ import { followedCarOvertakingRules } from "@/lib/sim/replay-focus-rules";
 import { damageStatusOf, PlayerDamageFeed, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M, repairPlayerDamage } from "@/lib/sim/player-damage";
 import { COOL_DOWN_CAP_MS, CoolDown } from "@/lib/sim/cool-down";
 import { LeadIn, leadInBackM, leadInRunUp, leadInShown } from "@/lib/sim/lead-in";
+import { SOLO_STOPPED_S, soloGantryReds, soloLightsShown, soloRunAt, SoloStart, stopsPastFinish, type SoloRunRules } from "@/lib/sim/solo-run";
 import { cornerSpeedMs, headingOf, LeadInDrive, leadInPlace, type LeadInPlace } from "@/lib/sim/lead-in-drive";
 import { LeadInPose } from "@/lib/render/lead-in-pose";
 import { PodiumDirector, type PodiumView } from "@/lib/render/podium-shot";
@@ -1295,6 +1296,8 @@ export class DriveSession {
   readonly setWizardStep: (step: string) => void;
   /** The showroom's camera on the title screen (null: the menus' orbit) */
   readonly setShowroom: (state: ShowroomState | null) => void;
+  /** The title screen films the circuit from the air at once, with no garage in front (a hill climb weekend's paddock) */
+  readonly setMenuAerial: (on: boolean) => void;
   /** The player turned (rad), tilted (rad) or zoomed (log scale) the showroom's camera */
   readonly nudgeShowroom: (yaw: number, pitch: number, zoom: number) => void;
   /** Opens or shuts the car's doors, bonnet and boot for the showroom (a car standing still on the title screen) */
@@ -1388,6 +1391,14 @@ export class DriveSession {
   readonly setTimeTrial: (rules: TimeTrialRules | null) => void;
   /** Outside a race: the run starts over on a flying lap, under the time trial's conditions when one is driven */
   readonly restartFlyingLap: () => void;
+  /**
+   * A timed run by an event's own rules (solo-run.ts), in practice: the car on its start spot, held by the marshal for
+   * the lights. Until `endSoloRun` nothing else starts the run over: no restart, flashback, corner practice or
+   * autopilot, and a wreck or the end of the road is told to the event
+   */
+  readonly startSoloRun: (rules: SoloRunRules) => void;
+  /** The event's run is over: the drive is a plain practice again. A new race or session ends it too */
+  readonly endSoloRun: () => void;
   /** Corner practice, never in an online race: the car comes rolling to turn `turnNumber` after a 3, 2, 1; ends an AI race */
   readonly practiseCorner: (turnNumber: number) => void;
   /**
@@ -1599,6 +1610,12 @@ export class DriveSession {
     // The showroom films the car on the title screen while it is open (showroom-camera.ts)
     const showroom = new ShowroomDirector();
     this.setShowroom = (state) => showroom.setState(state);
+    let aerialWanted = false;
+    this.setMenuAerial = (on) => {
+      aerialWanted = on;
+    };
+    /** The circuit is up behind the menus: only once its warm-up is over, so the first shot has its models */
+    const aerialBackdrop = () => aerialWanted && appPhaseNow === "title" && warmupSettled && !renderer.xr.isPresenting;
     this.nudgeShowroom = (yaw, pitch, zoom) => showroom.nudge(yaw, pitch, zoom);
     this.setRumble = (on) => {
       rumbleEnabled = on;
@@ -2370,8 +2387,11 @@ export class DriveSession {
      * (the room's rules) or practice's (the Practice damage setting), each change handed to the car once
      */
     const damageFeed = new PlayerDamageFeed();
+    /** An event's timed run (`startSoloRun`), and the marshal holding the car for it */
+    let solo: SoloRunRules | null = null;
+    const soloStart = new SoloStart();
     /** What hits do to the player's car in practice: on a free-roam map, alone or in a room, its own setting */
-    const soloDamageLevel = (): DamageLevel => (freeRoam ? freeRoamDamage() : settings.practiceDamage);
+    const soloDamageLevel = (): DamageLevel => solo?.damage ?? (freeRoam ? freeRoamDamage() : settings.practiceDamage);
     /** Practice and time-trial damage, driven alone; repaired with every new run (resetRun) */
     const practiceDamage = new CarDamage(settings.practiceDamage, PLAYER_HALF_LENGTH_M, PLAYER_HALF_WIDTH_M);
     /** Driving time since a hit put the car out in practice (s): the car starts a flying lap, repaired, after a moment */
@@ -2379,6 +2399,7 @@ export class DriveSession {
     this.setRace = (next) => {
       // A new session puts the car somewhere else: no force from the old one stays on the wheel (#5)
       wheelFfb.stop();
+      this.endSoloRun();
       endQualifying();
       endTimeTrial();
       const prev = this.currentRace;
@@ -2416,7 +2437,7 @@ export class DriveSession {
       }
     };
     this.toggleAutopilot = () => {
-      if (disposed || raceNow().kind === "mp" || coolDown.active || leadIn.active) return;
+      if (disposed || solo || raceNow().kind === "mp" || coolDown.active || leadIn.active) return;
       physics.aiAutopilot = !physics.aiAutopilot;
     };
     // A circuit switch remounts this component: its track and warm-up load again (the car models stay cached)
@@ -5487,7 +5508,7 @@ export class DriveSession {
       if (presetShown() !== shownWas) noteUsageQuality(presetShown());
       if (next.gamepadEvents !== prev.gamepadEvents) setGamepadEvents(next.gamepadEvents);
       // From the next hit (switched off, the frame loop repairs the car)
-      practiceDamage.level = next.practiceDamage;
+      practiceDamage.level = solo?.damage ?? next.practiceDamage;
       if (next.hud.perfOverlay !== prev.hud.perfOverlay) setOverlay(next.hud.perfOverlay);
       if (next.audio !== prev.audio) {
         if (next.audio.muted !== this.snapshot.muted) this.publish({ muted: next.audio.muted });
@@ -5697,8 +5718,43 @@ export class DriveSession {
     this.setFairFlyingStart = (on) => {
       careerFairStart = on;
     };
-    this.restartFlyingLap = () => {
+    this.startSoloRun = (rules) => {
       if (disposed || raceNow().kind !== "practice") return;
+      endTimeTrial();
+      // (before the reset, which would otherwise be the player's own)
+      solo = rules;
+      this.resetRun("session");
+      practiceDamage.level = soloDamageLevel();
+      physics.resetToStartGrid(false);
+      soloStart.arm();
+    };
+    this.endSoloRun = () => {
+      if (!solo) return;
+      solo = null;
+      soloStart.reset();
+      soloLightsShown.set(null);
+      practiceDamage.level = soloDamageLevel();
+    };
+    /** Tells the event of its run, once a run, outside the frame */
+    const tellSolo = (what: "out" | "roadEnd" | "jump") => {
+      const rules = solo;
+      if (!rules || !soloStart.once(what)) return;
+      queueMicrotask(() => {
+        if (disposed || solo !== rules) return;
+        if (what === "out") rules.onOut();
+        else if (what === "roadEnd") rules.onRoadEnd();
+        else rules.onJump?.();
+      });
+    };
+    /** Practice's car put out by a hit, a moment after it: a flying lap with it repaired, or the end of an event's run */
+    const practiceWrecked = () => {
+      if (solo) return tellSolo("out");
+      queueMicrotask(() => {
+        if (!moveToRoad("wrecked")) this.restartFlyingLap();
+      });
+    };
+    this.restartFlyingLap = () => {
+      if (disposed || solo || raceNow().kind !== "practice") return;
       // Out of a replay first (the reset does that), then the conditions, then the car moves
       this.resetRun("restart");
       putTimeTrialOn(false);
@@ -5708,7 +5764,7 @@ export class DriveSession {
       putDownFlying(careerFairStart || quali !== null);
     };
     this.practiseCorner = (turnNumber) => {
-      if (disposed || raceNow().kind === "mp") return;
+      if (disposed || solo || raceNow().kind === "mp") return;
       this.resetRun("teleport");
       // Corner practice leaves the race: the field would otherwise lose track of the player's distance
       if (raceNow().kind === "ai") this.setRace({ kind: "practice" });
@@ -6867,8 +6923,8 @@ export class DriveSession {
       return typeof reach === "number" && replay.active ? { flashbackReachMinutes: Math.floor(reach / 60) } : {};
     };
     const canFlashbackNow = (): boolean => {
-      // The kept replay is a race already over: nothing to drive on from
-      if (keptAside) return false;
+      // The kept replay is a race already over: nothing to drive on from. An event's timed run is never rewound
+      if (keptAside || (solo && (!solo.flashback || soloStart.held || soloStart.over))) return false;
       const race = raceNow();
       return canFlashback({
         raceKind: race.kind,
@@ -7316,6 +7372,7 @@ export class DriveSession {
       if (reason === "race") localContactSafety.clearSpawnProtection();
       else localContactSafety.armSpawnProtection(performance.now());
       jumpWatch.reset();
+      soloStart.reset();
       // (a tow under way ends with the run: `pitStop.reset` below lets the car go)
       immobile.reset();
       boxHold.held = false;
@@ -9611,7 +9668,7 @@ export class DriveSession {
       // metres is no backdrop there
       const menuIdleLong = appPhase === "title" && menuIdleMs >= AERIAL_IDLE_MS && !renderer.xr.isPresenting;
       showroom.setAttract(menuIdleLong);
-      const menuAerial = menuIdleLong && !showroom.active;
+      const menuAerial = aerialBackdrop() || (menuIdleLong && !showroom.active);
       if (appPhase === "title") showroom.padInput(pads, dtSeconds);
       const rp = replay;
       if (rp.active && inMenu) exitReplay();
@@ -10216,6 +10273,14 @@ export class DriveSession {
         leadIn.driverDtS = dtSeconds;
       }
       const leadHeld = leadHolds();
+      // An event's timed run: the marshal's hold, counted in driving time once the car is there and no show plays
+      if (solo) soloStart.update(simDtS, driving && !v4Hold && !gridWaits && !this.preRaceShow.playing);
+      const soloHeld = solo !== null && (soloStart.held || soloStart.over);
+      const soloLights = solo && !this.preRaceShow.playing ? soloStart.lights : null;
+      if (soloLights !== soloLightsShown.get()) {
+        soloLightsShown.set(soloLights);
+        if (typeof soloLights === "number") audio?.cue(soloLights === 0 ? "rolling_green" : "rolling_countdown");
+      }
       /** What the car is stepped by: nothing while it is held, on the GO frame what is left of the frame after GO */
       const carDtS = leadHeld ? 0 : leadGo ? leadIn.driverDtS : dtSeconds;
       wheelFfb.forceScale = leadIn.ffbScale;
@@ -10281,8 +10346,11 @@ export class DriveSession {
           ? startLaunch({ ...launchOf, startType: mpRace.start.startType, manualStart: mpRace.start.manualStart }) === "manual"
           : false;
         const aiManualStart = aiField?.manualStart === true && !launchOf.touch;
+        const soloManual = solo !== null && soloStart.held && startLaunch(launchOf) === "manual";
         const gridHeld =
-          (aiField?.playerFrozen === true && aiManualStart && !aiField.gridStanding) || (!raceInWorker && mpFrame?.phase === "lights" && mpManualStart);
+          (aiField?.playerFrozen === true && aiManualStart && !aiField.gridStanding) ||
+          (!raceInWorker && mpFrame?.phase === "lights" && mpManualStart) ||
+          soloManual;
         if (!raceInWorker) {
           physics.gridHold = gridHeld;
           // A race is on for the car whatever its class (its tyres keep a heat history), from the lights to its flag
@@ -10300,7 +10368,12 @@ export class DriveSession {
           frameGap.speedHeld
         );
         if (startCall === "jump") console.info(`[race] jump start`);
-        if (startCall === "verdict") {
+        // An event's run is void with it, and served no time
+        if (startCall === "jump" && solo) {
+          soloStart.jump();
+          tellSolo("jump");
+        }
+        if (startCall === "verdict" && !solo) {
           const detail = jumpWatch.big ? tx("game.session.bigJumpStart") : tx("game.session.jumpStart");
           console.info(`[race] jump start: +${jumpWatch.penaltyS} s at the flag`);
           aiField?.penalisePlayer(jumpWatch.penaltyS, "jump_start", detail);
@@ -10402,9 +10475,14 @@ export class DriveSession {
           inputs.brake = lim.brake;
         }
         physics.speedLimiterMs = effectiveLimiterMs;
+        // Past an event's finish the car is stopped before its road ends, whatever the driver does
+        if (solo && track.pointToPoint && stopsPastFinish(track.pointToPoint, v4Reads() ? v4OnLap.s : physics.sMeters, v4Reads() ? v4CarTel!.speedMs : physics.vxMs)) {
+          inputs.throttle = 0;
+          inputs.brake = 1;
+        }
         // (the worker steps a frozen car no more than the page does)
         // (nor one V4 has no pose of yet)
-        carStepped = !v4Hold && !leadHeld && ((!aiField?.playerFrozen && !mpFrozen) || gridHeld);
+        carStepped = !v4Hold && !leadHeld && ((!aiField?.playerFrozen && !mpFrozen && !soloHeld) || gridHeld);
         // A steering wheel's car runs in the worker in lockstep with the frames: stepped by this frame's own time, as it
         // would be here, so its laps are the page's to the bit; its force feedback is worked out there, on the frame's
         // rim (`sim-runtime.ts`, `worker-ffb.ts`). Online every car does, whatever drives it: its contacts with the
@@ -10557,7 +10635,9 @@ export class DriveSession {
           const pastFinish = s > p2p.finishS && s <= p2p.endS;
           const speedMs = v4Reads() ? Math.abs(v4CarTel!.speedMs) : Math.abs(physics.vxMs);
           runEnd.stoppedS = pastFinish && speedMs < 1 ? runEnd.stoppedS + dtSeconds : 0;
-          if (runEnd.holdS === 0 && (inDeadZone(p2p, s) || runEnd.stoppedS > 2)) {
+          if (solo) {
+            if (!soloHeld && (inDeadZone(p2p, s) || runEnd.stoppedS > SOLO_STOPPED_S)) tellSolo("roadEnd");
+          } else if (runEnd.holdS === 0 && (inDeadZone(p2p, s) || runEnd.stoppedS > 2)) {
             runEnd.stoppedS = 0;
             runEnd.holdS = 1;
             queueMicrotask(() => this.restartFlyingLap());
@@ -10725,7 +10805,7 @@ export class DriveSession {
         const lightsStatus = physics.telemetry.race;
         reactionWatch.update(
           driving ? simDtS : 0,
-          lightsStatus?.phase === "lights" && !lightsStatus.rollingFormation,
+          (lightsStatus?.phase === "lights" && !lightsStatus.rollingFormation) || (solo !== null && soloStart.counting),
           gridHeldLastFrame,
           throttleIn,
           clutchIn
@@ -10921,7 +11001,11 @@ export class DriveSession {
           pitStop.setStrategy({ boxRequested: true });
         }
         recoveryAsked = null;
-        if (towStep.started && immobileNow) {
+        if (towStep.started && solo) {
+          // (an event's run ends where its car stands: nothing brings it back out)
+          tow.cancel();
+          tellSolo("out");
+        } else if (towStep.started && immobileNow) {
           console.info(`[race] tow to the pits: ${plan.timeS} s (${immobileNow.cause})`);
           padRestartHeldSinceMs = null;
           towUnder = { cause: immobileNow.cause, reason: immobileNow.reason, pit: towPit };
@@ -10990,7 +11074,7 @@ export class DriveSession {
       // The manual start's cue: what to hold as the clutch, and a jump start once there is one
       physics.telemetry.start =
         gridHeldLastFrame || jumpWatch.jumped || startClutch.active
-          ? { held: gridHeldLastFrame, jumped: jumpWatch.jumped, penaltyS: jumpWatch.penaltyS, clutch: startClutchControl, clutchIn: startClutchIn }
+          ? { held: gridHeldLastFrame, jumped: jumpWatch.jumped, penaltyS: jumpWatch.penaltyS, voids: solo !== null, clutch: startClutchControl, clutchIn: startClutchIn }
           : undefined;
       // A race's start (issue #222): the clock to its lights while the player drives around waiting for a scheduled
       // race's grid to form; then the grid phase (an online race's, or an AI race's after qualifying), the player on their
@@ -11212,7 +11296,9 @@ export class DriveSession {
             : null
           : aiField?.phase === "lights"
             ? aiField.lightsOn
-            : null
+            : soloHeld
+              ? soloGantryReds(soloStart.lights)
+              : null
       );
 
       // Practice damage (the player's setting) is judged in practice and time trials driven alone, not qualifying for an
@@ -11239,6 +11325,16 @@ export class DriveSession {
         lapRecorder.invalidateCurrentLap();
         physics.invalidateLap?.();
       }
+      if (solo && track.pointToPoint) {
+        const t = drivenTel();
+        const s = playerLapS();
+        const along = s > track.pointToPoint.endS ? s - track.totalLengthM : s;
+        soloRunAt.s = along;
+        soloRunAt.ms = t.currentLapTimeMs;
+        for (let k = 0; k < 3; k++) soloRunAt.sectorsMs[k] = t.sectorTimesMs[k];
+        soloRunAt.running = !soloHeld && along >= 0 && along < track.pointToPoint.finishS;
+        soloRunAt.valid = !soloStart.jumped && t.lapInvalid !== true;
+      }
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null && v4LapAt.has;
       const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
       if (lapsRun && v4DrewCar && !lapsFromV4) {
@@ -11253,6 +11349,8 @@ export class DriveSession {
       } else if (lapsRun) {
         // Strict track limits, as the TS car's (F12026CarSim `updateTelemetry`): every wheel past the edge cuts the lap
         if (physics.trackLimitsMode === "strict" && v4CarTel!.offTrack) v4Lap!.invalidate();
+        // A jumped start voids the run: the clock takes it as clean again on crossing the line
+        if (solo && soloStart.jumped) v4Lap!.invalidate();
         // A wheel in the pit lane (V4's surface code 4): a lap through it never counts (V4 has no pit limiter yet)
         const v4Codes = v4Play?.pose?.surfaceCodes;
         if (v4Codes && (v4Codes[0] === 4 || v4Codes[1] === 4 || v4Codes[2] === 4 || v4Codes[3] === 4)) v4Lap!.invalidate();
@@ -11705,9 +11803,7 @@ export class DriveSession {
           practiceWreckS = soloDamage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => {
-              if (!moveToRoad("wrecked")) this.restartFlyingLap();
-            });
+            practiceWrecked();
           }
         }
       } else {
@@ -11723,9 +11819,7 @@ export class DriveSession {
           practiceWreckS = v4Damage.terminal ? practiceWreckS + dtSeconds : 0;
           if (practiceWreckS >= PRACTICE_WRECK_HOLD_S) {
             practiceWreckS = 0;
-            queueMicrotask(() => {
-              if (!moveToRoad("wrecked")) this.restartFlyingLap();
-            });
+            practiceWrecked();
           }
         }
       }
@@ -11862,7 +11956,7 @@ export class DriveSession {
 
       // Personal-best (or chosen) ghost, in practice only, timed against the lap in progress
       const ghost = ghostPlayer;
-      if (ghost && settingsNow.ghost && !aiField && !mpRace && !replaying && !inMenu) {
+      if (ghost && settingsNow.ghost && solo?.ghost !== false && !aiField && !mpRace && !replaying && !inMenu) {
         // At the lap time of the instant the car is drawn, so the two move together (with Predict display time, the
         // recording's own pose that much later: exact, where the other cars are carried by their velocity)
         // (V4's own lap clock while it drives the car: the last drawn frame's, and this frame's time on it)
@@ -12710,7 +12804,7 @@ export class DriveSession {
         const placeShowroom = (): boolean =>
           showroom.placeCamera(
             camera,
-            appPhase === "title" && !renderer.xr.isPresenting
+            appPhase === "title" && !renderer.xr.isPresenting && !aerialBackdrop()
               ? {
                   position: carRig.root.position,
                   quaternion: carRig.root.quaternion,
@@ -13444,7 +13538,7 @@ export class DriveSession {
         // Not in the aerial tour or while paused (once primed): reflections are static when the scene is frozen
         // The garage stands in for the circuit behind the menus (the title screen, its showroom and the first-run setup),
         // in the probe's film and in the frame, and nowhere else. Not in a headset, which keeps the circuit
-        const garageUp = (appPhase === "title" || appPhase === "wizard") && !renderer.xr.isPresenting;
+        const garageUp = (appPhase === "title" || appPhase === "wizard") && !renderer.xr.isPresenting && !aerialBackdrop();
         if (garageUp) {
           showroomGarage.place(carRig.root.position, carRig.root.quaternion);
           showroomGarage.begin(carRig.root, outgoingRig?.rig.root);
@@ -13906,6 +14000,7 @@ export class DriveSession {
       // (the sim zeroes its force and lets go of the wheel hand-off)
       v4Wait.dispose();
       leadInShown.set(null);
+      soloLightsShown.set(null);
       void v4Play?.dispose();
       v4Play = null;
       v4CarTel = null;

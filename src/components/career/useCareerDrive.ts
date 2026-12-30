@@ -698,7 +698,7 @@ function showPlayer(profile: PlayerSettings["profile"]): ShowDriver {
 }
 
 /** What the car's card shows of a car: its vehicle model's weight, balance, driven axles and rev limit */
-function carCardOf(car: CarId, targetMs: number | null): ShowTestDay {
+export function carCardOf(car: CarId, targetMs: number | null): ShowTestDay {
   const model = vehicleModelSpec(carPhysics(car));
   const chassis = model.rigConfig.chassis;
   const rig = model.rigConfig;
