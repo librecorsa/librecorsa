@@ -57,7 +57,8 @@ async function transact<T>(stores: string[], mode: IDBTransactionMode, run: (tx:
       const tx = db.transaction(stores, mode);
       let result: () => T;
       tx.oncomplete = () => resolve(result());
-      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("replay storage failed"));
+      // (not `onerror`: a failed request's error reaches it before the transaction knows why it failed)
+      tx.onabort = () => reject(tx.error ?? new Error("replay storage failed"));
       try {
         result = run(tx);
       } catch (err) {
