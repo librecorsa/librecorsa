@@ -30,6 +30,33 @@ export const V4_PLAN_GRIP_CAPS: Readonly<Partial<Record<VehicleModelId, Readonly
   lc26: { grobnik: 0.9 },
 };
 
+export interface V4GripStretch {
+  /** Lap distance it begins and ends at (m) */
+  from: number;
+  to: number;
+  /** The share of the grip a car plans its lap on that it plans on here */
+  grip: number;
+}
+
+/**
+ * By circuit: stretches where V4's driver plans on less of its grip than round the rest of the lap, any car (sent with its
+ * road, `fieldTrackJson`). Its plan takes every metre of its line for steady cornering. Where one bend flicks into the
+ * next that is more than a car can turn in the time it has: the grip it is counting on is there half a second late.
+ */
+export const V4_PLAN_GRIP_STRETCHES: Readonly<Record<string, readonly V4GripStretch[]>> = {
+  // The right-left flick at 1290 m, on 5 m of road between hay bales and the flint wall. The LC-GT3 came to it at 158 km/h,
+  // was still turning in as the left began, ran wide into the bales and was thrown into the wall: on the Autopilot key 30
+  // of the 33 cars touched there. Three still did at 0.8; at 0.7 none does, nor at skill 1. The three that got through
+  // before are up to 1 s slower for it
+  goodwood: [{ from: 1200, to: 1320, grip: 0.7 }],
+};
+
+/** The share V4's driver plans on at lap distance `s` of a circuit, of what it plans the lap on; 1 off every stretch */
+export function v4PlanGripAt(trackId: string | undefined, s: number): number {
+  if (trackId === undefined || !Object.hasOwn(V4_PLAN_GRIP_STRETCHES, trackId)) return 1;
+  return V4_PLAN_GRIP_STRETCHES[trackId].find(({ from, to }) => s >= from && s <= to)?.grip ?? 1;
+}
+
 /**
  * The share for a car with physics of its own (a mod's), planned on what V4 measured of it: nobody has driven its laps,
  * so it is careful. Nine converted and hand-made cars at skill 1: at the default the prototypes and an old F1 car go off

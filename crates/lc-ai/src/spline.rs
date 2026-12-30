@@ -26,6 +26,9 @@ const BUMPER_M: f64 = 0.3;
 /// A cut is eased in and out over this much lap either way (m).
 const CUT_EASE_M: f64 = 20.0;
 
+/// The least share of its grip the track data may hold a driver's plan to (`planGrip`).
+const PLAN_GRIP_LEAST: f64 = 0.3;
+
 /// One centreline sample of a circuit, as its track data gives it: the samples are evenly spaced round the lap, the
 /// first at the start line.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -71,6 +74,9 @@ pub struct AiTrack {
     /// [`AiTrack::keep_off_barriers`].
     pub cut_l: Vec<f64>,
     pub cut_r: Vec<f64>,
+    /// The share of the grip a driver plans its lap on that it plans on here: 1 but where the track data says less
+    /// ([`AiTrack::from_track_data_json`]).
+    pub plan_grip: Vec<f64>,
 }
 
 /// Where a point is on the track ([`AiTrack::project`]): its lap distance and offset across the road (m, + right),
@@ -169,16 +175,21 @@ impl AiTrack {
     /// {"metadata": {"lengthMeters": 5338}, "samples": [{"p": [x, y, z], "w": 14.2, "b": 0.01, "kL": 1, "kR": 0}, ...]}
     /// ```
     ///
-    /// `b` (banking, rad), `kL` and `kR` (a kerb: 1) are optional; other fields are ignored.
+    /// `b` (banking, rad), `kL` and `kR` (a kerb: 1) are optional; other fields are ignored. So is `planGrip`, which
+    /// holds the drivers' plans to a share of their grip there ([`PLAN_GRIP_LEAST`] to 1): a plan takes every point of
+    /// its line for steady cornering, and where one bend flicks into the next that is more than a car can turn in the
+    /// time it has.
     ///
     /// # Errors
-    /// Not JSON, a sample of the wrong shape, fewer than 4 samples, or a length that is not a positive number.
+    /// Not JSON, a sample of the wrong shape, fewer than 4 samples, a length that is not a positive number, or a
+    /// `planGrip` out of its range.
     pub fn from_track_data_json(json: &str) -> Result<Self, String> {
         use lc_sim::serde_json::{self, Value};
         let v: Value = serde_json::from_str(json).map_err(|e| format!("track data: {e}"))?;
         let length_m = v.pointer("/metadata/lengthMeters").and_then(Value::as_f64).ok_or("track data: metadata.lengthMeters is not a number")?;
         let list = v.get("samples").and_then(Value::as_array).ok_or("track data: samples is not a list")?;
         let mut samples = Vec::with_capacity(list.len());
+        let mut plan_grip = vec![1.0; list.len()];
         for (i, s) in list.iter().enumerate() {
             let bad = || format!("track data: sample {i} is not {{p: [x, y, z], w, b?, kL?, kR?}}");
             let p = s.get("p").and_then(Value::as_array).filter(|p| p.len() == 3).ok_or_else(bad)?;
@@ -189,10 +200,16 @@ impl AiTrack {
                 None => 0.0,
                 Some(b) => n(b).ok_or_else(bad)?,
             };
+            if let Some(g) = s.get("planGrip") {
+                let least = PLAN_GRIP_LEAST;
+                plan_grip[i] = n(g).filter(|g| (least..=1.0).contains(g)).ok_or_else(|| format!("track data: sample {i}'s planGrip is not {least} to 1"))?;
+            }
             let kerb = |k: &str| s.get(k).and_then(Value::as_u64) == Some(1);
             samples.push(CenterlineSample { x, y, z, width, bank_rad, kerb_l: kerb("kL"), kerb_r: kerb("kR") });
         }
-        Self::from_centerline(&samples, length_m).ok_or_else(|| "track data: fewer than 4 samples, or a length that is not > 0".to_string())
+        let mut track = Self::from_centerline(&samples, length_m).ok_or("track data: fewer than 4 samples, or a length that is not > 0")?;
+        track.plan_grip = resample_periodic(&plan_grip, &track);
+        Ok(track)
     }
 
     /// `aiTrackFor`: the grid of a lap `length_m` long from its evenly spaced centreline `samples` (read between them
@@ -262,7 +279,7 @@ impl AiTrack {
             vcurv_raw[i] = (ys[b5] - 2.0 * ys[i] + ys[a5]) / (25.0 * ds * ds);
         }
         let vcurv = smooth_circular(&vcurv_raw, 3);
-        Some(Self { length_m, ds, n, x, y, z, tx, tz, rx, rz, kappa, width, bank, slope, vcurv, kerb_l, kerb_r, cut_l: vec![0.0; n], cut_r: vec![0.0; n] })
+        Some(Self { length_m, ds, n, x, y, z, tx, tz, rx, rz, kappa, width, bank, slope, vcurv, kerb_l, kerb_r, cut_l: vec![0.0; n], cut_r: vec![0.0; n], plan_grip: vec![1.0; n] })
     }
 
     /// Takes out of the road what `walls` stands on: a barrier's end inside the track data's width (Monaco's chicane has
@@ -498,6 +515,36 @@ mod tests {
                 let p = t.project(x, z, hint);
                 assert!(t.delta_s(s, p.s).abs() < 0.05 && (p.lateral_m - lat).abs() < 0.05, "{s} {lat} {hint:?} -> {p:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_track_data_holds_a_plan_back_where_it_says_so() {
+        // 40 samples 10 m apart, the tenth to the twentieth held to 0.7 of the grip
+        let json = |grip: &str| {
+            let samples: Vec<String> = (0..40)
+                .map(|i| {
+                    let a = core::f64::consts::TAU * f64::from(i) / 40.0;
+                    let held = if (10..=20).contains(&i) { grip } else { "" };
+                    format!(r#"{{"p":[{},0,{}],"w":12{held}}}"#, 63.7 * det64::cos(a), 63.7 * det64::sin(a))
+                })
+                .collect();
+            format!(r#"{{"metadata":{{"lengthMeters":400}},"samples":[{}]}}"#, samples.join(","))
+        };
+        let t = AiTrack::from_track_data_json(&json(r#","planGrip":0.7"#)).unwrap();
+        for i in 0..t.n {
+            #[allow(clippy::cast_precision_loss)]
+            let s = i as f64 * t.ds;
+            let g = t.plan_grip[i];
+            assert!((0.7 - 1e-12..=1.0).contains(&g), "{g} at {s} m");
+            assert!(!(100.0..=200.0).contains(&s) || (g - 0.7).abs() < 1e-12, "{g} at {s} m");
+            assert!((90.0..=210.0).contains(&s) || g.to_bits() == 1.0_f64.to_bits(), "{g} at {s} m");
+        }
+        // Said nowhere: all of it, to the bit
+        assert!(AiTrack::from_track_data_json(&json("")).unwrap().plan_grip.iter().all(|g| g.to_bits() == 1.0_f64.to_bits()));
+        for bad in ["0", "0.29", "1.01", "-1", "null", r#""0.7""#] {
+            let e = AiTrack::from_track_data_json(&json(&format!(r#","planGrip":{bad}"#))).unwrap_err();
+            assert_eq!(e, "track data: sample 10's planGrip is not 0.3 to 1", "{bad}");
         }
     }
 

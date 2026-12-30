@@ -314,6 +314,11 @@ impl PlanCtx<'_> {
         self.g.into[i] + v * v * self.t.vcurv[i]
     }
 
+    /// The cornering limit at point `i` on the share of its grip planned on there, banking apart (m/s²).
+    fn lateral(&self, i: usize, v: f64) -> f64 {
+        self.l.lateral(v, self.g_eff(i, v)) * self.t.plan_grip[i]
+    }
+
     /// Banking's lateral gravity, + where the road is banked into the turn.
     fn bank_help(&self, i: usize) -> f64 {
         self.g.across[i]
@@ -327,7 +332,7 @@ impl PlanCtx<'_> {
         let (mut lo, mut hi) = (1.0, v_max);
         for _ in 0..30 {
             let v = 0.5 * (lo + hi);
-            if v * v * k <= self.l.lateral(v, self.g_eff(i, v)) + self.bank_help(i) {
+            if v * v * k <= self.lateral(i, v) + self.bank_help(i) {
                 lo = v;
             } else {
                 hi = v;
@@ -343,8 +348,8 @@ impl PlanCtx<'_> {
             let i = (2 * n - 1 - step) % n;
             let j = (i + 1) % n;
             let vj = v[j];
-            let a_lat_max = self.l.lateral(vj, self.g_eff(j, vj)) + self.bank_help(j);
-            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * long_share(vj * vj * self.kappa[j], a_lat_max) + self.g.along[i];
+            let a_lat_max = self.lateral(j, vj) + self.bank_help(j);
+            let a_brake = self.l.braking(vj, self.g_eff(j, vj)) * self.t.plan_grip[j] * long_share(vj * vj * self.kappa[j], a_lat_max) + self.g.along[i];
             let v_max = (vj * vj + 2.0 * js::max(0.5, a_brake) * self.seg[i]).sqrt();
             if v_max < v[i] {
                 v[i] = v_max;
@@ -359,7 +364,7 @@ impl PlanCtx<'_> {
             let i = step % n;
             let j = (i + 1) % n;
             let vi = v[i];
-            let a_lat_max = self.l.lateral(vi, self.g_eff(i, vi)) + self.bank_help(i);
+            let a_lat_max = self.lateral(i, vi) + self.bank_help(i);
             let a_acc = self.l.drive_out(vi, long_share(vi * vi * self.kappa[i], a_lat_max)) - self.g.along[i];
             let v_max = js::max(0.0, vi * vi + 2.0 * a_acc * self.seg[i]).sqrt();
             if v_max < v[j] {
@@ -640,6 +645,32 @@ mod tests {
         let pulled = DrivePlan::new(&t, &vec![0.0; t.n], limits.with_full_pull_out(true));
         assert!(pulled.lap_s < plan.lap_s - 0.02, "{} against {}", pulled.lap_s, plan.lap_s);
         assert_eq!((&pulled.v, &pulled.v_open), (&plan.v, &plan.v_open));
+    }
+
+    #[test]
+    fn a_plan_is_slower_where_the_track_holds_it_back() {
+        // A 100 m ring, a quarter of it held to 0.7 of the grip
+        let samples: Vec<CenterlineSample> = (0..400)
+            .map(|i| {
+                let a = core::f64::consts::TAU * f64::from(i) / 400.0;
+                CenterlineSample { x: 100.0 * det64::cos(a), y: 0.0, z: 100.0 * det64::sin(a), width: 12.0, bank_rad: 0.0, kerb_l: false, kerb_r: false }
+            })
+            .collect();
+        let free = AiTrack::from_centerline(&samples, core::f64::consts::TAU * 100.0).unwrap();
+        let mut held = free.clone();
+        let (from, to) = (free.n / 4, free.n / 2);
+        held.plan_grip[from..to].fill(0.7);
+        let line = vec![0.0; free.n];
+        let limits = CarLimits::new(&GGV_AMG_GT3, 0.97);
+        let (a, b) = (DrivePlan::new(&free, &line, limits), DrivePlan::new(&held, &line, limits));
+        // What the held cornering allows, v² for v²: the table's own rise with speed takes it a little below 0.7
+        let mid = usize::midpoint(from, to);
+        let share = b.v[mid] * b.v[mid] / (a.v[mid] * a.v[mid]);
+        assert!((0.62..=0.7 + 1e-9).contains(&share), "{share}");
+        // It brakes for the stretch before it, and takes the far side of the ring as it was
+        assert!(b.v[from - 3] < a.v[from - 3] - 1.0, "{} against {}", b.v[from - 3], a.v[from - 3]);
+        assert_eq!(b.v[free.n * 7 / 8].to_bits(), a.v[free.n * 7 / 8].to_bits());
+        assert!(b.lap_s > a.lap_s);
     }
 
     #[test]

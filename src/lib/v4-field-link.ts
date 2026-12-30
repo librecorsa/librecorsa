@@ -26,7 +26,7 @@ import { CONE_LANE_EDGES, coneLaneRangeAt } from "./sim/cone-lanes";
 import { DRAWN_ROAD_EDGES, drawnRoadRangeAt } from "./sim/drawn-road-edges";
 import { aiLineOffsetM } from "./sim/speed-profile";
 import { v4LineMoveAt, v4MovedLine } from "./sim/v4-line-moves";
-import { DEFAULT_PLAN_GRIP, OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
+import { DEFAULT_PLAN_GRIP, OWN_PHYSICS_PLAN_GRIP, v4PlanGrip, v4PlanGripAt } from "./sim/v4-plan-grip";
 import { isRainCompound } from "./sim/wet-tyres";
 import type { PlayerLines, PlayersLine } from "./sim/player-lines";
 import type { V4FieldCar, V4FieldPort, V4FieldPose } from "./sim/v4-field-car";
@@ -84,7 +84,7 @@ const PLAYER_DRIVER_LINE_ID = 3;
 /** How long the first car waits for the quickest players' lines (ms): the circuit's own is driven where they aren't in */
 const PLAYER_LINES_WAIT_MS = 2000;
 /** The player's car's driver: its pace on the Autopilot key, and round to the pits after the flag (the slowest there is) */
-const PLAYER_SKILL = 0.97;
+export const PLAYER_SKILL = 0.97;
 const PLAYER_COOL_DOWN_SKILL = 0.85;
 
 /** Bound in `FieldCommand.line_bias_m` (m) */
@@ -1280,30 +1280,33 @@ export function aiTrackJson(track: BuiltTrackData): string {
 }
 
 /**
- * `aiTrackJson` for V4's drivers, on `fieldLine`: between cones their road is the lane. A player's car alone is placed on
- * the whole road there (`lapTrack`): from the lane's middle it would read the road's rubber elsewhere, and grip by it
+ * `aiTrackJson` for V4's drivers, on `fieldLine`: between cones their road is the lane, and on some stretches they plan
+ * on less of their grip (`planGrip`, v4-plan-grip.ts). A player's car alone is placed on the whole road (`lapTrack`): from
+ * the lane's middle it would read the road's rubber elsewhere, and grip by it
  */
 export function fieldTrackJson(track: BuiltTrackData): string {
   return trackJson(track, true);
 }
 
-function trackJson(track: BuiltTrackData, lanes: boolean): string {
+function trackJson(track: BuiltTrackData, drivers: boolean): string {
   const L = track.totalLengthM;
   const n = Math.max(16, Math.round(L / LINE_DS_M));
-  const cuts = roadCuts(track, n, lanes);
-  const samples: { p: [number, number, number]; w: number; b: number; kL?: 1; kR?: 1 }[] = [];
+  const cuts = roadCuts(track, n, drivers);
+  const samples: { p: [number, number, number]; w: number; b: number; kL?: 1; kR?: 1; planGrip?: number }[] = [];
   for (let i = 0; i < n; i++) {
     const s = track.getSampleAtDistance((i * L) / n);
     const left = cuts?.left[i] ?? 0;
     const right = cuts?.right[i] ?? 0;
     // (m right of the track data's centre)
     const mid = 0.5 * (left - right);
+    const grip = drivers ? v4PlanGripAt(track.id, (i * L) / n) : 1;
     samples.push({
       p: [s.position.x + s.binormal.x * mid, s.position.y + s.binormal.y * mid, s.position.z + s.binormal.z * mid],
       w: s.width - left - right,
       b: s.bankingRad,
       ...(s.kerbLeft && left === 0 ? { kL: 1 as const } : {}),
       ...(s.kerbRight && right === 0 ? { kR: 1 as const } : {}),
+      ...(grip !== 1 ? { planGrip: grip } : {}),
     });
   }
   return JSON.stringify({ metadata: { lengthMeters: L }, samples });
