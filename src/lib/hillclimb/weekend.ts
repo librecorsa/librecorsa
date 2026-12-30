@@ -543,6 +543,15 @@ export function driveOf(w: HillWeekend, i: number): HillDrive | null {
   };
 }
 
+/** The sky over the paddock: the entry's next run's, or its last one's once the day's are done */
+export function skyOver(w: HillWeekend, i: number): Pick<HillDrive, "weather" | "timeOfDay" | "rubber"> {
+  const next = driveOf(w, i);
+  if (next) return next;
+  const session: HillSessionId = w.day === "friday" ? "practice" : w.day === "saturday" ? "quali2" : "final";
+  const sky = w.forecast[session];
+  return { weather: sky.weather, timeOfDay: session === "final" ? finalTimeOfDay(i, w.entries.length) : sky.timeOfDay, rubber: sky.rubber };
+}
+
 /** The entry the hub opens on: the first with something left to do today */
 export function nextEntry(w: HillWeekend): number {
   const i = w.entries.findIndex((e, k) => (w.day === "sunday" ? !e.closed : nextSession(w, k) !== null));

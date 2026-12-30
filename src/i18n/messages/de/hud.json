@@ -637,7 +637,8 @@
       "switchGraphics": "Neue Grafik jetzt anwenden",
       "switchRestarts": "Die Fahrt startet neu",
       "raceTheAi": "Gegen die KI fahren",
-      "raceSettings": "Renneinstellungen"
+      "raceSettings": "Renneinstellungen",
+      "paddock": "Zurück ins Fahrerlager"
     },
     "prompts": {
       "move": "Bewegen",
@@ -733,7 +734,9 @@
       "restartBodyOnline": "Das Rennen beginnt für alle im Raum wieder in der Startaufstellung.",
       "quitTitle": "Zurück ins Hauptmenü?",
       "quit": "Ins Hauptmenü",
-      "keepDriving": "Weiterfahren"
+      "keepDriving": "Weiterfahren",
+      "paddockTitle": "Zurück ins Fahrerlager?",
+      "paddockBody": "Ein angefangener Lauf bleibt ohne Zeit."
     },
     "madeBy": {
       "circuit": "Strecke von <name>{author}</name>",
@@ -1432,7 +1435,8 @@
     "manualStart": "Manueller Start: {clutch, select, held {Kupplung gehalten} other {Kupplung halten}}, {revs, select, up {Drehzahl oben} other {Drehzahl hochbringen}}",
     "holdNamed": "{control} halten",
     "holdClutch": "Kupplung halten",
-    "revsUp": "Drehzahl hoch"
+    "revsUp": "Drehzahl hoch",
+    "jumpVoid": "Frühstart · keine Zeit"
   },
   "speedCluster": {
     "minimalRegion": "Tempo und Gang",
@@ -2413,5 +2417,54 @@
   "phoneMap": {
     "label": "Streckenkarte",
     "hint": "Eine kleine Karte zwischen Tempo und Rundenuhr, wo Platz dafür ist."
+  },
+  "hillRun": {
+    "goLabel": "Los",
+    "countLabel": "Start in {count}",
+    "go": "Los",
+    "staged": "Auf Grün warten",
+    "watch": "Lauf ansehen",
+    "sessionRun": "Qualifying {run} von {runs}",
+    "session": {
+      "practice": "Trainingslauf",
+      "final": "Shootout"
+    },
+    "lost": {
+      "limits": "Neben der Strecke · keine Zeit",
+      "wall": "Barriere berührt · keine Zeit",
+      "rewind": "Flashback · keine Zeit"
+    },
+    "target": {
+      "leader": "Zu schlagen: {name}",
+      "own": "Deine Bestzeit",
+      "record": "Dein Rekord"
+    },
+    "noTarget": "Keine Vorgabe",
+    "gate": "Zwischenzeit {n}",
+    "finish": "Ziel",
+    "placeSoFar": "Bisher P{place}",
+    "provisional": "Vorläufig P{place}",
+    "status": {
+      "invalid": "Keine Zeit",
+      "jump": "Frühstart",
+      "dnf": "Ausgeschieden"
+    },
+    "why": {
+      "invalid": "Alle vier Räder waren neben der Strecke",
+      "wall": "Das Auto hat eine Barriere berührt",
+      "rewind": "Ein Flashback wurde benutzt",
+      "jump": "Das Auto hat sich vor Grün bewegt",
+      "dnf": "Das Auto blieb vor dem Ziel stehen",
+      "quit": "Der Lauf wurde vor dem Ziel abgebrochen"
+    },
+    "cardLabel": "Ergebnis des Laufs",
+    "through": "Unter den besten {count}",
+    "outside": "Nicht unter den besten {count}",
+    "against": "{who}, {time}",
+    "ownBest": "Zu deiner Bestzeit: {gap}",
+    "cut": "Platz {count}: {time}",
+    "paddock": "Zurück ins Fahrerlager",
+    "again": "Nochmal fahren",
+    "againMulligan": "Nochmal fahren ({count} übrig)"
   }
 }

@@ -100,16 +100,20 @@ registerNodePatch("crowd-figure", (material, ...args) => {
   const clap = is(anim, 0.0).mul(react);
   const wave = is(anim, 1.0).mul(react);
   const cheer = is(anim, 2.0).mul(react);
+  // Standing by the road: some wait with their arms folded, some hold a phone up at the car
+  const standing = is(mode, 1.0);
+  const film = standing.mul(is(anim, 3.0)).mul(react);
+  const folded = standing.mul(step(fract(seed.mul(7.9)), 0.3)).mul(float(1.0).sub(react));
   const idleAx = mix(sin(t.mul(0.7)).mul(0.05), -0.35, sitAmt);
   const idleFx = mix(-0.15, -1.1, sitAmt);
   const clapOsc = sin(t.mul(15.0)).mul(0.5).add(0.5);
-  const uaxL = mix(idleAx, -0.8, clap);
+  const uaxL = mix(mix(mix(idleAx, -0.8, clap), -0.35, folded), -1.2, film);
   const uaxR = uaxL;
   const uazL = float(-0.08).sub(cheer.mul(2.7));
   const uazR = float(0.08).add(cheer.mul(2.7)).add(wave.mul(2.5));
-  const faxL = mix(idleFx, -0.6, clap);
+  const faxL = mix(mix(mix(idleFx, -0.6, clap), -1.45, folded), -1.35, film);
   const faxR = faxL;
-  const fayL = clapOsc.mul(0.35).add(0.5).mul(clap);
+  const fayL = clapOsc.mul(0.35).add(0.5).mul(clap).add(folded.mul(1.15)).add(film.mul(0.6));
   const fayR = fayL.negate();
   const fazL = sin(t.mul(7.0)).mul(0.2).mul(cheer);
   const fazR = fazL.add(sin(t.mul(9.0)).mul(0.4).mul(wave));
@@ -157,6 +161,8 @@ registerNodePatch("crowd-figure", (material, ...args) => {
   p = hip.add(rotX(p.sub(hip), thighA));
   n = rotX(n, thighA);
   p = p.add(vec3(0.0, jump.sub(sitAmt.mul(0.8)), sitAmt.mul(-0.12)));
+  // (their weight goes from one foot to the other while they wait)
+  p = p.add(vec3(p.y.mul(0.018).mul(sin(t.mul(0.45))).mul(standing).mul(float(1.0).sub(react)), 0.0, 0.0));
   // Only the flash of a flash point: the figure collapses to a point
   p = p.mul(float(1.0).sub(flashOnly));
   const scale = aLook.z;
@@ -175,8 +181,15 @@ registerNodePatch("crowd-figure", (material, ...args) => {
   // Colours: skin, shirt, trousers, hair (marshals all orange)
   const tone = aRig.y;
   const skin = mix(vec3(0.63, 0.42, 0.3), vec3(0.12, 0.06, 0.035), hash(seed.mul(3.1)));
-  const trousers = select(aCol.w.greaterThan(1.5), aCol.xyz, mix(vec3(0.02, 0.03, 0.06), vec3(0.35, 0.3, 0.22), aCol.w));
-  const hair = mix(vec3(0.01, 0.008, 0.006), vec3(0.35, 0.22, 0.08), pow(hash(seed.mul(5.7)), 3.0));
+  // By the road, in summer: straw hats and white caps, and shorts
+  const shorts = standing.mul(isShin).mul(step(0.5, fract(seed.mul(6.1))));
+  const trousers = mix(select(aCol.w.greaterThan(1.5), aCol.xyz, mix(vec3(0.02, 0.03, 0.06), vec3(0.35, 0.3, 0.22), aCol.w)), skin, shorts);
+  const hat = standing.mul(step(0.72, fract(seed.mul(4.3))));
+  const hair = mix(
+    mix(vec3(0.01, 0.008, 0.006), vec3(0.35, 0.22, 0.08), pow(hash(seed.mul(5.7)), 3.0)),
+    mix(vec3(0.62, 0.48, 0.27), vec3(0.75, 0.75, 0.72), step(0.55, fract(seed.mul(8.7)))),
+    hat
+  );
   const col = skin
     .mul(is(tone, 0.0))
     .add(aCol.xyz.mul(is(tone, 1.0)))

@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { carTitle } from "@/components/career/career-ui";
 import { formatLapTime } from "@/components/hud/hud-format";
 import { PodiumCard } from "@/components/hud/PodiumBoard";
 import { Button, Card, cx, Stagger, Tabs } from "@/components/ui";
+import { motionMode } from "@/components/ui/motion";
 import { MedalBadge } from "@/components/ui/Standings";
 import { PlayerTag } from "@/components/ui/badges";
 import { Icon } from "@/components/ui/icons";
@@ -17,12 +18,21 @@ import { TimingTable, timingRows, type HillWho } from "./hill-ui";
 
 type View = HillBatchId | "festival";
 
-/** The top three of anything on their steps; a place nobody took stays empty */
-const Podium: React.FC<{ entries: readonly BoardEntry[] }> = ({ entries }) => (
+/** When each place is called up (ms), third to first; the crowd's answer to it (0 to 1) */
+const CALLED_MS = { 3: 700, 2: 2000, 1: 3500 } as const;
+const CALLED_CHEER = { 3: 0.4, 2: 0.6, 1: 1 } as const;
+/** ... and with nothing called: the places just come up, the winner first */
+const SHOWN_MS = { 1: 120, 2: 320, 3: 480 } as const;
+
+/** Weekends whose prizes were given out: the screen comes back without the calls */
+const given = new Set<string>();
+
+/** The top three of anything on their steps; a place nobody took stays empty. `called`: one by one, third first */
+const Podium: React.FC<{ entries: readonly BoardEntry[]; called: boolean }> = ({ entries, called }) => (
   <div className="flex items-end justify-center gap-2 sm:gap-3">
     {[2, 1, 3].map((p, i) => {
       const e = entries.find((x) => x.position === p);
-      return e ? <PodiumCard key={p} entry={e} mirror={i === 2} delayMs={p === 1 ? 120 : p === 2 ? 320 : 480} /> : <span key={p} aria-hidden className="min-w-0 flex-1" />;
+      return e ? <PodiumCard key={p} entry={e} mirror={i === 2} delayMs={(called ? CALLED_MS : SHOWN_MS)[p as 1 | 2 | 3]} /> : <span key={p} aria-hidden className="min-w-0 flex-1" />;
     })}
   </div>
 );
@@ -33,7 +43,7 @@ const driverOf = (w: HillWho, number: number | null) => {
 };
 
 /** The weekend is over: each batch's podium, Driver of the Festival's, and what the player takes home */
-export const HillResult: React.FC<{ weekend: HillWeekend; who: (id: string) => HillWho; onFinish: () => void }> = ({ weekend, who, onFinish }) => {
+export const HillResult: React.FC<{ weekend: HillWeekend; who: (id: string) => HillWho; onCue: (what: "chime" | "cheer" | "hush", level?: number) => void; onFinish: () => void }> = ({ weekend, who, onCue, onFinish }) => {
   const tx = useTranslations("menu.hillClimb");
   const festival = weekend.format === "festival";
   const views: View[] = [...(festival ? (["festival"] as const) : []), ...weekend.entries.map((e) => e.batch)];
@@ -50,13 +60,29 @@ export const HillResult: React.FC<{ weekend: HillWeekend; who: (id: string) => H
           .filter((r) => r.place <= 3 && r.ms !== null)
           .map((r) => ({ position: r.place, driver: driverOf(who(r.id), null), gap: r.ms === lead ? { kind: "time", s: r.ms! / 1000 } : { kind: "gap", s: (r.ms! - lead!) / 1000 } }));
 
+  // The prizes, once: the loudspeakers, then third, second and the winner, each to the crowd. Any other podium of the
+  // weekend looked at ends it
+  const [calls] = useState(() => !given.has(weekend.id) && motionMode() === "full");
+  const called = calls && view === views[0];
+  const steps = podium.map((e) => e.position).join("");
+  useEffect(() => {
+    given.add(weekend.id);
+    if (!called) return;
+    onCue("chime");
+    const timers = ([3, 2, 1] as const).filter((p) => steps.includes(String(p))).map((p) => window.setTimeout(() => onCue("cheer", CALLED_CHEER[p]), CALLED_MS[p]));
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      onCue("hush");
+    };
+  }, [called, steps, weekend.id, onCue]);
+
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)] short:gap-2">
       <Card title={view === "festival" ? tx("driverOfFestival") : tx("shootoutOf", { batch: tx(`batch.${view}`) })} titleAs="h2" bodyClassName="flex flex-col gap-4 short:gap-2">
         {views.length > 1 ? (
           <Tabs aria-label={tx("results")} size="sm" tabs={views.map((v) => ({ id: v, label: v === "festival" ? tx("festivalTab") : tx(`batch.${v}`) }))} value={view} onChange={setView} />
         ) : null}
-        <Podium key={view} entries={podium} />
+        <Podium key={view} entries={podium} called={called} />
         <div className="flex flex-wrap items-center gap-2.5">
           <Button variant="primary" size="lg" icon={<Icon name="success" />} onClick={onFinish} data-nav-default="">
             {tx("finishWeekend")}

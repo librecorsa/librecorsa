@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Lượt chạy tính giờ này dùng thiết lập gốc của xe. Hãy áp dụng thiết lập này sau khi rời đi",
     "soundOnFirstInput": "Âm thanh bật khi bạn nhấn phím, nhấp chuột, chạm hoặc nhấn nút tay cầm lần đầu.",
     "fixedRace": "Cố định cho cuộc đua này",
+    "fixedRun": "Cố định cho lượt chạy này",
     "setupFixedRace": "Cuộc đua này dùng thiết lập gốc của xe. Hãy áp dụng thiết lập này sau cuộc đua",
     "saveAllSaved": "Đã lưu. Tệp có chứa khóa tay đua của bạn: bất kỳ ai có tệp đều có thể gửi thành tích dưới tên bạn.",
     "saveAllBlocked": "Trình duyệt này chặn việc lưu tệp",

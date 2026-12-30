@@ -31,6 +31,9 @@ export interface SoloRunRules {
   onJump?(): void;
 }
 
+/** What takes a run its time while it is driven */
+export type SoloRunLost = "limits" | "wall" | "rewind";
+
 /** What the lights show: standing before the count, 3, 2, 1, the green (0), or nothing */
 export type SoloLights = "staged" | 3 | 2 | 1 | 0 | null;
 
@@ -136,6 +139,8 @@ export const soloRunAt = {
   running: false,
   /** It still counts */
   valid: true,
+  /** Why it doesn't: all four wheels off, a barrier touched, or the car taken back by a flashback */
+  lost: null as SoloRunLost | null,
 };
 
 /** What the HUD's start lights show, told only as it changes (as `leadInShown`: V4's HUD takes no frame while held) */

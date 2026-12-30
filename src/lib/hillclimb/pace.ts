@@ -42,7 +42,11 @@ export function skillGap(skill: number): number {
 /** … and how far their field is spread out, best to slowest */
 const fixedSpread = (skill: number) => 0.035 + 0.05 * (1 - Math.min(100, Math.max(0, skill)) / 100);
 
-export type HillRunStatus = "clean" | "invalid" | "jump" | "dnf" | "quit";
+/**
+ * How a run ended. Without a time: all four wheels off (`invalid`), a barrier touched (`wall`), taken back by a
+ * flashback (`rewind`, practice only), away before the green, out on the way, or left
+ */
+export type HillRunStatus = "clean" | "invalid" | "wall" | "rewind" | "jump" | "dnf" | "quit";
 
 export interface HillRun {
   status: HillRunStatus;

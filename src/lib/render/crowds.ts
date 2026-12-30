@@ -3,21 +3,21 @@ import { markMovesVertices } from "./depth-prepass";
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import { POST_RE, forEachWorldTriangle, materialNames, placedMarshalStations, postsFromMeshes } from "./marshal-stations";
+import { CrowdCheer, drawnMeshes, placeRoadsideCrowd, seededRandom, settleOnModel, type Settled } from "./roadside-crowd";
 import { DETAIL_LAYER } from "./layers";
 import { applyNodePatch } from "./node-patches";
 
 /**
- * Animated spectators in the grandstands, marshals at the marshal posts, and camera flashes in the stands at night
- * (off unless `?crowd-flashes=on`):
- * one instanced draw for all of them.
+ * Animated spectators in the grandstands and along a hill climb's road, marshals at the marshal posts, and camera
+ * flashes in the stands at night (off unless `?crowd-flashes=on`): one instanced draw for all of them.
  *
  * The figure is self-made: twelve boxes (torso, hips, head, hair, upper arms, forearms, thighs, shins) and a flash
  * quad, about 120 triangles. Each vertex carries its body part, and the vertex shader poses the part (a rigid
  * twelve-bone rig evaluated per vertex, no bone texture): sitting, standing up, clapping, waving, cheering with
- * little jumps, the head turning to follow the nearest car. Everything per instance (place, facing, size, colours,
- * the seed that picks the animation and its phase) is an instanced attribute, and everything per frame is a uniform
- * (the time, the nearest cars, the night share), so a frame writes no buffer: the instances are re-picked round the
- * camera a few times a second (distance, a loose view cone, thinning with distance).
+ * little jumps, filming the car, the head turning to follow the nearest one. Everything per instance (place, facing,
+ * size, colours, the seed that picks the animation and its phase) is an instanced attribute, and everything per frame
+ * is a uniform (the time, the nearest cars, the night share, a cheer), so a frame writes no buffer: the instances are
+ * re-picked round the camera a few times a second (distance, a loose view cone, thinning with distance).
  *
  * Where they go, from the circuit's own model:
  * - circuits whose model already has its crowd (photo cards, 3D people) keep it: no figures are added there, only
@@ -25,7 +25,10 @@ import { applyNodePatch } from "./node-patches";
  * - otherwise the seat areas of the grandstands (upward faces of the seat and stand materials, thin steps and seat
  *   pans rather than roofs and decks) get seated spectators, facing the nearest point of the track;
  * - a circuit with marshal posts and no marshals of its own gets two at each post; one with neither gets marshals
- *   along the track behind the barriers, on the colliders' ground.
+ *   along the track behind the barriers, on the colliders' ground;
+ * - a point-to-point course (a hill climb) gets standing spectators behind the barriers on both sides of its road
+ *   (roadside-crowd.ts), except where its own crowd stands. Over the first seconds they are settled on the drawn
+ *   ground, and the ones who would stand inside a car, a tree or a wall are left out.
  * Placeholder crowd meshes (flat boxes standing in for people) are hidden while the figures are drawn.
  *
  * The mesh lives on DETAIL_LAYER: the main view draws it, the sun's shadow cascades, the cars' reflection probe and
@@ -45,9 +48,20 @@ const TIERS: Record<Exclude<CrowdTier, "off">, { cap: number; radius: number; de
   ultra: { cap: 9000, radius: 340, density: 1 },
 };
 const MAX_CAP = TIERS.ultra.cap;
+/**
+ * The people standing along a hill climb's road: how far, and the share of them kept. They line a road and don't fill a
+ * stand, so they are drawn further for the same few, and thin out to nearly none at the end of it: a car that comes up
+ * to them at 60 m/s sees them appear one by one, not a stand's worth at a time.
+ */
+const ROADSIDE: Record<Exclude<CrowdTier, "off">, { radius: number; density: number }> = {
+  medium: { radius: 190, density: 0.55 },
+  high: { radius: 300, density: 0.85 },
+  ultra: { radius: 420, density: 1 },
+};
 
 /** Kinds of placed instance (aLook.y): the shader's modes */
 const MODE_SEATED = 0;
+const MODE_STANDING = 1;
 const MODE_MARSHAL = 2;
 const MODE_FLASH_ONLY = 3;
 
@@ -74,6 +88,13 @@ const OWN_CROWD_MIN_TRIS = 1500;
 /** ...or this much crowd surface (m2): photo cards are a few big quads */
 const OWN_CROWD_MIN_AREA = 150;
 const OWN_MARSHALS_MIN_TRIS = 300;
+/** Nobody is added along a hill climb's road within a cell or so of the circuit's own people (m) */
+const OWN_CROWD_CELL_M = 8;
+/** The roadside crowd round a place (`roadsideNear`): as far as this (m), and how many, near ones for more, are a full one */
+const HEARD_M = 40;
+const HEARD_FULL = 420;
+/** Settling the roadside crowd on the model takes at most this long a frame (ms) */
+const SETTLE_MS = 1.2;
 
 /** Linear shirt colours: whites, darks, team colours, fan-zone brights */
 const SHIRTS: readonly [number, number, number][] = [
@@ -157,17 +178,21 @@ void crowdRig(out vec3 pos, out vec3 nrm) {
   float clap = crowdIs(anim, 0.0) * react;
   float wave = crowdIs(anim, 1.0) * react;
   float cheer = crowdIs(anim, 2.0) * react;
+  // Standing by the road: some wait with their arms folded, some hold a phone up at the car
+  float standing = crowdIs(mode, 1.0);
+  float film = standing * crowdIs(anim, 3.0) * react;
+  float folded = standing * step(fract(seed * 7.9), 0.3) * (1.0 - react);
   // Arms: idle standing hangs and sways, seated rests the forearms on the lap
   float idleAx = mix(0.05 * sin(t * 0.7), -0.35, sitAmt);
   float idleFx = mix(-0.15, -1.1, sitAmt);
   float clapOsc = 0.5 + 0.5 * sin(t * 15.0);
-  float uaxL = mix(idleAx, -0.8, clap);
+  float uaxL = mix(mix(mix(idleAx, -0.8, clap), -0.35, folded), -1.2, film);
   float uaxR = uaxL;
   float uazL = -0.08 - 2.7 * cheer;
   float uazR = 0.08 + 2.7 * cheer + 2.5 * wave;
-  float faxL = mix(idleFx, -0.6, clap);
+  float faxL = mix(mix(mix(idleFx, -0.6, clap), -1.45, folded), -1.35, film);
   float faxR = faxL;
-  float fayL = (0.5 + 0.35 * clapOsc) * clap;
+  float fayL = (0.5 + 0.35 * clapOsc) * clap + 1.15 * folded + 0.6 * film;
   float fayR = -fayL;
   float fazL = 0.2 * sin(t * 7.0) * cheer;
   float fazR = 0.2 * sin(t * 7.0) * cheer + 0.4 * sin(t * 9.0) * wave;
@@ -215,6 +240,8 @@ void crowdRig(out vec3 pos, out vec3 nrm) {
   p = hip + crowdRotX(p - hip, thighA);
   n = crowdRotX(n, thighA);
   p += vec3(0.0, jump - 0.8 * sitAmt, -0.12 * sitAmt);
+  // (their weight goes from one foot to the other while they wait)
+  p.x += p.y * 0.018 * sin(t * 0.45) * standing * (1.0 - react);
   // Only the flash of a flash point (a circuit's own crowd): the figure collapses to a point
   p *= 1.0 - flashOnly;
   float scale = aLook.z;
@@ -235,6 +262,11 @@ void crowdRig(out vec3 pos, out vec3 nrm) {
   vec3 skin = mix(vec3(0.63, 0.42, 0.3), vec3(0.12, 0.06, 0.035), crowdHash(seed * 3.1));
   vec3 trousers = aCol.w > 1.5 ? aCol.rgb : mix(vec3(0.02, 0.03, 0.06), vec3(0.35, 0.3, 0.22), aCol.w);
   vec3 hair = mix(vec3(0.01, 0.008, 0.006), vec3(0.35, 0.22, 0.08), pow(crowdHash(seed * 5.7), 3.0));
+  // By the road, in summer: straw hats and white caps, and shorts
+  float hat = standing * step(0.72, fract(seed * 4.3));
+  hair = mix(hair, mix(vec3(0.62, 0.48, 0.27), vec3(0.75, 0.75, 0.72), step(0.55, fract(seed * 8.7))), hat);
+  float shorts = standing * isShin * step(0.5, fract(seed * 6.1));
+  trousers = mix(trousers, skin, shorts);
   vec3 col = skin * crowdIs(tone, 0.0) + aCol.rgb * crowdIs(tone, 1.0) + trousers * crowdIs(tone, 2.0) + hair * crowdIs(tone, 3.0);
   vCrowdColor = col * (1.0 - isFlash);
   vCrowdFlash = isFlash * on;
@@ -304,20 +336,8 @@ interface Placement {
   place: Float32Array;
   look: Float32Array;
   col: Float32Array;
-  /** A share in 0..1 per instance: kept when below the tier's density (seats only; marshals and flashes always) */
+  /** A share in 0..1 per instance: kept when below the tier's density (spectators only; marshals and flashes always) */
   keep: Float32Array;
-}
-
-/** Seeded random numbers (mulberry32), so a circuit's crowd sits the same every session */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function triangleCount(mesh: THREE.Mesh): number {
@@ -328,6 +348,8 @@ function triangleCount(mesh: THREE.Mesh): number {
 
 export interface CrowdSurvey {
   seats: number;
+  /** Standing along a hill climb's road (before the ones inside something are left out: `Crowds.settled`) */
+  roadside: number;
   marshals: number;
   flashPoints: number;
   ownCrowd: boolean;
@@ -349,7 +371,7 @@ function placeCrowd(
   track: BuiltTrackData,
   ground: GroundQuery | null,
   seed: number
-): { placement: Placement; proxies: THREE.Mesh[]; survey: CrowdSurvey } {
+): { placement: Placement; proxies: THREE.Mesh[]; survey: CrowdSurvey; roadsideFrom: number } {
   root.updateMatrixWorld(true);
   const crowdMeshes: THREE.Mesh[] = [];
   const seatMeshes: THREE.Mesh[] = [];
@@ -384,7 +406,8 @@ function placeCrowd(
   }
   const ownCrowd = crowdTris >= OWN_CROWD_MIN_TRIS || crowdArea >= OWN_CROWD_MIN_AREA;
   const ownMarshals = marshalTris >= OWN_MARSHALS_MIN_TRIS;
-  const random = rng(seed);
+  // (seeded, so a circuit's crowd sits the same every session)
+  const random = seededRandom(seed);
   const place: number[] = [];
   const look: number[] = [];
   const col: number[] = [];
@@ -401,10 +424,11 @@ function placeCrowd(
   };
   /** `rate` scales the instance's camera flashes (none for marshals, more for the sparser flash points) */
   const push = (
-    x: number, y: number, z: number, yaw: number, mode: number, shirt: readonly number[], trousers: number, k: number, rate: number
+    x: number, y: number, z: number, yaw: number, mode: number, shirt: readonly number[], trousers: number, k: number, rate: number,
+    scale?: number
   ) => {
     place.push(x, y, z, yaw);
-    look.push(random() * 100, mode, 0.92 + random() * 0.16, rate);
+    look.push(random() * 100, mode, scale ?? 0.92 + random() * 0.16, rate);
     col.push(shirt[0], shirt[1], shirt[2], trousers);
     keep.push(k);
   };
@@ -563,8 +587,25 @@ function placeCrowd(
     }
   }
 
+  // Standing spectators along a hill climb's road, last in the list: the settling moves them, and only them
+  const roadsideFrom = keep.length;
+  if (track.pointToPoint && ground) {
+    const own = new Set<string>();
+    if (ownCrowd) for (const mesh of crowdMeshes) forEachWorldTriangle(mesh, (a, b, c) => {
+      const ix = Math.floor((a.x + b.x + c.x) / 3 / OWN_CROWD_CELL_M), iz = Math.floor((a.z + b.z + c.z) / 3 / OWN_CROWD_CELL_M);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) own.add(`${ix + dx},${iz + dz}`);
+    });
+    const people = placeRoadsideCrowd(track, ground, seed, {
+      // (the flag panels hang at the same stations: flag-panels.ts)
+      posts: postMeshes.length > 0 ? postsFromMeshes(postMeshes, track) : placedMarshalStations(track, ground),
+      taken: own.size ? (x, z) => own.has(`${Math.floor(x / OWN_CROWD_CELL_M)},${Math.floor(z / OWN_CROWD_CELL_M)}`) : undefined,
+    });
+    for (const p of people) push(p.x, p.y, p.z, p.yaw, MODE_STANDING, SHIRTS[Math.floor(random() * SHIRTS.length)], random(), p.keep, 1, p.scale);
+  }
+
   const count = keep.length;
   return {
+    roadsideFrom,
     placement: {
       count,
       place: new Float32Array(place),
@@ -574,7 +615,7 @@ function placeCrowd(
     },
     proxies,
     survey: {
-      seats, marshals, flashPoints, ownCrowd, ownMarshals, posts,
+      seats, roadside: count - roadsideFrom, marshals, flashPoints, ownCrowd, ownMarshals, posts,
       seatMeshes: seatMeshes.length, upTris, thinTris, candidates: candidateCount,
     },
   };
@@ -583,7 +624,19 @@ function placeCrowd(
 export interface Crowds {
   readonly mesh: THREE.Mesh;
   readonly survey: CrowdSurvey;
+  /** How many of the roadside's spectators are left out for standing in something; null while it is worked out */
+  readonly settled: number | null;
   setTier(tier: CrowdTier): void;
+  /**
+   * Everyone cheers: `level` 0..1 (a part of the crowd at a low one), up at once and dying down over a few seconds. A
+   * smaller one than what is under way changes nothing
+   */
+  cheer(level: number): void;
+  /**
+   * How many of a hill climb's spectators stand round a place, for what is heard of them: 0 nobody, 1 as many as at the
+   * start. The same on every quality, Low included, where none are drawn
+   */
+  roadsideNear(x: number, z: number): number;
   /** Per frame: the time, the nearest cars, the night share; re-picks the instances round the camera now and then */
   update(nowMs: number, camera: THREE.Camera, cars: readonly THREE.Vector3[], nightShare: number): void;
   dispose(): void;
@@ -601,7 +654,7 @@ export function createCrowds(
   ground: GroundQuery | null,
   seed: number
 ): Crowds | null {
-  const { placement, proxies, survey } = placeCrowd(root, track, ground, seed);
+  const { placement, proxies, survey, roadsideFrom } = placeCrowd(root, track, ground, seed);
   if (placement.count === 0) return null;
   const capacity = Math.min(MAX_CAP, placement.count);
   const figure = buildFigureGeometry();
@@ -638,7 +691,7 @@ export function createCrowds(
         "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vCrowdFlash * vec3(40.0, 38.0, 35.0);"
       );
   };
-  material.customProgramCacheKey = () => "lc-crowd-figure-v1";
+  material.customProgramCacheKey = () => "lc-crowd-figure-v2";
   applyNodePatch("crowd-figure", material, uniforms);
 
   const mesh = new THREE.Mesh(geometry, material);
@@ -661,6 +714,38 @@ export function createCrowds(
   const camPos = new THREE.Vector3();
   const camDir = new THREE.Vector3();
 
+  const heard = { x: Infinity, z: Infinity, share: 0 };
+  const cheering = new CrowdCheer();
+  let lastUpdateMs: number | null = null;
+
+  // The roadside crowd settled on the model, a little each frame once it is drawn. The meshes are the ones drawn now:
+  // later some are hidden by where the camera is
+  let settled: number | null = null;
+  const roadside: Settled = { blocked: new Uint8Array(survey.roadside), groundY: new Float32Array(survey.roadside) };
+  let settling =
+    survey.roadside > 0
+      ? settleOnModel(drawnMeshes(root), placement.place.slice(roadsideFrom * 4), Array.from({ length: survey.roadside }, (_, i) => placement.look[(roadsideFrom + i) * 4 + 2]), roadside)
+      : null;
+  const settle = () => {
+    if (!settling) return;
+    const until = performance.now() + SETTLE_MS;
+    while (performance.now() < until) {
+      if (!settling.next().done) continue;
+      settling = null;
+      settled = 0;
+      for (let i = 0; i < survey.roadside; i++) {
+        const at = roadsideFrom + i;
+        if (roadside.blocked[i]) {
+          // (past every tier's density: never drawn)
+          placement.keep[at] = 2;
+          settled++;
+        } else if (!Number.isNaN(roadside.groundY[i])) placement.place[at * 4 + 1] = roadside.groundY[i];
+      }
+      lastPickMs = -Infinity;
+      return;
+    }
+  };
+
   const setProxiesVisible = (visible: boolean) => {
     for (const p of proxies) p.visible = visible;
   };
@@ -670,24 +755,31 @@ export function createCrowds(
     const t = TIERS[tier];
     const r2 = t.radius * t.radius;
     const near = t.radius * 0.35;
+    const road = ROADSIDE[tier];
+    const roadR2 = road.radius * road.radius;
+    const roadNear = road.radius * 0.3;
     let n = 0;
     const P = placement.place, L = placement.look, C = placement.col;
     const dp = aPlace.array as Float32Array, dl = aLook.array as Float32Array, dc = aCol.array as Float32Array;
-    // Marshals and flash points first, so the seats never crowd them out of the cap
+    // Marshals and flash points first, so the spectators never crowd them out of the cap
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < placement.count && n < capacity; i++) {
       const mode = L[i * 4 + 1];
-      if ((mode === MODE_SEATED) !== (pass === 1)) continue;
+      const standing = mode === MODE_STANDING;
+      if ((mode === MODE_SEATED || standing) !== (pass === 1)) continue;
       if (mode === MODE_FLASH_ONLY && !lastNightOn) continue;
       const dx = P[i * 4] - camPos.x, dy = P[i * 4 + 1] - camPos.y, dz = P[i * 4 + 2] - camPos.z;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > r2) continue;
+      if (d2 > (standing ? roadR2 : r2)) continue;
       const d = Math.sqrt(d2);
       // A loose view cone: what is behind the camera beyond a few metres is left out
       if (d > 25 && (dx * camDir.x + dy * camDir.y + dz * camDir.z) / d < -0.35) continue;
-      // Seats thin out with the tier and with distance
+      // Spectators thin out with the tier and with distance
       if (mode === MODE_SEATED) {
         const fall = d < near ? 1 : 1 - 0.6 * ((d - near) / (t.radius - near));
         if (placement.keep[i] >= t.density * fall) continue;
+      } else if (standing) {
+        const fall = d < roadNear ? 1 : 1 - 0.92 * ((d - roadNear) / (road.radius - roadNear));
+        if (placement.keep[i] >= road.density * fall) continue;
       }
       for (let k = 0; k < 4; k++) {
         dp[n * 4 + k] = P[i * 4 + k];
@@ -707,6 +799,24 @@ export function createCrowds(
   return {
     mesh,
     survey,
+    get settled() {
+      return settled;
+    },
+    cheer(level) {
+      cheering.raise(level);
+    },
+    roadsideNear(x, z) {
+      // (asked every frame: counted again once the place has moved a little)
+      if ((x - heard.x) ** 2 + (z - heard.z) ** 2 < 9) return heard.share;
+      let n = 0;
+      for (let i = roadsideFrom; i < placement.count; i++) {
+        const d2 = (placement.place[i * 4] - x) ** 2 + (placement.place[i * 4 + 2] - z) ** 2;
+        if (d2 < HEARD_M * HEARD_M) n += 1 - d2 / (HEARD_M * HEARD_M);
+      }
+      heard.x = x;
+      heard.z = z;
+      return (heard.share = Math.min(1, n / HEARD_FULL));
+    },
     setTier(next) {
       if (next === tier) return;
       tier = next;
@@ -717,7 +827,11 @@ export function createCrowds(
       lastPickMs = -Infinity;
     },
     update(nowMs, camera, cars, nightShare) {
+      // (a pause or a stalled frame is no time for a cheer to pass in)
+      uniforms.uCrowdCheer.value = cheering.step(lastUpdateMs === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - lastUpdateMs) / 1000)));
+      lastUpdateMs = nowMs;
       if (tier === "off") return;
+      settle();
       uniforms.uCrowdTime.value = (nowMs / 1000) % 3600;
       uniforms.uCrowdNight.value = flashes ? THREE.MathUtils.smoothstep(nightShare, 0.4, 0.9) : 0;
       camera.getWorldPosition(camPos);
@@ -755,6 +869,8 @@ export function createCrowds(
     },
     dispose() {
       setProxiesVisible(true);
+      // (the uniforms are the next session's too)
+      uniforms.uCrowdCheer.value = 0;
       mesh.removeFromParent();
       geometry.dispose();
       figure.dispose();

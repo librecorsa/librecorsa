@@ -94,7 +94,7 @@ export function timingRows(rows: readonly (HillRow & { batch?: HillBatchId })[],
 
 /** Rows keep to their driver as the order changes: each travels from where it stood */
 const ROW_TRAVEL: KeyframeAnimationOptions = { duration: 450, easing: "cubic-bezier(.65,0,.35,1)" };
-function useRowTravel(order: string): React.RefObject<HTMLOListElement | null> {
+export function useRowTravel(order: string): React.RefObject<HTMLOListElement | null> {
   const list = useRef<HTMLOListElement | null>(null);
   const stood = useRef(new Map<string, number>());
   useLayoutEffect(() => {
@@ -167,13 +167,14 @@ export const TimingTable: React.FC<{ label: string; rows: readonly TimingRow[]; 
   );
 };
 
+
 /** Why a run has no time */
 export const NoTime: React.FC<{ status: HillRunStatus }> = ({ status }) => {
   const tx = useTranslations("menu.hillClimb");
   return (
     <span className="inline-flex items-center gap-1 text-lc-loss">
       <Icon name="close" size="xs" />
-      {tx(`status.${status}`)}
+      {tx(`status.${status === "clean" ? "invalid" : status}`)}
     </span>
   );
 };

@@ -14,6 +14,7 @@
  * - The rivals' times come from the hill as it is loaded (hill-context.ts), so the weekend only moves on there.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motionMode } from "@/components/ui/motion";
 import { accountActions } from "@/lib/account/account-store";
 import { carById, CARS, type CarId } from "@/lib/cars/car-registry";
 import { carPhysics } from "@/lib/cars/f1-mod-physics";
@@ -23,7 +24,7 @@ import { roadOf, type HillSessionId } from "@/lib/hillclimb/forecast";
 import { hillPaceOf, type VenuePace } from "@/lib/hillclimb/hill-context";
 import { EMPTY_HILL_SAVE, loadHillSave, storeHillSave, withoutWeekend, withWeekend, type HillSave } from "@/lib/hillclimb/hill-save";
 import { runClockMs } from "@/lib/hillclimb/hill-solver";
-import type { HillRun } from "@/lib/hillclimb/pace";
+import { runMs, type HillRun } from "@/lib/hillclimb/pace";
 import { runCard, shootoutSoFar, targetOf, type HillRunCard, type HillTarget } from "@/lib/hillclimb/run-card";
 import { isFestival } from "@/lib/hillclimb/venue";
 import {
@@ -37,6 +38,7 @@ import {
   qualifying,
   recordRun,
   settleLive,
+  skyOver,
   startSaturday,
   startSunday,
   takeMulligan,
@@ -111,6 +113,8 @@ export interface HillClimbDeps {
   track: BuiltTrackData;
   /** The player is in the car (not on the title menu, not behind the loading screen) */
   onTrack: boolean;
+  /** A replay is on the screen */
+  replaying: boolean;
   settingsRef: React.RefObject<PlayerSettings>;
   carIdRef: React.RefObject<CarId>;
   changeCar: (car: CarId, opts?: { remember?: boolean }) => void;
@@ -118,9 +122,21 @@ export interface HillClimbDeps {
   leaveSession: () => void;
   onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<void>;
   whenCircuitReady: (run: () => void) => void;
+  /** The weekend's sky and road over the paddock while its screen is open (null: the player's own again) */
+  dressVenue: (c: { weather: WeatherPresetId; timeOfDay: TimeOfDayId; rubber: SurfaceGripPresetId } | null) => void;
   /** The run's road, and the tyre for it: the player's pick, or null for the one the road asks for */
   applyConditions: (c: { weather: WeatherPresetId; timeOfDay: TimeOfDayId; rubber: SurfaceGripPresetId }, tyre: TireCompound | null) => void;
-  setLaunchHint: (on: boolean) => void;
+}
+
+/** A rival's turn on Sunday, as it is filmed */
+export interface HillFilmTurn {
+  id: string;
+  code: string;
+  color: string;
+  car: CarId;
+  run: HillRun;
+  /** How the spectators take it (0 to 1) */
+  applause: number;
 }
 
 /** The weekend and entry whose shootout intro has played */
@@ -158,23 +174,28 @@ const NO_SPLITS: HillRun["splits"] = [null, null];
 
 /** The steps the strip draws the hill in */
 const HILL_STEPS = 48;
-/** A corner's name stands for a gate this near to it (m) */
-const GATE_NAMED_M = 90;
+/** A corner's name stands for a gate this far past it at most, its way out, or short of it (m) */
+const GATE_PAST_M = 120;
+const GATE_BEFORE_M = 60;
 function gateName(s: number): string | null {
   let near: { name: string; m: number } | null = null;
   for (const t of TURN_METADATA) {
     const m = Math.abs(t.sApprox - s);
-    const name: string | null | undefined = m <= GATE_NAMED_M && (!near || m < near.m) ? cornerLabel(t.number, t.name)?.name : null;
+    const name: string | null | undefined = t.sApprox - s <= GATE_BEFORE_M && s - t.sApprox <= GATE_PAST_M && (!near || m < near.m) ? cornerLabel(t.number, t.name)?.name : null;
     if (name) near = { name, m };
   }
   return near?.name ?? null;
 }
 
+const gateNamesOf = (gates: readonly [number, number]): [string | null, string | null] => [gateName(gates[0]), gateName(gates[1])];
+
 /** A run that got to the finish line, as the game's clock and its judges saw it */
 function runOf(lap: LapSummaryData): HillRun {
   const [a, b] = lap.sectorTimesMs;
   const splits: HillRun["splits"] = a > 0 && b > 0 ? [Math.round(a), Math.round(a + b)] : NO_SPLITS;
-  return { status: lap.valid && !lap.autopilot && !lap.wallContact ? "clean" : "invalid", ms: Math.round(lap.lapTimeMs), splits };
+  const clean = lap.valid && !lap.autopilot && !lap.wallContact;
+  const status = clean ? "clean" : lap.wallContact ? "wall" : lap.rewound ? "rewind" : "invalid";
+  return { status, ms: Math.round(lap.lapTimeMs), splits };
 }
 
 export function useHillClimbWeekend(d: HillClimbDeps) {
@@ -217,6 +238,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     () => (atVenue && lines?.track === d.track ? hillPaceOf(d.track, d.trackId, lines.lines) : null),
     [atVenue, lines, d.track, d.trackId]
   );
+
+  const gateNames = useMemo(() => (pace?.course.sectors ? gateNamesOf(pace.course.sectors) : ([null, null] as [string | null, string | null])), [pace]);
 
   // The player's own bests up this hill, in the cars as they drive now
   const bests = useBestLapSummaries();
@@ -299,6 +322,57 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     session?.setMenuAerial(true);
     return () => session?.setMenuAerial(false);
   }, [session, aerial]);
+
+  // ... under the day's own sky: grey on a wet Friday, gold on Sunday evening
+  const [entry, setEntry] = useState(0);
+  const sky = aerial && weekend && weekend.entries[entry] ? skyOver(weekend, entry) : null;
+  const skyKey = sky ? `${sky.weather}|${sky.timeOfDay}|${sky.rubber}` : null;
+  useEffect(() => {
+    if (!skyKey) return;
+    d.dressVenue(sky);
+    return () => {
+      // (gone to the start: that road is the run's own by now)
+      if (!hillDrive) d.dressVenue(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skyKey]);
+
+  /** The loudspeakers and the crowd over the weekend's screens */
+  const cue = useCallback((what: "chime" | "cheer" | "hush", level?: number) => d.session?.hillCue(what, level), [d.session]);
+
+  /** Films a rival's run in place of the view from the air, or ends the film; false where there is none to come */
+  const film = useCallback(
+    (turn: HillFilmTurn | null): boolean => {
+      const p = paceRef.current;
+      const w = saveRef.current.weekend;
+      if (!session || !turn || !p?.course.sectors || !w || motionMode() !== "full") {
+        session?.setHillFilm(null);
+        return false;
+      }
+      const physics = carPhysics(turn.car);
+      const road = d.track.pointToPoint!;
+      session.setHillFilm({
+        car: { id: turn.id, code: turn.code, color: turn.color, car: turn.car, physics },
+        ms: runMs(turn.run),
+        splits: turn.run.splits,
+        plan: p.plan(physics, roadOf(w.forecast.final)),
+        finishS: road.finishS,
+        endS: road.endS,
+        runUpM: p.course.runUpM,
+        gates: p.course.sectors,
+        offsetM: p.offsetAt(physics),
+        applause: turn.applause,
+      });
+      return true;
+    },
+    [session, d.track]
+  );
+  const readyFilms = useCallback(
+    (turns: readonly Pick<HillFilmTurn, "id" | "code" | "color" | "car">[]) => {
+      if (motionMode() === "full") session?.readyHillFilm(turns.map((t) => ({ ...t, physics: carPhysics(t.car) })));
+    },
+    [session]
+  );
 
   /** Loads the hill, the screen open again once it is up */
   const goToVenue = useCallback(
@@ -424,7 +498,7 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         target,
         finishS: p.finishS,
         gates,
-        gateNames: [gateName(gates[0]), gateName(gates[1])],
+        gateNames: gateNamesOf(gates),
         heights: Array.from({ length: HILL_STEPS + 1 }, (_, k) => d.track.getSampleAtDistance((p.finishS * k) / HILL_STEPS).position.y),
         placeAt: (gate, ms) => {
           const there = rivals.map((r) => (r.ms === null ? null : (r.run?.splits[gate] ?? null))).filter((x): x is number => x !== null);
@@ -433,7 +507,6 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
         targetAt: (s) => (target && run ? runClockMs(course, run, target.ms, target.splits, s) : null),
       });
       setDriving(true);
-      d.setLaunchHint(true);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [d.session, d.track, d.startSession, lendCar, commitWeekend, finishRun, stopCard]
@@ -454,6 +527,22 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     d.session?.preRaceShow.arm(null);
     d.session?.endSoloRun();
   }, [finishRun, d.session]);
+
+  /** The run just driven, from its start, on the circuit's TV cameras; the player's own view is back as it closes */
+  const watchedRun = useRef(false);
+  const watchRun = useCallback(() => {
+    if (!d.session?.openReplay({ fromStart: true, play: true })) return;
+    watchedRun.current = true;
+    d.session.setCameraOverride("tv_side");
+  }, [d.session]);
+  const wasReplaying = useRef(false);
+  useEffect(() => {
+    if (wasReplaying.current && !d.replaying && watchedRun.current) {
+      watchedRun.current = false;
+      d.session?.setCameraOverride(null);
+    }
+    wasReplaying.current = d.replaying;
+  }, [d.replaying, d.session]);
 
   /** Out of the car to the paddock */
   const backToPaddock = useCallback(() => {
@@ -502,6 +591,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     atVenue,
     ready: ctx !== null,
     pace,
+    /** The corners at the loaded hill's two gates, where they have a name */
+    gateNames,
     recordMs,
     goToVenue,
     startWeekend,
@@ -516,6 +607,11 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
       const e = saveRef.current.weekend?.entries[i];
       if (e) lendCar(e.car);
     }, [lendCar]),
+    /** The entry the paddock is looking at: its next run's sky stands over the hill */
+    setEntry,
+    film,
+    cue,
+    readyFilms,
     tyre,
     setTyre,
     missingCar,
@@ -526,6 +622,7 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     view,
     card,
     backToPaddock,
+    watchRun,
     runAgain,
     canRunAgain: Boolean(card && weekend && (card.session === "practice" || weekend.mulligansLeft > 0)),
   };

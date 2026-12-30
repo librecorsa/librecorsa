@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Bu zamana karşı yarış aracın kendi ayarıyla sürülür. Bunu çıkınca uygula",
     "soundOnFirstInput": "Ses ilk tuşa basışında, tıklamanda, dokunuşunda ya da kontrolcü tuşunda başlar.",
     "fixedRace": "Bu yarış için sabit",
+    "fixedRun": "Bu tırmanış için sabit",
     "setupFixedRace": "Bu yarış aracın kendi ayarıyla sürülür. Bunu yarıştan sonra uygula",
     "saveAllSaved": "Kaydedildi. Dosyada pilot anahtarın var: dosyaya sahip olan herkes senin adına süre gönderebilir.",
     "saveAllBlocked": "Bu tarayıcı dosyanın kaydedilmesini engelliyor",

@@ -637,7 +637,8 @@
       "switchGraphics": "Terapkan grafis baru sekarang",
       "switchRestarts": "Sesi dimulai ulang",
       "raceTheAi": "Balapan melawan AI",
-      "raceSettings": "Pengaturan balapan"
+      "raceSettings": "Pengaturan balapan",
+      "paddock": "Kembali ke paddock"
     },
     "prompts": {
       "move": "Pindah",
@@ -733,7 +734,9 @@
       "restartBodyOnline": "Balapan dimulai lagi dari grid untuk semua orang di ruang.",
       "quitTitle": "Keluar ke menu utama?",
       "quit": "Keluar ke menu",
-      "keepDriving": "Lanjut mengemudi"
+      "keepDriving": "Lanjut mengemudi",
+      "paddockTitle": "Kembali ke paddock?",
+      "paddockBody": "Run yang sedang berjalan akan tercatat tanpa waktu."
     },
     "madeBy": {
       "circuit": "Sirkuit oleh <name>{author}</name>",
@@ -1432,7 +1435,8 @@
     "manualStart": "Start manual: {clutch, select, held {kopling ditahan} other {tahan kopling}}, {revs, select, up {RPM cukup} other {naikkan RPM}}",
     "holdNamed": "Tahan {control}",
     "holdClutch": "Tahan kopling",
-    "revsUp": "Naikkan RPM"
+    "revsUp": "Naikkan RPM",
+    "jumpVoid": "Jump start · tanpa waktu"
   },
   "speedCluster": {
     "minimalRegion": "Kecepatan dan gigi",
@@ -2413,5 +2417,54 @@
   "phoneMap": {
     "label": "Peta sirkuit",
     "hint": "Peta kecil di antara kecepatan dan waktu putaran, ditampilkan jika ada ruang."
+  },
+  "hillRun": {
+    "goLabel": "Jalan",
+    "countLabel": "Start dalam {count}",
+    "go": "Jalan",
+    "staged": "Tunggu lampu hijau",
+    "watch": "Tonton run",
+    "sessionRun": "Kualifikasi {run} dari {runs}",
+    "session": {
+      "practice": "Latihan",
+      "final": "Shootout"
+    },
+    "lost": {
+      "limits": "Di luar trek · tanpa waktu",
+      "wall": "Menyentuh pembatas · tanpa waktu",
+      "rewind": "Flashback · tanpa waktu"
+    },
+    "target": {
+      "leader": "Target: {name}",
+      "own": "Waktu terbaikmu",
+      "record": "Rekormu"
+    },
+    "noTarget": "Tanpa target",
+    "gate": "Split {n}",
+    "finish": "Finis",
+    "placeSoFar": "P{place} sejauh ini",
+    "provisional": "P{place} sementara",
+    "status": {
+      "invalid": "Tanpa waktu",
+      "jump": "Jump start",
+      "dnf": "Gagal finis"
+    },
+    "why": {
+      "invalid": "Keempat roda keluar trek",
+      "wall": "Mobil menyentuh pembatas",
+      "rewind": "Flashback dipakai",
+      "jump": "Mobil bergerak sebelum lampu hijau",
+      "dnf": "Mobil berhenti sebelum finis",
+      "quit": "Run ditinggalkan sebelum finis"
+    },
+    "cardLabel": "Hasil run",
+    "through": "Masuk {count} besar",
+    "outside": "Di luar {count} besar",
+    "against": "{who}, {time}",
+    "ownBest": "Waktu terbaikmu: {gap}",
+    "cut": "Posisi {count}: {time}",
+    "paddock": "Kembali ke paddock",
+    "again": "Run lagi",
+    "againMulligan": "Ulangi run (mulligan: {count})"
   }
 }

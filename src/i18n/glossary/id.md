@@ -233,3 +233,23 @@
 | points (pts) | poin | — |
 | regions: Americas, Europe, Asia-Pacific | Amerika, Eropa, Asia-Pasifik | — |
 | series names | Club Cup, Coupé Cup, Touring Cup, Classic GT, Prototype Cup, GT3, Prototipe Ketahanan, Grand Prix, Procar Series, Group 4 Classic, Can-Am Legends | Nama tetap; hanya nama deskriptif yang diterjemahkan |
+
+## Hill climb weekend
+
+| English | Bahasa Indonesia | Catatan |
+|---|---|---|
+| hill climb weekend | Akhir Pekan Hill Climb | Dalam kalimat: *akhir pekan* |
+| festival weekend | Akhir Pekan Festival | Nama acara kita sendiri di Goodwood; jangan pakai nama acara Goodwood |
+| Driver of the Festival | Pembalap Terbaik Festival | — |
+| run | run | Satu kali jalan berwaktu di hill climb; ulang: *ulangi run* |
+| shootout | shootout | Run penentu hari Minggu; dipertahankan |
+| go through / best 8 | lolos / 8 besar | "8 besar lolos", "Masuk 8 besar" |
+| batch / class | kelas | Mobil jalan raya, Klasik, Touring, GT, Prototipe, Formula |
+| gate | split | Titik waktu antara: "Split 1" |
+| finish (titik waktu) | finis | — |
+| time to beat | target | "Target: {name}" |
+| provisional | sementara | "P3 sementara"; so far: *sejauh ini* |
+| no time | tanpa waktu | *Belum ada waktu* jika belum dicatat |
+| take back a run | batalkan run | Memakai satu mulligan |
+| paddock | paddock | Dipertahankan |
+| trophy / trophy cabinet | trofi / lemari trofi | — |

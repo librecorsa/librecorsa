@@ -342,6 +342,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   gridRulesBanner?: React.ReactNode;
   /** A career test day's adaptive AI chip (hud/CalibrationChip.tsx), top centre with the other calls */
   careerChip?: React.ReactNode;
+  /** An event's run is over and the car filmed from outside: the driving HUD is off, the event's own card stays */
+  stoodDown?: boolean;
   /** Wheel force meter (wheel with force feedback only) */
   ffbMeter?: React.ComponentProps<typeof FfbMeter> | null;
   /** Card after a completed lap */
@@ -640,7 +642,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const [hudOff, setHudOff] = useState(false);
   // ... and the race results clear them too, as the podium does: the results are read over the car's cool-down lap, not
   // over a speedometer (the results card itself is not one of these panels)
-  const hudHidden = drivingHudOff(hudOff, hudMode);
+  const hudHidden = drivingHudOff(hudOff || props.stoodDown === true, hudMode);
   // The editor opens on the HUD with every panel up, from the layout as saved
   useEffect(() => {
     if (editMode) setHudOff(false);

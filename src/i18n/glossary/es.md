@@ -286,3 +286,23 @@
 | career score | puntuación de trayectoria | "Puntuación de carrera" is the race score |
 | multiplier | multiplicador | "{mult}× puntuación" |
 | Americas / Europe / Asia-Pacific | Américas / Europa / Asia-Pacífico | |
+
+## Hill climb weekend
+| English | Spanish | Note |
+|---|---|---|
+| hill climb weekend | fin de semana de subida | Short for "subida de montaña" in titles |
+| festival weekend | fin de semana del festival | Our own event name at Goodwood; never Goodwood's own names |
+| Driver of the Festival | Piloto del Festival | |
+| run (timed, up a hill) | intento | Status words agree with it: "Limpio" |
+| shootout | final | Sunday's deciding run: "Fuera de la final" for not through |
+| go through | pasar | "Pasan los 8 mejores" |
+| batch / class | clase | Autos de calle, Clásicos, Turismos, GT, Prototipos, Fórmula |
+| gate | parcial | Intermediate timing point: "Parcial 1" |
+| finish (timing point) | meta | |
+| time to beat | tiempo a batir | "A batir: {name}" |
+| provisional | provisional | "P3 provisional"; so far: "por ahora" |
+| no time | sin tiempo | |
+| take back a run | deshacer un intento | Uses a mulligan |
+| standings (beside qualifying) | posiciones | "Clasificación" is qualifying on these screens |
+| paddock | paddock | |
+| trophy / trophy cabinet | trofeo / vitrina de trofeos | |

@@ -33,6 +33,8 @@ export interface MusicInputs {
   speedMs: number;
   /** How hard the engine works, 0 to 1 (throttle times the share of the rev range) */
   engineLoad: number;
+  /** Behind the menus a filmed run is on, with its sound: the menu music steps back for it */
+  filming?: boolean;
   /** The career's pre-race show is on screen */
   show?: boolean;
   /** Where its cue plays from (s): where the show is on it (the grid alone starts inside the grid's section) */
@@ -64,7 +66,7 @@ export class MusicDirector {
   cue(i: MusicInputs): MusicCue {
     if (i.phase !== "driving") {
       this.practiceStarted = false;
-      return { pool: i.phase === "loading" ? null : "menu", duck: false, driveEq: false, arm: null, load: 0 };
+      return { pool: i.phase === "loading" ? null : "menu", duck: i.filming === true, driveEq: false, arm: null, load: 0 };
     }
     if (i.show && !i.replaying) {
       // The show waits under the pause menu, so its cue does too: it comes back in step with the show

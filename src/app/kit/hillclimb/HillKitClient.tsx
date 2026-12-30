@@ -66,6 +66,12 @@ function useKitWeekend(first: HillWeekend | null, over: Partial<HillClimbWeekend
     atVenue: true,
     ready: true,
     pace: null,
+    gateNames: [null, "Molecomb"],
+    setEntry: nothing,
+    film: () => false,
+    cue: () => undefined,
+    watchRun: () => undefined,
+    readyFilms: nothing,
     recordMs: () => null,
     goToVenue: nothing,
     startWeekend: (o) =>
@@ -118,6 +124,11 @@ const HudKit: React.FC<{ state: HudState }> = ({ state }) => {
       finishS: KIT_FINISH_S,
       gates: KIT_GATES,
       gateNames: [null, "Molecomb"],
+    setEntry: nothing,
+    film: () => false,
+    cue: () => undefined,
+    watchRun: () => undefined,
+    readyFilms: nothing,
       heights: Array.from({ length: 49 }, (_, k) => k * 1.9 + 7 * Math.sin(k / 6)),
       targetAt: (s) => (target && s >= 0 && s <= KIT_FINISH_S ? (target.ms * s) / KIT_FINISH_S : null),
       placeAt: () => 3,
@@ -134,6 +145,7 @@ const HudKit: React.FC<{ state: HudState }> = ({ state }) => {
   useEffect(() => {
     soloLightsShown.set(state === "staged" ? "staged" : state === "count" ? 2 : state === "go" ? 0 : null);
     soloRunAt.valid = state !== "void";
+    soloRunAt.lost = state === "void" ? "limits" : null;
     soloRunAt.running = false;
     soloRunAt.s = -6;
     if (state !== "run" && state !== "gate" && state !== "void") return;

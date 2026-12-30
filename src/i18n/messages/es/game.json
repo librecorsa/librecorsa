@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Esta contrarreloj usa el setup de fábrica del auto. Aplica este cuando salgas de ella",
     "soundOnFirstInput": "El sonido empieza con tu primera tecla, clic, toque o botón del gamepad.",
     "fixedRace": "Fijo para esta carrera",
+    "fixedRun": "Fijo en este intento",
     "setupFixedRace": "Esta carrera usa el setup de fábrica del auto. Aplica este después de la carrera",
     "saveAllSaved": "Guardado. El archivo tiene tu clave de piloto: cualquiera que lo tenga puede publicar tiempos en tu nombre.",
     "saveAllBlocked": "Este navegador no permite guardar el archivo",

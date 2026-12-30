@@ -230,3 +230,22 @@
 | score | skor | Kariyer/yarış/sezon skoru; şampiyona puanı için `puan` |
 | multiplier | çarpan | `{mult}× skor` |
 | Americas / Europe / Asia-Pacific | Amerika / Avrupa / Asya-Pasifik | |
+
+## Hill climb weekend
+
+| English | Türkçe | Not |
+|---|---|---|
+| hill climb weekend | tırmanma hafta sonu | Etkinlik adı `Tırmanma Hafta Sonu`; düğmelerde yalnızca `hafta sonu` |
+| Festival Weekend | Festival Hafta Sonu | Kendi etkinlik adımız; Goodwood’un etkinlik adları kullanılmaz |
+| Driver of the Festival | Festivalin Pilotu | |
+| shootout | final | Pazar günkü final; `finale kalmak` = go through |
+| run (hill climb) | tırmanış | `1. tırmanış`, `antrenman tırmanışı` |
+| hill (the road) | parkur | `Parkurda` = on the hill |
+| batch / class | sınıf | Cümlede `{batch} sınıfında`; adlar: Yol araçları, Klasikler, Touring, GT, Prototipler, Formula |
+| gate | ara zaman | Ara zaman noktası: `Ara zaman 1` |
+| provisional | geçici | `Geçici P1`; `so far` için `Şu an P2` |
+| to beat | hedef | `Hedef: {name}` |
+| take back a run | tırmanışı geri al | Bir tekrar hakkı harcar |
+| paddock | padok | `Padoka dön` |
+| trophy / trophy cabinet | kupa / kupa vitrini | |
+| standings / overall (of the weekend) | klasman / genel klasman | Bu ekranlarda `sıralama` = qualifying olduğu için |

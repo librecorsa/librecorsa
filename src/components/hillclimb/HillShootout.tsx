@@ -1,58 +1,100 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import { carTitle } from "@/components/career/career-ui";
 import { useCursorFollowsLayer } from "@/components/career/layer-focus";
-import { formatDelta, formatLapTime } from "@/components/hud/hud-format";
-import { Button, Card, cx } from "@/components/ui";
+import { HillBroadcast, HillPlate, PLATE_MS } from "@/components/hud/HillBroadcast";
+import { formatLapTime } from "@/components/hud/hud-format";
+import { Button, Card } from "@/components/ui";
 import { MedalBadge } from "@/components/ui/Standings";
-import { PlayerTag } from "@/components/ui/badges";
-import { Icon, Trend } from "@/components/ui/icons";
+import { Icon } from "@/components/ui/icons";
+import { hillFilmShown } from "@/lib/hillclimb/hill-film";
 import { runMs, type HillRun } from "@/lib/hillclimb/pace";
-import { PLAYER_ID, playerTurn, runningOrder, shootout, type HillRow, type HillWeekend } from "@/lib/hillclimb/weekend";
-import { NoTime, TimingTable, timingRows, type HillWho, type TimingRow } from "./hill-ui";
+import { PLAYER_ID, playerTurn, runningOrder, SHOOTOUT_ENTRIES, shootout, type HillRow, type HillWeekend } from "@/lib/hillclimb/weekend";
+import { TimingTable, timingRows, type HillWho, type TimingRow } from "./hill-ui";
 import { DayStrip } from "./HillPaddock";
 import { MulliganButton, NextRun } from "./NextRun";
 import type { HillClimbWeekend } from "./useHillClimbWeekend";
 
-/** How long a car takes to each gate and the finish, and the pause before the table takes its time in (ms) */
-const STEP_MS = [900, 1100, 1100, 900] as const;
-/** At the line, past gate 1, past gate 2, over the finish, in the table */
-const STEPS = STEP_MS.length;
+/** Without a film: how long a car takes to each gate and the finish (ms) */
+const STEP_MS = [900, 1100, 1100] as const;
+/** A run stays up this long once it is over, on film and without one (ms) */
+const DWELL_MS = 1400;
+/** The plate holds at least this long (ms), and waits this long at most for the film behind it */
+const PLATE_HOLD_MS = 1100;
+const PLATE_WAIT_MS = 2600;
 
 /** Runs already seen, by weekend and batch: the screen comes back after every run, and a run is shown once */
 const seen = new Map<string, number>();
 
+/** The run on the hill: the plate over the picture, the run itself, the plate coming back */
+type Stage = "hold" | "run" | "leave";
+
+const noFilm = () => null;
+
 /**
- * The runs of a shootout one after another: `n` of them are in the table, the next one is `step` gates up the hill.
- * They run up to `until`, and `skip` goes straight there
+ * The runs of a shootout one after another: `n` of them are in the table, the next one is `step` gates up the hill. They
+ * go up to `until`. A run with a film goes at the film's pace, one without by itself
  */
-function useRuns(key: string, from: number, until: number, order: readonly HillRow[], finals: (id: string) => HillRun | null) {
+function useRuns(key: string, from: number, until: number, order: readonly HillRow[], finals: (id: string) => HillRun | null, film: (row: HillRow, run: HillRun) => boolean, endFilm: () => void) {
   const [n, setN] = useState(() => Math.min(until, Math.max(from, seen.get(key) ?? 0)));
-  const [step, setStep] = useState(0);
+  const [stage, setStage] = useState<Stage>("hold");
+  const [timed, setTimed] = useState(0);
   useEffect(() => {
     seen.set(key, n);
   }, [key, n]);
-  const run = n < until ? finals(order[n].id) : null;
   const running = n < until;
+  const row = running ? order[n] : null;
+  const run = row ? finals(row.id) : null;
+
+  // Its film is asked for as the plate comes over
+  const filmRef = useRef(film);
+  filmRef.current = film;
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!row || !run) return endFilm();
+    setAsked(filmRef.current(row, run) ? row.id : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row?.id, endFilm]);
+  useEffect(() => endFilm, [endFilm]);
+  const shown = useSyncExternalStore(hillFilmShown.subscribe, hillFilmShown.get, noFilm);
+  const reel = row && asked === row.id && shown?.id === row.id && shown.state !== "none" ? shown : null;
+
   // A car that is out goes no further than where it stopped
-  const last = run && run.ms === null ? run.splits.filter((x) => x !== null).length + 1 : 3;
+  const last = run && run.ms === null ? run.splits.filter((x) => x !== null).length : 3;
+  const hillLoads = reel?.state === "hill";
+  const waiting = hillLoads || reel?.state === "loading";
+  const step = reel ? (waiting ? 0 : reel.passed) : Math.min(timed, last);
+  const over = reel ? reel.state === "over" : timed > last || (timed === last && last === 3);
+
   useEffect(() => {
     if (!running) return;
-    const timer = window.setTimeout(() => {
-      if (step >= Math.min(last, STEPS - 1)) {
-        setStep(0);
+    const go = (ms: number, then: () => void) => {
+      const timer = window.setTimeout(then, ms);
+      return () => window.clearTimeout(timer);
+    };
+    // (the hill still loads: the plate stays till it is there to be seen)
+    if (stage === "hold" && hillLoads) return;
+    if (stage === "hold") return go(waiting ? PLATE_WAIT_MS : reel ? 0 : PLATE_HOLD_MS, () => setStage("run"));
+    if (stage === "leave")
+      return go(PLATE_MS, () => {
+        setTimed(0);
+        setStage("hold");
         setN((x) => x + 1);
-      } else setStep((x) => x + 1);
-    }, STEP_MS[step]);
-    return () => window.clearTimeout(timer);
-  }, [running, step, last, n]);
+      });
+    if (over) return go(DWELL_MS, () => setStage("leave"));
+    if (reel) return;
+    return go(STEP_MS[Math.min(timed, STEP_MS.length - 1)], () => setTimed((x) => x + 1));
+  }, [running, stage, waiting, hillLoads, reel !== null, over, timed, n]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const next = useCallback(() => setStage("leave"), []);
   const skip = useCallback(() => {
-    setStep(0);
+    setTimed(0);
+    setStage("hold");
     setN(until);
   }, [until]);
-  return { n, step, running, run, out: run !== null && runMs(run) === null && step >= last, skip };
+  return { n, step, running, run, out: run !== null && runMs(run) === null && over, filmed: reel !== null && !waiting, covered: running && stage !== "run", hillLoads: running && hillLoads, next, skip };
 }
 
 /** Sunday: one batch's shootout, slowest qualifier first, the player's own run in its turn */
@@ -63,7 +105,9 @@ export const HillShootout: React.FC<{
   who: (id: string) => HillWho;
   onGoToStart: (entry: number) => void;
   onGarage: () => void;
-}> = ({ hill, weekend, entry, who, onGoToStart, onGarage }) => {
+  /** The runs are on: the picture is theirs, the rest of the screen steps aside */
+  onAir: (on: boolean) => void;
+}> = ({ hill, weekend, entry, who, onGoToStart, onGarage, onAir }) => {
   const tx = useTranslations("menu.hillClimb");
   const e = weekend.entries[entry];
   const batch = e.batch;
@@ -78,7 +122,41 @@ export const HillShootout: React.FC<{
     (id: string): HillRun | null => (id === PLAYER_ID ? e.final : (weekend.rivals[batch].find((r) => r.id === id)?.final ?? null)),
     [weekend, batch, e.final],
   );
-  const { n, step, running, run, out, skip } = useRuns(`${weekend.id}:${batch}:${ran ? "ran" : "before"}`, from, until, order, finals);
+  const { film: startFilm, readyFilms } = hill;
+  const film = useCallback(
+    (row: HillRow, run: HillRun): boolean => {
+      if (!row.car) return false;
+      const w = who(row.id);
+      // The place it takes among those already home: the lead brings the hill to its feet
+      const ms = runMs(run);
+      const ahead = shootout(weekend, batch, order.indexOf(row)).filter((r) => ms !== null && r.ms !== null && r.ms < ms).length;
+      return startFilm({ id: row.id, code: w.code, color: w.color, car: row.car, run, applause: ms === null ? 0 : ahead === 0 ? 1 : ahead < 3 ? 0.7 : 0.45 });
+    },
+    [startFilm, who, weekend, batch, order],
+  );
+  const endFilm = useCallback(() => void startFilm(null), [startFilm]);
+  const { n, step, running, run, out, filmed, covered, hillLoads, next, skip } = useRuns(`${weekend.id}:${batch}:${ran ? "ran" : "before"}`, from, until, order, finals, film, endFilm);
+  // The next car's model comes in while this one runs
+  useEffect(() => {
+    const row = running ? order[n + 1] : undefined;
+    if (!row?.car || n + 1 >= until) return;
+    const w = who(row.id);
+    readyFilms([{ id: row.id, code: w.code, color: w.color, car: row.car }]);
+  }, [running, n, until, order, who, readyFilms]);
+  // The loudspeakers call the first car up; without its film a car home is cheered over the screen
+  const { cue } = hill;
+  const opens = running && n === from;
+  useEffect(() => {
+    if (opens) cue("chime");
+  }, [opens, cue]);
+  const homeMs = running && !filmed && step >= 3 ? runMs(run) : null;
+  useEffect(() => {
+    if (homeMs !== null) cue("cheer", 0.6);
+  }, [homeMs, cue]);
+  useLayoutEffect(() => {
+    onAir(running);
+    return () => onAir(false);
+  }, [running, onAir]);
 
   const table = shootout(weekend, batch, n);
   const lead = table.find((r) => r.ms !== null) ?? null;
@@ -94,31 +172,47 @@ export const HillShootout: React.FC<{
   const box = useRef<HTMLDivElement | null>(null);
   useCursorFollowsLayer(box, running ? "watching" : done ? "done" : "run");
 
+  const gates = [hill.gateNames[0] ?? tx("gate", { n: 1 }), hill.gateNames[1] ?? tx("gate", { n: 2 }), tx("finish")];
+  const runner = running ? { who: who(order[n].id), car: order[n].car ? carTitle(order[n].car!) : "" } : null;
+  const plate = <HillPlate cover={covered} next={runner} opening={n === 0 ? tx("air.firstUp") : null} note={hillLoads ? tx("air.hillLoads") : null} />;
+  if (runner) {
+    const ms = runMs(run);
+    const quickest = (at: (r: HillRow) => number | null): number | null => {
+      const all = table.map(at).filter((x): x is number => x !== null);
+      return all.length ? Math.min(...all) : null;
+    };
+    return (
+      <div ref={box} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <HillBroadcast
+          title={tx("shootout")}
+          batch={tx(`batch.${batch}`)}
+          count={tx("runsDone", { done: n + 1, of: order.length })}
+          rows={rows}
+          runner={{ ...runner, run, step, out, filmed, place: ms === null ? null : 1 + table.filter((r) => r.ms !== null && r.ms < ms).length }}
+          gates={gates}
+          lead={lead ? { name: who(lead.id).name, ms: lead.ms! } : null}
+          best={[quickest((r) => r.run?.splits[0] ?? null), quickest((r) => r.run?.splits[1] ?? null), quickest((r) => r.ms)]}
+          skipLabel={tx(through && !ran ? "skipToMyRun" : "skipToResult")}
+          covered={covered}
+          onNext={next}
+          onSkip={skip}
+        />
+        {plate}
+      </div>
+    );
+  }
+
   return (
     <div ref={box} className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,1fr)] short:gap-2">
       <div className="flex min-w-0 flex-col gap-3 short:gap-2">
         <DayStrip weekend={weekend} />
-        {running ? (
-          <Card
-            title={tx("onTheHill")}
-            titleAs="h2"
-            action={
-              <Button size="md" variant="secondary" icon={<Icon name="skip" />} onClick={skip} data-nav-default="">
-                {tx(through && !ran ? "skipToMyRun" : "skipToResult")}
-              </Button>
-            }
-            bodyClassName="flex flex-col gap-3 short:gap-2"
-          >
-            <OnTheHill key={order[n].id} who={who(order[n].id)} car={order[n].car ? carTitle(order[n].car!) : ""} run={run} step={step} out={out} lead={lead} />
-            <p className="lc-hint m-0">{through && !ran ? tx("runsBeforeYou", { count: turn - n }) : tx("runsLeft", { count: order.length - n })}</p>
-          </Card>
-        ) : done ? (
+        {done ? (
           <Card title={through ? (mine?.ms ? tx("finishedPlace", { place: mine.place }) : tx("finishedNoTime")) : tx("notThrough")} titleAs="h2" bodyClassName="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               {mine?.ms && mine.place <= 3 ? <MedalBadge place={mine.place as 1 | 2 | 3} size="lg" fresh /> : null}
               <p className="lc-body m-0">
                 {!through
-                  ? tx("notThroughDetail", { batch: tx(`batch.${batch}`) })
+                  ? tx("notThroughDetail", { batch: tx(`batch.${batch}`), count: SHOOTOUT_ENTRIES })
                   : mine?.ms
                     ? tx(mine.place <= 3 ? "trophyWon" : "noTrophy", { batch: tx(`batch.${batch}`), time: formatLapTime(mine.ms) })
                     : tx("finishedNoTimeDetail")}
@@ -138,55 +232,7 @@ export const HillShootout: React.FC<{
       <Card title={tx("shootoutOf", { batch: tx(`batch.${batch}`) })} description={tx("shootoutRule")}>
         <TimingTable label={tx("shootoutOf", { batch: tx(`batch.${batch}`) })} rows={rows} className="mt-2" />
       </Card>
-    </div>
-  );
-};
-
-/** The car on the hill: its times come in at the gates, against the leader's there */
-const OnTheHill: React.FC<{ who: HillWho; car: string; run: HillRun | null; step: number; out: boolean; lead: HillRow | null }> = ({ who, car, run, step, out, lead }) => {
-  const tx = useTranslations("menu.hillClimb");
-  const gates: { label: string; ms: number | null; beat: number | null }[] = [
-    { label: tx("gate", { n: 1 }), ms: run?.splits[0] ?? null, beat: lead?.run?.splits[0] ?? null },
-    { label: tx("gate", { n: 2 }), ms: run?.splits[1] ?? null, beat: lead?.run?.splits[1] ?? null },
-    { label: tx("finish"), ms: runMs(run), beat: lead?.ms ?? null },
-  ];
-  return (
-    <div className="lc-arrive flex flex-col gap-2.5">
-      <div className="flex items-center gap-3">
-        <span aria-hidden className="h-10 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: who.color }} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-2">
-            <span className="lc-h3 truncate">{who.name}</span>
-            {who.player ? <PlayerTag size="sm" /> : null}
-          </span>
-          <span className="lc-hint truncate">{car}</span>
-        </span>
-        {out && run ? (
-          <span className="text-lc-ui font-semibold">
-            <NoTime status={run.status} />
-          </span>
-        ) : null}
-      </div>
-      <ol className="m-0 grid list-none grid-cols-3 gap-2 p-0" aria-live="polite">
-        {gates.map((g, k) => {
-          const shown = step > k && g.ms !== null;
-          const d = shown && g.beat !== null ? (g.ms! - g.beat) / 1000 : null;
-          return (
-            <li key={k} className={cx("flex min-w-0 flex-col gap-1 rounded-lc-row border px-3 py-2", shown ? "border-lc-line bg-lc-well" : "border-lc-line/60 bg-lc-well/40")}>
-              <span className="lc-hint truncate">{g.label}</span>
-              <span className={cx("lc-data text-lc-row-lg leading-tight font-bold", shown ? "text-lc-chalk" : "text-lc-dim")}>{shown ? <bdi>{formatLapTime(g.ms!)}</bdi> : "–"}</span>
-              <span className={cx("lc-data flex min-h-4 items-center gap-1 text-lc-caption", d === null ? "text-lc-slate" : d <= 0 ? "text-lc-gain" : "text-lc-loss")}>
-                {d !== null ? (
-                  <>
-                    <Trend direction={d <= 0 ? "up" : "down"} />
-                    <bdi>{formatDelta(d)}</bdi>
-                  </>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
+      {plate}
     </div>
   );
 };

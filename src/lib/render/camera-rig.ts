@@ -803,6 +803,8 @@ export interface CameraRigMenu {
   height: number;
   /** The title screen left alone: the aerial tour of the circuit (menu-aerial.ts) takes over from the orbit */
   aerial?: boolean;
+  /** The aerial cuts in on its first shot instead of climbing up to it from the car */
+  cutToAerial?: boolean;
   /** Reduced motion: the aerial holds one frame and cuts to it, with no flight up from the car */
   still?: boolean;
   /** The scene's fog density, which pulls the aerial cameras in when the air thickens */
@@ -1256,7 +1258,7 @@ export class CameraRig {
         }
         const aspect = f.menu.width / Math.max(1, f.menu.height);
         const pose = this.menuAerial!.pose(this.aerialS, aspect, f.menu.fogDensity ?? 0.00035, still, this.aerialPose);
-        const rise = still ? 1 : this.aerialS / AERIAL_RISE_S;
+        const rise = still || f.menu.cutToAerial ? 1 : this.aerialS / AERIAL_RISE_S;
         const w = smootherstep(rise);
         const wy = smootherstep(rise * 1.35);
         camera.position.set(

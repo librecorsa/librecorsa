@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Time trial ini memakai setup bawaan mobil. Terapkan setup ini setelah kamu keluar",
     "soundOnFirstInput": "Suara mulai saat kamu pertama kali menekan tombol, mengeklik, mengetuk, atau menekan tombol kontroler.",
     "fixedRace": "Tetap untuk balapan ini",
+    "fixedRun": "Terkunci untuk run ini",
     "setupFixedRace": "Balapan ini memakai setup bawaan mobil. Terapkan setup ini setelah balapan",
     "saveAllSaved": "Tersimpan. File ini berisi kunci pembalapmu: siapa pun yang memilikinya bisa mengirim waktu atas namamu.",
     "saveAllBlocked": "Browser ini memblokir penyimpanan file",

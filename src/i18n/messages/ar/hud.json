@@ -637,7 +637,8 @@
       "switchGraphics": "تطبيق الرسوميات الجديدة الآن",
       "switchRestarts": "تبدأ القيادة من جديد",
       "raceTheAi": "سابق ضد AI",
-      "raceSettings": "إعدادات السباق"
+      "raceSettings": "إعدادات السباق",
+      "paddock": "العودة إلى البادوك"
     },
     "prompts": {
       "move": "تنقّل",
@@ -733,7 +734,9 @@
       "restartBodyOnline": "يبدأ السباق من جديد من شبكة الانطلاق لكل من في الغرفة.",
       "quitTitle": "الخروج إلى القائمة الرئيسية؟",
       "quit": "الخروج إلى القائمة",
-      "keepDriving": "متابعة القيادة"
+      "keepDriving": "متابعة القيادة",
+      "paddockTitle": "العودة إلى البادوك؟",
+      "paddockBody": "المحاولة الجارية تُحتسب بلا زمن."
     },
     "madeBy": {
       "circuit": "الحلبة من <name>{author}</name>",
@@ -1432,7 +1435,8 @@
     "manualStart": "انطلاق يدوي: {clutch, select, held {القابض مضغوط} other {اضغط القابض}}، {revs, select, up {الدورات جاهزة} other {ارفع دورات المحرك}}",
     "holdNamed": "اضغط مطوّلًا على {control}",
     "holdClutch": "اضغط القابض",
-    "revsUp": "ارفع الدورات"
+    "revsUp": "ارفع الدورات",
+    "jumpVoid": "انطلاق مبكر · بلا زمن"
   },
   "speedCluster": {
     "minimalRegion": "السرعة والترس",
@@ -2413,5 +2417,54 @@
   "phoneMap": {
     "label": "خريطة الحلبة",
     "hint": "خريطة صغيرة بين السرعة وساعة اللفة، تظهر حيث يتّسع المكان لها."
+  },
+  "hillRun": {
+    "goLabel": "انطلق",
+    "countLabel": "الانطلاق بعد {count}",
+    "go": "انطلق",
+    "staged": "انتظر الضوء الأخضر",
+    "watch": "شاهد المحاولة",
+    "sessionRun": "التصفيات {run} من {runs}",
+    "session": {
+      "practice": "تدريب",
+      "final": "النهائي"
+    },
+    "lost": {
+      "limits": "خارج المسار · بلا زمن",
+      "wall": "لمست الحاجز · بلا زمن",
+      "rewind": "Flashback · بلا زمن"
+    },
+    "target": {
+      "leader": "الهدف: {name}",
+      "own": "أفضل زمن لك",
+      "record": "رقمك القياسي"
+    },
+    "noTarget": "لا هدف بعد",
+    "gate": "نقطة التوقيت {n}",
+    "finish": "النهاية",
+    "placeSoFar": "P{place} حتى الآن",
+    "provisional": "P{place} مؤقتًا",
+    "status": {
+      "invalid": "بلا زمن",
+      "jump": "انطلاق مبكر",
+      "dnf": "انسحاب"
+    },
+    "why": {
+      "invalid": "خرجت العجلات الأربع عن المسار",
+      "wall": "لمست السيارة حاجزًا",
+      "rewind": "استُخدم Flashback",
+      "jump": "تحركت السيارة قبل الضوء الأخضر",
+      "dnf": "توقفت السيارة قبل النهاية",
+      "quit": "تُركت المحاولة قبل النهاية"
+    },
+    "cardLabel": "نتيجة المحاولة",
+    "through": "ضمن أفضل {count}",
+    "outside": "خارج أفضل {count}",
+    "against": "{who}، {time}",
+    "ownBest": "الفارق عن أفضل زمن لك: {gap}",
+    "cut": "المركز {count}: {time}",
+    "paddock": "العودة إلى البادوك",
+    "again": "إعادة المحاولة",
+    "againMulligan": "إعادة المحاولة (المتبقي {count})"
   }
 }

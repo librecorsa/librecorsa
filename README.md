@@ -169,6 +169,7 @@ Thirty-two circuits (53 layouts) and two hill climbs. **RISE Motordrome** (defau
 
 ### Racing
 - **Career mode**: regional and historic ladders from Club Cup to Grand Prix, with seasons, rivals, promotions, test days, and a TV-style pre-race broadcast.
+- **Hill climb weekends**: practice, qualifying and a Sunday shootout filmed as on television at Goodwood and Borgloh, with one car or four, rivals whose pace follows yours, and a trophy cabinet.
 - **AI races**: up to 11 AI drivers from Rookie to Alien, qualifying, standing or rolling starts, pit stops in each circuit's pit lane, flags, Virtual Safety Car, wet-weather tyre strategy, and an optional voice spotter.
 - **Time trials and leaderboards**: Weekly Trial, Middle Gear Lap Board, and per-circuit/car online leaderboards where any lap can be loaded as a ghost.
 - **Multiplayer**: private peer-to-peer rooms with full race rules and collisions, plus three open races round the clock with qualifying and a weekly championship: Race A every 15 minutes, Race B every half hour, and the 45-minute Race C every two hours.

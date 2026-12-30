@@ -233,3 +233,22 @@
 | points (pts) | نقطة / النقاط | "{points} نقطة" |
 | regions: Americas, Europe, Asia-Pacific | الأمريكتان، أوروبا، آسيا والمحيط الهادئ | "{series} ({region})" |
 | series names | كأس الأندية، كأس الكوبيه، كأس السيارات السياحية، GT الكلاسيكية، كأس النماذج الأولية، GT3، نماذج التحمل الأولية، الجائزة الكبرى، سلسلة Procar، كلاسيكيات المجموعة 4، أساطير Can-Am | |
+
+## Hill climb weekend
+
+| English | Arabic | Note |
+|---|---|---|
+| hill climb weekend | منافسة تسلق الهضاب | "weekend" alone: المنافسة (بدء نهاية الأسبوع reads oddly); pl. المنافسات |
+| Festival Weekend | مهرجان نهاية الأسبوع | Our own event name, never Goodwood's; short: المهرجان |
+| Driver of the Festival | سائق المهرجان | |
+| shootout | النهائي | "نهائي {batch}"; go through: يتأهل |
+| run (hill climb) | محاولة | pl. محاولات; dual محاولتان |
+| hill (the road) | المسار | On the hill: على المسار |
+| batch / class | فئة | In sentences "في فئة {batch}"; names: السيارات الطرقية، الكلاسيكيات، السيارات السياحية، GT، النماذج الأولية، الفورمولا |
+| gate | نقطة التوقيت | "نقطة التوقيت {n}" |
+| provisional | مؤقتًا | "P{place} مؤقتًا"; so far: حتى الآن |
+| to beat | الهدف | "الهدف: {name}" |
+| no time (run does not count) | بلا زمن | Not run yet: لا زمن بعد |
+| take back a run | التراجع عن آخر محاولة | Uses a فرصة إعادة |
+| paddock | البادوك | |
+| trophy / trophy cabinet | الكأس / خزانة الكؤوس | pl. الكؤوس |

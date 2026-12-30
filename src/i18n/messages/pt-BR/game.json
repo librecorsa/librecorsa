@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Este contra o relógio usa o setup original do carro. Aplique este quando sair dele",
     "soundOnFirstInput": "O som começa com a sua primeira tecla, clique, toque ou botão do controle.",
     "fixedRace": "Fixo nesta corrida",
+    "fixedRun": "Fixo nesta subida",
     "setupFixedRace": "Esta corrida usa o setup original do carro. Aplique este depois da corrida",
     "saveAllSaved": "Salvo. O arquivo tem sua chave do piloto: qualquer pessoa com ele pode enviar tempos em seu nome.",
     "saveAllBlocked": "Este navegador bloqueia o salvamento do arquivo",

@@ -1220,6 +1220,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     trackId,
     track,
     onTrack: phase === "driving",
+    replaying: replayUi.active,
     settingsRef,
     carIdRef,
     changeCar,
@@ -1227,7 +1228,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     leaveSession,
     onSelectTrack,
     whenCircuitReady,
-    setLaunchHint,
+    dressVenue: (c) => setRulesOverlay((prev) => (c ? weekendOverlay(c) : prev?.source === "weekend" ? null : prev)),
     // The session's road over the player's own conditions, for the run only (gone on leaving: leaveSession)
     applyConditions: (c, tyre) => {
       const next = setRulesOverlay(weekendOverlay(c));
@@ -4585,7 +4586,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           hud={settings.hud}
           virtualMirror={virtualMirrorOn}
           gridRulesBanner={gridRules ? <RaceRulesBanner key={gridRules.seq} rules={gridRules.rules} /> : raceQueue.gridSoonBanner}
-          careerChip={career.testChip ? <CalibrationChip state={career.testChip} /> : hill.view ? <HillRunHud hill={hill} playerName={settings.profile.name} playerCode={settings.profile.code} paused={paused} /> : null}
+          stoodDown={hill.card?.stopped === true}
+          careerChip={career.testChip ? <CalibrationChip state={career.testChip} /> : hill.view ? <HillRunHud hill={hill} playerName={settings.profile.name} playerCode={settings.profile.code} paused={paused || replayUi.active} /> : null}
           ffbMeter={
             ffbMeterOn
               ? {

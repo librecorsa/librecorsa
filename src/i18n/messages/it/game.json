@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Questa prova a tempo usa il setup di serie dell’auto. Applica questo quando ne esci",
     "soundOnFirstInput": "Il suono parte con il tuo primo tasto, clic, tocco o pulsante del controller.",
     "fixedRace": "Fisso per questa gara",
+    "fixedRun": "Fisso per questa salita",
     "setupFixedRace": "Questa gara usa il setup di serie dell’auto. Applica questo dopo la gara",
     "saveAllSaved": "Salvato. Il file contiene la tua chiave del pilota: chiunque lo abbia può pubblicare tempi a tuo nome.",
     "saveAllBlocked": "Questo browser blocca il salvataggio del file",

@@ -2,7 +2,8 @@
  * The pace of the hill climb that is loaded, for its weekend: every car's times up it worked out on the players' own
  * lines (hill-solver.ts), and brought to what the quickest players do there (hill-board-times.json: the quickest clean
  * dry lap on the online boards per car, fetched by scripts/ai/hill-board-times.ts). A car nobody has a lap in takes the
- * calculated time, moved by as much as players beat it in the other cars.
+ * calculated time, moved by as much as players beat it in the other cars, and so does one whose board only has slower
+ * laps: a car hardly anyone has driven there says nothing of what it can do.
  */
 import { aiTrackFor } from "@/lib/sim/ai/ai-track";
 import { PROFILE_RACING_LINE, racingLineOfVehicle } from "@/lib/sim/own-pace";
@@ -58,7 +59,7 @@ export function paceFrom(times: HillTimes, board: BoardTimes): HillPace {
   const known = (Object.keys(board) as VehicleModelId[]).filter((p) => (board[p] ?? 0) > 0);
   const beaten = known.length ? median(known.map((p) => board[p]! / calculated(p))) : 1;
   return {
-    referenceMs: (p) => board[p] ?? calculated(p) * beaten,
+    referenceMs: (p) => Math.min(board[p] ?? Infinity, calculated(p) * beaten),
     plan: (p, road) => times.plan(p, road),
     roadFactor: (p, road) => times.roadFactor(p, road),
   };
@@ -67,10 +68,25 @@ export function paceFrom(times: HillTimes, board: BoardTimes): HillPace {
 /** The loaded hill's pace, with the course it was worked out on */
 export interface VenuePace extends HillPace {
   course: HillCourse;
+  /** Where a car's line is across the road (m, + right), `s` metres from the start line, short of it too */
+  offsetAt(physics: VehicleModelId): (s: number) => number;
 }
 
 export function hillPaceOf(track: BuiltTrackData, trackId: string, lines: PlayerLines | null): VenuePace | null {
   const course = hillCourseOf(track);
   if (!course) return null;
-  return { ...paceFrom(new HillTimes(course, (physics) => lineOffsets(track, lines, physics)), BOARD[trackId] ?? {}), course };
+  const { ds, lengthM } = course.track;
+  return {
+    ...paceFrom(new HillTimes(course, (physics) => lineOffsets(track, lines, physics)), BOARD[trackId] ?? {}),
+    course,
+    offsetAt: (physics) => {
+      const off = lineOffsets(track, lines, physics);
+      const n = off.length;
+      return (s) => {
+        const x = (((s % lengthM) + lengthM) % lengthM) / ds;
+        const i = Math.floor(x) % n;
+        return off[i] + (off[(i + 1) % n] - off[i]) * (x - Math.floor(x));
+      };
+    },
+  };
 }

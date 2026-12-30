@@ -637,7 +637,8 @@
       "switchGraphics": "Appliquer les nouveaux graphismes",
       "switchRestarts": "La session redémarre",
       "raceTheAi": "Courir contre l’IA",
-      "raceSettings": "Paramètres de course"
+      "raceSettings": "Paramètres de course",
+      "paddock": "Retour au paddock"
     },
     "prompts": {
       "move": "Déplacer",
@@ -733,7 +734,9 @@
       "restartBodyOnline": "La course repart de la grille pour tout le monde dans le salon.",
       "quitTitle": "Revenir au menu principal ?",
       "quit": "Quitter vers le menu",
-      "keepDriving": "Continuer à rouler"
+      "keepDriving": "Continuer à rouler",
+      "paddockTitle": "Revenir au paddock ?",
+      "paddockBody": "Une montée en cours restera sans temps."
     },
     "madeBy": {
       "circuit": "Circuit par <name>{author}</name>",
@@ -1432,7 +1435,8 @@
     "manualStart": "Départ manuel : {clutch, select, held {embrayage maintenu} other {maintenez l’embrayage}}, {revs, select, up {régime monté} other {montez le régime}}",
     "holdNamed": "Maintenez {control}",
     "holdClutch": "Maintenez l’embrayage",
-    "revsUp": "Montez le régime"
+    "revsUp": "Montez le régime",
+    "jumpVoid": "Faux départ · pas de temps"
   },
   "speedCluster": {
     "minimalRegion": "Vitesse et rapport",
@@ -2413,5 +2417,54 @@
   "phoneMap": {
     "label": "Carte du circuit",
     "hint": "Une petite carte entre la vitesse et le chrono, quand il y a la place."
+  },
+  "hillRun": {
+    "goLabel": "Partez",
+    "countLabel": "Départ dans {count}",
+    "go": "Partez",
+    "staged": "Attends le feu vert",
+    "watch": "Revoir la montée",
+    "sessionRun": "Qualif {run} sur {runs}",
+    "session": {
+      "practice": "Montée d’essais",
+      "final": "Finale"
+    },
+    "lost": {
+      "limits": "Hors piste · pas de temps",
+      "wall": "Barrière touchée · pas de temps",
+      "rewind": "Flashback · pas de temps"
+    },
+    "target": {
+      "leader": "À battre : {name}",
+      "own": "Votre meilleur temps",
+      "record": "Votre record"
+    },
+    "noTarget": "Aucun temps à battre",
+    "gate": "Inter {n}",
+    "finish": "Arrivée",
+    "placeSoFar": "P{place} jusqu’ici",
+    "provisional": "P{place} provisoire",
+    "status": {
+      "invalid": "Pas de temps",
+      "jump": "Faux départ",
+      "dnf": "Abandon"
+    },
+    "why": {
+      "invalid": "Les quatre roues ont quitté la piste",
+      "wall": "La voiture a touché une barrière",
+      "rewind": "Un flashback a été utilisé",
+      "jump": "La voiture a bougé avant le feu vert",
+      "dnf": "La voiture s’est arrêtée avant l’arrivée",
+      "quit": "La montée a été quittée avant l’arrivée"
+    },
+    "cardLabel": "Résultat de la montée",
+    "through": "Dans le top {count}",
+    "outside": "Hors du top {count}",
+    "against": "{who}, {time}",
+    "ownBest": "Sur votre meilleur temps : {gap}",
+    "cut": "{count}e place : {time}",
+    "paddock": "Retour au paddock",
+    "again": "Refaire la montée",
+    "againMulligan": "Refaire la montée (reste : {count})"
   }
 }

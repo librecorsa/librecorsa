@@ -232,3 +232,23 @@
 | clean race | 클린 레이스 | |
 | series names | 클럽 컵, 쿠페 컵, 투어링 컵, 클래식 GT, 프로토타입 컵, GT3, 내구 프로토타입, 그랑프리, 프로카 시리즈, 그룹 4 클래식, 캔암 레전드 | |
 | regions | 아메리카, 유럽, 아시아 태평양 | `{series} {region}` |
+
+## Hill climb weekend
+
+| English | 한국어 | 비고 |
+|---|---|---|
+| Festival Weekend | 페스티벌 위켄드 | 자체 이벤트 이름, Goodwood 공식 이벤트 이름은 쓰지 않음; 다른 코스는 `힐 클라임 위켄드` |
+| weekend | 위켄드 | 이벤트를 가리킬 때 |
+| full festival | 풀 페스티벌 | 차량 4대로 참가 |
+| shootout | 슛아웃 | 일요일 결승 주행 |
+| run | 주행 | 순서는 `{n}차 주행` |
+| batch / class | 클래스 | 로드 카, 클래식, 투어링 카, GT, 프로토타입, 포뮬러 |
+| gate | 중간 계측 | `중간 계측 {n}` |
+| provisional | 잠정 | `잠정 P{place}`; `so far`는 `현재 P{place}` |
+| go through | 진출 | `상위 {count}명 진출` |
+| take back a run | 주행 취소 | 멀리건 사용 |
+| your best / your record | 내 최고 기록 / 내 역대 최고 | 앞은 이번 위켄드, 뒤는 역대 |
+| paddock | 패독 | |
+| rivals | 라이벌 | |
+| Driver of the Festival | 최우수 드라이버 | |
+| trophy / trophy cabinet | 트로피 / 트로피 진열장 | |

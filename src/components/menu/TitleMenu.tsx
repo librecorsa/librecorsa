@@ -1686,12 +1686,12 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // so it never scrolls and can change by fading. A panel adds a second layer over the title screen's, darker behind
   // the sheet and lighter where the car is; the two composed match the panel view's scrim, so going in and out only
   // fades the second one (two gradients crossing would dip in the middle). The showroom fades both out. Mirrored right
-  // to left, where the rail is on the right
+  // to left, where the rail is on the right. A hill climb's shootout on the air has none of it (HillClimbScreen)
   const showroomCamera = showroomOpen ? props.onShowroomCamera : undefined;
   const showroomNudge = props.onShowroomNudge;
   const showroomShown = Boolean(showroomCamera && showroomNudge);
   const scrim = (
-    <div aria-hidden className="pointer-events-none fixed inset-0 z-(--z-lc-shell) rtl:-scale-x-100">
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-(--z-lc-shell) in-data-[hill-on-air]:invisible rtl:-scale-x-100">
       <div
         data-state={showroomShown ? "exit" : "open"}
         className={cx("lc-motion-fade absolute inset-0", styles.scrim)}

@@ -11,10 +11,11 @@ import { formatDelta, formatDeltaFit, formatLapTime, HUD_GLASS } from "@/compone
 import { Button, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { DeltaBadge } from "@/components/ui/badges";
+import { playHudCue } from "@/lib/audio/hud-cues";
 import { Icon, Trend } from "@/components/ui/icons";
 import { SHOOTOUT_ENTRIES } from "@/lib/hillclimb/rivals";
 import { runMs } from "@/lib/hillclimb/pace";
-import { soloLightsShown, soloRunAt } from "@/lib/sim/solo-run";
+import { soloLightsShown, soloRunAt, type SoloRunLost } from "@/lib/sim/solo-run";
 import { useWho } from "@/components/hillclimb/hill-ui";
 import type { HillCardView, HillClimbWeekend, HillRunView } from "@/components/hillclimb/useHillClimbWeekend";
 
@@ -40,17 +41,18 @@ export const HillRunHud: React.FC<{ hill: HillClimbWeekend; playerName: string; 
 
 const noLights = () => null;
 
-/** 3, 2, 1 and the green light, from the run's own clock (it draws only as the count changes) */
+/** The marshal's hold, then 3, 2, 1 and the green light, from the run's own clock (it draws only as the count changes) */
 function MarshalLights() {
   const tx = useTranslations("hud.hillRun");
   const lights = useSyncExternalStore(soloLightsShown.subscribe, soloLightsShown.get, noLights);
-  if (lights === null || lights === "staged") return null;
+  if (lights === null) return null;
+  const staged = lights === "staged";
   const go = lights === 0;
   return (
-    <div role="status" aria-live="assertive" aria-label={go ? tx("goLabel") : tx("countLabel", { count: lights })} className={cx("flex items-center gap-3 rounded-lc-row px-5 py-2 short:gap-2 short:px-4 short:py-1", HUD_GLASS)}>
+    <div role="status" aria-live="assertive" aria-label={staged ? tx("staged") : go ? tx("goLabel") : tx("countLabel", { count: lights })} className={cx("flex items-center gap-3 rounded-lc-row px-5 py-2 short:gap-2 short:px-4 short:py-1", HUD_GLASS)}>
       <span aria-hidden className="flex gap-1.5">
         {[3, 2, 1].map((n) => {
-          const lit = go || lights <= n;
+          const lit = go || (!staged && lights <= n);
           return (
             <span
               key={n}
@@ -59,9 +61,15 @@ function MarshalLights() {
           );
         })}
       </span>
-      <span key={String(lights)} aria-hidden className={cx("lc-data text-[34px] leading-none font-bold uppercase short:text-[22px]", go ? "text-lc-gain" : "text-lc-chalk")}>
-        {go ? tx("go") : lights}
-      </span>
+      {staged ? (
+        <span aria-hidden className="lc-title text-[17px] leading-none short:text-[14px]">
+          {tx("staged")}
+        </span>
+      ) : (
+        <span key={String(lights)} aria-hidden className={cx("lc-data text-[34px] leading-none font-bold uppercase short:text-[22px]", go ? "text-lc-gain" : "text-lc-chalk")}>
+          {go ? tx("go") : lights}
+        </span>
+      )}
     </div>
   );
 }
@@ -86,7 +94,8 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
   const tx = useTranslations("hud.hillRun");
   const line = useHillLine(view.heights);
   const [passed, setPassed] = useState<GatePassed | null>(null);
-  const [phase, setPhase] = useState<"staged" | "running" | "void">("staged");
+  const [phase, setPhase] = useState<"staged" | "running">("staged");
+  const [lost, setLost] = useState<SoloRunLost | null>(null);
   const climbed = useRef<SVGRectElement | null>(null);
   const gap = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
@@ -98,7 +107,8 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
       raf = requestAnimationFrame(tick);
       const run = soloRunAt;
       const away = run.running || run.s > view.finishS;
-      setPhase(!run.valid ? "void" : away ? "running" : "staged");
+      setPhase(away ? "running" : "staged");
+      setLost(run.lost);
       climbed.current?.setAttribute("width", String(100 * Math.min(1, Math.max(0, run.s / view.finishS))));
       if (!away) {
         gates = 0;
@@ -109,7 +119,14 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
         gates++;
         const ms = k === 0 ? run.sectorsMs[0] : run.sectorsMs[0] + run.sectorsMs[1];
         const beat = view.target?.splits[k] ?? view.targetAt(view.gates[k]);
-        setPassed({ gate: k, ms, deltaMs: beat === null || beat === undefined ? null : ms - beat, place: view.placeAt(k, ms) });
+        const place = view.placeAt(k, ms);
+        const deltaMs = beat === null || beat === undefined ? null : ms - beat;
+        setPassed({ gate: k, ms, deltaMs, place });
+        // The quickest there of all chimes higher than the time to beat, beaten; a gate behind it passes in silence
+        if (!run.lost) {
+          if (place === 1) playHudCue("sector_best");
+          else if (deltaMs !== null && deltaMs <= 0) playHudCue("sector_pb");
+        }
         holdUntil = now + GATE_HOLD_MS;
       } else if (holdUntil && now > holdUntil) {
         holdUntil = 0;
@@ -134,10 +151,10 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
     <div data-hill-strip="" className={cx("lc-arrive flex items-center gap-4 rounded-lc-row px-3.5 py-2 text-lc-chalk short:gap-3 short:px-3 short:py-1.5", HUD_GLASS)}>
       <span className="flex flex-col gap-0.5 whitespace-nowrap">
         <span className="lc-title text-[13px] leading-none">{view.runs > 1 ? tx("sessionRun", { run: view.run, runs: view.runs }) : tx(`session.${view.session === "final" ? "final" : "practice"}`)}</span>
-        {phase === "void" ? (
+        {lost ? (
           <span className="flex items-center gap-1 text-[12px] leading-none font-semibold text-lc-loss">
             <Icon name="close" size="xs" />
-            {tx("void")}
+            {tx(`lost.${lost}`)}
           </span>
         ) : beat ? (
           <span className="text-[12px] leading-none text-lc-fog">{beat}</span>
@@ -185,7 +202,13 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
   const root = useRef<HTMLDivElement | null>(null);
   const { run, target, stopped } = card;
   const ms = runMs(run);
-  const { backToPaddock, runAgain, canRunAgain } = hill;
+  const { backToPaddock, runAgain, canRunAgain, watchRun } = hill;
+  // Over the line in the lead, or quicker than the time to beat
+  const chime = ms === null ? null : card.place === 1 ? "lap_best" : target && ms <= target.ms ? "lap_pb" : null;
+  useEffect(() => {
+    if (chime) playHudCue(chime);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Stopped at the top: the buttons take the cursor, and without a choice it goes back to the paddock
   useFocusNav(root, { enabled: stopped && !paused, keyboardBack: false, autoFocus: true });
@@ -208,7 +231,7 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
   const gateLabel = (k: 0 | 1 | 2) => (k === 2 ? tx("finish") : (view.gateNames[k] ?? tx("gate", { n: k + 1 })));
   const beatName = target ? tx(`target.${target.kind}`, { name: rival ?? "" }) : null;
   const headline =
-    ms === null ? tx(`status.${run.status}`) : card.place === null ? tx("session.practice") : card.session === "final" ? tx("placeSoFar", { place: card.place }) : tx("provisional", { place: card.place });
+    ms === null ? tx(`status.${run.status === "jump" || run.status === "dnf" ? run.status : "invalid"}`) : card.place === null ? tx("session.practice") : card.session === "final" ? tx("placeSoFar", { place: card.place }) : tx("provisional", { place: card.place });
 
   return (
     <div
@@ -285,6 +308,11 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
           {canRunAgain ? (
             <Button variant="secondary" size="md" icon={<Icon name="restart" />} onClick={runAgain}>
               {card.session === "practice" ? tx("again") : tx("againMulligan", { count: hill.weekend?.mulligansLeft ?? 0 })}
+            </Button>
+          ) : null}
+          {stopped ? (
+            <Button variant="secondary" size="md" icon={<Icon name="replay" />} onClick={watchRun}>
+              {tx("watch")}
             </Button>
           ) : null}
         </div>

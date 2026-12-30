@@ -233,3 +233,23 @@
 | clean race | 乾淨比賽 | |
 | series names | 俱樂部盃、雙門跑車盃、房車盃、經典 GT、原型車盃、GT3、耐力原型車、大獎賽、Procar 系列賽、第四組經典賽、Can-Am 傳奇 | |
 | regions | 美洲、歐洲、亞太 | 「{series}（{region}）」 |
+
+## Hill climb weekend
+
+| English | 繁體中文 | 備註 |
+|---|---|---|
+| Festival Weekend | 嘉年華週末 | 自訂活動名稱，不用 Goodwood 官方活動名；其他賽道用「爬山賽週末」 |
+| weekend | 週末賽 | 指整場活動（開始週末賽、放棄週末賽） |
+| full festival | 完整嘉年華 | 四輛車參賽 |
+| shootout | 決勝賽 | 週日的決勝單趟 |
+| run | 趟 | 「第 {n} 趟」 |
+| batch / class | 組別 | 市售車、經典賽車、房車、GT、原型車、方程式 |
+| gate | 計時點 | 「計時點 {n}」 |
+| provisional | 暫列 | 「暫列 P{place}」；so far 用「目前 P{place}」 |
+| go through | 晉級 | 「前 {count} 名晉級」 |
+| take back a run | 撤銷上一趟 | 使用一次重賽機會 |
+| your best / your record | 你的最佳／你的歷史最佳 | 前者限本次週末賽，後者為歷來 |
+| paddock | 圍場 | |
+| rivals | 對手 | |
+| Driver of the Festival | 嘉年華最佳車手 | |
+| trophy / trophy cabinet | 獎盃／獎盃櫃 | |

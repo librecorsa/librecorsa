@@ -637,7 +637,8 @@
       "switchGraphics": "立即应用新画质",
       "switchRestarts": "本次驾驶将重新开始",
       "raceTheAi": "与 AI 比赛",
-      "raceSettings": "赛事设置"
+      "raceSettings": "赛事设置",
+      "paddock": "返回围场"
     },
     "prompts": {
       "move": "移动",
@@ -733,7 +734,9 @@
       "restartBodyOnline": "房间里的所有人都将从发车格重新开始赛事。",
       "quitTitle": "返回主菜单？",
       "quit": "返回菜单",
-      "keepDriving": "继续驾驶"
+      "keepDriving": "继续驾驶",
+      "paddockTitle": "返回围场？",
+      "paddockBody": "进行中的这一趟将记为无成绩。"
     },
     "madeBy": {
       "circuit": "赛道作者：<name>{author}</name>",
@@ -1432,7 +1435,8 @@
     "manualStart": "手动起跑：{clutch, select, held {已踩住离合器} other {请踩住离合器}}，{revs, select, up {转速已就绪} other {请拉高转速}}",
     "holdNamed": "按住{control}",
     "holdClutch": "踩住离合器",
-    "revsUp": "拉高转速"
+    "revsUp": "拉高转速",
+    "jumpVoid": "抢跑 · 无成绩"
   },
   "speedCluster": {
     "minimalRegion": "车速与档位",
@@ -2413,5 +2417,54 @@
   "phoneMap": {
     "label": "赛道地图",
     "hint": "在速度与单圈计时之间显示小地图(空间足够时)。"
+  },
+  "hillRun": {
+    "goLabel": "出发",
+    "countLabel": "起跑倒数 {count}",
+    "go": "出发",
+    "staged": "等待绿灯",
+    "watch": "观看本趟",
+    "sessionRun": "排位赛 {run}/{runs}",
+    "session": {
+      "practice": "练习赛",
+      "final": "决胜赛"
+    },
+    "lost": {
+      "limits": "驶离赛道 · 无成绩",
+      "wall": "触碰护栏 · 无成绩",
+      "rewind": "使用回溯 · 无成绩"
+    },
+    "target": {
+      "leader": "目标：{name}",
+      "own": "你的最佳",
+      "record": "你的历史最佳"
+    },
+    "noTarget": "暂无目标成绩",
+    "gate": "计时点 {n}",
+    "finish": "终点",
+    "placeSoFar": "目前 P{place}",
+    "provisional": "暂列 P{place}",
+    "status": {
+      "invalid": "无成绩",
+      "jump": "抢跑",
+      "dnf": "退赛"
+    },
+    "why": {
+      "invalid": "四轮全部驶离赛道",
+      "wall": "车辆触碰了护栏",
+      "rewind": "使用了回溯",
+      "jump": "绿灯亮起前车辆已移动",
+      "dnf": "车辆在到达终点前停下",
+      "quit": "未到终点就中途离开"
+    },
+    "cardLabel": "本趟结果",
+    "through": "进入前 {count} 名",
+    "outside": "未进前 {count} 名",
+    "against": "{who} {time}",
+    "ownBest": "较你的最佳 {gap}",
+    "cut": "第 {count} 名：{time}",
+    "paddock": "返回围场",
+    "again": "再跑一趟",
+    "againMulligan": "重跑这一趟（剩 {count} 次）"
   }
 }

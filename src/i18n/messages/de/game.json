@@ -1201,6 +1201,7 @@
     "setupFixedTrial": "Dieses Zeitfahren fährt das eigene Setup des Autos. Übernimm dieses, sobald du es verlässt",
     "soundOnFirstInput": "Der Ton startet mit deinem ersten Tastendruck, Klick, Tippen oder Controller-Button.",
     "fixedRace": "Fest für dieses Rennen",
+    "fixedRun": "Fest für diesen Lauf",
     "setupFixedRace": "Dieses Rennen fährt das eigene Setup des Autos. Übernimm dieses nach dem Rennen",
     "saveAllSaved": "Gespeichert. Die Datei enthält deinen Fahrerschlüssel: Wer sie hat, kann in deinem Namen Zeiten eintragen.",
     "saveAllBlocked": "Dieser Browser verhindert das Speichern der Datei",

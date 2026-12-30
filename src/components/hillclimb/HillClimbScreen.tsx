@@ -49,7 +49,7 @@ export const HillClimbScreen: React.FC<{
   const panelId = useId();
   const { mode, family } = useInputMode();
   const pad = mode === "pad";
-  const { weekend, closeScreen, readyCar, atVenue } = hill;
+  const { weekend, closeScreen, readyCar, setEntry, atVenue } = hill;
   const who = useWho(weekend, playerName, playerCode);
 
   const tabs = useMemo<{ id: HillTab; label: string }[]>(
@@ -72,6 +72,15 @@ export const HillClimbScreen: React.FC<{
   const [inGarage, setInGarage] = useState(false);
   const garageOpen = inGarage && tab === "paddock" && atVenue;
   const [givingUp, setGivingUp] = useState(false);
+  // Sunday's runs are on: the picture is theirs
+  const [air, setAir] = useState(false);
+  const onAir = air && tab === "paddock" && !garageOpen;
+  // The runs are watched, not read over: the title screen's scrim goes with this one's
+  useLayoutEffect(() => {
+    if (!onAir) return;
+    document.documentElement.setAttribute("data-hill-on-air", "");
+    return () => document.documentElement.removeAttribute("data-hill-on-air");
+  }, [onAir]);
 
   // The entry being looked at: the player's pick, else the next one with something to run
   const [entryPick, setEntryPick] = useState<number | null>(null);
@@ -80,6 +89,7 @@ export const HillClimbScreen: React.FC<{
   useEffect(() => {
     if (atVenue && toRun) readyCar(entry);
   }, [atVenue, toRun, entry, readyCar]);
+  useEffect(() => setEntry(entry), [entry, setEntry]);
 
   useLayoutEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -176,6 +186,7 @@ export const HillClimbScreen: React.FC<{
     <EmptyState icon={<Icon name="time" />}>{tx("workingOutTimes")}</EmptyState>
   ) : weekend.day === "done" ? (
     <HillResult
+      onCue={hill.cue}
       weekend={weekend}
       who={who}
       onFinish={() => {
@@ -184,7 +195,7 @@ export const HillClimbScreen: React.FC<{
       }}
     />
   ) : weekend.day === "sunday" ? (
-    <HillShootout key={weekend.entries[entry].batch} hill={hill} weekend={weekend} entry={entry} who={who} onGoToStart={goToStart} onGarage={openGarage} />
+    <HillShootout key={weekend.entries[entry].batch} hill={hill} weekend={weekend} entry={entry} who={who} onGoToStart={goToStart} onGarage={openGarage} onAir={setAir} />
   ) : (
     <HillPaddock hill={hill} weekend={weekend} entry={entry} onEntry={setEntryPick} who={who} onGoToStart={goToStart} onGarage={openGarage} />
   );
@@ -196,10 +207,10 @@ export const HillClimbScreen: React.FC<{
       aria-modal="true"
       aria-label={heading}
       data-hill-screen=""
-      className="lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] bg-linear-to-b from-lc-void/88 via-lc-void/60 to-lc-void/80 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.5rem,env(safe-area-inset-top))] short:pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      className={cx(onAir ? "from-lc-void/20 via-transparent to-lc-void/30" : "from-lc-void/88 via-lc-void/60 to-lc-void/80", "lc-menu-screen lc-ui-zoom pointer-events-auto fixed inset-0 z-(--z-lc-menu) flex flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges] bg-linear-to-b pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2.5rem,env(safe-area-inset-right))] sm:pl-[max(2.5rem,env(safe-area-inset-left))] short:pt-[max(0.5rem,env(safe-area-inset-top))] short:pb-[max(0.5rem,env(safe-area-inset-bottom))]")}
     >
-      <div className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-5 short:gap-2">
-        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-lc-line pb-4 short:flex-nowrap short:gap-2 short:pb-2">
+      <div className={cx("mx-auto flex w-full flex-1 flex-col gap-5 short:gap-2", !onAir && "max-w-[1280px]")}>
+        <header hidden={onAir} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-lc-line pb-4 short:flex-nowrap short:gap-2 short:pb-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 short:flex-nowrap short:gap-2">
             {/* ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name */}
             <h1 className="lc-h1 m-0 min-w-0 break-words max-sm:text-[30px] short:truncate short:text-[20px] short:leading-none">{heading}</h1>
@@ -257,7 +268,7 @@ export const HillClimbScreen: React.FC<{
           </ScreenTransition>
         </main>
 
-        <footer className={cx("flex items-center gap-4", weekend && weekend.day !== "done" && tab === "paddock" && !garageOpen ? "justify-between" : "phone:hidden")}>
+        <footer hidden={onAir} className={cx("flex items-center gap-4", weekend && weekend.day !== "done" && tab === "paddock" && !garageOpen ? "justify-between" : "phone:hidden")}>
           <PromptBar prompts={prompts} className="flex-1 phone:hidden" />
           {weekend && weekend.day !== "done" && tab === "paddock" && !garageOpen ? (
             <Button size="sm" variant="ghost" icon={<Icon name="delete" />} onClick={() => setGivingUp(true)}>

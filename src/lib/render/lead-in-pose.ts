@@ -15,7 +15,7 @@ const HEADING_HALF_M = 3;
 /** The car stays this far inside the road's edges (m) */
 const EDGE_MARGIN_M = 1.2;
 
-interface RunUpTrack {
+export interface LineTrack {
   totalLengthM: number;
   getSampleAtDistance(s: number): TrackSamplePoint;
 }
@@ -26,18 +26,44 @@ class LineFrame {
   readonly rotation = new THREE.Quaternion();
 }
 
-export class LeadInPose {
-  private track: RunUpTrack | null = null;
-  private line: RacingLineId = "f1";
-  private startS = 0;
-  private readonly at = new LineFrame();
-  private readonly start = new LineFrame();
+/** Where a car on a line across the road is and how it is turned there: for cars drawn on the road that nothing drives */
+export class LinePlacer {
   private readonly ahead = new THREE.Vector3();
   private readonly behind = new THREE.Vector3();
   private readonly x = new THREE.Vector3();
   private readonly y = new THREE.Vector3();
   private readonly z = new THREE.Vector3();
   private readonly basis = new THREE.Matrix4();
+
+  constructor(private readonly track: LineTrack, private readonly offsetM: (sample: TrackSamplePoint, s: number) => number) {}
+
+  /** The point of the line `s` metres along, kept inside the road's edges; hands back the road there */
+  pointAt(s: number, out: THREE.Vector3): TrackSamplePoint {
+    const L = this.track.totalLengthM;
+    const at = ((s % L) + L) % L;
+    const sample = this.track.getSampleAtDistance(at);
+    const edge = Math.max(0, sample.width / 2 - EDGE_MARGIN_M);
+    const off = Math.min(edge, Math.max(-edge, this.offsetM(sample, at)));
+    out.copy(sample.position).addScaledVector(sample.binormal, off);
+    return sample;
+  }
+
+  frameAt(s: number, position: THREE.Vector3, rotation: THREE.Quaternion): void {
+    const sample = this.pointAt(s, position);
+    this.pointAt(s + HEADING_HALF_M, this.ahead);
+    this.pointAt(s - HEADING_HALF_M, this.behind);
+    this.z.copy(this.ahead).sub(this.behind).normalize();
+    this.x.copy(sample.normal).cross(this.z).normalize();
+    this.y.copy(this.z).cross(this.x);
+    rotation.setFromRotationMatrix(this.basis.makeBasis(this.x, this.y, this.z));
+  }
+}
+
+export class LeadInPose {
+  private placer: LinePlacer | null = null;
+  private startS = 0;
+  private readonly at = new LineFrame();
+  private readonly start = new LineFrame();
   private readonly local = new THREE.Vector3();
   private readonly startInverse = new THREE.Quaternion();
   private readonly relative = new THREE.Quaternion();
@@ -47,19 +73,18 @@ export class LeadInPose {
   readonly turn = new THREE.Quaternion();
 
   /** The car is held `startS` m along the lap, on `line` */
-  begin(track: RunUpTrack, startS: number, line: RacingLineId): void {
-    this.track = track;
+  begin(track: LineTrack, startS: number, line: RacingLineId): void {
+    this.placer = new LinePlacer(track, (sample) => aiLineOffsetM(sample, line));
     this.startS = startS;
-    this.line = line;
-    this.frameAt(startS, this.start);
+    this.placer.frameAt(startS, this.start.position, this.start.rotation);
     this.startInverse.copy(this.start.rotation).invert();
   }
 
   /** Moves the sim's pose (`position`, `rotation`, both written) `backM` back along the line */
   apply(position: THREE.Vector3, rotation: THREE.Quaternion, backM: number, ground: GroundQuery | null): void {
     this.turn.identity();
-    if (this.track === null || !(backM > 0)) return;
-    this.frameAt(this.startS - backM, this.at);
+    if (this.placer === null || !(backM > 0)) return;
+    this.placer.frameAt(this.startS - backM, this.at.position, this.at.rotation);
     // The sim's pose as the line at the start sees it: across, up and along, and how it is turned
     this.local.copy(position).sub(this.start.position).applyQuaternion(this.startInverse);
     this.relative.copy(this.startInverse).multiply(rotation);
@@ -77,25 +102,5 @@ export class LeadInPose {
     if (ground !== null && Number.isFinite(above) && ground.query(position.x, position.z, position.y + 2, this.hit)) position.y = this.hit.height + above;
     rotation.copy(this.at.rotation).multiply(this.relative);
     this.turn.premultiply(rotation);
-  }
-
-  private pointAt(s: number, out: THREE.Vector3): TrackSamplePoint {
-    const track = this.track!;
-    const L = track.totalLengthM;
-    const sample = track.getSampleAtDistance(((s % L) + L) % L);
-    const edge = Math.max(0, sample.width / 2 - EDGE_MARGIN_M);
-    const off = Math.min(edge, Math.max(-edge, aiLineOffsetM(sample, this.line)));
-    out.copy(sample.position).addScaledVector(sample.binormal, off);
-    return sample;
-  }
-
-  private frameAt(s: number, out: LineFrame): void {
-    const sample = this.pointAt(s, out.position);
-    this.pointAt(s + HEADING_HALF_M, this.ahead);
-    this.pointAt(s - HEADING_HALF_M, this.behind);
-    this.z.copy(this.ahead).sub(this.behind).normalize();
-    this.x.copy(sample.normal).cross(this.z).normalize();
-    this.y.copy(this.z).cross(this.x);
-    out.rotation.setFromRotationMatrix(this.basis.makeBasis(this.x, this.y, this.z));
   }
 }

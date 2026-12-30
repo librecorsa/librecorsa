@@ -1591,9 +1591,9 @@ export class SimVisualFxManager {
    * The models of the cars about to share the grid (a race's lobby), fetched ahead of their rigs: a car put on the grid
    * before its model came was drawn as the grey stand-in box (playtest 2 Dec 2026, #8). Each model is fetched once
    * (the loaders keep it); nothing is built here, the rig takes the loaded model on its first frame. Resolves once each
-   * is in, or did not come
+   * is in, or did not come: whether all of them did
    */
-  public preloadOpponents(cars: readonly FieldLook[]): Promise<void> {
+  public preloadOpponents(cars: readonly FieldLook[]): Promise<boolean> {
     const models: Promise<unknown>[] = [];
     for (const car of cars) {
       const kind = rigKind(car.vehicle);
@@ -1606,7 +1606,8 @@ export class SimVisualFxManager {
         if (body) models.push(loadPortedTemplate(body));
       }
     }
-    return Promise.allSettled(models).then(() => undefined);
+    // (a loader gives null for a model that did not come)
+    return Promise.allSettled(models).then((all) => all.every((m) => m.status === 'fulfilled' && m.value !== null));
   }
 
   /**

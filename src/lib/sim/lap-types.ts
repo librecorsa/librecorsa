@@ -606,6 +606,8 @@ export interface LapSummaryData {
   valid: boolean;
   /** The lap was deleted for barrier contact (riding the wall; on a hill climb, any touch): the card says so */
   wallContact?: boolean;
+  /** An event's run whose car a flashback took back (solo-run.ts): the event says so */
+  rewound?: boolean;
   /** A hill climb's run that crossed the start line without a standing start (run-start.ts): the card says so */
   rollingStart?: boolean;
   /**

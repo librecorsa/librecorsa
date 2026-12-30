@@ -1637,8 +1637,9 @@
     "howTitle": "The weekend",
     "how": {
       "friday": "Practice as often as you like, or skip it",
-      "saturday": "Two timed runs per car. The best 8 go through",
-      "sunday": "One run each, slowest first. The quickest wins"
+      "saturday": "Two timed runs per car. The best {count} go through",
+      "sunday": "One run each, slowest first. The quickest wins",
+      "clean": "Keep at least one wheel on the road and stay off the barriers, or the run has no time"
     },
     "start": "Start the weekend",
     "days": "The three days",
@@ -1648,8 +1649,9 @@
     "regular": "Scores for Driver of the Festival",
     "cutLine": "Best {count} go through",
     "status": {
-      "clean": "Clean",
       "invalid": "Off track",
+      "wall": "Barrier",
+      "rewind": "Flashback",
       "jump": "Jump start",
       "dnf": "Out",
       "quit": "Not finished"
@@ -1686,17 +1688,23 @@
     "qualifyingOf": "Qualifying: {batch}",
     "qualifyingRule": "Your best clean run counts. The best {count} go through",
     "onTheHill": "On the hill",
+    "air": {
+      "nextRun": "Next run",
+      "nextUp": "Next up",
+      "firstUp": "First up",
+        "hillLoads": "The hill is still loading",
+      "leads": "Takes the lead",
+      "quickestAt": "Quickest at {gate}"
+    },
     "skipToMyRun": "Skip to my run",
     "skipToResult": "Skip to the result",
-    "runsBeforeYou": "{count, plural, one {# run before yours} other {# runs before yours}}",
-    "runsLeft": "{count, plural, one {# run left} other {# runs left}}",
     "gate": "Gate {n}",
     "finish": "Finish",
     "finishedPlace": "You finished {place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
     "finishedNoTime": "No time in the shootout",
     "finishedNoTimeDetail": "Only a clean run to the finish counts",
     "notThrough": "Not through to the shootout",
-    "notThroughDetail": "{batch}: only the best 8 of qualifying run on Sunday",
+    "notThroughDetail": "{batch}: only the best {count} of qualifying run on Sunday",
     "trophyWon": "A trophy in {batch}, with {time}",
     "noTrophy": "{time} in {batch}",
     "nextBatch": "Next car",

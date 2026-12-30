@@ -11,7 +11,7 @@ import { CARS, type CarId } from "@/lib/cars/car-registry";
 import { batchOfPhysics, curatedGrid, slotOfBatch, type HillBatchId, type HillSlotId } from "@/lib/hillclimb/batches";
 import { HILL_WEATHERS } from "@/lib/hillclimb/forecast";
 import { hillVenues, isFestival, weekendVenue } from "@/lib/hillclimb/venue";
-import { DEFAULT_HILL_SETTINGS, HILL_MAX_MULLIGANS, type HillFormat, type HillSettings } from "@/lib/hillclimb/weekend";
+import { DEFAULT_HILL_SETTINGS, HILL_MAX_MULLIGANS, SHOOTOUT_ENTRIES, type HillFormat, type HillSettings } from "@/lib/hillclimb/weekend";
 import { AI_SKILL_LEVELS } from "@/lib/sim/ai-tuning";
 import { DAMAGE_LEVELS } from "@/lib/sim/car-damage";
 import type { HillStart } from "./useHillClimbWeekend";
@@ -158,10 +158,11 @@ export const HillSetup: React.FC<{ trackId: string; carId: CarId; onStart: (o: H
             {(["friday", "saturday", "sunday"] as const).map((day) => (
               <li key={day} className="flex flex-col">
                 <span className="lc-row-label">{tx(`day.${day}`)}</span>
-                <span className="lc-hint">{tx(`how.${day}`)}</span>
+                <span className="lc-hint">{tx(`how.${day}`, { count: SHOOTOUT_ENTRIES })}</span>
               </li>
             ))}
           </ul>
+          <p className="lc-hint m-0 mt-2 border-t border-lc-line pt-2">{tx("how.clean")}</p>
         </Card>
 
         <Button
