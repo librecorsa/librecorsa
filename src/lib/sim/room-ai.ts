@@ -524,6 +524,8 @@ export interface RoomAiHostContext {
   car: SimulatorCar;
   trackId: string;
   inPitlane: (x: number, z: number, y: number) => boolean;
+  /** A race this host stepped out of after its own flag, whose result it still keeps (`MultiplayerRace.keepBook`) */
+  kept?: MultiplayerRace | null;
 }
 
 /**
@@ -533,7 +535,11 @@ export interface RoomAiHostContext {
  *
  * The race waits for nobody: with the host's page still loading at the lights, they go once V4 is there, as the host's own
  * car does. V4 may not run them at all: it failed on this device, is a build without what a room's race needs, or took
- * none of the cars in. Then they are out of the race on every screen, which says so; nothing else drives them
+ * none of the cars in. Then they are out of the race on every screen, which says so; nothing else drives them.
+ *
+ * A host who steps out after its own flag leaves the others to finish, but not its AI cars: its V4 world goes on as its
+ * practice, or whatever it drives next, and an AI car in there would give its laps a tow. Those still racing retire at
+ * once, so the result waits for the players alone
  */
 export class RoomAiHost {
   private drivers: RoomAiDrivers | null = null;
@@ -551,6 +557,7 @@ export class RoomAiHost {
     const mp = ctx.mp;
     const want = race && mp.isHost && !mp.inScheduledRace && race.start.grid.some(isRoomAiId) ? race : null;
     if (!want) {
+      if (ctx.kept && ctx.kept.start.id === this.raceId) this.retireAll(ctx.kept, mp);
       this.drop();
       this.raceId = null;
       return null;
@@ -599,12 +606,16 @@ export class RoomAiHost {
   private giveUp(race: MultiplayerRace, mp: RoomAiHostContext['mp']): void {
     this.gaveUp = true;
     this.drop();
-    // (one already home keeps its result)
+    this.retireAll(race, mp);
+    race.sayNoAiDrivers();
+  }
+
+  /** The race's AI cars are out of it, for its result and on every screen (one already home keeps its result) */
+  private retireAll(race: MultiplayerRace, mp: RoomAiHostContext['mp']): void {
     for (const id of race.start.grid.filter(isRoomAiId)) {
       race.retireCar(id);
       mp.setRoomAiOut(id);
     }
-    race.sayNoAiDrivers();
   }
 
   /** The race on track has AI cars, here or on their way: V4 runs on whatever the host's own car does */

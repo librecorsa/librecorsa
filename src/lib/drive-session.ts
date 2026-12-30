@@ -10185,6 +10185,7 @@ export class DriveSession {
         car: physics,
         trackId,
         inPitlane: isInPitlaneAt,
+        kept: keptBook,
       });
       roomAiQualifying.frame({ mp: multiplayerSync, carId: carIdNow, car: physics, trackId, weatherPaceScale: () => trackEnv.weatherPaceScale(physics) });
       // polish:B on the player's flag (last frame's status, of this run) the cool-down takes the car

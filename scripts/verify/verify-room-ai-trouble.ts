@@ -3,7 +3,7 @@
  * (scripts/lib/room-race-harness.ts `RoomAiRace`), on the Test Pad:
  *
  * 1. The host in its pause menu, with its tab hidden, watching another car, in another car for the next race.
- * 2. A guest leaves; the host leaves.
+ * 2. A guest leaves; the host leaves, in the race or once it has taken its own flag.
  * 3. The host's V4 late (its page still loading at the lights): they go once it is there. V4 can't run them (failed
  *    before the race or in it, a build without what a room's race needs): the room races without them and says so on
  *    every screen, and nothing else drives them.
@@ -107,6 +107,28 @@ async function leaving(): Promise<void> {
     check('the host leaves: the guest is told', state === 'error', statusText);
     for (let i = 0; i < 300; i++) await h.step();
     check('and the AI cars go with it, as its own car does', before === 2 && h.guest!.peers.length === 0, `${before} before, ${h.guest!.peers.length} after`);
+  });
+  // The host home, with the others still racing, back to its practice: its AI cars can't race on in there
+  await room({ aiDrivers: 2, laps: 1 }, async (h) => {
+    const g = h.guest!;
+    const home = (s: Side) => (s.race?.lapClock.finishTimeS ?? null) !== null;
+    await h.startRace(300);
+    // (the first AI car put close to the line, once a lap's time is one the book believes, so it is home as well)
+    await until(h, 60, () => racing(h) && h.host.frame!.raceTimeS > 25);
+    const L = h.track.totalLengthM;
+    for (const at of [L / 3, (2 * L) / 3, L - 200]) {
+      await h.move(1, at, 0, 50);
+      for (let i = 0; i < 4; i++) await h.step();
+    }
+    const both = await until(h, 90, () => home(h.host) && home(g) && cars(h)[0].clock.finishTimeS !== null);
+    const racingOn = cars(h)[1].clock.finishTimeS === null;
+    h.hostStepsOut();
+    const from = g.frame!.raceTimeS;
+    const final = await until(h, 5, () => g.result?.final === true);
+    const row = (id: string) => g.result?.rows.find((r) => r.peer === id);
+    check('the host leaves after its flag: the result waits for no AI car', both && racingOn && final, `final ${final ? `${(g.frame!.raceTimeS - from).toFixed(1)} s on` : 'not within 5 s'}`);
+    check('the one still racing retired, the one home classified', row('bot_2')?.dnf === true && row('bot_1')?.dnf === false && row('bot_1')?.timeS != null, g.result?.rows.map((r) => `${r.peer} ${r.dnf ? 'DNF' : r.timeS?.toFixed(1)}`).join(', '));
+    check('and the guest is not told there were none', told(g) === 0);
   });
 }
 
