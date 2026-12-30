@@ -32,7 +32,9 @@ import { getActiveTrackData, setActiveTrack, type BuiltTrackData, type RawTrackJ
 import type { VehicleModelId } from '../../src/types/f1';
 import { createFlatTestTrack } from '../lib/flat-track';
 import { loadGlbGeometry } from '../lib/glb-geometry';
-import { RoomRaceHarness } from '../lib/room-race-harness';
+import { HudFrame, HudFrameView } from '../../src/lib/sim/transport/abi';
+import { loadCircuit, RoomAiRace } from '../lib/room-race-harness';
+import { hasV4Wasm } from '../lib/v4-session';
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -319,39 +321,52 @@ if (missingFiles.length) {
     const m = car.telemetry.aeroWakeDragMult ?? 1;
     check('a player 15 m ahead gives the tow, the ghost beside it none', remote.length === 1 && m <= NEEDED_15, `${remote.length} emitter, drag ×${f(m)}`);
   }
-
-  section('A room race: the host\'s AI car tows the host (on its road) and a guest (as a peer)');
-  {
-    const h = new RoomRaceHarness(track, root, { trackId: TRACK, vehicle: GT3, aiDrivers: 1, laps: 2, guest: true });
-    for (let i = 0; i < 60; i++) h.step();
-    h.startRace(1000);
-    let n = 0;
-    while (h.host.frame?.phase !== 'racing' && n++ < 60 * 30) h.step();
-    for (let i = 0; i < 60 * 3; i++) h.step();
-    const bot = h.roomAi.current?.sims()[0] ?? null;
-    check('the room race is on, with its AI car', h.host.frame?.phase === 'racing' && bot !== null);
-    if (bot) {
-      // The host's car 15 m behind the AI car, on its line and as fast; a few frames on, the guest's likewise
-      const behind = (car: SimulatorCar, s: number, lat: number, speedMs: number) => car.teleportToDistance(s - 15, Math.max(30, speedMs), lat);
-      behind(h.host.car, bot.sMeters, bot.lateralOffsetM, bot.vxMs);
-      let hostLowest = 1;
-      for (let i = 0; i < 20; i++) {
-        h.step();
-        hostLowest = Math.min(hostLowest, h.host.car.telemetry.aeroWakeDragMult ?? 1);
-      }
-      check('the host straight behind its AI car gets the tow', hostLowest < 0.9, `lowest drag ×${f(hostLowest)}`);
-      const g = h.guest!;
-      const seen = g.peers.find((p) => p.bot);
-      if (seen) behind(g.car, seen.trackS ?? 0, track.projectWorldToTrack(seen.position.x, seen.position.z, seen.trackS).lateralOffset, seen.speedKmh / 3.6);
-      let guestLowest = 1;
-      for (let i = 0; i < 20; i++) {
-        h.step();
-        guestLowest = Math.min(guestLowest, g.car.telemetry.aeroWakeDragMult ?? 1);
-      }
-      check('a guest straight behind it gets the tow too', seen !== undefined && guestLowest < 0.9, `lowest drag ×${f(guestLowest)}`);
-    }
-  }
 }
 
-console.log(failures.length ? `\n${failures.length} check(s) failed: ${failures.join(', ')}` : '\nAll slipstream checks passed.');
-if (failures.length) process.exitCode = 1;
+/** A room's race: its host's car and the AI car are in one V4 world, a guest meets the AI car as any player's */
+async function roomRace(): Promise<void> {
+  section('A room race: the host\'s AI car tows the host (in its V4 world) and a guest (as a peer)');
+  const circuit = hasV4Wasm() ? loadCircuit('test_pad') : null;
+  if (!circuit) {
+    console.log('SKIP  no V4 build (public/wasm/st): scripts/build-wasm.sh makes it');
+    return;
+  }
+  const { track, root } = circuit;
+  const h = await RoomAiRace.create(track, root, { trackId: 'test_pad', vehicle: 'amg-gt3', aiDrivers: 1, laps: 9, guest: true });
+  await h.startRace(300);
+  while (h.host.frame?.phase !== 'racing' || h.host.frame.raceTimeS < 6) await h.step();
+  const view = h.play.controller.transport!.view!;
+  const hud = { slot: 0, seq: 0 };
+  /** The downforce the host's V4 car is short of in the air it meets (a share) */
+  const dirtyAir = () => {
+    view.acquire('hud', hud);
+    return new HudFrameView(view.view, view.hudOffset(hud.slot)).get(HudFrame.f.wake_df_deficit);
+  };
+  const worst = async (frames: number, each: () => number) => {
+    let most = -Infinity;
+    for (let i = 0; i < frames; i++) {
+      await h.step();
+      most = Math.max(most, each());
+    }
+    return most;
+  };
+  // Down the start straight at one speed, the host's car alone, then the AI car 15 m ahead of it (its trail laid first)
+  await h.move(1, 900, 0, 20);
+  await h.move(0, 60, 0, 50);
+  const alone = await worst(20, dirtyAir);
+  await h.move(1, 75, 0, 50);
+  await h.move(0, 60, 0, 50);
+  const behind = await worst(40, dirtyAir);
+  check('the host straight behind its AI car is in its air, alone in none', alone < 0.01 && behind > 0.05, `downforce ${f(100 * alone, 1)} % down alone, ${f(100 * behind, 1)} % behind it`);
+  const g = h.guest!;
+  const seen = g.peers.find((p) => p.bot);
+  if (seen) g.car.teleportToDistance((seen.trackS ?? 0) - 15, Math.max(30, seen.speedKmh / 3.6), track.projectWorldToTrack(seen.position.x, seen.position.z, seen.trackS).lateralOffset);
+  const cut = await worst(20, () => 1 - (g.car.telemetry.aeroWakeDragMult ?? 1));
+  check('a guest straight behind it gets the tow', seen !== undefined && cut > 0.1, `drag ${f(100 * cut, 1)} % down at most`);
+  await h.close();
+}
+
+void roomRace().then(() => {
+  console.log(failures.length ? `\n${failures.length} check(s) failed: ${failures.join(', ')}` : '\nAll slipstream checks passed.');
+  process.exit(failures.length ? 1 : 0);
+});

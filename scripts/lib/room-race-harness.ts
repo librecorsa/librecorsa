@@ -1,9 +1,10 @@
 /**
- * A private room race headless, host and guest in one process (scripts/verify/verify-room-ai.ts and the room AI bench):
- * two MultiplayerSyncManagers joined back to back over a fake WebRTC link with a fixed one-way delay, each side's car
- * on its autopilot, each side's frame stepped as drive-session.ts steps an online race (the room race's clock, the
- * remote cars drawn, contact each side's own half), and the host running the room's AI drivers (room-ai.ts) as the
- * page does.
+ * A private room race headless, host and guest in one process: two MultiplayerSyncManagers joined back to back over a
+ * fake WebRTC link with a fixed one-way delay, each side's car on its autopilot, each side's frame stepped as
+ * drive-session.ts steps an online race (the room race's clock, the remote cars drawn, contact each side's own half).
+ *
+ * `RoomRaceHarness`: both players on the TS physics, no AI car on track. `RoomAiRace`: the host on V4 as the page runs it
+ * (v4-session.ts), its room's AI drivers in the same V4 world (room-ai.ts), the guest on the TS physics.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
@@ -12,8 +13,17 @@ import { MultiplayerRace, placePeersWhereDrawn, type MultiplayerRaceFrame } from
 import { RoomAiHost } from '../../src/lib/sim/room-ai';
 import { RoomAiQualifying } from '../../src/lib/sim/room-ai-qualifying';
 import { raceRosterOf, racePresenceOf } from '../../src/lib/sim/room-ai-roster';
-import { resolvePlayerVsRemoteCar } from '../../src/lib/sim/ai-opponents';
+import { aiDriversFor, resolvePlayerVsRemoteCar } from '../../src/lib/sim/ai-opponents';
 import { evaluatePeerContact } from '../../src/lib/sim/mp-contact';
+import { touchOtherPlayers } from '../../src/lib/sim/online-contacts';
+import { V4AiField } from '../../src/lib/sim/v4-ai-field';
+import { V4FieldCar, V4FieldPlayerCar } from '../../src/lib/sim/v4-field-car';
+import { V4GridHold } from '../../src/lib/sim/v4-grid-hold';
+import { V4RemoteFeed, V4RemoteIncidentReader } from '../../src/lib/sim/v4-remote-cars';
+import { V4SimClock } from '../../src/lib/sim/v4-sim-clock';
+import { V4FieldLink } from '../../src/lib/v4-field-link';
+import { modellessTrackRoot } from '../../src/lib/modelless-circuit';
+import { advanceSessionCar } from '../../src/lib/v4-session-car';
 import { steerAngleOf, wheelRpmOf } from '../../src/lib/sim/car-pose';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { TrackEnvironment, peerWakeEmitters } from '../../src/lib/sim/track-environment';
@@ -26,16 +36,18 @@ import type { VehicleModelId } from '../../src/types/f1';
 // (the built-in cars' ids are their models' for the cars these tests drive: lc26, amg-gt3)
 import type { CarId } from '../../src/lib/cars/car-registry';
 import { loadGlbGeometry } from './glb-geometry';
+import { quietLog, startV4Session, v4SessionCar, v4Turn, type V4SessionCar } from './v4-session';
 import type * as THREE from 'three';
 
 export const FRAME_S = 1 / 60;
 
-/** The circuit, or null when its files aren't here (a hosted circuit not downloaded) */
+/** The circuit, or null when its files aren't here (a hosted circuit not downloaded). `test_pad` is always here */
 export function loadCircuit(trackId: string): { track: BuiltTrackData; root: THREE.Object3D } | null {
-  const dataPath = `public/tracks/${trackId}/track_data.json`;
-  if (!existsSync(dataPath)) return null;
+  const dataPath = ['public', 'test-content'].map((dir) => `${dir}/tracks/${trackId}/track_data.json`).find((p) => existsSync(p));
+  if (!dataPath) return null;
   setActiveTrack(trackId, JSON.parse(readFileSync(dataPath, 'utf8')) as RawTrackJson);
   const track = getActiveTrackData(1200);
+  if (!track.meshUrl) return { track, root: modellessTrackRoot(track) };
   const glb = `public${track.meshUrl}`;
   if (!existsSync(glb)) return null;
   return { track, root: loadGlbGeometry(glb) };
@@ -172,6 +184,10 @@ export interface RoomRaceOptions {
   aiSkill?: number;
   /** Qualifying before the race (min) */
   qualifyingMinutes?: 0 | 3 | 5 | 10;
+  /** A timed race (min) */
+  raceMinutes?: number;
+  /** The room's mandatory pit stops */
+  pitStops?: number;
   /** The AI race's seed (default 4242: every run the same race) */
   seed?: number;
 }
@@ -197,39 +213,30 @@ export interface Side {
   color: string;
 }
 
-/** A room race set up and ready to step: `step()` one 60 Hz frame on both sides */
-export class RoomRaceHarness {
+/** A room and its race, host and guest, ready to step */
+class RoomRace {
   nowMs = 50_000;
+  /** The host's AI drivers' times in the room's qualifying */
+  private readonly roomAiQualifying = new RoomAiQualifying();
   readonly link: Link;
   readonly host: Side;
   readonly guest: Side | null;
-  readonly roomAi = new RoomAiHost();
-  readonly roomAiQualifying = new RoomAiQualifying();
   start: RaceStartInfo | null = null;
-  /** Page time the room AI took per frame (ms), racing frames only */
-  readonly aiMs: number[] = [];
-  /** Page time the host's own car took per frame (ms) */
-  readonly hostCarMs: number[] = [];
-  /** Page time the host's whole frame took (ms), racing frames only: the road, its car, the link, the AI cars, contact */
-  readonly hostFrameMs: number[] = [];
   /** The host's link is cut (it left): nothing more goes either way */
   hostGone = false;
-  /** The host's car isn't driven (its pause menu): not stepped, a ghost to everyone, off the AI's road */
-  hostPaused = false;
-  /** The host's next frame step (s), when not one 60 Hz frame (a tab back from the background) */
-  protected hostDtS: number | null = null;
 
   constructor(
     readonly track: BuiltTrackData,
     readonly root: THREE.Object3D,
     readonly opts: RoomRaceOptions,
+    /** The host's car (default: as the guest's, on the TS physics) */
+    hostCar?: SimulatorCar,
   ) {
     const clock = () => this.nowMs;
     this.link = new Link(clock, opts.oneWayMs ?? 30);
-    this.roomAi.seed = opts.seed ?? 4242;
-    const side = (name: string, code: string, color: string): Side => ({
+    const side = (name: string, code: string, color: string, car?: SimulatorCar): Side => ({
       mp: new MultiplayerSyncManager({ clock }),
-      car: autopilotCar(opts.vehicle, track, root),
+      car: car ?? autopilotCar(opts.vehicle, track, root),
       env: new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' }),
       race: null,
       frame: null,
@@ -242,7 +249,7 @@ export class RoomRaceHarness {
       code,
       color,
     });
-    this.host = side('Host', 'HST', '#ffffff');
+    this.host = side('Host', 'HST', '#ffffff', hostCar);
     this.guest = opts.guest === false ? null : side('Guest', 'GST', '#00ff00');
     const h = this.host.mp;
     h.hostLocal();
@@ -254,8 +261,9 @@ export class RoomRaceHarness {
       startType: opts.startType ?? 'standing',
       aiDrivers: opts.aiDrivers,
       ...(opts.aiSkill !== undefined ? { aiSkill: opts.aiSkill } : {}),
+      ...(opts.raceMinutes !== undefined ? { raceMinutes: opts.raceMinutes } : {}),
       ...(opts.qualifyingMinutes !== undefined ? { qualifyingMinutes: opts.qualifyingMinutes } : {}),
-      rules: { preset: 'classic', trackLimits: 'off', penalties: true, damage: opts.damage ?? 'reduced', stewards: opts.stewards ?? false },
+      rules: { preset: 'classic', trackLimits: 'off', penalties: true, damage: opts.damage ?? 'reduced', stewards: opts.stewards ?? false, ...(opts.pitStops ? { pitStops: opts.pitStops } : {}) },
     };
     h.setLobbySettings(settings);
     if (this.guest) {
@@ -304,7 +312,7 @@ export class RoomRaceHarness {
   /** startMpRace, headless */
   protected startSide(s: Side, start: RaceStartInfo): void {
     const mp = s.mp;
-    const race = new MultiplayerRace(start, this.track.totalLengthM, mp.localPeerId, { name: s.name, code: s.code, color: s.color }, raceRosterOf(mp.lobby));
+    const race = new MultiplayerRace(start, this.track.totalLengthM, mp.localPeerId, { name: s.name, code: s.code, color: s.color }, raceRosterOf(mp.lobby), { pitLane: this.track.pitLane != null });
     race.onFinish = (finish) => mp.sendRaceFinish(finish);
     if (mp.isHost) {
       race.collectResults((result) => {
@@ -316,6 +324,7 @@ export class RoomRaceHarness {
           s.calls.push(call);
           mp.sendSteward({ type: 'steward', id: start.id, call });
         }, start.grid.filter(isRoomAiId));
+      race.runDirector((call) => mp.sendSteward({ type: 'steward', id: start.id, call }));
     }
     s.race = race;
     const rolling = start.startType === 'rolling';
@@ -326,64 +335,82 @@ export class RoomRaceHarness {
     if (mp.isHost) this.start = start;
   }
 
-  /** Steps both sides until the guest has the host's clock (pings), then the host starts the race */
-  startRace(countdownMs = 1000): RaceStartInfo | null {
-    for (let i = 0; i < 90; i++) this.step();
-    const start = this.host.mp.startRace(countdownMs);
-    for (let i = 0; i < 12; i++) this.step();
-    return start;
-  }
-
-  /** One frame after a gap of `gapMs` (the host's tab back from the background): the host's frame is given all of it */
-  stepAfterGap(gapMs: number): void {
-    this.nowMs += gapMs - FRAME_S * 1000;
-    this.hostDtS = gapMs / 1000;
-    this.step();
-    this.hostDtS = null;
-  }
-
-  /** One 60 Hz frame: the link delivers what is due, then each side's frame */
-  step(): void {
-    this.nowMs += FRAME_S * 1000;
-    if (!this.hostGone) this.link.pump();
-    const t0 = performance.now();
-    this.frameOf(this.host);
-    if (this.host.frame?.phase === 'racing') this.hostFrameMs.push(performance.now() - t0);
-    if (this.guest) this.frameOf(this.guest);
-  }
-
-  /** drive-session.ts's frame of an online race, the parts a race needs */
-  protected frameOf(s: Side): void {
+  /** The race's clock for a side's frame, as drive-session.ts reads it */
+  protected raceFrame(s: Side): MultiplayerRaceFrame | null {
     const mp = s.mp;
+    s.frame = s.race ? (mp.clockSynced ? s.race.frame(mp.hostNowMs(this.nowMs)) : { phase: 'countdown', lightsOn: 0, countdownS: 0, raceTimeS: 0 }) : null;
+    return s.frame;
+  }
+
+  /** A room's qualifying, on its host: the AI drivers' times */
+  protected qualifyAi(s: Side): void {
+    this.roomAiQualifying.frame({ mp: s.mp, carId: this.opts.vehicle as CarId, car: s.car, trackId: this.opts.trackId, weatherPaceScale: () => s.env.weatherPaceScale(s.car) });
+  }
+
+  /** The other cars as `s` draws them this frame, its own car sent (`hz`: passed through by everyone) */
+  protected drawPeers(s: Side, hz: boolean): InterpolatedPeerState[] {
     const race = s.race;
-    const frame = race ? (mp.clockSynced ? race.frame(mp.hostNowMs(this.nowMs)) : { phase: 'countdown' as const, lightsOn: 0, countdownS: 0, raceTimeS: 0 }) : null;
-    s.frame = frame;
-    const racing = frame?.phase === 'racing';
-    const roomAi = s === this.host ? this.roomAi.sync(race, frame, { mp, track: this.track, car: s.car, environment: s.env, trackRoot: this.root, trackId: this.opts.trackId, inPitlane: this.inPit }) : null;
-    if (s === this.host) this.roomAiQualifying.frame({ mp, carId: this.opts.vehicle as CarId, car: s.car, trackId: this.opts.trackId, weatherPaceScale: () => s.env.weatherPaceScale(s.car) });
-    const t0 = performance.now();
-    // (drive-session: the car waits in the pause menu, the road and the AI cars go on)
-    const driving = !(s === this.host && this.hostPaused);
-    const dtS = s === this.host && this.hostDtS !== null ? this.hostDtS : FRAME_S;
-    if (driving) s.env.update(FRAME_S, roomAi ? [s.car, ...roomAi.sims()] : [s.car], s.remoteWake);
-    else if (roomAi) s.env.update(FRAME_S, roomAi.sims(), s.remoteWake);
-    if (driving && (!race || racing)) s.car.step(FRAME_S, {});
-    if (s === this.host && racing) this.hostCarMs.push(performance.now() - t0);
-    if (race && frame && racing) race.lapClock.update(s.car.sMeters, frame.raceTimeS, race.start.laps, race.flagOut);
-    if (race && frame) race.status(frame, s.car.vxMs);
-    const interpolated = mp.update(this.nowMs, packetOf(s.car, s, this.opts.vehicle, this.opts.trackId, race, !driving));
+    const interpolated = s.mp.update(this.nowMs, packetOf(s.car, s, this.opts.vehicle, this.opts.trackId, race, hz));
     const same = interpolated.filter((p) => !p.bot || (race !== null && p.race?.id === race.start.id));
     placePeersWhereDrawn(same, this.track.projectWorldToTrack, this.track.totalLengthM);
     peerWakeEmitters(this.track, same, s.remoteWake);
-    if (roomAi && race && frame) {
-      const t1 = performance.now();
-      same.push(...this.roomAi.frame({ dtS, hostMs: mp.hostNowMs(this.nowMs), frame, race, players: [...same], hostPaused: !driving, hostSafetyGhost: !driving }, this.nowMs, mp));
-      if (racing) this.aiMs.push(performance.now() - t1);
-    }
+    return same;
+  }
+
+  /** `s`'s car touched `p`'s this frame: race control hears of it, as from drive-session.ts */
+  protected touched(s: Side, p: InterpolatedPeerState, closing: number): void {
+    const race = s.race;
+    s.hits.set(p.peerId, (s.hits.get(p.peerId) ?? 0) + 1);
+    if (!race?.start.rules?.stewards) return;
+    const t = s.mp.hostNowMs(this.nowMs);
+    if (race.stewardHost) race.stewardContact(s.mp.localPeerId, p.peerId, t, closing, t);
+    else s.mp.sendContact({ type: 'contact', id: race.start.id, other: p.peerId, t, closing: Math.round(closing * 100) / 100 });
+  }
+
+  /** The host's own car for its race control, and race control's work for the frame */
+  protected stewards(s: Side): void {
+    const race = s.race;
+    if (race?.directorHost && s.frame?.phase === 'racing') race.directorTick(s.mp.hostNowMs(this.nowMs));
+    if (!race?.stewardHost || s.frame?.phase !== 'racing') return;
+    const hostMs = s.mp.hostNowMs(this.nowMs);
+    const p = s.car.worldPosition;
+    const q = s.car.worldQuaternion;
+    const v = s.car.worldVelocity;
+    race.stewardIngest(
+      s.mp.localPeerId,
+      {
+        timestampMs: hostMs,
+        pos: [p.x, p.y, p.z],
+        quat: [q.x, q.y, q.z, q.w],
+        linVel: v ? [v.x, v.y, v.z] : [0, 0, 0],
+        angVel: [0, s.car.yawRateRadS, 0],
+        speedKmh: s.car.telemetry.speedKmh,
+        brake: s.car.telemetry.brake,
+        throttle: s.car.telemetry.throttle,
+        trackS: s.car.sMeters,
+        race: race.progress(),
+      },
+      hostMs,
+    );
+    race.stewardTick(hostMs);
+  }
+
+  /** drive-session.ts's frame of an online race for a player on the TS physics, the parts a race needs */
+  protected frameOf(s: Side): void {
+    const race = s.race;
+    const frame = this.raceFrame(s);
+    const racing = frame?.phase === 'racing';
+    if (s === this.host) this.qualifyAi(s);
+    s.env.update(FRAME_S, [s.car], s.remoteWake);
+    s.car.speedLimiterMs = race?.rollingTargetPaceMs;
+    if (!race || racing) s.car.step(FRAME_S, {});
+    if (race && frame && racing) race.lapClock.update(s.car.sMeters, frame.raceTimeS, race.start.laps, race.flagOut);
+    if (race && frame) race.status(frame, s.car.vxMs);
+    const same = this.drawPeers(s, false);
     s.peers = same;
     if (race && frame) race.ingestPeers(same, racing ? frame.raceTimeS : 0);
     // Contact with the other players' cars (and, on a guest, the AI cars): this car's own half
-    if (race && frame && driving) {
+    if (race && frame) {
       for (const p of same) {
         if (p.isAiPeer) continue;
         const sameRace = p.race?.id === race.start.id;
@@ -401,39 +428,11 @@ export class RoomRaceHarness {
           },
         });
         if (!verdict.solid || !resolvePlayerVsRemoteCar(s.car, p, FRAME_S)) continue;
-        s.hits.set(p.peerId, (s.hits.get(p.peerId) ?? 0) + 1);
-        if (race.start.rules?.stewards) {
-          const v = s.car.worldVelocity;
-          const closing = v ? Math.hypot(v.x - p.linearVelocity.x, v.z - p.linearVelocity.z) : 0;
-          const t = mp.hostNowMs(this.nowMs);
-          if (race.stewardHost) race.stewardContact(mp.localPeerId, p.peerId, t, closing, t);
-          else mp.sendContact({ type: 'contact', id: race.start.id, other: p.peerId, t, closing: Math.round(closing * 100) / 100 });
-        }
+        const v = s.car.worldVelocity;
+        this.touched(s, p, v ? Math.hypot(v.x - p.linearVelocity.x, v.z - p.linearVelocity.z) : 0);
       }
     }
-    if (race?.stewardHost && racing) {
-      const hostMs = mp.hostNowMs(this.nowMs);
-      const p = s.car.worldPosition;
-      const q = s.car.worldQuaternion;
-      const v = s.car.worldVelocity;
-      race.stewardIngest(
-        mp.localPeerId,
-        {
-          timestampMs: hostMs,
-          pos: [p.x, p.y, p.z],
-          quat: [q.x, q.y, q.z, q.w],
-          linVel: v ? [v.x, v.y, v.z] : [0, 0, 0],
-          angVel: [0, s.car.yawRateRadS, 0],
-          speedKmh: s.car.telemetry.speedKmh,
-          brake: s.car.telemetry.brake,
-          throttle: s.car.telemetry.throttle,
-          trackS: s.car.sMeters,
-          race: race.progress(),
-        },
-        hostMs,
-      );
-      race.stewardTick(hostMs);
-    }
+    this.stewards(s);
   }
 
   /** The pit lane test drive-session uses (the car's own ground query) */
@@ -452,5 +451,216 @@ export class RoomRaceHarness {
       entry.dc.readyState = 'closed';
       entry.dc.onclose?.();
     }
+  }
+}
+
+/** Two players in a room and its race, both on the TS physics: `step()` one 60 Hz frame on both sides */
+export class RoomRaceHarness extends RoomRace {
+  /** Steps both sides until the guest has the host's clock (pings), then the host starts the race */
+  startRace(countdownMs = 1000): RaceStartInfo | null {
+    for (let i = 0; i < 90; i++) this.step();
+    const start = this.host.mp.startRace(countdownMs);
+    for (let i = 0; i < 12; i++) this.step();
+    return start;
+  }
+
+  /** One 60 Hz frame: the link delivers what is due, then each side's frame */
+  step(): void {
+    this.nowMs += FRAME_S * 1000;
+    if (!this.hostGone) this.link.pump();
+    for (const s of this.sides()) this.frameOf(s);
+  }
+}
+
+/** What a `RoomAiRace` is made with, besides the room */
+export interface RoomAiRaceOptions extends RoomRaceOptions {
+  /** The host's V4: as the page has it, gone wrong (`failed`), or one that never comes (`starting`) */
+  v4?: 'ready' | 'failed' | 'starting';
+  /** World calls the host's sim lacks (an older build) */
+  lacks?: readonly string[];
+}
+
+/**
+ * A room race with AI drivers: the host's car and its AI cars in one V4 world, stepped by the sim worker's core between
+ * the page's frames as in the browser, a guest on the TS physics. `step()` one 60 Hz frame
+ */
+export class RoomAiRace extends RoomRace {
+  readonly roomAi = new RoomAiHost();
+  /** The host's car isn't driven (its pause menu): it stands aside, a ghost to everyone */
+  hostPaused = false;
+  /** How the page finds the host's V4 from here on, where it isn't as it is (`RoomAiRaceOptions.v4`) */
+  v4Now: RoomAiRaceOptions['v4'];
+  /** Page time the host's whole frame took (ms), racing frames only (V4 steps in its worker: not in it) */
+  readonly hostFrameMs: number[] = [];
+  /** ... of which the AI cars' */
+  readonly aiMs: number[] = [];
+  private readonly clock = new V4SimClock(0.25);
+  private readonly hold = new V4GridHold();
+  private readonly feed = new V4RemoteFeed();
+  private readonly incidents = new V4RemoteIncidentReader();
+  private aiDrawn: InterpolatedPeerState[] = [];
+  private driver: V4FieldLink | null = null;
+
+  private constructor(
+    track: BuiltTrackData,
+    root: THREE.Object3D,
+    override readonly opts: RoomAiRaceOptions,
+    /** The host's car as V4 is told of it */
+    private driven: V4SessionCar,
+    private readonly v4: Awaited<ReturnType<typeof startV4Session>>,
+  ) {
+    super(track, root, opts, driven.car);
+    this.v4Now = opts.v4;
+  }
+
+  static async create(track: BuiltTrackData, root: THREE.Object3D, opts: RoomAiRaceOptions): Promise<RoomAiRace> {
+    const made = v4SessionCar(opts.vehicle as CarId, track, root);
+    const env = new TrackEnvironment(track, { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' });
+    let race: RoomAiRace | null = null;
+    const level = () => race?.host.race?.start.rules?.damage ?? 'off';
+    const v4 = await startV4Session({ track, root, env, of: () => race?.driven ?? made, damageLevel: level, carContact: () => race?.incidents.carContact, lacks: opts.lacks });
+    race = new RoomAiRace(track, root, opts, made, v4);
+    for (let i = 0; i < 600 && !v4.play.ready; i++) await race.step();
+    if (!v4.play.ready) throw new Error('V4 never had the host\'s car');
+    return race;
+  }
+
+  /** The host's V4 session and the link its field goes by */
+  get play() {
+    return this.v4.play;
+  }
+  get field(): V4AiField | null {
+    return this.roomAi.current?.field ?? null;
+  }
+
+  /** The host picks another car, in the room */
+  swapHostCar(to: V4SessionCar): void {
+    this.driven = to;
+    this.host.car = to.car;
+    to.car.aiAutopilot = true;
+    this.play.respawn();
+  }
+
+  async close(): Promise<void> {
+    await this.v4.close();
+  }
+
+  protected override startSide(s: Side, start: RaceStartInfo): void {
+    super.startSide(s, start);
+    // (a new car on the grid is one on V4 too)
+    if (s === this.host) this.play.respawn();
+  }
+
+  async startRace(countdownMs = 1000): Promise<RaceStartInfo | null> {
+    for (let i = 0; i < 90; i++) await this.step();
+    const start = this.host.mp.startRace(countdownMs);
+    for (let i = 0; i < 12; i++) await this.step();
+    return start;
+  }
+
+  /** One frame after a gap of `gapMs` (the host's tab back from the background): the host's frame is given all of it */
+  async stepAfterGap(gapMs: number): Promise<void> {
+    this.nowMs += gapMs - FRAME_S * 1000;
+    await this.step(gapMs / 1000);
+  }
+
+  /** One 60 Hz frame: the link delivers what is due, each side's frame, then V4 steps on what the host's page sent */
+  async step(hostDtS = FRAME_S): Promise<void> {
+    this.nowMs += FRAME_S * 1000;
+    if (!this.hostGone) this.link.pump();
+    const t0 = performance.now();
+    this.hostFrame(hostDtS);
+    if (this.host.frame?.phase === 'racing') this.hostFrameMs.push(performance.now() - t0);
+    if (this.guest) this.frameOf(this.guest);
+    await v4Turn();
+  }
+
+  /** The car at grid place `slot` (0: the host's) moved in V4 as it is, `s` m along the lap */
+  async move(slot: number, s: number, lateralM: number, speedMs: number): Promise<void> {
+    const at = this.track.getSampleAtDistance(((s % this.track.totalLengthM) + this.track.totalLengthM) % this.track.totalLengthM);
+    const p = at.position.clone().addScaledVector(at.binormal, lateralM);
+    const r = await this.play.controller.fieldCall('place_car', [slot, p.x, p.y, p.z, Math.atan2(at.tangent.x, at.tangent.z), speedMs]);
+    if (!r.applied) throw new Error(`V4 did not move car ${slot}`);
+  }
+
+  /** drive-session.ts's `makeField` for a room */
+  private readonly makeField = (count: number, skill: number): V4AiField => {
+    const car = this.host.car;
+    const base = ((car as { twin?: unknown }).twin ?? car) as Parameters<typeof V4FieldPlayerCar.ofPlayer>[0];
+    const drivers = aiDriversFor(count);
+    const link = new V4FieldLink(() => this.play, this.track, quietLog);
+    this.driver = link;
+    const player = V4FieldPlayerCar.ofPlayer(base, link, car, () => this.play.respawn());
+    return new V4AiField(link, this.track, player, drivers, this.host.env, drivers.map((_, i) => V4FieldCar.of(base, i + 1, link)), skill, quietLog, this.opts.seed ?? 4242);
+  };
+
+  /** drive-session.ts's frame of a room's host */
+  private hostFrame(dtS: number): void {
+    const s = this.host;
+    const { mp, car } = s;
+    const { play } = this;
+    const race = s.race;
+    const frame = this.raceFrame(s);
+    const racing = frame?.phase === 'racing';
+    const driving = !this.hostPaused;
+    const simDtS = this.clock.frameDt(play.simTimeS(), dtS);
+    const v4 = this.v4Now ?? (play.failed !== null ? 'failed' : play.ready ? 'ready' : 'starting');
+    const roomAi = this.roomAi.sync(race, frame, { mp, v4, makeField: this.makeField, car, trackId: this.opts.trackId, inPitlane: this.inPit });
+    this.qualifyAi(s);
+    if (driving) {
+      const tel = play.controller.sabHud?.getSnapshot();
+      s.env.update(simDtS, [car, ...(roomAi?.sims() ?? [])], s.remoteWake);
+      play.frame(this.hold.inputsFor({}, !race || racing ? 'free' : 'frozen', tel ? tel.speedKmh / 3.6 : 0, tel ? tel.gear !== 0 : false), dtS, this.nowMs);
+      const driver = this.driver === null || this.driver.over ? (this.driver = new V4FieldLink(() => play, this.track, quietLog)) : this.driver;
+      driver.drivePlayer(car.aiAutopilot && (!race || racing) ? { vehicle: this.driven.vehicle, line: car.racingLineId ?? 'f1', coolDownCapMs: null, capMs: race?.rollingTargetPaceMs } : null, play.stats.spawns);
+      if (!race || racing) advanceSessionCar(car, () => play.followPose, simDtS, {});
+    } else if (this.roomAi.running) {
+      s.env.update(simDtS, roomAi?.sims() ?? [], s.remoteWake);
+      play.frame({}, dtS, this.nowMs);
+    }
+    if (race && frame && racing) race.lapClock.update(car.sMeters, frame.raceTimeS, race.start.laps, race.flagOut);
+    if (race && frame) race.status(frame, car.vxMs);
+    const same = this.drawPeers(s, !driving);
+    this.incidents.drain(
+      play.controller.transport?.view,
+      this.feed,
+      (id, impactMs) => {
+        const p = [...same, ...this.aiDrawn].find((q) => q.peerId === id);
+        if (p && racing) this.touched(s, p, impactMs);
+      },
+      (place) => roomAi?.idAt(place) ?? null,
+    );
+    this.feed.begin();
+    this.stewards(s);
+    this.aiDrawn = [];
+    if (roomAi && race && frame) {
+      const t1 = performance.now();
+      this.aiDrawn = this.roomAi.frame({ dtS: simDtS, pageDtS: dtS, nowMs: this.nowMs, hostMs: mp.hostNowMs(this.nowMs), frame, race, players: [...same], hostPaused: !driving, hostSafetyGhost: !driving }, mp);
+      same.push(...this.aiDrawn);
+      if (racing) this.aiMs.push(performance.now() - t1);
+    }
+    s.peers = same;
+    if (race && frame) race.ingestPeers(same, racing ? frame.raceTimeS : 0);
+    const p = car.worldPosition;
+    const v = car.worldVelocity ?? { x: 0, z: 0 };
+    touchOtherPlayers(
+      car,
+      same,
+      {
+        dtS,
+        driving,
+        collisionMode: race ? race.start.collisions : 'on',
+        localSafetyGhost: !driving,
+        race,
+        frame,
+        guard: null,
+        guardSelf: { x: p.x, z: p.z, vx: v.x, vz: v.z, brake: car.telemetry.brake },
+        inPitlane: this.inPit,
+        v4Feed: { feed: this.feed, ageS: 0 },
+      },
+      v,
+    );
+    roomAi?.judgeContacts(this.feed, 0);
+    play.setRemoteCars(this.feed.end());
   }
 }
