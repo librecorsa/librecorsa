@@ -22,7 +22,7 @@ import type { DriveSession, SessionRace } from "@/lib/drive-session";
 import { batchCars, type HillBatchId } from "@/lib/hillclimb/batches";
 import { roadOf, type HillSessionId } from "@/lib/hillclimb/forecast";
 import { hillPaceOf, type VenuePace } from "@/lib/hillclimb/hill-context";
-import { EMPTY_HILL_SAVE, loadHillSave, storeHillSave, withoutWeekend, withWeekend, type HillSave } from "@/lib/hillclimb/hill-save";
+import { EMPTY_HILL_SAVE, freshHillSave, loadHillSave, storeHillSave, withoutWeekend, withWeekend, type HillSave } from "@/lib/hillclimb/hill-save";
 import { runClockMs } from "@/lib/hillclimb/hill-solver";
 import { runMs, type HillRun } from "@/lib/hillclimb/pace";
 import { runCard, shootoutSoFar, targetOf, type HillRunCard, type HillTarget } from "@/lib/hillclimb/run-card";
@@ -216,6 +216,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
   useEffect(() => {
     // (the simulator mounted again with a run under way: its session is gone, the run is settled below)
     hillDrive = null;
+    // (and it opened on the player's own car again)
+    ownCar = null;
     setSave(loadHillSave());
   }, []);
 
@@ -241,13 +243,13 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
 
   const gateNames = useMemo(() => (pace?.course.sectors ? gateNamesOf(pace.course.sectors) : ([null, null] as [string | null, string | null])), [pace]);
 
-  // The player's own bests up this hill, in the cars as they drive now
+  // The player's own bests up this hill in the dry, in the cars as they drive now
   const bests = useBestLapSummaries();
   const recordMs = useCallback(
     (car: CarId): number | null => {
       const vehicle = carPhysics(car);
       const mod = carById(car).mod ? car : undefined;
-      const mine = bests.filter((b) => b.trackId === d.trackId && b.vehicle === vehicle && b.modCar === mod && b.physicsVersion === lapPhysicsVersion(vehicle, d.trackId));
+      const mine = bests.filter((b) => b.trackId === d.trackId && b.vehicle === vehicle && b.modCar === mod && !b.wet && b.physicsVersion === lapPhysicsVersion(vehicle, d.trackId));
       return mine.length ? Math.min(...mine.map((b) => b.lapTimeMs)) : null;
     },
     [bests, d.trackId]
@@ -260,9 +262,9 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
   paceRef.current = pace;
 
   const commit = useCallback((next: HillSave) => {
-    saveRef.current = next;
-    setSave(next);
-    storeHillSave(next);
+    const kept = storeHillSave(next);
+    saveRef.current = kept;
+    setSave(kept);
     accountActions.pushSoon();
   }, []);
   const commitWeekend = useCallback((w: HillWeekend) => commit(withWeekend(saveRef.current, w)), [commit]);
@@ -289,6 +291,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
 
   const openScreen = useCallback(() => {
     hillScreenResume = true;
+    // (another tab may have gone on with it)
+    if (!hillDrive) setSave(freshHillSave(saveRef.current));
     setOpen(true);
   }, []);
   /** An entry's car in place of the player's own (loading takes a moment: the hub asks for it ahead of the run) */
@@ -561,13 +565,13 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     returnCar();
   }, [driving, onTrack, endDrive, returnCar]);
 
-  /** The same run again, a mulligan spent on the one just made */
+  /** The day's next run straight from the finish; with none left, the same one again for a mulligan */
   const runAgain = useCallback(() => {
     const cur = hillDrive;
     const w = saveRef.current.weekend;
     const c = ctxRef.current;
     if (!cur?.recorded || !w || !c) return;
-    if (cur.session !== "practice") {
+    if (!nextSession(w, cur.entry)) {
       const back = takeMulligan(w, cur.entry, c);
       if (back === w) return;
       commitWeekend(back);
@@ -624,7 +628,8 @@ export function useHillClimbWeekend(d: HillClimbDeps) {
     backToPaddock,
     watchRun,
     runAgain,
-    canRunAgain: Boolean(card && weekend && (card.session === "practice" || weekend.mulligansLeft > 0)),
+    /** What a run straight from the finish card would be: another practice run, Saturday's second, or a mulligan's */
+    again: card && weekend ? (card.session === "practice" ? "practice" : card.left > 0 ? "next" : weekend.mulligansLeft > 0 ? "mulligan" : null) : null,
   };
 }
 

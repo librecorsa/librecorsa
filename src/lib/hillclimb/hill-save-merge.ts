@@ -2,7 +2,8 @@
  * Two devices' hill climb saves made one (account/save-model.ts): reads only what it needs of the text, so the account
  * code takes none of the game with it.
  *
- *  - The weekend under way: the copy last changed, unless either side has ended it
+ *  - The weekend under way: the copy last changed, unless either side has ended it. A copy that only wrote off a run the
+ *    other side was driving gives way to the side that drove it
  *  - Finished weekends, trophies: every one either side has
  *  - Records: the quicker of the two
  */
@@ -50,6 +51,12 @@ function quickest(a: unknown, b: unknown): Records {
   return out;
 }
 
+/** Of one weekend's two copies, the later first: the one to go on with */
+function goesOn(late: Obj | undefined, early: Obj | undefined): Obj | null {
+  if (!late || !early || late.id !== early.id || typeof late.settled !== "number") return late ?? null;
+  return typeof early.settled !== "number" && Number(early.updatedAt ?? 0) > late.settled ? early : late;
+}
+
 export function combineHillclimb(cloud: string, local: string): string {
   const c = read(cloud);
   const l = read(local);
@@ -65,7 +72,7 @@ export function combineHillclimb(cloud: string, local: string): string {
     .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0));
   return JSON.stringify({
     v: c.v,
-    weekend: open[0] ?? null,
+    weekend: goesOn(open[0], open[1]),
     past: union(c.past, l.past, HILL_KEPT.past),
     trophies: union(c.trophies, l.trophies, HILL_KEPT.trophies),
     records: quickest(c.records, l.records),

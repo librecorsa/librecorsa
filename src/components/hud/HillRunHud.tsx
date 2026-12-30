@@ -5,6 +5,7 @@
  * time to beat along the hill as it is driven, and the finish card with what the run was worth.
  */
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "use-intl/react";
 import { useFocusNav } from "@/components/menu/useFocusNav";
 import { formatDelta, formatDeltaFit, formatLapTime, HUD_GLASS } from "@/components/hud/hud-format";
@@ -15,6 +16,7 @@ import { playHudCue } from "@/lib/audio/hud-cues";
 import { Icon, Trend } from "@/components/ui/icons";
 import { SHOOTOUT_ENTRIES } from "@/lib/hillclimb/rivals";
 import { runMs } from "@/lib/hillclimb/pace";
+import { useUiPortalRoot } from "@/lib/display/ui-frame";
 import { soloLightsShown, soloRunAt, type SoloRunLost } from "@/lib/sim/solo-run";
 import { useWho } from "@/components/hillclimb/hill-ui";
 import type { HillCardView, HillClimbWeekend, HillRunView } from "@/components/hillclimb/useHillClimbWeekend";
@@ -199,10 +201,11 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
 
 const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: HillRunView; rival: string | null; paused: boolean }> = ({ hill, card, view, rival, paused }) => {
   const tx = useTranslations("hud.hillRun");
+  const tm = useTranslations("menu.hillClimb");
   const root = useRef<HTMLDivElement | null>(null);
   const { run, target, stopped } = card;
   const ms = runMs(run);
-  const { backToPaddock, runAgain, canRunAgain, watchRun } = hill;
+  const { backToPaddock, runAgain, again, watchRun } = hill;
   // Over the line in the lead, or quicker than the time to beat
   const chime = ms === null ? null : card.place === 1 ? "lap_best" : target && ms <= target.ms ? "lap_pb" : null;
   useEffect(() => {
@@ -210,14 +213,23 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Rolling out it hangs under the gear and speed; once the car stands and is filmed from outside, it lies low as a
+  // caption does, off the car
+  const page = useUiPortalRoot();
+  const low = stopped && page !== null;
+
   // Stopped at the top: the buttons take the cursor, and without a choice it goes back to the paddock
   useFocusNav(root, { enabled: stopped && !paused, keyboardBack: false, autoFocus: true });
   const rail = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!stopped || paused) return;
     let left = LEAVE_AFTER_S;
+    let at = performance.now();
     const timer = window.setInterval(() => {
-      left -= 0.1;
+      // (by the clock, a second at the most: a slow page doesn't stretch it, a stalled one doesn't skip it)
+      const now = performance.now();
+      left -= Math.min(1, (now - at) / 1000);
+      at = now;
       if (rail.current) rail.current.style.transform = `scaleX(${Math.max(0, left / LEAVE_AFTER_S)})`;
       if (left > 0) return;
       window.clearInterval(timer);
@@ -233,14 +245,26 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
   const headline =
     ms === null ? tx(`status.${run.status === "jump" || run.status === "dnf" ? run.status : "invalid"}`) : card.place === null ? tx("session.practice") : card.session === "final" ? tx("placeSoFar", { place: card.place }) : tx("provisional", { place: card.place });
 
-  return (
+  const body = (
     <div
       ref={root}
+      // Left to right in every language, as the HUD it comes from, and out of the browser's page translation: the
+      // page's body it lands in is neither
+      dir="ltr"
+      translate="no"
       role="dialog"
       aria-modal="false"
       aria-label={tx("cardLabel")}
       data-hill-card={run.status}
-      className={cx("lc-arrive pointer-events-auto relative flex w-[min(32rem,calc(100cqw-2rem))] flex-col gap-3 overflow-hidden rounded-lc-tile p-4 text-lc-chalk short:gap-2 short:p-3", HUD_GLASS)}
+      inert={low && paused}
+      className={cx(
+        "lc-arrive pointer-events-auto flex flex-col gap-3 overflow-hidden rounded-lc-tile p-4 text-lc-chalk short:gap-2 short:p-3",
+        low
+          ? "lc-ui-zoom fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] z-(--z-lc-toast) mx-auto w-[min(46rem,calc(100cqw-2rem))] short:bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]"
+          : "relative w-[min(32rem,calc(100cqw-2rem))]",
+        low && paused && "invisible",
+        HUD_GLASS,
+      )}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
@@ -261,10 +285,12 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
             </span>
           ) : null}
         </div>
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className={cx("lc-data text-[30px] leading-none font-bold short:text-[22px]", ms === null && "text-lc-slate line-through decoration-2")}>{run.ms !== null ? formatLapTime(run.ms) : "–"}</span>
-          {ms !== null && target ? <DeltaBadge seconds={(ms - target.ms) / 1000} size="md" /> : null}
-        </span>
+        {run.ms !== null ? (
+          <span className="flex shrink-0 flex-col items-end gap-1">
+            <span className={cx("lc-data text-[30px] leading-none font-bold short:text-[22px]", ms === null && "text-lc-slate line-through decoration-2")}>{formatLapTime(run.ms)}</span>
+            {ms !== null && target ? <DeltaBadge seconds={(ms - target.ms) / 1000} size="md" /> : null}
+          </span>
+        ) : null}
       </div>
 
       {run.splits[0] !== null || run.ms !== null ? (
@@ -293,9 +319,9 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
 
       {beatName || card.toOwnMs !== null || card.cut?.ms ? (
         <p className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-snug text-lc-fog">
-          {beatName && target ? <span>{tx("against", { who: beatName, time: formatLapTime(target.ms) })}</span> : null}
-          {card.toOwnMs !== null ? <span>{tx("ownBest", { gap: formatDelta(card.toOwnMs / 1000) })}</span> : null}
-          {card.cut?.ms ? <span>{tx("cut", { count: SHOOTOUT_ENTRIES, time: formatLapTime(card.cut.ms) })}</span> : null}
+          {beatName && target ? <span dir="auto">{tx("against", { who: beatName, time: formatLapTime(target.ms) })}</span> : null}
+          {card.toOwnMs !== null ? <span dir="auto">{tx("ownBest", { gap: formatDelta(card.toOwnMs / 1000) })}</span> : null}
+          {card.cut?.ms ? <span dir="auto">{tx("cut", { count: SHOOTOUT_ENTRIES, time: formatLapTime(card.cut.ms) })}</span> : null}
         </p>
       ) : null}
 
@@ -305,9 +331,9 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
           <Button variant="primary" size="md" icon={<Icon name="back" />} onClick={backToPaddock} data-nav-default="">
             {tx("paddock")}
           </Button>
-          {canRunAgain ? (
+          {again ? (
             <Button variant="secondary" size="md" icon={<Icon name="restart" />} onClick={runAgain}>
-              {card.session === "practice" ? tx("again") : tx("againMulligan", { count: hill.weekend?.mulligansLeft ?? 0 })}
+              {again === "practice" ? tx("again") : again === "next" ? tm("session.quali2") : tx("againMulligan", { count: hill.weekend?.mulligansLeft ?? 0 })}
             </Button>
           ) : null}
           {stopped ? (
@@ -320,4 +346,5 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
       {stopped ? <span ref={rail} aria-hidden className="absolute inset-x-0 bottom-0 block h-0.5 origin-left bg-lc-volt rtl:origin-right" /> : null}
     </div>
   );
+  return low ? createPortal(body, page) : body;
 };

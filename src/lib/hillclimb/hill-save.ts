@@ -5,7 +5,7 @@
  */
 import type { CarId } from "@/lib/cars/car-registry";
 import { HILL_BATCH_IDS, isHillBatch, type HillBatchId } from "./batches";
-import { HILL_KEPT, HILL_STORAGE_KEY } from "./hill-save-merge";
+import { combineHillclimb, HILL_KEPT, HILL_STORAGE_KEY } from "./hill-save-merge";
 import { bestOf, festivalBoard, festivalTally, PLAYER_ID, qualifying, shootout, type HillFormat, type HillWeekend } from "./weekend";
 
 export { HILL_STORAGE_KEY };
@@ -108,11 +108,14 @@ export function parseHillSave(raw: unknown): HillSave | null {
 }
 
 let locked = false;
+/** What the browser's storage held when this page last read or wrote it: anything else is another tab's, or the account's */
+let seen: string | null = null;
 
 export function loadHillSave(): HillSave {
   if (typeof window === "undefined") return EMPTY_HILL_SAVE;
   try {
     const raw = window.localStorage.getItem(HILL_STORAGE_KEY);
+    seen = raw;
     if (!raw) return EMPTY_HILL_SAVE;
     const save = parseHillSave(JSON.parse(raw));
     // A later build's save: played without from here, and never written over
@@ -123,13 +126,34 @@ export function loadHillSave(): HillSave {
   }
 }
 
-export function storeHillSave(save: HillSave): void {
-  if (typeof window === "undefined" || locked) return;
+/** `save` with whatever another tab or the account has written since this page last looked */
+export function freshHillSave(save: HillSave): HillSave {
+  if (typeof window === "undefined" || locked) return save;
   try {
-    window.localStorage.setItem(HILL_STORAGE_KEY, JSON.stringify(save));
+    const held = window.localStorage.getItem(HILL_STORAGE_KEY);
+    if (held === null || held === seen) return save;
+    seen = held;
+    const both = parseHillSave(JSON.parse(combineHillclimb(held, JSON.stringify(save))));
+    // (a later build has written it: left alone from here)
+    locked = both === null;
+    return both ?? save;
+  } catch {
+    return save;
+  }
+}
+
+/** Keeps the save, over nothing another tab has written: what is kept comes back */
+export function storeHillSave(save: HillSave): HillSave {
+  const kept = freshHillSave(save);
+  if (typeof window === "undefined" || locked) return kept;
+  try {
+    const text = JSON.stringify(kept);
+    window.localStorage.setItem(HILL_STORAGE_KEY, text);
+    seen = text;
   } catch {
     // Storage full or blocked: the weekend lasts for this session only
   }
+  return kept;
 }
 
 const newest = <T extends { at: number }>(xs: readonly T[], kept: number): T[] => [...xs].sort((a, b) => b.at - a.at).slice(0, kept);

@@ -46,7 +46,13 @@ export const DayStrip: React.FC<{ weekend: HillWeekend }> = ({ weekend }) => {
             return (
               <span key={s} className="flex min-w-0 items-center gap-1.5 text-lc-caption text-lc-fog">
                 <Icon name={known ? WEATHER_ICON[sky.weather] : chanceIcon(sky.rainChance)} size="sm" />
-                <span className="truncate">{known ? words.weather(sky.weather) : tx("rainChance", { chance: sky.rainChance })}</span>
+                {/* Two forecasts side by side leave no room for their words: the icon says it, the words stay for a reader */}
+                <span className={cx("truncate", d.sessions.length > 1 && "short:sr-only")}>{known ? words.weather(sky.weather) : tx("rainChance", { chance: sky.rainChance })}</span>
+                {!known && d.sessions.length > 1 ? (
+                  <span aria-hidden className="lc-data hidden short:inline">
+                    {sky.rainChance}%
+                  </span>
+                ) : null}
               </span>
             );
           })}

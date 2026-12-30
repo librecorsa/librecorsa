@@ -6,8 +6,8 @@
  *
  *  - Adaptive (the default): the field is built round the player's own pace. The best rival is ADAPTIVE_LEAD quicker than
  *    the player's best run, the eighth ADAPTIVE_SPREAD behind that rival. The player's best run is the quickest of the
- *    weekend so far and of their record in that car, so holding back on Friday gains nothing, and more running can only
- *    make the rivals quicker
+ *    weekend so far and of their record in that car, so holding back on Friday gains next to nothing, and more running can
+ *    only make the rivals quicker
  *  - Fixed: the skill slider. At its top each car's best rival is as quick as the quickest clean lap players have driven
  *    in it (reference-times.ts), and slower by `skillGap` below that
  *
@@ -81,24 +81,25 @@ export interface PlayerTime {
 
 const wet = (road: HillRoad) => road.waterMm > 0;
 
-/** The player's best in a car as a dry time, or null without one: runs on the same kind of road (`road`) first */
+/**
+ * The player's best in a car as a dry time, or null without one. A run on the other kind of road (dry for wet) is a
+ * guess, GUESS_SLACK slower; one more run never makes it slower, so a run held back is worth no more than that
+ */
 export function dryBest(pace: HillPace, times: readonly PlayerTime[], physics: VehicleModelId, road: HillRoad): number | null {
   const own = times.filter((t) => t.physics === physics);
-  const dry = (t: PlayerTime) => t.ms / pace.roadFactor(t.physics, t.road);
-  const same = own.filter((t) => wet(t.road) === wet(road));
-  if (same.length) return Math.min(...same.map(dry));
-  return own.length ? Math.min(...own.map(dry)) * (1 + GUESS_SLACK) : null;
+  const dry = (t: PlayerTime) => (t.ms / pace.roadFactor(t.physics, t.road)) * (wet(t.road) === wet(road) ? 1 : 1 + GUESS_SLACK);
+  return own.length ? Math.min(...own.map(dry)) : null;
 }
 
 /**
- * How far off the quickest laps the player drives (1: as quick), over every car they have a time in; null without one.
- * It stands in for their pace in a car they haven't driven
+ * How far off the quickest laps the player drives (1: as quick, and never quicker), in the car they drive best; null
+ * without a time in any. It stands in for their pace in a car they haven't driven: the best and not the average, or a
+ * slow run in one car would slow the rivals of the next
  */
 export function paceRatio(pace: HillPace, times: readonly PlayerTime[], road: HillRoad): number | null {
   const cars = [...new Set(times.map((t) => t.physics))];
   if (!cars.length) return null;
-  const ratios = cars.map((c) => dryBest(pace, times, c, road)! / pace.referenceMs(c));
-  return ratios.reduce((a, b) => a + b, 0) / ratios.length;
+  return Math.max(1, Math.min(...cars.map((c) => dryBest(pace, times, c, road)! / pace.referenceMs(c))));
 }
 
 /** The dry time the rivals in a batch are measured against: the player's, or what it would be; null: nothing known yet */

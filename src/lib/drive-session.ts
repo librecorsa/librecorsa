@@ -1648,6 +1648,8 @@ export class DriveSession {
     const hillFilm = new HillFilmPlayer({
       track,
       up: aerialBackdrop,
+      // (WebGPU warms the circuit up behind the loading screen only: a page that hasn't driven yet has no hill to film)
+      never: () => prepared !== null && !warmupStarted && !warmupSettled,
       ready: async (car, wanted) => {
         const up = () => !disposed && !gpuLost && wanted();
         if (!aerialBackdrop() || !filmable(car)) return false;
@@ -3878,7 +3880,7 @@ export class DriveSession {
     /** A league's broadcast feed (broadcast-feed.ts): no driving aids drawn on the road, the race on the TV cameras */
     const broadcastFeed = isBroadcastFeed();
     // (never in a replay either: racing-line-shown.ts; the frame loop passes the replay's state, declared further down)
-    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying, freeRoam });
+    const lineShown = (on: boolean, replaying = false) => racingLineShown({ on, broadcastFeed, phase: appPhaseNow, replaying, runOver: soloStart.over, freeRoam });
     /** The last frame was a replay's: the frame that starts one takes the edge lines off, then the line is left alone */
     let lineReplayWas = false;
     builtCircuit.racingLineMesh.visible = lineShown(settings.racingLine);
@@ -11450,8 +11452,13 @@ export class DriveSession {
         soloRunAt.ms = t.currentLapTimeMs;
         for (let k = 0; k < 3; k++) soloRunAt.sectorsMs[k] = t.sectorTimesMs[k];
         soloRunAt.running = !soloHeld && along >= 0 && along < track.pointToPoint.finishS;
+        // Over the line with the count still on: a jump start, also where the watch above saw only long frames
+        if (soloStart.counting && !soloStart.jumped && along >= 0 && along < track.pointToPoint.finishS) {
+          soloStart.jump();
+          tellSolo("jump");
+        }
         soloRunAt.valid = !soloStart.jumped && t.lapInvalid !== true;
-        soloRunAt.lost = t.lapInvalid !== true ? null : wallDeletedLaps.has(t.lapCount) ? "wall" : soloRewound ? "rewind" : "limits";
+        soloRunAt.lost = soloHeld || t.lapInvalid !== true ? null : wallDeletedLaps.has(t.lapCount) ? "wall" : soloRewound ? "rewind" : "limits";
       }
       const v4Laps = v4DrewCar && v4CarTel !== null && v4Lap !== null && v4LapAt.has;
       const lapsRun = driving && !freeRoam && !aiField && !mpRace && !quali && (v4DrewCar || !v4Requested);
@@ -12529,7 +12536,8 @@ export class DriveSession {
         // Watching: no car of its own on the road
         // (nor while the car it replaces is still up: releaseOutgoingCar)
         // (nor in another driver's film)
-        carRig.root.visible = !watching && !outgoingRig && !filmPeer;
+        carRig.root.visible = !watching && !outgoingRig;
+        if (filmPeer) carRig.root.visible = false;
         if (outgoingRig) outgoingRig.rig.root.visible = !filmPeer;
         // (V4's pose is the body's own, its ride height in it)
         carRig.chassisGroup.position.y = replaying || v4Drawn ? 0 : physics.rideHeightOffsetM;

@@ -8,11 +8,11 @@ import { CAR_META_BY_ID } from "../../src/lib/cars/car-names";
 import { emptySave, isEmptySave } from "../../src/lib/account/save-model";
 import { batchOfBuiltIn, HILL_BATCHES } from "../../src/lib/hillclimb/batches";
 import { roadOf } from "../../src/lib/hillclimb/forecast";
-import { EMPTY_HILL_SAVE, HILL_STORAGE_KEY, parseHillSave, withoutWeekend, withWeekend, type HillSave } from "../../src/lib/hillclimb/hill-save";
+import { EMPTY_HILL_SAVE, HILL_STORAGE_KEY, loadHillSave, parseHillSave, storeHillSave, withoutWeekend, withWeekend, type HillSave } from "../../src/lib/hillclimb/hill-save";
 import { combineHillclimb, hasHillclimb, HILL_KEPT } from "../../src/lib/hillclimb/hill-save-merge";
 import { HillTimes } from "../../src/lib/hillclimb/hill-solver";
 import { paceFrom } from "../../src/lib/hillclimb/hill-context";
-import { beginRun, closeBatch, DEFAULT_HILL_SETTINGS, newWeekend, nextSession, qualified, recordRun, startSaturday, startSunday, type HillContext, type HillWeekend } from "../../src/lib/hillclimb/weekend";
+import { beginRun, closeBatch, DEFAULT_HILL_SETTINGS, newWeekend, nextSession, qualified, recordRun, settleLive, startSaturday, startSunday, type HillContext, type HillWeekend } from "../../src/lib/hillclimb/weekend";
 import { makeTestHill } from "../lib/test-hill";
 
 let passed = 0;
@@ -72,6 +72,28 @@ check("text that isn't a save loses to one that is", combineHillclimb("{", JSON.
 check("a later format stays whole", combineHillclimb('{"v":2,"x":1}', JSON.stringify(save)) === '{"v":2,"x":1}');
 const many = { ...save, trophies: Array.from({ length: 150 }, (_, i) => ({ ...save.trophies[0], id: `m${i}`, at: i })) };
 const more = { ...save, trophies: Array.from({ length: 150 }, (_, i) => ({ ...save.trophies[0], id: `n${i}`, at: 1000 + i })) };
+// A run driven on one device while the other, opening the weekend, wrote it off as left
+const atStart = withWeekend(EMPTY_HILL_SAVE, beginRun(underway.weekend!, 0, ctx));
+const driven = withWeekend(atStart, recordRun(atStart.weekend!, 0, { status: "clean", ms: 44_000, splits: [14_000, 29_000] }, ctx));
+const writtenOff = withWeekend(atStart, settleLive(atStart.weekend!, ctx));
+check("a run written off elsewhere while it was driven stands", [merge(driven, writtenOff), merge(writtenOff, driven)].every((s) => s.weekend?.entries[0].quali[0].status === "clean"));
+check("... and one nobody finished stays written off", [merge(atStart, writtenOff), merge(writtenOff, atStart)].every((s) => s.weekend?.entries[0].quali[0].status === "quit" && s.weekend.live === null));
+check("... also once the weekend has gone on from there", (() => { const on = withWeekend(writtenOff, run(writtenOff.weekend!, 0, 0.02)); return merge(on, driven).weekend?.entries[0].quali.length === 2; })());
+
+// ── Two tabs of one browser ────────────────────────────────────────────────────────────────────────────────────────
+const held = new Map<string, string>();
+(globalThis as { window?: unknown }).window = { localStorage: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => void held.set(k, v) } };
+held.set(HILL_STORAGE_KEY, JSON.stringify(EMPTY_HILL_SAVE));
+const mine = loadHillSave();
+held.set(HILL_STORAGE_KEY, JSON.stringify(save));
+const kept = storeHillSave(withWeekend(mine, start("e", 9)));
+check("a tab that writes later keeps the trophies another one won", kept.trophies.length === save.trophies.length && kept.past.length === 1 && kept.weekend?.id === "e" && loadHillSave().trophies.length === save.trophies.length);
+check("nothing written elsewhere, a save is kept as it is", (() => { const next = withoutWeekend(kept); return storeHillSave(next) === next; })());
+held.set(HILL_STORAGE_KEY, '{"v":2}');
+storeHillSave(kept);
+check("a later build's save, written meanwhile, is not written over", held.get(HILL_STORAGE_KEY) === '{"v":2}');
+delete (globalThis as { window?: unknown }).window;
+
 check("the newest trophies are kept when there are too many", merge(many, more).trophies.length === HILL_KEPT.trophies && merge(many, more).trophies[0].id === "n149");
 
 // ── The account ────────────────────────────────────────────────────────────────────────────────────────────────────

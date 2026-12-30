@@ -103,7 +103,7 @@ function summaryMapsEqual(a: Record<string, BestLapSummary>, b: Record<string, B
   for (const k of aKeys) {
     const x = a[k];
     const y = b[k];
-    if (!y || x.lapTimeMs !== y.lapTimeMs || x.vehicle !== y.vehicle || x.physicsVersion !== y.physicsVersion || x.modCar !== y.modCar) return false;
+    if (!y || x.lapTimeMs !== y.lapTimeMs || x.vehicle !== y.vehicle || x.physicsVersion !== y.physicsVersion || x.modCar !== y.modCar || x.wet !== y.wet) return false;
   }
   return true;
 }
@@ -139,6 +139,8 @@ export interface BestLapSummary {
   /** The mod car it was driven in (lap-types.ts `lapModCar`): never one of `vehicle`'s own cars' laps */
   modCar?: string;
   lapTimeMs: number;
+  /** Driven on a wet road */
+  wet?: true;
   physicsVersion?: number;
   recordedAt: number;
 }
@@ -271,6 +273,7 @@ export function extractBestLapSummary(raw: unknown): BestLapSummary | null {
     vehicle,
     ...(modCar ? { modCar } : {}),
     lapTimeMs: r.lapTimeMs,
+    ...(r.wet === true || cond?.surface === "wet" ? { wet: true as const } : {}),
     ...(pv !== undefined ? { physicsVersion: pv } : {}),
     recordedAt,
   };

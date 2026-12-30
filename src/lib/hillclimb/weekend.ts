@@ -99,6 +99,11 @@ export interface HillWeekend {
   rivals: Record<HillBatchId, HillRival[]>;
   mulligansLeft: number;
   live: LiveRun | null;
+  /**
+   * A run under way was written off as left (settleLive): the `updatedAt` of the copy it was under way in. Another tab
+   * or device that drove it to its end has a later copy than that, and its run stands (hill-save-merge.ts)
+   */
+  settled?: number;
   startedAt: number;
   updatedAt: number;
 }
@@ -106,7 +111,7 @@ export interface HillWeekend {
 /** What the weekend needs from outside: the hill's times, the player's records and the cars there are */
 export interface HillContext {
   pace: HillPace;
-  /** The player's best clean run up this hill in the car (ms), from before the weekend; null without one */
+  /** The player's best clean run up this hill in the car on a dry road (ms); null without one */
   recordMs(car: CarId): number | null;
   /** The batch's cars in this copy of the game */
   cars(batch: HillBatchId): BuiltInCarId[];
@@ -294,9 +299,10 @@ export function recordRun(w: HillWeekend, i: number, run: HillRun, ctx: HillCont
   const e = w.entries[i];
   const session = nextSession(w, i);
   if (!e || !session) return w;
-  if (session === "practice") return touched(w, ctx, { live: null, entries: withEntry(w, i, { practice: keptPractice([...e.practice, run]) }) });
-  if (session === "final") return touched(w, ctx, { live: null, entries: withEntry(w, i, { final: run }) });
-  const next = touched(w, ctx, { live: null, entries: withEntry(w, i, { quali: [...e.quali, run] }) });
+  const over = { live: null, settled: undefined };
+  if (session === "practice") return touched(w, ctx, { ...over, entries: withEntry(w, i, { practice: keptPractice([...e.practice, run]) }) });
+  if (session === "final") return touched(w, ctx, { ...over, entries: withEntry(w, i, { final: run }) });
+  const next = touched(w, ctx, { ...over, entries: withEntry(w, i, { quali: [...e.quali, run] }) });
   // Rivals an adaptive field had nothing to go by for run now, by what the player just did
   return { ...next, rivals: runAll(next, ctx, session, true, [e.batch]) };
 }
@@ -309,7 +315,7 @@ export function settleLive(w: HillWeekend, ctx: HillContext): HillWeekend {
   if (!w.live) return w;
   const { entry, session } = w.live;
   if (nextSession(w, entry) !== session) return touched(w, ctx, { live: null });
-  return recordRun(w, entry, { status: "quit", ms: null, splits: [null, null] }, ctx);
+  return { ...recordRun(w, entry, { status: "quit", ms: null, splits: [null, null] }, ctx), settled: w.updatedAt };
 }
 
 /** The entry's last timed run can still be taken back */

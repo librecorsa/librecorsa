@@ -213,7 +213,7 @@ export const HillClimbScreen: React.FC<{
         <header hidden={onAir} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-lc-line pb-4 short:flex-nowrap short:gap-2 short:pb-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 short:flex-nowrap short:gap-2">
             {/* ui-allow: text-arbitrary a display heading stepped down for a short screen or a long name */}
-            <h1 className="lc-h1 m-0 min-w-0 break-words max-sm:text-[30px] short:truncate short:text-[20px] short:leading-none">{heading}</h1>
+            <h1 className="lc-h1 m-0 min-w-0 break-words max-sm:text-[30px] short:truncate short:text-[20px] short:leading-normal">{heading}</h1>
             {weekend ? (
               <Badge tone="info" size="md" className="short:h-5 short:px-2">
                 {venue?.name ?? weekend.trackId}

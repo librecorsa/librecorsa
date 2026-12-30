@@ -198,7 +198,7 @@ Cars are timed in six classes, sorted by pace: road cars, classics, touring cars
 
 - **Friday, practice:** as many runs as you like, on a green road. You can skip it.
 - **Saturday, qualifying:** two timed runs per car. Your best clean run counts, and the best eight go through.
-- **Sunday, shootout:** one run each, slowest qualifier first. The runs before yours are shown as on television: each rival's car is filmed at the start, both gates and the finish, with the order, the gaps and the clock on the picture. Go on to the next run or skip to your own at any time. With reduced motion, or where a car's model can't be loaded, the times appear over a view of the hill instead.
+- **Sunday, shootout:** one run each, slowest qualifier first. The runs before yours are shown as on television: each rival's car is filmed at the start, both gates and the finish, with the order, the gaps and the clock on the picture. Go on to the next run or skip to your own at any time. With reduced motion, where a car's model can't be loaded, or on Ultra before your first run since opening the game, the times appear without the film.
 
 The road rubbers in over the weekend, and the light goes from Friday morning to Sunday evening. Three weather choices: **Classic** (mostly dry), **Dry**, and **Changeable** (showers and a drying road). The paddock shows the chance of rain for the days to come. Between runs you can change the setup and tyres freely, and the car is repaired.
 
@@ -208,7 +208,7 @@ The road rubbers in over the weekend, and the light goes from Friday morning to 
 - A run has no time once all four wheels leave the track or the car touches a barrier. A car that is wrecked or left before the finish has none either.
 - Flashbacks work in practice only, and ghosts in practice and qualifying. Damage is **Reduced** by default.
 - **Mulligans** (0 by default, up to 6) take back a qualifying or shootout run.
-- After the finish, brake to a stop on the run-off. The camera then circles the car, and the finish card offers the paddock, another run where one is left, and **Watch the run**, a replay from the start on the TV cameras.
+- After the finish, brake to a stop on the run-off. The camera then circles the car, and the finish card offers the paddock, the next run where one is left today, and **Watch the run**, a replay from the start on the TV cameras.
 - People stand along the road on Medium graphics and up, and cheer cars away and home. You hear them on any setting, through the game's volume.
 - Clean runs also count for your best times and the online leaderboard, like any other run.
 - The weekend sets the weather, time of day and grip for its own runs. Your own settings come back when you leave.
@@ -217,7 +217,7 @@ The road rubbers in over the weekend, and the light goes from Friday morning to 
 
 The rivals don't drive on the road with you: their times are calculated for each car, on the same road as yours, from the car's grip and power, the gradient, and the quickest laps players have driven.
 
-- **Adaptive** (default): the best rival in your class is about 0.5 % quicker than your best run, and the eighth about 2.5 % behind that rival. Your record in the car counts too, and more running can only make the rivals quicker, so holding back on Friday gains nothing. Sunday's times are fixed before the first run.
+- **Adaptive** (default): the best rival in your class is about 0.5 % quicker than your best run, and the eighth about 2.5 % behind that rival. Your record in the car counts too, and more running can only make the rivals quicker, so holding back on Friday gains next to nothing. Sunday's times are fixed before the first run.
 - **Rookie** to **Alien**: a fixed level. At Alien, the best rival in each car is as quick as the quickest clean lap players have driven in it, or as the calculated time where hardly anyone has.
 
 The weekend, trophies and class records are saved in your browser (`librecorsa.hillclimb`) and sync with an optional [account](ONLINE.md#accounts).

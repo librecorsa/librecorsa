@@ -95,7 +95,7 @@ function useKitWeekend(first: HillWeekend | null, over: Partial<HillClimbWeekend
     card: null,
     backToPaddock: nothing,
     runAgain: nothing,
-    canRunAgain: false,
+    again: null,
     ...over,
   };
 }
@@ -124,11 +124,6 @@ const HudKit: React.FC<{ state: HudState }> = ({ state }) => {
       finishS: KIT_FINISH_S,
       gates: KIT_GATES,
       gateNames: [null, "Molecomb"],
-    setEntry: nothing,
-    film: () => false,
-    cue: () => undefined,
-    watchRun: () => undefined,
-    readyFilms: nothing,
       heights: Array.from({ length: 49 }, (_, k) => k * 1.9 + 7 * Math.sin(k / 6)),
       targetAt: (s) => (target && s >= 0 && s <= KIT_FINISH_S ? (target.ms * s) / KIT_FINISH_S : null),
       placeAt: () => 3,
@@ -140,7 +135,7 @@ const HudKit: React.FC<{ state: HudState }> = ({ state }) => {
     const after = kitRun(before, 0, 0.009, (state === "rolling" ? "clean" : state) as HillRunStatus);
     return { ...runCard(before, after, 0, session, after.entries[0].quali[1], target), stopped: state !== "rolling" };
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hill = useKitWeekend(before, { view, card, driving: true, canRunAgain: true });
+  const hill = useKitWeekend(before, { view, card, driving: true, again: "mulligan" });
 
   useEffect(() => {
     soloLightsShown.set(state === "staged" ? "staged" : state === "count" ? 2 : state === "go" ? 0 : null);

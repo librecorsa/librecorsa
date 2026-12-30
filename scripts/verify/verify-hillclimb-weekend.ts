@@ -9,7 +9,7 @@ import { BUILT_IN_CAR_META, CAR_META_BY_ID, type BuiltInCarId } from "../../src/
 import { batchOfBuiltIn, batchOfPhysics, curatedGrid, HILL_BATCH_IDS, HILL_BATCHES, HILL_SLOT_BATCHES, HILL_SLOT_IDS, slotOfBatch, unbatchedCars, type HillBatchId } from "../../src/lib/hillclimb/batches";
 import { HILL_SESSIONS, HILL_WEATHERS, isWet, makeForecast, roadOf } from "../../src/lib/hillclimb/forecast";
 import { DRY_ROAD, HillTimes } from "../../src/lib/hillclimb/hill-solver";
-import { ADAPTIVE_LEAD, skillGap, type HillPace, type HillRun } from "../../src/lib/hillclimb/pace";
+import { ADAPTIVE_LEAD, dryBest, GUESS_SLACK, paceRatio, skillGap, type HillPace, type HillRun, type PlayerTime } from "../../src/lib/hillclimb/pace";
 import {
   beginRun,
   bestOf,
@@ -160,6 +160,16 @@ w = closeBatch(w, 0, c0);
 check("a run well under the field wins", w.day === "done" && shootout(w, "gt")[0].id === PLAYER_ID);
 check("the board has every batch at the end", new Set(festivalBoard(w).map((r) => r.batch)).size === 6);
 check("the board is by time", festivalBoard(w).every((r, i, a) => i === 0 || a[i - 1].ms! <= r.ms!));
+
+// ── The rivals follow the player's best, whatever else they drove ──────────────────────────────────────────────────
+const soakedTime = (off: number): PlayerTime => ({ physics: "amg-gt3", ms: pace.referenceMs("amg-gt3") * (1 + off) * pace.roadFactor("amg-gt3", soaked), road: soaked });
+const dryTime = (off: number, physics: PlayerTime["physics"] = "amg-gt3"): PlayerTime => ({ physics, ms: pace.referenceMs(physics) * (1 + off), road: DRY_ROAD });
+const target = (times: PlayerTime[], road: typeof soaked) => dryBest(pace, times, "amg-gt3", road)! / pace.referenceMs("amg-gt3") - 1;
+check("a slow run in the rain doesn't replace a quick dry one", Math.abs(target([dryTime(0.01), soakedTime(0.25)], soaked) - (1.01 * (1 + GUESS_SLACK) - 1)) < 1e-6);
+check("a quick run in the rain counts for a dry road", Math.abs(target([dryTime(0.25), soakedTime(0.03)], DRY_ROAD) - (1.03 * (1 + GUESS_SLACK) - 1)) < 1e-6);
+check("another run never makes the rivals slower", [soaked, green].every((road) => [0.01, 0.1, 0.25].every((off) => target([dryTime(0.02), soakedTime(off)], road) <= target([dryTime(0.02)], road) + 1e-9)));
+const slowElsewhere = paceRatio(pace, [dryTime(0.02), dryTime(0.4, "lc-lmdh")], green)!;
+check("a slow run in one car doesn't slow the rivals in another", Math.abs(slowElsewhere - paceRatio(pace, [dryTime(0.02)], green)!) < 1e-9 && paceRatio(pace, [dryTime(-0.1)], DRY_ROAD) === 1);
 
 // ── Runs that don't count ──────────────────────────────────────────────────────────────────────────────────────────
 let bad = startSaturday(drive(start(12, ["amg-gt3"], { mulligans: 1 }), 0, c0, 0.04), c0);

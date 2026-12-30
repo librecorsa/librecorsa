@@ -425,6 +425,7 @@ function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): 
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
   const txGrid = useTranslations("hud.pauseMenu.actions");
+  const txHill = useTranslations("menu.hillClimb");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
@@ -4719,6 +4720,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
                   graphics: session ? { read: session.replayBroadcast, choice: settings.hud.broadcastGraphics, onChoose: handleBroadcastGraphics } : undefined,
+                  session: hill.view ? txHill(`session.${hill.view.session}`) : undefined,
                   cameraDesk: session?.cameraDesk() ? { host: session.cameraDesk, trackName: ACTIVE_TRACK_ID } : undefined,
                   musicReplay: settings.hud.musicReplay,
                   onToggleMusicReplay: handleToggleMusicReplay,

@@ -6,7 +6,7 @@
  */
 import { CAR_META_BY_ID } from "@/lib/cars/car-names";
 import type { VehicleModelId } from "@/types/f1";
-import type { HillSessionId } from "./forecast";
+import { roadOf, type HillSessionId } from "./forecast";
 import type { HillRun } from "./pace";
 import { runMs } from "./pace";
 import { bestOf, cutMs, PLAYER_ID, playerTurn, QUALI_RUNS, qualifying, SHOOTOUT_ENTRIES, shootout, type HillRow, type HillWeekend } from "./weekend";
@@ -27,9 +27,11 @@ export interface HillTarget {
 /** The shootout as it stands when the player's turn comes */
 export const shootoutSoFar = (w: HillWeekend, i: number): HillRow[] => shootout(w, w.entries[i].batch, Math.max(0, playerTurn(w, w.entries[i].batch)));
 
-/** The time to beat on the entry's next run; `ownBestMs`: the player's best clean run in the car, this weekend's aside */
-export function targetOf(w: HillWeekend, i: number, session: HillSessionId, ownBestMs: number | null): HillTarget | null {
+/** The time to beat on the entry's next run; `recordMs`: the player's best clean run in the car on a dry road */
+export function targetOf(w: HillWeekend, i: number, session: HillSessionId, recordMs: number | null): HillTarget | null {
   const e = w.entries[i];
+  // (a dry record is no time to beat on a wet road)
+  const ownBestMs = roadOf(w.forecast[session]).waterMm > 0 ? null : recordMs;
   const physicsOf = (r: HillRow): VehicleModelId => CAR_META_BY_ID[r.car as keyof typeof CAR_META_BY_ID]?.physics ?? e.physics;
   if (session !== "practice") {
     const rows = session === "final" ? shootoutSoFar(w, i) : qualifying(w, e.batch);

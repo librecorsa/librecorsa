@@ -58,7 +58,7 @@ export const HillBroadcast: React.FC<{
         <Tower rows={rows} label={title} />
         <div className="flex flex-col items-end gap-2.5 short:gap-1.5">
           <SceneBug primary={title} secondary={batch} accent={count} />
-          <div className={cx("flex flex-wrap justify-end gap-2 transition-opacity duration-350", quiet && "opacity-0")}>
+          <div className={cx("flex flex-wrap justify-end gap-2 transition-opacity duration-lc-slow", quiet && "opacity-0")}>
             {/* The cursor starts on the smaller step: a press while the buttons are out of sight goes one run on */}
             <Button size="md" variant="secondary" icon={<Icon name="next" />} onClick={onNext} data-nav-default="">
               {tx("air.nextRun")}
@@ -188,7 +188,7 @@ const LowerThird: React.FC<{ runner: HillAirRunner; gates: readonly string[]; le
             const b = best[k];
             const first = t !== null && (b === null || t < b);
             return (
-              <li key={k} className={cx("flex min-w-0 flex-1 flex-col justify-center gap-1 px-2.5 py-2 transition-colors duration-150 short:py-1.5", t === null ? "bg-lc-titanium/55" : first ? "bg-lc-best text-lc-void" : "bg-lc-titanium text-lc-chalk")}>
+              <li key={k} className={cx("flex min-w-0 flex-1 flex-col justify-center gap-1 px-2.5 py-2 transition-colors duration-lc-fast short:py-1.5", t === null ? "bg-lc-titanium/55" : first ? "bg-lc-best text-lc-void" : "bg-lc-titanium text-lc-chalk")}>
                 <span className={cx("truncate text-[12px] leading-none", t === null || !first ? "text-lc-slate" : "")}>{gate}</span>
                 <span className="lc-data flex items-center gap-1 text-[14px] leading-none font-bold whitespace-nowrap short:text-[12px]">
                   {t === null ? (

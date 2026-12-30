@@ -22,6 +22,8 @@ export interface ReplayLayerProps extends Omit<ReplayBarProps, "graphics" | "onC
     choice: BroadcastChoice;
     onChoose: (choice: BroadcastChoice) => void;
   };
+  /** What the drive on it was called, in the player's language, where it was an event's run and not plain practice */
+  session?: string;
   /** The camera desk (CameraDeskPanel.tsx): the player's own trackside cameras for this circuit */
   cameraDesk?: { host: () => DeskHost | null; trackName: string };
 }
@@ -33,10 +35,11 @@ export const ReplayLayer: React.FC<{
   /** The career round's names and numbers; null outside a career */
   context: ShowContext | null;
   venue: string;
-}> = ({ replay: { graphics: tv, cameraDesk, ...bar }, view, context, venue }) => {
+}> = ({ replay: { graphics: tv, session, cameraDesk, ...bar }, view, context, venue }) => {
   const tx = useTranslations("hud");
   const tg = useTranslations("game");
-  const words = useBroadcastWords();
+  const plain = useBroadcastWords();
+  const words = useMemo(() => (session ? { ...plain, practice: session } : plain), [plain, session]);
   const read = tv?.read;
   const graphics = useMemo(() => (read ? new ReplayGraphics(read) : null), [read]);
   const [deskOpen, setDeskOpen] = useState(false);

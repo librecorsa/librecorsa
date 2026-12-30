@@ -43,6 +43,8 @@ export interface HillFilmDeps {
   track: LineTrack;
   /** The hill can be drawn behind the menus: false while the circuit still loads */
   up(): boolean;
+  /** It isn't, and nothing under way will change that before a drive: there is no use waiting for it */
+  never(): boolean;
   /** Gets the car's model and rig ready to be drawn; resolves false where it can't be shown */
   ready(car: HillFilmCar, wanted: () => boolean): Promise<boolean>;
 }
@@ -56,6 +58,8 @@ export class HillFilmPlayer {
   private turn = 0;
   private cheer = 0;
   private cut = 0;
+  /** The hill was waited for in vain: the runs after that one don't wait again */
+  private gaveUp = false;
   private readonly state: HillFilmState = { s: 0, speedMs: 0, accelMs2: 0 };
   private readonly engine: HillEngine = { gear: 1, rpm: 0, throttle: 0, brake: 0 };
   private readonly hit = createGroundHit();
@@ -93,6 +97,7 @@ export class HillFilmPlayer {
     const wanted = () => turn === this.turn;
     const say = (state: "hill" | "loading" | "none") => wanted() && hillFilmShown.set({ id, state, passed: 0, cut: 0 });
     if (this.deps.up()) return this.load(source, wanted, say);
+    if (this.gaveUp || this.deps.never()) return void say("none");
     say("hill");
     const since = performance.now();
     const look = setInterval(() => {
@@ -100,8 +105,9 @@ export class HillFilmPlayer {
       if (wanted() && !up && performance.now() - since < HILL_MAX_MS) return;
       clearInterval(look);
       if (!wanted()) return;
-      if (up) this.load(source, wanted, say);
-      else say("none");
+      if (up) return this.load(source, wanted, say);
+      this.gaveUp = true;
+      say("none");
     }, HILL_LOOK_MS);
   }
 
