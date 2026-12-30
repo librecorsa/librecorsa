@@ -98,6 +98,7 @@ export function GuidedLapCard({
   const slim = view === null || (view.step === "lap" && !words.restartButton && words.control === null);
   /** A phone's column has no room for the words beside two buttons: they go under them */
   const stacked = phone && words.restartButton === true;
+  const button = cx("pointer-events-auto", stacked ? "px-1.5!" : phone && "px-2.5!");
   /** A press never keeps the focus: Space and Enter stay the car's */
   const press = (run: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
@@ -140,12 +141,12 @@ export function GuidedLapCard({
         </span>
       </div>
       {words.restartButton ? (
-        <Button size="sm" variant="primary" tabIndex={-1} className="pointer-events-auto" onClick={press(onRestart)}>
+        <Button size="sm" variant="primary" tabIndex={-1} className={button} onClick={press(onRestart)}>
           {tx("restart")}
         </Button>
       ) : null}
       {controls ? (
-        <Button size="sm" variant="secondary" tabIndex={-1} className="pointer-events-auto" onClick={press(onSkip)}>
+        <Button size="sm" variant="secondary" tabIndex={-1} className={button} onClick={press(onSkip)}>
           {controls.skip ? (
             <span className="me-2 inline-flex">
               <ControlChip control={controls.skip} />
@@ -166,7 +167,7 @@ export function GuidedLapCard({
   const box = cx(
     "pointer-events-none relative flex max-w-full items-center overflow-hidden",
     phone ? "min-h-11 gap-2 py-1.5 pe-1.5 ps-3 pb-2" : "min-h-14 gap-4 py-2 pe-2.5 ps-4 pb-2.5",
-    stacked && "flex-wrap justify-end",
+    stacked && "flex-wrap justify-end gap-y-1.5",
     slim ? "w-max" : phone ? "w-[26rem]" : "w-[31rem]",
   );
   return skin !== null ? (
