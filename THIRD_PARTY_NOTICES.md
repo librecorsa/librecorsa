@@ -2471,6 +2471,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Menu pictures
+
+### dualsense-tester
+
+- Used in: the drawn DualSense of the controller setup, `src/components/menu/art/PadArt.tsx`
+- Source: https://github.com/daidr/dualsense-tester, `design/dualsense.svg` by Xuezhou Dai (daidr)
+- Licence: MIT
+- Modified 30 December 2026 for LibreCorsa: the outlines are rounded to a tenth, filled in LibreCorsa's own colours and
+  drawn a button at a time so each can light up. The PlayStation logo and the printed button icons are left out; the
+  face symbols and everything else in the picture are LibreCorsa's own.
+
+```
+MIT License
+
+Copyright (c) 2023 Xuezhou Dai (daidr)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Deterministic math in the Rust simulation crates
 
 The Rust simulation (`crates/lc-math`, used by the other `crates/lc-*` crates, the native sidecar and the sim's

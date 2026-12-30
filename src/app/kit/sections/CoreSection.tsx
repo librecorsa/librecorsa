@@ -1,5 +1,6 @@
 "use client";
 
+import { AssistArt } from "@/components/menu/art/pictures";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -453,6 +454,18 @@ function ChoicesGroup() {
             <OptionTileGroup aria-label="Quality" columns={3}>
               {QUALITY_TILES.map((q) => (
                 <OptionTile key={q.id} checked={demoTile === q.id} onSelect={() => setDemoTile(q.id)} title={q.title} description={q.detail} />
+              ))}
+            </OptionTileGroup>
+            <OptionTileGroup aria-label="Driving help" columns={3}>
+              {QUALITY_TILES.map((q, i) => (
+                <OptionTile
+                  key={q.id}
+                  checked={demoTile === q.id}
+                  onSelect={() => setDemoTile(q.id)}
+                  picture={<AssistArt level={(["sim", "intermediate", "beginner"] as const)[i % 3]} />}
+                  title={q.title}
+                  description={q.detail}
+                />
               ))}
             </OptionTileGroup>
             <div className="grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-3">

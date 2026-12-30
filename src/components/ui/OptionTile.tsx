@@ -35,6 +35,17 @@ export interface OptionTileProps {
   description?: React.ReactNode;
   /** A picture or diagram above the title */
   media?: React.ReactNode;
+  /**
+   * A picture edge to edge over the tile's top (a choice card, as the race cards on Multiplayer): it fills its frame, so
+   * give it `size-full`. On a phone it stands at the tile's start instead, beside the words. Takes the place of `media`
+   */
+  picture?: React.ReactNode;
+  /** With a picture: `sm` for many tiles side by side (the hours of the day), `lg` for a screen's one choice */
+  pictureSize?: keyof typeof PICTURE;
+  /** With a picture: over its top-start corner, a state badge ("Connected") */
+  overlay?: React.ReactNode;
+  /** With a picture: what the choice brings, under a hairline at the tile's foot. Not on a phone, where the row is short */
+  foot?: React.ReactNode;
   disabled?: boolean;
   forceCursor?: boolean;
   /** Where a controller lands when it enters the group */
@@ -43,6 +54,13 @@ export interface OptionTileProps {
   reselect?: boolean;
   className?: string;
 }
+
+/** A picture's height, and its width once it stands beside the words on a phone */
+const PICTURE = {
+  sm: "h-14 phone:w-20",
+  md: "h-28 phone:w-24",
+  lg: "h-44 phone:w-28 phone:short:w-20",
+} as const;
 
 /**
  * A choice tile: title, one line of description, an optional picture. Chosen is the 1.5 px white edge with a check,
@@ -55,6 +73,10 @@ export function OptionTile({
   title,
   description,
   media,
+  picture,
+  pictureSize = "md",
+  overlay,
+  foot,
   disabled,
   forceCursor,
   navDefault,
@@ -62,6 +84,27 @@ export function OptionTile({
   className,
 }: OptionTileProps) {
   const picked = useChangedSinceMount(checked);
+  const words = (
+    <>
+      <span className="flex w-full items-start justify-between gap-2">
+        <span
+          className={cx(
+            "min-w-0 wrap-break-word",
+            picture && pictureSize !== "sm" ? "lc-title text-lc-tile phone:text-lc-row-lg" : "text-[15px] leading-tight font-semibold",
+            checked ? "text-lc-chalk" : "text-lc-fog",
+          )}
+        >
+          {title}
+        </span>
+        {checked ? <Icon name="success" className={cx("mt-px shrink-0 text-lc-chalk", picked ? "lc-pop-spring" : undefined)} /> : null}
+      </span>
+      {description ? (
+        <span className={cx("line-clamp-2 text-lc-caption leading-[1.4]", checked ? "text-lc-fog" : "text-lc-slate")}>
+          {description}
+        </span>
+      ) : null}
+    </>
+  );
   return (
     <button
       type="button"
@@ -76,7 +119,8 @@ export function OptionTile({
         if (!disabled && (reselect || !checked)) onSelect();
       }}
       className={cx(
-        "group relative flex min-h-14 min-w-0 cursor-pointer flex-col items-start gap-1 rounded-lc-tile border-[1.5px] p-3 text-start",
+        "group relative flex min-h-14 min-w-0 cursor-pointer flex-col items-start rounded-lc-tile border-[1.5px] text-start",
+        picture ? "bg-lc-carbon/82 phone:flex-row phone:items-stretch" : "gap-1 p-3",
         "active:bg-white/2",
         TILE_PRESS,
         MOTION,
@@ -86,18 +130,30 @@ export function OptionTile({
         className,
       )}
     >
-      {media ? <span className="mb-1.5 block w-full overflow-hidden rounded-lc-nub">{media}</span> : null}
-      <span className="flex w-full items-start justify-between gap-2">
-        <span className={cx("min-w-0 text-[15px] leading-tight font-semibold", checked ? "text-lc-chalk" : "text-lc-fog")}>
-          {title}
-        </span>
-        {checked ? <Icon name="success" className={cx("mt-px text-lc-chalk", picked ? "lc-pop-spring" : undefined)} /> : null}
-      </span>
-      {description ? (
-        <span className={cx("line-clamp-2 text-lc-caption leading-[1.4]", checked ? "text-lc-fog" : "text-lc-slate")}>
-          {description}
-        </span>
-      ) : null}
+      {picture ? (
+        <>
+          <span className={cx("relative block w-full shrink-0 overflow-hidden rounded-t-[8.5px] phone:h-auto phone:rounded-s-[8.5px] phone:rounded-e-none", PICTURE[pictureSize])}>
+            <span aria-hidden className="absolute inset-0 block">
+              {picture}
+            </span>
+            {overlay ? <span className="absolute start-2.5 top-2.5 phone:hidden">{overlay}</span> : null}
+          </span>
+          <span className={cx("flex w-full min-w-0 flex-1 flex-col gap-1 phone:justify-center phone:p-3", pictureSize === "sm" ? "px-2.5 py-2" : "p-3.5")}>
+            {words}
+            {foot ? <span className="mt-2 block w-full border-t border-lc-line pt-3 phone:hidden">{foot}</span> : null}
+          </span>
+          {/* The cursor's inner edge again, over the picture that covers the tile's own */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-[8.5px] group-focus:inset-ring group-focus:inset-ring-lc-volt group-data-cursor:inset-ring group-data-cursor:inset-ring-lc-volt"
+          />
+        </>
+      ) : (
+        <>
+          {media ? <span className="mb-1.5 block w-full overflow-hidden rounded-lc-nub">{media}</span> : null}
+          {words}
+        </>
+      )}
     </button>
   );
 }

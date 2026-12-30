@@ -80,6 +80,8 @@ export interface ChoiceDef extends RowBase<string> {
   columns?: 2 | 3 | 4 | 5 | ((env: SettingsEnv) => 2 | 3 | 4 | 5);
   /** Tiles: a picture above each title */
   media?: (id: string, chosen: boolean) => React.ReactNode;
+  /** Tiles: a picture edge to edge over each tile (`OptionTile`'s `picture`), in place of `media` */
+  picture?: (id: string) => React.ReactNode;
 }
 
 export type RowDef = ToggleDef | SliderDef | ChoiceDef;
@@ -231,6 +233,7 @@ export function SettingField({ def, first }: { def: RowDef; first?: boolean }) {
                   title={o.label}
                   description={o.detail}
                   media={def.media?.(o.id, chosen)}
+                  picture={def.picture?.(o.id)}
                   disabled={off !== null}
                   navDefault={first && chosen}
                 />

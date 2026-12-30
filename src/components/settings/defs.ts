@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { AssistArt } from "@/components/menu/art/pictures";
 import { freePedalButtons, keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, pedalStick, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
@@ -158,6 +160,7 @@ export const assistLevel = choice("tiles", {
   id: "assistLevel",
   get label() { return rt("assistLevel.label"); },
   options: ASSIST_LEVELS,
+  picture: (id) => createElement(AssistArt, { level: id as AssistLevel }),
   read: (env) => levelOf(env.settings.assistPreset),
   off: (env) => env.rulesFixed,
   write: (env, id) => {
