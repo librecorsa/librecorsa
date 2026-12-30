@@ -252,7 +252,8 @@ export function lapNotices(a: NoticeLap | null, b: NoticeLap | null): LapNotice[
   const unknown = sides.filter(([, l]) => !l.rec.conditions).map(([side]) => side);
   if (a && b) {
     if (a.rec.vehicle !== b.rec.vehicle || lapModCar(a.rec) !== lapModCar(b.rec)) out.push({ kind: "cars" });
-    if (a.rec.conditions && b.rec.conditions && !sameBoard(a.rec, b.rec)) out.push({ kind: "versions" });
+    // With one lap old, saying which says it all
+    if (a.rec.conditions && b.rec.conditions && !sameBoard(a.rec, b.rec) && older.length !== 1) out.push({ kind: "versions" });
     if (a.rec.conditions && b.rec.conditions && a.rec.conditions.surface !== b.rec.conditions.surface) out.push({ kind: "surface" });
   }
   if (older.length === 2 && a && b && sameBoard(a.rec, b.rec)) out.push({ kind: "old", side: "both" });

@@ -32,7 +32,9 @@ export interface LapTrace {
 export interface TraceOptions {
   /** The timed length (m): a circuit's lap, or a point-to-point run's finish */
   lengthM: number;
-  /** A closed circuit: the recording may start before the line and ends past it (false for a point-to-point run) */
+  /** The length of the loop the distances go round, where the timed length is shorter (a point-to-point course) */
+  loopLengthM?: number;
+  /** A closed circuit: the recording ends past the line, at a small distance again (false for a point-to-point run) */
   loop?: boolean;
 }
 
@@ -93,7 +95,7 @@ export function valueAtTime(trace: LapTrace, channel: ArrayLike<number>, time: n
   return channel[i] + (channel[i + 1] - channel[i]) * f;
 }
 
-export function buildLapTrace(rec: LapRecording, { lengthM, loop = true }: TraceOptions): LapTrace | null {
+export function buildLapTrace(rec: LapRecording, { lengthM, loopLengthM = lengthM, loop = true }: TraceOptions): LapTrace | null {
   const n = Math.floor(rec.data.length / LAP_SAMPLE_STRIDE);
   const timeS = rec.lapTimeMs / 1000;
   if (n < 2 || !(timeS > 0) || !(lengthM > 0)) return null;
@@ -106,8 +108,8 @@ export function buildLapTrace(rec: LapRecording, { lengthM, loop = true }: Trace
   let prev = 0;
   for (let i = 0; i < n; i++) {
     let s = at(i, 1);
-    if (loop && i < n * 0.25 && s > lengthM * 0.75) s -= lengthM;
-    else if (loop && i > n * 0.75 && s < lengthM * 0.25) s += lengthM;
+    if (i < n * 0.25 && s > loopLengthM * 0.75) s -= loopLengthM;
+    else if (loop && i > n * 0.75 && s < loopLengthM * 0.25) s += loopLengthM;
     if (i > 0) {
       const driven = (at(i, 9) / 3.6) * Math.max(0, at(i, 0) - at(i - 1, 0));
       if (s - prev > driven * GLITCH_FACTOR + GLITCH_MARGIN_M) s = prev + driven;

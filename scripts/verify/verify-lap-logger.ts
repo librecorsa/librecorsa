@@ -173,6 +173,21 @@ check("a circuit measured a little longer than the recording is stretched over, 
   near(timeAtDistance(trace, L * 0.505), L / 2 / 60, 0.01, "half way");
 });
 
+check("a point-to-point run starts on the line and ends at the finish, with no wrap at the end of its road", () => {
+  // 3 km of a 5 km loop at 50 m/s: the first sample just behind the line, the last just past the finish
+  const data: number[] = [];
+  for (let t = 0; t <= 60.05 + 1e-9; t += 0.05) {
+    const s = t === 0 ? 4995 : 50 * t;
+    data.push(Math.round(t * 1000) / 1000, Math.round(s * 10) / 10, Math.round(s * 100) / 100, 0, 0, 0, 0, 0, 1, 180, 1, 0, 0, 4);
+  }
+  const rec = { ...flat, lapTimeMs: 60_000, data };
+  const trace = buildLapTrace(rec, { lengthM: 3000, loopLengthM: 5000, loop: false });
+  assert.ok(trace, "the run has a trace");
+  shape(trace, rec, 3000);
+  near(timeAtDistance(trace, 1500), 30, 0.02, "half way");
+  near(timeAtDistance(trace, 2990), 59.8, 0.02, "near the finish");
+});
+
 check("no samples, or no lap time, give no trace", () => {
   assert.equal(buildLapTrace({ ...flat, data: [] }, { lengthM: L }), null);
   assert.equal(buildLapTrace({ ...flat, lapTimeMs: 0 }, { lengthM: L }), null);
@@ -355,7 +370,9 @@ check("laps of one car and version say nothing; other cars, versions, weather an
   assert.deepEqual(notices(lap, at({})), []);
   assert.deepEqual(notices(lap, at({ vehicle: "amg-gt3" })), ["cars"]);
   const old = lapPhysicsVersion("lc26", "test-circuit") - 1;
-  assert.deepEqual(notices(at({ physicsVersion: old }), at({})), ["versions", "old:a"]);
+  // One old lap: naming it says all that "different versions" would
+  assert.deepEqual(notices(at({ physicsVersion: old }), at({})), ["old:a"]);
+  assert.deepEqual(notices(at({ physicsVersion: old }), at({ physicsVersion: old - 1 })), ["versions", "old:a", "old:b"]);
   assert.deepEqual(notices(at({ physicsVersion: old }), at({ physicsVersion: old })), ["old:both"]);
   assert.deepEqual(notices(at({ physicsVersion: null }), at({})), ["unknown:a"]);
   assert.deepEqual(notices(at({ surface: "wet" }), at({})), ["surface"]);
