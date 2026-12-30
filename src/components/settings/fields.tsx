@@ -8,6 +8,7 @@ import {
   ConfirmDialog,
   OptionTile,
   OptionTileGroup,
+  type OptionTileProps,
   Segmented,
   Select,
   SettingRow,
@@ -82,6 +83,8 @@ export interface ChoiceDef extends RowBase<string> {
   media?: (id: string, chosen: boolean) => React.ReactNode;
   /** Tiles: a picture edge to edge over each tile (`OptionTile`'s `picture`), in place of `media` */
   picture?: (id: string) => React.ReactNode;
+  /** ...and its height, where the tiles have room for a tall one (default `md`) */
+  pictureSize?: OptionTileProps["pictureSize"];
 }
 
 export type RowDef = ToggleDef | SliderDef | ChoiceDef;
@@ -234,6 +237,7 @@ export function SettingField({ def, first }: { def: RowDef; first?: boolean }) {
                   description={o.detail}
                   media={def.media?.(o.id, chosen)}
                   picture={def.picture?.(o.id)}
+                  pictureSize={def.pictureSize}
                   disabled={off !== null}
                   navDefault={first && chosen}
                 />

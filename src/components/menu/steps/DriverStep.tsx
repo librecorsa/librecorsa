@@ -17,6 +17,7 @@ const startingView = () => ({
   ...defaultView,
   kind: "tiles" as const,
   picture: (id: string) => <CameraArt mode={id as CameraMode} />,
+  pictureSize: "lg" as const,
   options: () => STARTING_CAMERAS.map((id) => ({ id, label: CAMERA_MODES[id].label, detail: CAMERA_MODES[id].blurb })),
 });
 

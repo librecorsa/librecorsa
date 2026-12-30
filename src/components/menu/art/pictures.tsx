@@ -49,9 +49,9 @@ export function KeyLayoutArt({ drive, mfd, captions }: { drive: readonly string[
     <>
       <Picture name={`${name}-wide`} svg={() => keyLayoutScene(drive, mfd, true)} className="phone:hidden" />
       <Picture name={name} svg={() => keyLayoutScene(drive, mfd, false)} className="hidden phone:block" />
-      <span dir="ltr" className="absolute inset-x-0 top-2 grid grid-cols-2 phone:hidden">
+      <span dir="ltr" className="absolute inset-x-3 top-2 flex justify-between gap-3 phone:hidden">
         {halves.map((half) => (
-          <span key={half} dir="auto" className={cx("truncate px-2 text-center text-lc-caption font-semibold", half === "drive" ? "text-lc-chalk" : "text-lc-fog")}>
+          <span key={half} dir="auto" className={cx("truncate text-lc-caption font-semibold", half === "drive" ? "text-lc-chalk" : "text-lc-fog")}>
             {captions[half]}
           </span>
         ))}

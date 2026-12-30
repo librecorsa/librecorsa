@@ -57,7 +57,7 @@ export interface OptionTileProps {
 
 /** A picture's height, and its width once it stands beside the words on a phone */
 const PICTURE = {
-  sm: "h-14 phone:w-20",
+  sm: "h-20 phone:w-20",
   md: "h-28 phone:w-24",
   lg: "h-44 phone:w-28 phone:short:w-20",
 } as const;
