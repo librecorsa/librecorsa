@@ -50,9 +50,10 @@ export const MIN_QUALIFYING_LAP_MS = 10_000;
 export const ROOM_AI_ID_PREFIX = 'bot_';
 /**
  * AI cars a room may run at most (#328). V4 runs them in its worker with the host's car, as an AI race's; the page
- * follows, judges and sends each one, and every guest gets it as a car. The room server counts them as cars (cloudflare/api/room.ts): six with the host and one guest make DIRECT_MAX_CARS (8), so the
- * commonest room, two friends and the AI, stays on direct links at 60 Hz; a third player takes it through the server
- * (20 Hz bundles). The players take the grid's places first: the AI cars only fill the seats left (`roomAiCount`)
+ * follows, judges and sends each one, and every guest gets it as a car. The room server counts them as cars
+ * (cloudflare/api/room.ts): six with the host and one guest make DIRECT_MAX_CARS (8), so the commonest room, two
+ * friends and the AI, stays on direct links at 60 Hz; a third player takes it through the server (20 Hz bundles). The
+ * players take the grid's places first: the AI cars only fill the seats left (`roomAiCount`)
  */
 export const MAX_ROOM_AI = 6;
 /** AI cars a phone-class host runs at most (a phone's time and heat; a car costs it two or three times a desktop's) */
