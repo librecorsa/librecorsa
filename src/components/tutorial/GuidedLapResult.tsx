@@ -67,8 +67,8 @@ export function GuidedLapResult({
           {tx(beaten ? "beatenTitle" : "lapTitle")}
         </h2>
         <p className="m-0 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <span className={cx("lc-data text-[32px] leading-none font-bold phone:text-[24px]", beaten ? "text-lc-gain" : "text-lc-chalk")}>{formatLapTime(result.timeMs)}</span>
-          {result.targetMs !== null ? <span className="lc-data text-[14px] text-lc-slate">{tx("target", { time: formatLapTime(result.targetMs) })}</span> : null}
+          <span className={cx("lc-data text-[32px] leading-none font-bold phone:text-lc-panel", beaten ? "text-lc-gain" : "text-lc-chalk")}>{formatLapTime(result.timeMs)}</span>
+          {result.targetMs !== null ? <span className="lc-data text-lc-ui text-lc-slate">{tx("target", { time: formatLapTime(result.targetMs) })}</span> : null}
         </p>
         <p id={bodyId} className="lc-body m-0">
           {tx(beaten ? "beatenBody" : result.valid ? "missedBody" : "invalidBody")}

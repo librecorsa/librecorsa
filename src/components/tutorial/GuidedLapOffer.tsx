@@ -42,9 +42,9 @@ export function GuidedLapOffer({
         <LibreCorsaLogo variant="compact" size="sm" className="short:hidden" />
         <div className="flex flex-col gap-3 short:gap-2">
           <h1 className="lc-h1 m-0">{tx("title")}</h1>
-          <p className="lc-body m-0 text-[16px]">{tx("offerBody")}</p>
-          {circuit !== null ? <p className="lc-body m-0 text-[16px]">{tx("offerElsewhere", { circuit, own: ownCircuit })}</p> : null}
-          <p className="lc-hint m-0 text-[13px]">{tx("offerLater")}</p>
+          <p className="lc-body m-0 text-lc-row-lg leading-normal">{tx("offerBody")}</p>
+          {circuit !== null ? <p className="lc-body m-0 text-lc-row-lg leading-normal">{tx("offerElsewhere", { circuit, own: ownCircuit })}</p> : null}
+          <p className="lc-hint m-0 text-lc-ui-sm">{tx("offerLater")}</p>
         </div>
         <div data-nav-zone="" className="flex flex-wrap items-center gap-3">
           <Button

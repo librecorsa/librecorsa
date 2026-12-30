@@ -116,7 +116,7 @@ export function GuidedLapCard({
           <span
             className={cx(
               "leading-tight font-semibold text-pretty",
-              phone ? "text-[14px]" : "text-[17px]",
+              phone ? "text-lc-ui" : "text-lc-tile",
               words.tone === "now" ? "text-lc-loss" : words.tone === "note" ? "text-lc-caution" : "text-lc-chalk",
             )}
           >
@@ -129,7 +129,7 @@ export function GuidedLapCard({
             {words.text}
           </span>
           {words.hint ? (
-            <span className={cx("leading-tight font-medium text-pretty text-lc-fog", phone ? "text-[12px]" : "text-[13px]")}>
+            <span className={cx("leading-tight font-medium text-pretty text-lc-fog", phone ? "text-lc-caption" : "text-lc-ui-sm")}>
               {words.hintControl ? (
                 <span className="me-1.5 inline-flex align-middle">
                   <ControlChip control={words.hintControl} />
