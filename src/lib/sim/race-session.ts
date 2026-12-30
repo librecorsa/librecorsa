@@ -780,11 +780,21 @@ export class MultiplayerRace {
   setPresent(peerIds: Iterable<string>, retired: Iterable<string> = []): void {
     this.present = new Set(peerIds);
     this.retired = new Set(retired);
-    // (out before any of them had crossed the line: the host never got them going, room-ai.ts)
+    this.checkAiDrivers();
+  }
+  private retired = new Set<string>();
+  /** This client saw the race's start: its first frame of it came before the lights went out (null: no frame yet) */
+  private sawStart: boolean | null = null;
+
+  /**
+   * The race's AI cars all out before any of them had crossed the line: the host never got them going (room-ai.ts).
+   * Someone who took the race up later can't tell, having seen none of them race: cars wrecked since look the same
+   */
+  private checkAiDrivers(): void {
+    if (this.sawStart !== true) return;
     const ai = this.start.grid.filter(isRoomAiId);
     if (ai.length > 0 && ai.every((id) => this.retired.has(id) && !((this.remote.get(id)?.distM ?? 0) > 0))) this.sayNoAiDrivers();
   }
-  private retired = new Set<string>();
 
   /** A room's race goes on without its AI drivers, as its host's device can't run them: said once, on every screen */
   sayNoAiDrivers(): void {
@@ -947,6 +957,10 @@ export class MultiplayerRace {
   frame(hostNowMs: number): MultiplayerRaceFrame {
     const now = this.frameAt(hostNowMs);
     const prev = this.latestFrame;
+    if (this.sawStart === null) {
+      this.sawStart = now.phase !== "racing";
+      this.checkAiDrivers();
+    }
     let f = now;
     if (prev) {
       const order = FRAME_PHASE_ORDER[now.phase] - FRAME_PHASE_ORDER[prev.phase];
