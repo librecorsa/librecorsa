@@ -51,7 +51,7 @@
     "postprocessing": "^6.39.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "use-intl": "4.15.1"
   },
   "devDependencies": {
@@ -62,7 +62,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.0",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
     "sharp": "^0.35.5",
