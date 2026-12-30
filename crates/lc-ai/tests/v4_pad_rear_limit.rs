@@ -146,3 +146,45 @@ fn a_stick_held_still_does_not_catch_the_slide_the_throttle_starts() {
         assert!(steady < 10.0 && floored > 90.0, "{kmh} km/h, stick {stick}: {steady:.1} deg on a little throttle, {floored:.1} deg on all of it");
     }
 }
+
+/// How often the front wheels of the car turn back (by over 0.3 degrees) in 4 s of a right key held at `kmh`, read from
+/// 1 s after it goes down. The road's and the engine's shakes are taken off with a 0.02 s mean.
+fn turns_back_on_a_held_key(kmh: f64) -> u32 {
+    let mut w = SimWorld::on_flat_ground();
+    w.set_driver_aids(0, r#"{"version": 1, "enabled": true, "auto_shift": true, "tc_level": 3, "abs_level": 3}"#).unwrap();
+    w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, kmh / 3.6).unwrap();
+    w.start_race(1, 1);
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    let (mut foot, mut mean, mut furthest, mut way, mut backs) = (0.1, 0.0, 0.0, 0.0, 0);
+    for step in 0..3000 {
+        let t = f64::from(step) * DT;
+        let key = if t < 1.0 { 0.0 } else { 1.0 };
+        let e = kmh / 3.6 - w.cars()[0].vehicle.speed_ms();
+        foot = (foot + 0.4 * e * DT).clamp(-0.5, 1.0);
+        let pedal = (0.15 * e + foot + 0.2).clamp(-1.0, 1.0);
+        inputs[0] = VehicleInputs { steer: key, throttle: pedal.max(0.0), brake: (-pedal).max(0.0), ..VehicleInputs::default() };
+        w.set_driver_devices(0, DriverDevices { steer: key, kb_steer: key, steer_right: key, ..Default::default() }).unwrap();
+        w.step_500hz(&inputs);
+        let v = &w.cars()[0].vehicle;
+        mean += (0.5 * (v.wheels[0].steer_rad + v.wheels[1].steer_rad) * DEG - mean) * (DT / 0.02);
+        if t < 2.0 {
+            furthest = mean;
+        } else if way == 0.0 {
+            way = f64::from(u8::from(mean > furthest)) * 2.0 - 1.0;
+        } else if (mean - furthest) * way > 0.0 {
+            furthest = mean;
+        } else if (furthest - mean) * way > 0.3 {
+            (way, furthest, backs) = (-way, mean, backs + 1);
+        }
+    }
+    backs
+}
+
+#[test]
+fn a_key_held_in_a_fast_steady_turn_comes_to_rest() {
+    for kmh in [130.0, 160.0, 180.0, 200.0] {
+        let backs = turns_back_on_a_held_key(kmh);
+        println!("{kmh} km/h: the front wheels turned back {backs} times in 4 s");
+        assert!(backs <= 3, "{kmh} km/h: the front wheels turned back {backs} times in 4 s");
+    }
+}

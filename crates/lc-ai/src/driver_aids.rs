@@ -142,7 +142,11 @@ const PAD_PEDAL_SLIDE_HOLD_S: f64 = 0.3;
 /// and give way, sooner than to a stick, and the rears are read further ahead
 const KEY_REAR_LIMIT: [f64; 2] = [0.7, 1.3];
 const KEY_FRONT_HOLD: f64 = 0.4;
-const KEY_REAR_LIMIT_LEAD_S: f64 = 0.4;
+/// How far ahead a key reads the rears (s): the first while they hardly move, the second while they go fast
+/// ([`KEY_REAR_LIMIT_GOING`], peaks a second). Read far ahead all the time, each small move of a settled car turned the
+/// fronts, which moved the rears again: a key held in a fast turn sawed the wheel from side to side (#742)
+const KEY_REAR_LIMIT_LEAD_S: [f64; 2] = [0.1, 0.4];
+const KEY_REAR_LIMIT_GOING: [f64; 2] = [0.3, 1.0];
 /// How fast the tyres spin a wheel nobody holds (deg/s at the rim). Moderated to a realistic fast caster speed
 /// rather than superhuman auto-catch; hands hold it to [`DRIVER_RIM_SPEED_DEG_S`].
 const FREE_RIM_SPEED_DEG_S: f64 = 1250.0;
@@ -1639,8 +1643,12 @@ impl SteeringAssist {
         // only a growing one is read ahead
         let past = lerp_inv_sat(share, PAD_FREE_WHEEL_SLIDE[0], PAD_FREE_WHEEL_SLIDE[1]);
         let slides = js::min(past, lerp_inv_sat(share + PAD_LET_GO_LEAD_S * js::max(0.0, rate), PAD_LET_GO[0], PAD_LET_GO[1]));
-        let (hold, [from, none], lead) =
-            if keys { (KEY_FRONT_HOLD, KEY_REAR_LIMIT, KEY_REAR_LIMIT_LEAD_S) } else { (PAD_FRONT_HOLD, PAD_REAR_LIMIT, PAD_REAR_LIMIT_LEAD_S) };
+        let (hold, [from, none], lead) = if keys {
+            let going = lerp_inv_sat(rate.abs(), KEY_REAR_LIMIT_GOING[0], KEY_REAR_LIMIT_GOING[1]);
+            (KEY_FRONT_HOLD, KEY_REAR_LIMIT, lerp(KEY_REAR_LIMIT_LEAD_S[0], KEY_REAR_LIMIT_LEAD_S[1], going))
+        } else {
+            (PAD_FRONT_HOLD, PAD_REAR_LIMIT, PAD_REAR_LIMIT_LEAD_S)
+        };
         let ahead = share + lead * rate;
         let fast = lerp_inv_sat(speed, PAD_REAR_LIMIT_SPEED[0], PAD_REAR_LIMIT_SPEED[1]);
         (lerp_inv_sat(ahead, hold, from) * fast, lerp_inv_sat(ahead, from, none), slides)
