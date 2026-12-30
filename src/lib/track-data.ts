@@ -17,6 +17,7 @@ import type { SceneryCutBox } from "./scenery-cuts";
 import type { DrawnBarrierArea } from "./sim/f12026-car/TrackColliderQuery";
 import type { LapStretches } from "./sim/course-limits";
 import { correctedDrsZones } from "./drs-zone-fixes";
+import { setRunRoadEnd } from "./run-road";
 import { tracksOwnPlanChecks } from "./sim/ai/plan-tracking";
 import type { RawTrackJson } from "./track-json";
 
@@ -66,6 +67,7 @@ const startRaw = startTrack?.raw ?? NO_TRACK;
  * F12026CarSim's DRS zones) follow the switch without changes.
  */
 let activeRaw: RawTrackJson = startRaw;
+setRunRoadEnd(getActiveTrackMetadata().pointToPoint?.endS);
 /** The active circuit's id; "" while there is none */
 export let ACTIVE_TRACK_ID = startTrack?.id ?? "";
 
@@ -1383,6 +1385,7 @@ export function setActiveTrack(id: string, raw: RawTrackJson): void {
     console.warn(`Circuit "${id}" has no baseAltitudeM: air density as at sea level`);
   }
   activeRaw = raw;
+  setRunRoadEnd(meta.pointToPoint?.endS);
   ACTIVE_TRACK_ID = id;
   TRACK_TOTAL_LENGTH_M = meta.lengthMeters;
   BASE_ALTITUDE_M = meta.baseAltitudeM ?? 0;

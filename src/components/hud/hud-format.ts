@@ -5,7 +5,7 @@ import { tokenColor, type ColorToken } from "@/components/ui/token-color";
 import { currentUnits } from "@/lib/settings/ui-prefs";
 import { t as tr } from "@/i18n/runtime";
 import { perLanguage } from "@/lib/per-language";
-import { getActivePointToPoint } from "@/lib/track-data";
+import { shortOfRunStart } from "@/lib/run-road";
 import { CLASS_CODE, type CarClassCode } from "@/components/ui/badges/class-colors";
 import { vehicleClassOf } from "@/lib/cars/vehicle-class";
 import type { UnitSettings } from "@/lib/settings/player-settings";
@@ -127,7 +127,7 @@ export function formatLapTime(ms: number | null | undefined): string {
  * the marshal or in the queue behind it. Display only: the timing itself stays the sim's.
  */
 export function lapClockMs(t: Pick<CarTelemetry, "currentLapTimeMs" | "outLap" | "trackDistanceM">): number {
-  return t.outLap || t.trackDistanceM > (getActivePointToPoint()?.endS ?? Infinity) ? 0 : t.currentLapTimeMs;
+  return t.outLap || shortOfRunStart(t.trackDistanceM) ? 0 : t.currentLapTimeMs;
 }
 
 /** `lapClockMs` as m:ss.mmm, "0:00.000" while it holds */
