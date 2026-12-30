@@ -61,7 +61,10 @@ check(
   "online races, free roam and hill climbs leave the handler first",
   handler.indexOf('session.race.kind === "mp" || noRacesHere()) return;') >= 0 && handler.indexOf("noRacesHere()) return;") < handler.indexOf("startQualifying"),
 );
-check("a career round gets no switch to press", /onToggleAiOpponents: career\.driving \? undefined : handleToggleAiOpponents,/.test(shell));
+check(
+  "neither a career round nor a saved replay on screen gets a switch to press",
+  /const notTheirDrive = career\.driving \|\| savedReplays\.watching;/.test(shell) && /onToggleAiOpponents: notTheirDrive \? undefined : handleToggleAiOpponents,/.test(shell),
+);
 check("the pause menu hands the minutes to the rules", /qualifyingFirst=\{props\.qualifyingFirst\}/.test(pause) && /\n\s*qualifyingFirst,\n/.test(shell));
 
 const messages = join(root, "src/i18n/messages");
