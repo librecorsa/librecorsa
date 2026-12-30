@@ -1,0 +1,2438 @@
+diff --git a/.gitignore b/.gitignore
+index 567d1e581..5710bc69c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -93,3 +93,106 @@ UI-RESEARCH-*.md
+ 
+ # Renders of cars wearing their livery templates (scripts/cars/build-livery-templates.ts checks), for review only
+ /docs/livery-templates/_checks/
++
++# CC0 practice circuit bundled with the 2016 season study
++!/public/tracks/season-practice/
++!/public/tracks/season-practice/**
++
++# Historical Albert Park adaptation with MIT attribution
++!/public/tracks/albert-park-2016/
++!/public/tracks/albert-park-2016/**
++
++!/public/tracks/shanghai-2016/
++!/public/tracks/shanghai-2016/**
++
++!/public/tracks/bahrain-2016/
++!/public/tracks/bahrain-2016/**
++!/public/tracks/sochi-2016/
++!/public/tracks/sochi-2016/**
++
++!/public/tracks/catalunya-2016/
++!/public/tracks/catalunya-2016/**
++
++!/public/tracks/monaco-2016/
++!/public/tracks/monaco-2016/**
++
++!/public/tracks/montreal-2016/
++!/public/tracks/montreal-2016/**
++
++!/public/tracks/baku-2016/
++!/public/tracks/baku-2016/**
++
++!/public/tracks/red-bull-ring-2016/
++!/public/tracks/red-bull-ring-2016/**
++
++!/public/tracks/silverstone-2016/
++!/public/tracks/silverstone-2016/**
++
++!/public/tracks/hockenheim-2016/
++!/public/tracks/hockenheim-2016/**
++
++!/public/tracks/hungaroring-2016/
++!/public/tracks/hungaroring-2016/**
++
++!/public/tracks/spa-2016/
++!/public/tracks/spa-2016/**
++
++!/public/tracks/monza-2016/
++!/public/tracks/monza-2016/**
++
++!/public/tracks/marina-bay-2016/
++!/public/tracks/marina-bay-2016/**
++
++!/public/tracks/sepang-2016/
++!/public/tracks/sepang-2016/**
++
++!/public/tracks/suzuka-2016/
++!/public/tracks/suzuka-2016/**
++
++!/public/tracks/austin-2016/
++!/public/tracks/austin-2016/**
++
++!/public/tracks/mexico-2016/
++!/public/tracks/mexico-2016/**
++
++!/public/tracks/interlagos-2016/
++!/public/tracks/interlagos-2016/**
++
++!/public/tracks/yas-marina-2016/
++!/public/tracks/yas-marina-2016/**
++
++!/public/tracks/imola-classic/
++!/public/tracks/imola-classic/**
++
++!/public/tracks/istanbul-classic/
++!/public/tracks/istanbul-classic/**
++
++!/public/tracks/nurburgring-classic/
++!/public/tracks/nurburgring-classic/**
++
++!/public/tracks/adelaide-classic/
++!/public/tracks/adelaide-classic/**
++
++!/public/tracks/jerez-classic/
++!/public/tracks/jerez-classic/**
++
++!/public/tracks/brands-hatch-classic/
++!/public/tracks/brands-hatch-classic/**
++
++!/public/tracks/nordschleife-classic/
++!/public/tracks/nordschleife-classic/**
++
++!/public/tracks/yas-marina-2021/
++!/public/tracks/yas-marina-2021/**
++
++!/public/tracks/zandvoort-2020/
++!/public/tracks/zandvoort-2020/**
++!/public/tracks/madring-2026/
++!/public/tracks/madring-2026/**
++
++!/public/tracks/catalunya-2000/
++!/public/tracks/catalunya-2000/**
++!/public/tracks/indianapolis-2000/
++!/public/tracks/indianapolis-2000/**
++!/public/tracks/magny-cours-2000/
++!/public/tracks/magny-cours-2000/**
+diff --git a/docs/FORMULA-2016-LAB.md b/docs/FORMULA-2016-LAB.md
+new file mode 100644
+index 000000000..256317e00
+--- /dev/null
++++ b/docs/FORMULA-2016-LAB.md
+@@ -0,0 +1,33 @@
++# Formula 2016 Lab
++
++This local prototype extends LibreCorsa. The existing project notices, credits and licences still apply.
++
++## Run locally
++
++Install Node.js 22 or newer, then run these commands from the repository directory.
++
++```sh
++npm ci
++npm run build -- --webpack
++npm run preview:local
++```
++
++Open http://127.0.0.1:3100/season-2016 . Stop the server with Ctrl+C. Set PORT to change the port.
++
++For development, `npm run dev -- --webpack` also works on machines with sufficient file watcher capacity. The static preview avoids the development watcher.
++
++## What is included
++
++- The 21-round 2016 calendar and changing driver entries.
++- Simulated Q1, Q2 and Q3, driver and team points, local progression and engineer messages.
++- A playable Formula 2016 Lab entry using the existing 2007 physics baseline, team-colour paint and a procedural body.
++- A flat approximate 2016 Albert Park circuit with a provisional pit lane and 60 km/h limit. Regenerate with `node --import tsx scripts/tracks/build-albert-park-2016.ts`. The historical trace and its MIT notice are in `scripts/tracks/albert-park-*`.
++- A flat CC0 Test Pad practice circuit. The original source and licence are in `test-content/tracks/test_pad/` and `public/tracks/season-practice/LICENSE.md`.
++
++## Current limitations
++
++The race results are entered manually on the season page. Qualifying times and opponent results are simulated. The first two rounds use simplified elimination qualifying without a live elimination clock. Only Australia has an approximate historical layout. The other 20 rounds use Test Pad. Albert Park has no surveyed elevation, detailed scenery, or verified pit markings. Turn positions and pit geometry are provisional. The pit speed limit follows the [2016 FIA circuit data](https://www.fia.com/file/39339/download). The procedural body is a visual placeholder and the 2007 baseline is a handling approximation. It does not reproduce 2016 hybrid power units or exact team chassis. Engineer messages on the season page use browser speech where available.
++
++The source assets hosted by LibreCorsa are not included. Any future team models or circuits must have permission for the intended use. See `AGENTS.md`, `CREDITS.md` and `LICENSE`.
++
++Historical references: [2016 results](https://www.formula1.com/en/results/2016/races), [drivers](https://www.formula1.com/en/results/2016/drivers), [teams](https://www.formula1.com/en/results/2016/team).
+diff --git a/package.json b/package.json
+index de8ee875f..b5940768b 100644
+--- a/package.json
++++ b/package.json
+@@ -9,6 +9,7 @@
+     "build": "next build",
+     "postbuild": "node scripts/site/build-offline-manifest.mjs",
+     "start": "next start",
++    "preview:local": "node scripts/serve-season.mjs",
+     "typecheck": "tsc --noEmit",
+     "verify": "node scripts/verify/run-verify.mjs",
+     "verify:laps": "node scripts/verify/run-verify.mjs driver-laps",
+diff --git a/scripts/serve-season.mjs b/scripts/serve-season.mjs
+new file mode 100644
+index 000000000..744161922
+--- /dev/null
++++ b/scripts/serve-season.mjs
+@@ -0,0 +1,32 @@
++/** Serve the static export locally, including extensionless Next.js routes. */
++import { createServer } from "node:http";
++import { createReadStream, existsSync, statSync } from "node:fs";
++import { extname, resolve, sep, dirname } from "node:path";
++import { fileURLToPath } from "node:url";
++
++const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
++const root = resolve(project, "out");
++const port = Number(process.env.PORT || 3100);
++if (!existsSync(resolve(root, "season-2016.html"))) {
++  console.error("Run npm run build -- --webpack first.");
++  process.exit(1);
++}
++const mime = {
++  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
++  ".css": "text/css; charset=utf-8", ".json": "application/json",
++  ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml",
++  ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg",
++  ".wasm": "application/wasm", ".woff2": "font/woff2", ".wav": "audio/wav",
++};
++createServer((req, res) => {
++  try {
++    const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
++    const base = resolve(root, "." + pathname);
++    if (base !== root && !base.startsWith(root + sep)) { res.writeHead(403).end(); return; }
++    const file = [base, base + ".html", resolve(base, "index.html")].find(p => existsSync(p) && statSync(p).isFile());
++    if (!file) { res.writeHead(404).end("Not found"); return; }
++    res.setHeader("Content-Type", mime[extname(file)] ?? "application/octet-stream");
++    if (req.method === "HEAD") { res.end(); return; }
++    createReadStream(file).pipe(res);
++  } catch { res.writeHead(400).end(); }
++}).listen(port, "127.0.0.1", () => console.log(`Formula 2016 Lab: http://127.0.0.1:${port}/season-2016`));
+diff --git a/scripts/verify/verify-car-sounds.ts b/scripts/verify/verify-car-sounds.ts
+index afcf1d83a..07e3b8c02 100644
+--- a/scripts/verify/verify-car-sounds.ts
++++ b/scripts/verify/verify-car-sounds.ts
+@@ -114,6 +114,7 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
+   // Its idle at 1730 rpm [spec engine.ini MINIMUM]
+   "copa-montana": { sound: COPA_MONTANA_SOUND, maxIdleRpm: 1900 },
+   // A 2007 V8 idles at 4000 rpm [spec engine.ini MINIMUM]
++  "formula-2016-lab": { sound: { id: "formula-2016-lab", assetDir: "/audio/formula-2016-lab/", limiterRpm: 19000, synthOnly: true }, maxIdleRpm: 4500 },
+   "f1-2007": { sound: F12007_SOUND, maxIdleRpm: 4500 },
+   // Its idle at 3400 rpm [spec engine.ini MINIMUM]
+   cat04: { sound: CAT04_SOUND, maxIdleRpm: 3600 },
+@@ -162,6 +163,7 @@ const repoBanks = new Set(
+ );
+ const gitIgnored = (path: string): boolean => spawnSync("git", ["check-ignore", "-q", path]).status === 0;
+ for (const [bankId, { sound, maxIdleRpm, authorLevels, quietShutIntToRpm }] of seenBanks) {
++  if (sound.synthOnly) continue;
+   const relDir = join("public", sound.assetDir.replace(/^\/+|\/+$/g, ""));
+   const manifestPath = join(relDir, "manifest.json");
+   if (!existsSync(manifestPath) && (!repoBanks.has(bankId) || gitIgnored(manifestPath))) {
+diff --git a/src/app/classics/NurburgringSelector.tsx b/src/app/classics/NurburgringSelector.tsx
+new file mode 100644
+index 000000000..b2480227b
+--- /dev/null
++++ b/src/app/classics/NurburgringSelector.tsx
+@@ -0,0 +1,29 @@
++"use client";
++
++import { useState } from "react";
++import styles from "../season-2016/season.module.css";
++import outlines from "./nurburgring-outlines.json";
++
++const layouts = [
++  { id: "nurburgring", label: "纽博格林 GP（现役大奖赛赛道）", distance: "约 5.15 km", turns: 15 },
++  { id: "nordschleife", label: "北环 Nordschleife", distance: "20.832 km", turns: 73 },
++] as const;
++
++export default function NurburgringSelector() {
++  const [selected, setSelected] = useState<string>(layouts[0].id);
++  const layout = layouts.find((item) => item.id === selected) ?? layouts[0];
++  return <section className={styles.panel}>
++    <p className={styles.eyebrow}>NÜRBURGRING · GERMANY</p>
++    <h2>纽博格林</h2>
++    <label>选择赛道布局
++      <select value={layout.id} onChange={(event) => setSelected(event.target.value)}>
++        {layouts.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
++      </select>
++    </label>
++    <svg viewBox="0 0 320 190" role="img" aria-label={layout.label + " 赛道轮廓"} style={{ width: "min(100%, 480px)", display: "block" }}>
++      <path d={outlines[layout.id]} fill="none" stroke="#d8ff35" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
++    </svg>
++    <p>{layout.label} · {layout.distance} · {layout.turns} 弯</p>
++    <a className={styles.link} href={`/play?track=${layout.id}-classic&car=formula-2016-lab&driver=HAM`}>进入所选布局 ↗</a>
++  </section>;
++}
+diff --git a/src/app/classics/YasMarinaSelector.tsx b/src/app/classics/YasMarinaSelector.tsx
+new file mode 100644
+index 000000000..74dec0dd5
+--- /dev/null
++++ b/src/app/classics/YasMarinaSelector.tsx
+@@ -0,0 +1,29 @@
++"use client";
++
++import { useState } from "react";
++import styles from "../season-2016/season.module.css";
++import outlines from "./yas-marina-outlines.json";
++
++const layouts = [
++  { year: "2021", label: "新版 · 2021 改造后", distance: "5.281 km", turns: 16 },
++  { year: "2016", label: "旧版 · 2016", distance: "5.555 km", turns: 21 },
++] as const;
++
++export default function YasMarinaSelector() {
++  const [year, setYear] = useState<string>("2021");
++  const layout = layouts.find((item) => item.year === year) ?? layouts[0];
++  return <section className={styles.panel}>
++    <p className={styles.eyebrow}>YAS MARINA · ABU DHABI</p>
++    <h2>亚斯码头</h2>
++    <label>选择赛道布局
++      <select value={layout.year} onChange={(event) => setYear(event.target.value)}>
++        {layouts.map((item) => <option key={item.year} value={item.year}>{item.label}</option>)}
++      </select>
++    </label>
++    <svg viewBox="0 0 320 190" role="img" aria-label={layout.label + " 赛道轮廓"} style={{ width: "min(100%, 480px)", display: "block" }}>
++      <path d={outlines[layout.year as keyof typeof outlines]} fill="none" stroke="#d8ff35" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
++    </svg>
++    <p>{layout.label} · {layout.distance} · {layout.turns} 弯</p>
++    <a className={styles.link} href={`/play?track=yas-marina-${layout.year}&car=formula-2016-lab&driver=HAM`}>进入所选布局 ↗</a>
++  </section>;
++}
+diff --git a/src/app/classics/nurburgring-outlines.json b/src/app/classics/nurburgring-outlines.json
+new file mode 100644
+index 000000000..6f8e8c87b
+--- /dev/null
++++ b/src/app/classics/nurburgring-outlines.json
+@@ -0,0 +1 @@
++{"nurburgring":"M198.8,43.7 L198.4,44.1 L198.1,44.4 L197.7,44.7 L197.4,45.1 L197.1,45.4 L196.7,45.8 L196.4,46.1 L196.0,46.5 L195.7,46.8 L195.3,47.2 L195.0,47.5 L194.7,47.9 L194.3,48.2 L194.0,48.6 L193.6,48.9 L193.3,49.3 L193.0,49.6 L192.6,50.0 L192.3,50.3 L191.9,50.7 L191.6,51.0 L191.3,51.4 L190.9,51.7 L190.6,52.1 L190.2,52.4 L189.9,52.8 L189.5,53.1 L189.2,53.5 L188.9,53.8 L188.5,54.1 L188.2,54.5 L187.8,54.8 L187.5,55.2 L187.2,55.5 L186.8,55.9 L186.5,56.2 L186.1,56.6 L185.8,56.9 L185.5,57.3 L185.1,57.6 L184.8,58.0 L184.4,58.3 L184.1,58.7 L183.7,59.0 L183.4,59.4 L183.1,59.7 L182.7,60.1 L182.4,60.4 L182.0,60.8 L181.7,61.1 L181.4,61.5 L181.0,61.8 L180.7,62.2 L180.3,62.5 L180.0,62.9 L179.6,63.2 L179.3,63.5 L179.0,63.9 L178.6,64.2 L178.3,64.6 L177.9,64.9 L177.6,65.3 L177.3,65.6 L176.9,66.0 L176.6,66.3 L176.2,66.7 L175.9,67.0 L175.5,67.4 L175.2,67.7 L174.9,68.1 L174.5,68.4 L174.2,68.8 L173.8,69.1 L173.5,69.5 L173.2,69.8 L172.8,70.1 L172.5,70.5 L172.1,70.8 L171.8,71.2 L171.4,71.5 L171.1,71.9 L170.8,72.2 L170.4,72.6 L170.1,72.9 L169.7,73.3 L169.4,73.6 L169.0,74.0 L168.7,74.3 L168.3,74.6 L168.0,75.0 L167.6,75.3 L167.3,75.7 L166.9,76.0 L166.6,76.3 L166.2,76.6 L165.9,77.0 L165.5,77.3 L165.1,77.6 L164.7,77.9 L164.4,78.2 L164.0,78.5 L163.6,78.8 L163.2,79.1 L162.8,79.4 L162.4,79.7 L162.0,80.0 L161.6,80.3 L161.2,80.6 L160.8,80.9 L160.4,81.1 L160.1,81.4 L159.7,81.7 L159.3,82.0 L158.9,82.3 L158.5,82.5 L158.0,82.8 L157.6,83.1 L157.2,83.4 L156.8,83.6 L156.4,83.9 L156.0,84.2 L155.6,84.4 L155.2,84.7 L154.8,84.9 L154.3,85.1 L153.9,85.3 L153.4,85.3 L152.9,85.1 L152.6,84.8 L152.4,84.3 L152.3,83.9 L152.3,83.4 L152.4,82.9 L152.5,82.4 L152.6,81.9 L152.7,81.5 L152.9,81.0 L153.0,80.5 L153.1,80.1 L153.3,79.6 L153.4,79.1 L153.6,78.7 L153.8,78.2 L154.0,77.8 L154.3,77.4 L154.5,76.9 L154.7,76.5 L154.9,76.1 L155.2,75.6 L155.4,75.2 L155.6,74.8 L155.9,74.4 L156.1,73.9 L156.3,73.5 L156.6,73.1 L156.8,72.6 L157.0,72.2 L157.2,71.7 L157.3,71.3 L157.3,70.8 L157.4,70.3 L157.3,69.8 L157.2,69.3 L157.1,68.9 L157.0,68.4 L156.8,68.0 L156.5,67.5 L156.3,67.1 L156.0,66.7 L155.6,66.4 L155.3,66.0 L154.9,65.7 L154.5,65.5 L154.1,65.2 L153.7,65.0 L153.2,64.8 L152.7,64.7 L152.3,64.6 L151.8,64.6 L151.3,64.6 L150.8,64.6 L150.3,64.7 L149.8,64.7 L149.3,64.8 L148.9,64.9 L148.4,65.0 L147.9,65.0 L147.4,65.1 L146.9,65.2 L146.5,65.2 L146.0,65.3 L145.5,65.4 L145.0,65.5 L144.5,65.6 L144.1,65.7 L143.6,65.8 L143.1,65.9 L142.6,66.1 L142.2,66.2 L141.7,66.3 L141.2,66.5 L140.8,66.6 L140.3,66.8 L139.8,66.9 L139.4,67.1 L139.0,67.3 L138.5,67.5 L138.1,67.8 L137.7,68.1 L137.3,68.3 L136.9,68.7 L136.6,69.0 L136.3,69.4 L136.1,69.8 L136.0,70.3 L135.9,70.8 L135.9,71.3 L136.0,71.8 L136.0,72.2 L136.2,72.7 L136.4,73.1 L136.7,73.5 L137.1,73.8 L137.5,74.1 L137.9,74.3 L138.4,74.5 L138.9,74.6 L139.4,74.6 L139.8,74.6 L140.3,74.6 L140.8,74.6 L141.3,74.6 L141.8,74.6 L142.3,74.5 L142.8,74.6 L143.3,74.6 L143.7,74.6 L144.2,74.8 L144.6,75.0 L145.0,75.4 L145.3,75.7 L145.6,76.1 L145.7,76.6 L145.8,77.1 L145.8,77.6 L145.8,78.1 L145.7,78.5 L145.7,79.0 L145.6,79.5 L145.6,80.0 L145.6,80.5 L145.5,81.0 L145.4,81.5 L145.4,81.9 L145.3,82.4 L145.3,82.9 L145.2,83.4 L145.2,83.9 L145.1,84.4 L145.0,84.8 L144.9,85.3 L144.9,85.8 L144.8,86.3 L144.7,86.8 L144.6,87.2 L144.6,87.7 L144.5,88.2 L144.4,88.7 L144.3,89.2 L144.2,89.6 L144.1,90.1 L144.1,90.6 L144.0,91.1 L143.9,91.6 L143.8,92.0 L143.7,92.5 L143.6,93.0 L143.5,93.5 L143.5,94.0 L143.4,94.4 L143.3,94.9 L143.2,95.4 L143.1,95.9 L143.0,96.4 L142.9,96.8 L142.8,97.3 L142.7,97.8 L142.6,98.3 L142.5,98.8 L142.4,99.2 L142.3,99.7 L142.2,100.2 L142.0,100.6 L141.9,101.1 L141.7,101.6 L141.6,102.0 L141.4,102.5 L141.3,103.0 L141.1,103.4 L141.0,103.9 L140.8,104.4 L140.7,104.8 L140.5,105.3 L140.4,105.7 L140.2,106.2 L140.1,106.7 L139.9,107.1 L139.8,107.6 L139.6,108.1 L139.5,108.5 L139.3,109.0 L139.2,109.5 L139.0,109.9 L138.9,110.4 L138.8,110.8 L138.6,111.3 L138.5,111.8 L138.3,112.2 L138.2,112.7 L138.0,113.2 L137.9,113.6 L137.8,114.1 L137.6,114.6 L137.5,115.0 L137.3,115.5 L137.2,116.0 L137.0,116.4 L136.9,116.9 L136.7,117.4 L136.6,117.8 L136.5,118.3 L136.4,118.8 L136.4,119.3 L136.4,119.8 L136.4,120.3 L136.5,120.7 L136.6,121.2 L136.8,121.7 L136.9,122.1 L137.2,122.6 L137.4,123.0 L137.7,123.4 L137.9,123.8 L138.3,124.2 L138.6,124.5 L139.0,124.8 L139.4,125.1 L139.8,125.3 L140.2,125.6 L140.7,125.8 L141.1,126.0 L141.5,126.2 L142.0,126.4 L142.4,126.6 L142.9,126.8 L143.3,127.0 L143.8,127.2 L144.2,127.5 L144.6,127.7 L145.1,127.9 L145.5,128.1 L146.0,128.3 L146.4,128.5 L146.8,128.7 L147.3,129.0 L147.7,129.2 L148.0,129.6 L148.3,129.9 L148.6,130.3 L148.8,130.8 L149.0,131.2 L149.1,131.7 L149.1,132.2 L149.1,132.7 L149.0,133.2 L148.8,133.6 L148.7,134.1 L148.4,134.5 L148.1,134.9 L147.8,135.2 L147.4,135.5 L147.0,135.8 L146.5,136.0 L146.1,136.3 L145.7,136.5 L145.3,136.7 L144.8,137.0 L144.4,137.2 L144.0,137.4 L143.5,137.6 L143.1,137.9 L142.7,138.1 L142.3,138.3 L141.8,138.6 L141.4,138.8 L141.0,139.1 L140.6,139.3 L140.1,139.5 L139.7,139.8 L139.3,140.0 L138.9,140.2 L138.4,140.5 L138.0,140.7 L137.6,141.0 L137.2,141.2 L136.7,141.5 L136.3,141.7 L135.9,142.0 L135.5,142.2 L135.1,142.5 L134.7,142.7 L134.3,143.0 L133.9,143.3 L133.4,143.5 L133.0,143.8 L132.6,144.1 L132.2,144.4 L131.8,144.6 L131.4,144.9 L131.0,145.2 L130.7,145.5 L130.3,145.8 L129.9,146.1 L129.5,146.4 L129.1,146.7 L128.8,147.1 L128.4,147.4 L128.0,147.7 L127.7,148.0 L127.3,148.3 L127.0,148.7 L126.6,149.0 L126.2,149.3 L125.9,149.7 L125.5,150.0 L125.2,150.3 L124.8,150.7 L124.5,151.0 L124.1,151.3 L123.8,151.7 L123.4,152.0 L123.1,152.4 L122.7,152.7 L122.4,153.1 L122.1,153.4 L121.8,153.8 L121.5,154.2 L121.1,154.6 L120.8,154.9 L120.5,155.3 L120.2,155.7 L119.9,156.1 L119.6,156.5 L119.3,156.9 L119.0,157.2 L118.7,157.6 L118.4,158.0 L118.2,158.4 L117.9,158.8 L117.6,159.2 L117.3,159.6 L117.0,160.0 L116.8,160.4 L116.5,160.8 L116.2,161.2 L116.0,161.6 L115.7,162.1 L115.4,162.5 L115.2,162.9 L114.9,163.3 L114.7,163.7 L114.4,164.1 L114.2,164.6 L113.9,165.0 L113.7,165.4 L113.4,165.8 L113.2,166.2 L112.9,166.6 L112.7,167.1 L112.4,167.5 L112.1,167.9 L111.9,168.3 L111.6,168.7 L111.3,169.0 L110.9,169.3 L110.5,169.6 L110.0,169.8 L109.5,169.9 L109.1,170.0 L108.6,170.0 L108.1,169.9 L107.6,169.8 L107.2,169.7 L106.7,169.4 L106.3,169.1 L106.0,168.8 L105.7,168.5 L105.4,168.0 L105.2,167.6 L105.0,167.1 L104.9,166.7 L104.9,166.2 L104.9,165.7 L104.9,165.2 L105.1,164.7 L105.2,164.3 L105.5,163.9 L105.8,163.5 L106.1,163.1 L106.5,162.8 L106.8,162.4 L107.2,162.1 L107.5,161.8 L107.9,161.4 L108.2,161.1 L108.5,160.7 L108.9,160.4 L109.2,160.0 L109.6,159.7 L109.9,159.3 L110.3,159.0 L110.6,158.6 L111.0,158.3 L111.3,158.0 L111.6,157.6 L112.0,157.3 L112.3,156.9 L112.7,156.6 L113.0,156.2 L113.4,155.9 L113.7,155.5 L114.1,155.2 L114.4,154.9 L114.8,154.5 L115.1,154.2 L115.4,153.8 L115.8,153.5 L116.1,153.1 L116.5,152.8 L116.8,152.4 L117.2,152.1 L117.5,151.8 L117.9,151.4 L118.2,151.1 L118.5,150.7 L118.9,150.4 L119.2,150.0 L119.6,149.7 L119.9,149.3 L120.3,149.0 L120.6,148.7 L121.0,148.3 L121.3,148.0 L121.6,147.6 L122.0,147.3 L122.3,146.9 L122.7,146.6 L123.0,146.2 L123.4,145.9 L123.7,145.5 L124.1,145.2 L124.4,144.9 L124.7,144.5 L125.1,144.2 L125.4,143.8 L125.7,143.4 L125.9,143.0 L126.2,142.5 L126.4,142.1 L126.6,141.6 L126.7,141.2 L126.9,140.7 L127.0,140.3 L127.1,139.8 L127.2,139.3 L127.2,138.8 L127.2,138.3 L127.2,137.8 L127.2,137.4 L127.2,136.9 L127.2,136.4 L127.1,135.9 L127.0,135.4 L126.8,135.0 L126.7,134.5 L126.6,134.0 L126.4,133.6 L126.3,133.1 L126.1,132.6 L126.0,132.2 L125.9,131.7 L125.7,131.2 L125.6,130.7 L125.6,130.3 L125.6,129.8 L125.5,129.3 L125.5,128.8 L125.5,128.3 L125.5,127.8 L125.6,127.3 L125.6,126.8 L125.7,126.4 L125.8,125.9 L125.9,125.4 L126.1,124.9 L126.2,124.5 L126.4,124.0 L126.5,123.5 L126.6,123.1 L126.8,122.6 L126.9,122.2 L127.1,121.7 L127.2,121.2 L127.4,120.8 L127.5,120.3 L127.7,119.8 L127.8,119.4 L128.0,118.9 L128.1,118.4 L128.2,118.0 L128.4,117.5 L128.5,117.0 L128.7,116.6 L128.8,116.1 L129.0,115.6 L129.1,115.2 L129.3,114.7 L129.4,114.3 L129.6,113.8 L129.7,113.3 L129.9,112.9 L130.0,112.4 L130.2,111.9 L130.3,111.5 L130.5,111.0 L130.6,110.5 L130.8,110.1 L130.9,109.6 L131.1,109.1 L131.2,108.7 L131.4,108.2 L131.5,107.8 L131.7,107.3 L131.8,106.8 L132.0,106.4 L132.1,105.9 L132.3,105.4 L132.4,105.0 L132.6,104.5 L132.7,104.0 L132.8,103.6 L133.0,103.1 L133.1,102.6 L133.3,102.2 L133.4,101.7 L133.6,101.3 L133.7,100.8 L133.9,100.3 L134.0,99.9 L134.2,99.4 L134.3,98.9 L134.5,98.5 L134.6,98.0 L134.8,97.5 L134.9,97.1 L135.1,96.6 L135.2,96.1 L135.4,95.7 L135.5,95.2 L135.7,94.7 L135.8,94.3 L135.9,93.8 L136.1,93.3 L136.2,92.9 L136.4,92.4 L136.5,91.9 L136.6,91.5 L136.8,91.0 L136.9,90.5 L137.0,90.1 L137.1,89.6 L137.1,89.1 L137.1,88.6 L137.0,88.1 L136.8,87.7 L136.6,87.3 L136.3,86.8 L136.0,86.4 L135.7,86.1 L135.3,85.8 L134.8,85.6 L134.4,85.4 L133.9,85.2 L133.5,85.0 L133.1,84.8 L132.6,84.6 L132.2,84.4 L131.7,84.2 L131.3,84.0 L130.8,83.8 L130.4,83.6 L129.9,83.4 L129.5,83.2 L129.0,83.0 L128.6,82.8 L128.2,82.6 L127.7,82.5 L127.3,82.3 L126.8,82.0 L126.4,81.8 L125.9,81.6 L125.5,81.4 L125.0,81.2 L124.6,81.0 L124.2,80.8 L123.7,80.6 L123.3,80.4 L122.9,80.1 L122.4,79.9 L122.1,79.6 L121.7,79.3 L121.4,78.9 L121.1,78.5 L120.8,78.1 L120.6,77.7 L120.5,77.2 L120.4,76.7 L120.3,76.3 L120.2,75.8 L120.2,75.3 L120.2,74.8 L120.2,74.3 L120.3,73.8 L120.5,73.4 L120.6,72.9 L120.8,72.5 L121.1,72.0 L121.4,71.6 L121.6,71.2 L121.9,70.8 L122.2,70.5 L122.5,70.1 L122.8,69.7 L123.1,69.3 L123.5,68.9 L123.8,68.6 L124.1,68.2 L124.4,67.8 L124.7,67.4 L125.0,67.1 L125.3,66.7 L125.6,66.3 L125.9,65.9 L126.2,65.6 L126.5,65.2 L126.9,64.8 L127.2,64.4 L127.5,64.1 L127.8,63.7 L128.1,63.3 L128.4,62.9 L128.7,62.6 L129.0,62.2 L129.3,61.8 L129.7,61.4 L130.0,61.0 L130.3,60.7 L130.6,60.3 L130.9,59.9 L131.2,59.5 L131.5,59.2 L131.8,58.8 L132.1,58.4 L132.4,58.0 L132.8,57.7 L133.1,57.3 L133.4,56.9 L133.7,56.5 L134.0,56.2 L134.3,55.8 L134.6,55.4 L134.9,55.0 L135.2,54.7 L135.5,54.3 L135.9,53.9 L136.2,53.5 L136.5,53.1 L136.8,52.8 L137.1,52.4 L137.4,52.0 L137.7,51.6 L138.0,51.3 L138.3,50.9 L138.6,50.5 L138.9,50.1 L139.3,49.8 L139.6,49.4 L139.9,49.0 L140.2,48.6 L140.5,48.3 L140.8,47.9 L141.1,47.5 L141.4,47.1 L141.7,46.8 L142.1,46.4 L142.4,46.0 L142.7,45.6 L143.0,45.3 L143.3,44.9 L143.7,44.5 L144.0,44.2 L144.4,43.9 L144.8,43.6 L145.2,43.3 L145.6,43.1 L146.0,42.8 L146.4,42.6 L146.9,42.4 L147.3,42.2 L147.8,42.0 L148.2,41.8 L148.7,41.7 L149.2,41.5 L149.6,41.4 L150.1,41.3 L150.6,41.1 L151.0,41.0 L151.5,40.9 L152.0,40.7 L152.4,40.6 L152.9,40.5 L153.4,40.3 L153.9,40.2 L154.3,40.1 L154.8,39.9 L155.3,39.8 L155.7,39.7 L156.2,39.6 L156.7,39.4 L157.1,39.3 L157.6,39.2 L158.1,39.1 L158.6,38.9 L159.0,38.8 L159.5,38.7 L160.0,38.6 L160.4,38.4 L160.9,38.3 L161.4,38.2 L161.9,38.1 L162.3,37.9 L162.8,37.8 L163.3,37.7 L163.7,37.6 L164.2,37.4 L164.7,37.3 L165.2,37.2 L165.6,37.1 L166.1,36.9 L166.6,36.8 L167.0,36.7 L167.5,36.6 L168.0,36.4 L168.5,36.3 L168.9,36.2 L169.4,36.1 L169.9,35.9 L170.3,35.8 L170.8,35.7 L171.3,35.6 L171.8,35.4 L172.2,35.3 L172.7,35.2 L173.2,35.1 L173.6,34.9 L174.1,34.8 L174.6,34.7 L175.1,34.6 L175.5,34.5 L176.0,34.3 L176.5,34.2 L176.9,34.1 L177.4,34.0 L177.9,33.8 L178.4,33.7 L178.8,33.6 L179.3,33.5 L179.8,33.3 L180.2,33.2 L180.7,33.1 L181.2,33.0 L181.7,32.8 L182.1,32.7 L182.6,32.6 L183.1,32.4 L183.5,32.3 L184.0,32.2 L184.5,32.1 L184.9,31.9 L185.4,31.8 L185.9,31.7 L186.4,31.5 L186.8,31.4 L187.3,31.3 L187.8,31.1 L188.0,30.8 L188.1,30.3 L188.0,29.8 L187.9,29.3 L187.7,28.9 L187.6,28.4 L187.6,27.9 L187.7,27.4 L187.9,27.0 L188.3,26.7 L188.7,26.5 L189.2,26.2 L189.6,26.0 L190.1,25.8 L190.5,25.6 L190.9,25.4 L191.4,25.2 L191.8,25.0 L192.3,24.8 L192.7,24.6 L193.2,24.4 L193.6,24.2 L194.1,24.0 L194.5,23.9 L195.0,23.7 L195.4,23.5 L195.9,23.4 L196.4,23.2 L196.8,23.1 L197.3,23.0 L197.8,22.9 L198.3,22.7 L198.7,22.6 L199.2,22.5 L199.7,22.4 L200.1,22.3 L200.6,22.2 L201.1,22.1 L201.6,21.9 L202.0,21.8 L202.5,21.7 L203.0,21.6 L203.5,21.5 L203.9,21.4 L204.4,21.3 L204.9,21.2 L205.4,21.1 L205.8,20.9 L206.3,20.8 L206.8,20.7 L207.3,20.6 L207.7,20.5 L208.2,20.4 L208.7,20.3 L209.2,20.2 L209.7,20.1 L210.1,20.1 L210.6,20.0 L211.1,20.0 L211.6,20.1 L212.1,20.2 L212.5,20.4 L212.9,20.7 L213.3,21.0 L213.7,21.3 L214.0,21.7 L214.3,22.1 L214.5,22.5 L214.7,22.9 L214.9,23.4 L215.0,23.9 L215.1,24.3 L215.1,24.8 L215.1,25.3 L215.1,25.8 L215.0,26.3 L214.9,26.8 L214.6,27.2 L214.3,27.5 L214.0,27.9 L213.7,28.3 L213.3,28.6 L213.0,29.0 L212.7,29.4 L212.3,29.7 L212.0,30.1 L211.7,30.4 L211.3,30.8 L211.0,31.1 L210.7,31.5 L210.3,31.8 L210.0,32.2 L209.7,32.5 L209.3,32.9 L209.0,33.3 L208.6,33.6 L208.3,34.0 L208.0,34.3 L207.6,34.6 L207.3,35.0 L206.9,35.3 L206.6,35.7 L206.3,36.0 L205.9,36.4 L205.6,36.7 L205.2,37.1 L204.9,37.4 L204.6,37.8 L204.2,38.1 L203.9,38.5 L203.5,38.8 L203.2,39.2 L202.9,39.5 L202.5,39.9 L202.2,40.2 L201.8,40.6 L201.5,40.9 L201.1,41.3 L200.8,41.6 L200.5,42.0 L200.1,42.3 L199.8,42.7 L199.4,43.0 L199.1,43.4 Z","nordschleife":"M134.4,168.7 L133.6,168.3 L132.8,167.8 L132.1,167.2 L131.4,166.6 L130.7,165.9 L130.1,165.2 L129.6,164.5 L129.1,163.7 L128.4,163.1 L127.5,163.3 L127.0,164.0 L126.5,164.8 L126.1,165.7 L125.7,166.5 L125.2,167.3 L124.5,167.9 L123.8,168.5 L123.0,169.0 L122.2,169.4 L121.3,169.7 L120.4,170.0 L119.5,170.0 L118.6,169.7 L117.8,169.3 L117.0,168.9 L116.2,168.5 L115.3,168.1 L114.5,167.8 L113.6,167.6 L112.6,167.4 L111.7,167.4 L110.8,167.3 L109.9,167.2 L109.0,167.5 L108.2,167.8 L107.2,167.8 L106.5,167.3 L105.8,166.7 L105.3,166.0 L104.9,165.1 L104.4,164.3 L103.6,163.8 L102.9,163.3 L102.3,162.6 L102.1,161.7 L101.5,161.0 L100.6,160.7 L99.7,160.6 L98.8,160.4 L97.9,160.3 L97.0,160.1 L96.2,159.7 L95.7,158.9 L95.6,158.0 L95.4,157.1 L94.9,156.4 L94.1,155.8 L93.4,155.3 L92.6,154.8 L91.9,154.2 L91.1,153.7 L90.3,153.2 L89.6,152.7 L88.8,152.1 L88.0,151.6 L87.3,151.1 L86.5,150.5 L85.8,149.9 L85.2,149.2 L84.6,148.5 L84.0,147.8 L83.5,147.1 L82.9,146.4 L82.3,145.6 L81.7,144.9 L81.1,144.2 L80.6,143.5 L80.0,142.8 L79.4,142.0 L79.1,141.2 L79.0,140.3 L78.9,139.3 L78.8,138.4 L78.9,137.5 L79.2,136.6 L79.6,135.8 L79.9,134.9 L80.3,134.1 L80.6,133.2 L80.7,132.3 L80.9,131.4 L81.0,130.5 L81.2,129.6 L81.3,128.6 L81.3,127.7 L81.3,126.8 L81.3,125.9 L81.2,125.0 L81.1,124.0 L81.0,123.1 L80.9,122.2 L80.7,121.3 L80.5,120.4 L80.3,119.5 L80.0,118.6 L79.7,117.7 L79.3,116.9 L78.9,116.0 L78.5,115.2 L78.1,114.4 L77.7,113.5 L77.4,112.7 L77.0,111.8 L76.7,111.0 L76.3,110.1 L76.0,109.2 L75.7,108.4 L75.3,107.5 L74.9,106.7 L74.5,105.9 L73.9,105.1 L73.3,104.5 L72.6,103.8 L71.9,103.3 L71.1,102.8 L70.3,102.4 L69.4,102.0 L68.6,101.6 L67.7,101.3 L66.9,100.8 L66.3,100.2 L66.0,99.3 L66.2,98.4 L66.8,97.7 L67.7,97.3 L68.5,97.0 L69.4,96.6 L70.2,96.3 L71.1,95.9 L71.9,95.6 L72.8,95.2 L73.6,94.8 L74.4,94.3 L75.1,93.7 L75.8,93.1 L76.5,92.5 L77.3,92.0 L78.1,91.5 L78.8,90.9 L79.4,90.2 L80.1,89.6 L80.7,88.9 L81.3,88.2 L82.0,87.5 L82.7,86.9 L83.4,86.3 L84.1,85.8 L84.8,85.2 L85.4,84.5 L86.0,83.8 L86.6,83.0 L87.0,82.2 L87.4,81.4 L87.8,80.5 L88.1,79.7 L88.5,78.8 L88.8,78.0 L88.9,77.1 L88.9,76.1 L88.8,75.2 L88.8,74.3 L89.1,73.4 L89.6,72.7 L90.4,72.2 L91.1,71.6 L91.5,70.7 L91.5,69.9 L90.9,69.2 L90.6,68.3 L91.0,67.5 L91.7,66.8 L92.3,66.2 L93.1,65.6 L93.8,65.1 L94.5,64.5 L95.3,63.9 L96.0,63.3 L96.6,62.7 L97.2,62.0 L97.8,61.3 L98.4,60.6 L99.1,59.9 L99.8,59.3 L100.4,58.7 L101.1,58.0 L101.8,57.4 L102.4,56.7 L103.0,56.0 L103.5,55.2 L104.0,54.4 L104.5,53.7 L104.8,52.8 L105.0,51.9 L104.8,51.0 L104.6,50.1 L104.4,49.2 L104.2,48.3 L103.9,47.4 L103.5,46.6 L102.7,46.2 L101.8,46.1 L100.8,46.2 L100.0,45.9 L99.2,45.4 L98.4,44.9 L97.6,44.4 L96.9,43.8 L96.2,43.2 L95.9,42.4 L96.2,41.5 L97.0,41.0 L97.8,40.6 L98.6,40.2 L99.4,39.7 L100.2,39.2 L101.0,38.7 L101.7,38.1 L102.3,37.4 L102.8,36.6 L102.9,35.7 L103.0,34.8 L103.5,34.0 L104.0,33.2 L104.4,32.4 L105.0,31.7 L105.7,31.0 L106.5,30.6 L107.4,30.4 L108.3,30.5 L109.2,30.6 L110.0,31.0 L110.8,31.5 L111.6,32.0 L112.4,32.5 L113.1,33.1 L113.9,33.6 L114.6,34.1 L115.2,34.8 L115.6,35.7 L116.1,36.4 L117.0,36.4 L117.5,35.6 L118.1,34.9 L119.0,34.5 L119.9,34.4 L120.8,34.3 L121.7,34.2 L122.6,34.2 L123.6,34.1 L124.5,34.1 L125.4,34.0 L126.3,34.1 L127.2,34.2 L128.1,34.5 L129.0,34.7 L129.9,34.9 L130.8,34.9 L131.6,34.4 L132.1,33.6 L132.5,32.8 L132.8,31.9 L132.8,31.0 L132.7,30.1 L132.8,29.1 L133.4,28.5 L134.3,28.1 L135.1,27.7 L136.0,27.4 L136.8,27.0 L137.7,26.7 L138.6,26.4 L139.5,26.2 L140.4,25.9 L141.2,25.7 L142.2,25.5 L143.1,25.3 L144.0,25.1 L144.9,24.9 L145.8,24.7 L146.7,24.5 L147.6,24.3 L148.5,24.0 L149.2,23.5 L150.0,23.0 L150.7,22.4 L151.5,21.9 L152.2,21.3 L152.9,20.8 L153.7,20.3 L154.6,20.0 L155.5,20.0 L156.3,20.6 L156.6,21.4 L156.8,22.3 L156.9,23.2 L156.9,24.2 L156.8,25.1 L156.7,26.0 L156.6,26.9 L156.6,27.8 L156.7,28.8 L156.7,29.7 L156.8,30.6 L156.8,31.5 L157.0,32.5 L157.2,33.3 L157.5,34.2 L157.8,35.1 L158.3,35.9 L158.9,36.6 L159.5,37.3 L160.1,38.0 L160.9,38.5 L161.6,39.0 L162.4,39.5 L163.2,39.9 L164.1,40.3 L165.0,40.6 L165.8,41.0 L166.7,41.4 L167.5,41.7 L168.4,42.0 L169.3,42.2 L170.2,42.2 L171.1,42.2 L172.1,42.1 L173.0,42.1 L173.9,42.1 L174.8,42.1 L175.8,42.2 L176.7,42.3 L177.6,42.4 L178.5,42.5 L179.4,42.6 L180.3,42.7 L181.3,42.8 L182.2,43.0 L183.1,43.2 L184.0,43.4 L184.9,43.7 L185.8,44.0 L186.6,44.2 L187.5,44.5 L188.3,44.9 L189.1,45.4 L189.8,46.0 L190.5,46.6 L191.3,47.2 L192.0,47.7 L192.9,48.1 L193.7,48.5 L194.5,48.9 L195.4,49.3 L196.2,49.7 L197.1,49.8 L198.0,49.7 L199.0,49.5 L199.8,49.2 L200.6,48.7 L201.4,48.3 L202.2,47.8 L203.0,47.3 L203.8,46.8 L204.5,46.2 L205.2,45.7 L206.0,45.1 L206.6,44.5 L207.3,43.8 L208.1,43.3 L209.0,43.0 L209.9,42.8 L210.8,42.7 L211.7,42.5 L212.6,42.4 L213.5,42.2 L214.4,42.1 L215.3,41.9 L216.2,41.6 L217.1,41.5 L217.9,42.0 L218.3,42.8 L218.1,43.7 L217.7,44.5 L217.0,45.1 L216.3,45.7 L215.5,46.2 L214.8,46.8 L214.1,47.4 L213.4,48.0 L212.6,48.5 L211.9,49.1 L211.1,49.6 L210.3,50.1 L210.0,50.9 L210.4,51.7 L211.2,51.9 L211.9,51.3 L212.3,50.5 L212.8,49.7 L213.5,49.1 L214.2,48.5 L215.0,48.0 L215.8,47.7 L216.7,47.4 L217.6,47.1 L218.5,46.9 L219.4,46.6 L220.2,46.3 L221.2,46.2 L222.1,46.1 L223.0,45.9 L223.8,45.6 L224.6,45.0 L225.3,44.4 L226.0,43.9 L226.7,43.2 L227.2,42.5 L227.8,41.7 L228.3,40.9 L228.5,40.0 L228.3,39.1 L228.1,38.2 L228.3,37.3 L228.7,36.5 L229.3,35.8 L229.8,35.0 L230.3,34.2 L231.1,33.8 L232.0,33.7 L232.9,34.0 L233.7,34.4 L234.5,34.8 L235.4,35.1 L236.3,35.3 L237.2,35.5 L238.1,35.8 L239.0,36.0 L239.8,36.4 L240.6,37.0 L241.1,37.7 L241.6,38.5 L242.2,39.1 L243.0,39.6 L243.9,40.0 L244.8,40.0 L245.7,40.2 L246.5,40.6 L247.1,41.3 L247.8,42.0 L248.4,42.7 L249.0,43.4 L249.5,44.1 L249.8,45.0 L249.8,45.9 L249.5,46.8 L249.1,47.6 L248.7,48.5 L248.4,49.3 L248.1,50.2 L247.9,51.1 L248.1,52.0 L248.7,52.7 L249.3,53.4 L250.1,53.9 L251.0,54.1 L251.9,54.3 L252.8,54.5 L253.4,55.2 L253.6,56.1 L253.7,57.0 L253.8,58.0 L253.9,58.9 L254.0,59.8 L253.9,60.7 L253.4,61.5 L252.6,61.9 L251.7,62.0 L250.8,62.0 L249.9,61.9 L248.9,61.9 L248.0,61.8 L247.1,61.7 L246.2,61.6 L245.3,61.9 L244.7,62.6 L244.5,63.5 L244.2,64.4 L243.6,65.1 L243.0,65.9 L242.5,66.6 L241.9,67.3 L241.5,68.2 L241.2,69.0 L240.8,69.9 L240.7,70.8 L240.7,71.7 L240.9,72.6 L241.0,73.6 L240.9,74.5 L240.9,75.4 L240.9,76.3 L240.9,77.3 L241.0,78.2 L240.8,79.1 L240.3,79.8 L239.7,80.5 L239.0,81.1 L238.1,81.5 L237.2,81.7 L236.3,81.9 L235.4,82.2 L234.7,82.7 L234.1,83.4 L233.4,84.1 L232.8,84.7 L232.1,85.4 L231.5,86.1 L231.1,86.9 L230.7,87.7 L230.3,88.6 L229.9,89.4 L229.5,90.2 L229.0,91.0 L228.4,91.7 L227.7,92.4 L227.0,92.9 L226.1,93.2 L225.3,93.7 L224.6,94.3 L223.9,94.9 L223.1,95.3 L222.2,95.6 L221.3,95.8 L220.4,96.0 L219.5,96.2 L218.6,96.5 L217.7,96.8 L216.9,97.1 L216.0,97.5 L215.1,97.8 L214.3,98.1 L213.4,98.3 L212.4,98.4 L211.5,98.5 L210.6,98.3 L209.8,97.9 L209.1,97.3 L208.4,96.7 L207.7,96.1 L206.8,95.7 L205.9,95.6 L205.1,95.9 L204.3,96.4 L203.5,96.9 L202.8,97.4 L202.0,98.0 L201.2,98.5 L200.6,99.1 L200.4,100.0 L200.8,100.8 L201.4,101.5 L202.1,102.2 L202.8,102.7 L203.6,103.1 L204.5,103.5 L205.4,103.8 L206.2,104.1 L207.1,104.4 L208.0,104.7 L208.9,104.9 L209.7,105.4 L210.2,106.1 L210.7,106.9 L211.1,107.7 L211.4,108.6 L211.6,109.5 L211.8,110.4 L211.7,111.4 L211.5,112.2 L211.0,113.1 L210.5,113.8 L209.8,114.4 L209.0,114.9 L208.2,115.3 L207.4,115.8 L206.5,116.2 L205.7,116.7 L204.9,117.1 L204.1,117.6 L203.3,118.1 L202.5,118.5 L201.8,119.0 L201.0,119.5 L200.2,120.0 L199.4,120.4 L198.6,120.9 L197.8,121.4 L197.0,121.9 L196.2,122.4 L195.4,122.8 L194.6,123.3 L193.8,123.8 L193.0,124.3 L192.3,124.7 L191.5,125.2 L190.7,125.7 L189.9,126.2 L189.1,126.7 L188.3,127.1 L187.5,127.6 L186.7,128.1 L185.9,128.6 L185.1,129.0 L184.3,129.5 L183.5,130.0 L182.8,130.5 L182.0,131.0 L181.2,131.5 L180.4,131.9 L179.6,132.4 L178.8,132.9 L178.0,133.4 L177.3,133.9 L176.5,134.4 L175.7,134.9 L174.9,135.4 L174.1,135.9 L173.3,136.4 L172.6,136.8 L171.8,137.3 L171.0,137.8 L170.2,138.3 L169.4,138.8 L168.6,139.3 L167.9,139.8 L167.1,140.3 L166.3,140.8 L165.5,141.3 L164.7,141.8 L164.0,142.3 L163.2,142.8 L162.4,143.3 L161.6,143.8 L160.8,144.3 L160.0,144.7 L159.3,145.2 L158.5,145.7 L157.7,146.2 L156.9,146.7 L156.1,147.2 L155.3,147.7 L154.6,148.2 L153.8,148.7 L153.0,149.2 L152.3,149.8 L151.7,150.5 L151.1,151.2 L150.5,151.9 L149.9,152.6 L149.3,153.3 L148.7,154.1 L148.1,154.8 L147.6,155.5 L147.0,156.2 L146.4,156.9 L145.8,157.6 L145.2,158.4 L144.8,159.2 L144.4,160.0 L144.0,160.8 L143.5,161.6 L142.9,162.3 L142.2,163.0 L141.6,163.6 L140.9,164.3 L140.3,164.9 L139.8,165.7 L139.5,166.6 L138.9,167.3 L138.0,167.4 L137.1,167.3 L136.2,167.6 L135.4,168.1 L134.7,168.6 Z"}
+\ No newline at end of file
+diff --git a/src/app/classics/page.tsx b/src/app/classics/page.tsx
+new file mode 100644
+index 000000000..804537c01
+--- /dev/null
++++ b/src/app/classics/page.tsx
+@@ -0,0 +1,37 @@
++import type { Metadata } from "next";
++import YasMarinaSelector from "./YasMarinaSelector";
++import NurburgringSelector from "./NurburgringSelector";
++import styles from "../season-2016/season.module.css";
++
++export const metadata: Metadata = { title: "经典 F1 赛道" };
++
++const classics = [
++  ["imola", "伊莫拉 · Imola", "1995–2006 布局"],
++  ["istanbul", "伊斯坦布尔 · Istanbul Park", "经典大奖赛布局"],
++  ["adelaide", "阿德莱德 · Adelaide", "1985–1995 街道赛"],
++  ["jerez", "赫雷斯 · Jerez", "1994–1997 布局"],
++  ["brands-hatch", "布兰兹哈奇 · Brands Hatch GP", "1976–1986 布局"],
++] as const;
++
++export default function ClassicsPage() {
++  return <main className={styles.page}>
++    <header className={styles.header}>
++      <div><p className={styles.eyebrow}>LIBRECORSA · CLASSICS</p><h1>经典 F1 赛道</h1></div>
++      <a className={styles.link} href="/season-2016">返回 2016 赛季</a>
++    </header>
++    <p className={styles.note}>历史布局练习，使用 2016 赛车。路面高度和维修区为近似还原。</p>
++    <NurburgringSelector />
++    <YasMarinaSelector />
++    {[
++      { id: "zandvoort-2020", name: "荷兰 · Circuit Zandvoort", detail: "4.259 km · 14 弯" },
++      { id: "madring-2026", name: "马德里 · Madring", detail: "5.414 km · 22 弯" },
++    ].map((track) => <section className={styles.panel} key={track.id}>
++      <h2>{track.name}</h2><p>{track.detail}</p>
++      <a className={styles.link} href={`/play?track=${track.id}&car=formula-2016-lab&driver=HAM`}>进入练习 ↗</a>
++    </section>)}
++    {classics.map(([id, name, layout]) => <section className={styles.panel} key={id}>
++      <h2>{name}</h2><p>{layout}</p>
++      <a className={styles.link} href={`/play?track=${id}-classic&car=formula-2016-lab&driver=HAM`}>进入练习 ↗</a>
++    </section>)}
++  </main>;
++}
+diff --git a/src/app/classics/yas-marina-outlines.json b/src/app/classics/yas-marina-outlines.json
+new file mode 100644
+index 000000000..4b8e55305
+--- /dev/null
++++ b/src/app/classics/yas-marina-outlines.json
+@@ -0,0 +1 @@
++{"2016":"M158.2,105.0 L159.4,104.8 L160.7,104.6 L161.9,104.5 L163.2,104.3 L164.5,104.1 L165.7,103.9 L167.0,103.8 L168.2,103.6 L169.5,103.4 L170.7,103.3 L172.0,103.1 L173.2,102.9 L174.5,102.7 L175.7,102.6 L177.0,102.4 L178.2,102.2 L179.4,101.8 L180.3,100.9 L180.8,99.8 L180.9,98.5 L180.6,97.3 L180.3,96.0 L180.0,94.8 L179.8,93.6 L179.5,92.3 L179.2,91.1 L178.9,89.9 L178.6,88.6 L178.3,87.4 L178.0,86.2 L177.7,85.0 L177.4,83.7 L177.0,82.5 L176.3,81.4 L175.4,80.5 L174.4,79.8 L173.2,79.3 L172.0,78.9 L170.8,78.5 L169.7,78.1 L168.5,77.7 L167.3,77.2 L166.1,76.7 L165.1,76.0 L164.1,75.2 L163.1,74.4 L162.3,73.5 L161.5,72.4 L161.0,71.3 L160.6,70.1 L160.4,68.8 L160.4,67.6 L160.4,66.3 L160.7,65.1 L161.0,63.8 L161.3,62.6 L161.6,61.4 L161.9,60.1 L162.2,58.9 L162.5,57.7 L162.8,56.4 L163.0,55.2 L163.1,53.9 L163.2,52.7 L163.2,51.4 L163.1,50.1 L163.0,48.9 L162.9,47.6 L162.8,46.4 L162.6,45.1 L162.5,43.8 L162.4,42.6 L162.2,41.3 L162.1,40.1 L162.0,38.8 L161.8,37.5 L161.7,36.3 L161.5,35.0 L161.4,33.8 L160.7,32.9 L159.5,32.6 L158.2,32.3 L157.2,31.7 L156.9,30.5 L157.2,29.3 L157.6,28.1 L158.1,26.9 L158.5,25.7 L159.0,24.5 L159.4,23.3 L159.8,22.1 L159.9,20.9 L159.0,20.1 L157.7,20.0 L156.8,20.8 L156.4,22.0 L156.0,23.2 L155.5,24.4 L155.1,25.6 L154.7,26.8 L154.3,28.0 L153.9,29.2 L153.5,30.4 L153.1,31.6 L152.7,32.8 L152.3,34.0 L151.9,35.2 L151.5,36.4 L151.1,37.6 L150.7,38.8 L150.3,40.0 L149.9,41.2 L149.5,42.4 L149.1,43.6 L148.7,44.8 L148.3,46.0 L147.9,47.2 L147.5,48.4 L147.1,49.6 L146.7,50.8 L146.3,52.0 L145.9,53.2 L145.5,54.4 L145.1,55.6 L144.7,56.8 L144.3,58.0 L143.9,59.2 L143.4,60.4 L143.0,61.6 L142.6,62.8 L142.2,64.0 L141.8,65.2 L141.4,66.4 L141.0,67.6 L140.6,68.8 L140.2,70.0 L139.8,71.2 L139.4,72.4 L139.0,73.6 L138.6,74.8 L138.2,76.0 L137.8,77.2 L137.4,78.4 L137.0,79.6 L136.6,80.8 L136.2,82.0 L135.8,83.2 L135.4,84.4 L135.0,85.6 L134.6,86.8 L134.3,88.0 L133.9,89.3 L133.6,90.5 L133.2,91.7 L132.9,92.9 L132.5,94.1 L132.2,95.3 L131.8,96.6 L131.4,97.8 L131.1,99.0 L130.7,100.2 L130.3,101.4 L129.9,102.6 L129.5,103.8 L129.2,105.0 L128.8,106.2 L128.4,107.4 L128.0,108.6 L127.6,109.8 L127.2,111.0 L126.8,112.2 L126.4,113.4 L126.0,114.6 L125.6,115.8 L125.2,117.0 L124.9,118.3 L125.5,119.2 L126.7,119.3 L128.0,119.1 L129.2,119.0 L130.4,119.2 L130.9,120.4 L131.2,121.6 L131.5,122.8 L131.8,124.1 L132.1,125.3 L132.5,126.5 L132.8,127.7 L133.3,128.9 L133.7,130.1 L134.3,131.2 L134.9,132.3 L135.5,133.4 L136.2,134.5 L137.0,135.5 L137.8,136.5 L138.6,137.5 L139.4,138.4 L140.3,139.3 L141.2,140.2 L142.2,141.0 L143.1,141.8 L144.1,142.6 L145.1,143.4 L146.1,144.2 L147.1,145.0 L148.1,145.8 L149.1,146.6 L150.1,147.3 L151.1,148.1 L152.1,148.9 L153.0,149.7 L154.0,150.5 L155.0,151.3 L156.0,152.1 L157.0,152.9 L158.0,153.6 L159.0,154.4 L160.0,155.2 L161.0,155.9 L162.1,156.7 L163.1,157.4 L164.2,158.1 L165.2,158.8 L166.3,159.5 L167.4,160.1 L168.5,160.8 L169.6,161.4 L170.7,161.9 L171.9,162.5 L173.0,163.0 L174.1,163.6 L175.3,164.1 L176.4,164.6 L177.6,165.2 L178.7,165.7 L179.9,166.2 L181.0,166.8 L182.2,167.3 L183.3,167.8 L184.5,168.3 L185.7,168.8 L186.8,169.3 L188.0,169.8 L189.2,170.0 L190.0,169.1 L190.3,167.8 L190.6,166.6 L191.0,165.4 L192.0,164.6 L193.2,164.5 L194.5,164.2 L195.1,163.1 L195.1,161.9 L195.1,160.6 L195.1,159.3 L195.1,158.1 L195.1,156.8 L195.1,155.5 L195.0,154.3 L194.9,153.0 L194.2,152.0 L193.0,151.8 L191.8,151.9 L190.5,152.1 L189.3,152.3 L188.0,152.4 L186.8,152.6 L185.5,152.8 L184.3,153.0 L183.0,153.2 L181.7,153.4 L180.5,153.5 L179.2,153.7 L178.0,153.9 L176.7,154.1 L175.5,154.2 L174.2,154.4 L173.0,154.6 L171.7,154.7 L170.5,154.8 L169.2,154.4 L168.1,153.8 L167.1,153.1 L166.0,152.5 L164.9,151.8 L163.9,151.1 L162.8,150.4 L161.8,149.7 L160.7,149.0 L159.8,148.1 L159.1,147.1 L158.7,145.9 L158.4,144.6 L158.1,143.4 L157.9,142.2 L157.6,140.9 L157.4,139.7 L157.2,138.4 L157.2,137.2 L158.2,136.5 L159.5,136.3 L160.7,136.2 L162.0,136.0 L163.3,135.8 L164.5,135.7 L165.8,135.5 L166.8,134.8 L167.0,133.6 L167.0,132.3 L167.0,131.0 L166.9,129.8 L166.9,128.5 L166.8,127.2 L166.7,126.0 L166.1,124.9 L164.9,124.6 L163.7,124.4 L162.4,124.3 L161.2,124.2 L159.9,124.3 L158.6,124.5 L157.4,124.6 L156.1,124.8 L154.9,125.0 L153.6,125.2 L152.4,125.3 L151.1,125.5 L149.9,125.7 L148.6,125.9 L147.4,126.1 L146.1,126.3 L144.8,126.4 L143.6,126.6 L142.3,126.6 L141.2,126.0 L140.4,125.1 L139.8,124.0 L139.2,122.9 L138.6,121.7 L138.0,120.6 L137.4,119.5 L136.8,118.4 L136.2,117.3 L135.6,116.2 L135.0,115.0 L134.4,113.9 L134.0,112.7 L133.8,111.5 L133.7,110.2 L134.1,109.0 L135.2,108.4 L136.5,108.2 L137.7,108.0 L139.0,107.8 L140.2,107.6 L141.5,107.4 L142.7,107.2 L144.0,107.1 L145.2,106.9 L146.5,106.7 L147.7,106.5 L149.0,106.3 L150.2,106.1 L151.5,106.0 L152.7,105.8 L154.0,105.6 L155.3,105.4 L156.5,105.2 L157.8,105.1 Z","2021":"M159.1,104.0 L160.4,103.9 L161.7,103.7 L163.0,103.5 L164.3,103.3 L165.6,103.1 L166.9,103.0 L168.2,102.8 L169.5,102.6 L170.8,102.4 L172.1,102.3 L173.4,102.1 L174.7,101.9 L176.0,101.7 L177.3,101.5 L178.6,101.3 L179.9,101.1 L181.1,100.7 L182.0,99.8 L182.5,98.6 L182.5,97.3 L182.2,96.0 L181.9,94.8 L181.6,93.5 L181.3,92.2 L181.0,90.9 L180.7,89.7 L180.4,88.4 L180.1,87.1 L179.8,85.8 L179.5,84.6 L179.2,83.3 L178.9,82.0 L178.5,80.8 L177.8,79.7 L176.8,78.8 L175.7,78.1 L174.5,77.6 L173.3,77.2 L172.0,76.8 L170.8,76.4 L169.5,76.0 L168.3,75.5 L167.2,74.9 L166.1,74.1 L165.1,73.3 L164.2,72.3 L163.4,71.3 L162.7,70.2 L162.2,69.0 L161.8,67.8 L161.6,66.5 L161.6,65.2 L161.8,63.9 L162.0,62.6 L162.4,61.3 L162.7,60.1 L163.1,58.8 L163.4,57.5 L163.7,56.3 L164.0,55.0 L164.2,53.7 L164.4,52.4 L164.5,51.1 L164.6,49.8 L164.6,48.5 L164.6,47.2 L164.4,45.9 L164.3,44.6 L164.1,43.3 L164.0,42.0 L163.8,40.7 L163.6,39.4 L163.5,38.1 L163.3,36.8 L163.2,35.5 L163.0,34.2 L162.8,32.9 L162.7,31.6 L162.5,30.3 L162.3,29.0 L162.2,27.7 L162.0,26.4 L161.8,25.1 L161.7,23.8 L161.4,22.5 L160.8,21.4 L159.9,20.5 L158.7,20.0 L157.4,20.1 L156.3,20.8 L155.6,21.9 L155.1,23.1 L154.7,24.3 L154.3,25.6 L154.0,26.9 L153.6,28.1 L153.4,29.4 L153.0,30.7 L152.6,31.9 L152.3,33.2 L151.9,34.4 L151.5,35.7 L151.1,36.9 L150.7,38.1 L150.3,39.4 L149.8,40.6 L149.4,41.9 L149.0,43.1 L148.6,44.4 L148.2,45.6 L147.8,46.8 L147.4,48.1 L147.0,49.3 L146.5,50.6 L146.1,51.8 L145.7,53.0 L145.3,54.3 L144.9,55.5 L144.5,56.8 L144.0,58.0 L143.6,59.2 L143.2,60.5 L142.8,61.7 L142.4,63.0 L142.0,64.2 L141.5,65.4 L141.1,66.7 L140.7,67.9 L140.3,69.2 L139.9,70.4 L139.4,71.6 L139.0,72.9 L138.6,74.1 L138.2,75.4 L137.8,76.6 L137.4,77.8 L136.9,79.1 L136.5,80.3 L136.1,81.6 L135.7,82.8 L135.3,84.0 L134.9,85.3 L134.5,86.5 L134.1,87.8 L133.8,89.0 L133.4,90.3 L133.1,91.6 L132.7,92.8 L132.4,94.1 L132.0,95.3 L131.6,96.6 L131.2,97.8 L130.8,99.1 L130.4,100.3 L130.0,101.6 L129.6,102.8 L129.2,104.1 L128.8,105.3 L128.4,106.6 L128.0,107.8 L127.6,109.0 L127.2,110.3 L126.8,111.5 L126.4,112.8 L126.0,114.0 L125.6,115.2 L125.1,116.5 L124.8,117.7 L125.5,118.8 L126.8,118.7 L128.1,118.6 L129.4,118.4 L130.6,118.8 L131.0,120.0 L131.4,121.2 L131.7,122.5 L132.1,123.8 L132.4,125.0 L132.7,126.3 L133.1,127.5 L133.6,128.8 L134.1,130.0 L134.6,131.2 L135.2,132.3 L135.9,133.4 L136.6,134.5 L137.4,135.6 L138.2,136.6 L139.0,137.6 L139.9,138.6 L140.8,139.5 L141.8,140.4 L142.8,141.3 L143.8,142.1 L144.8,142.9 L145.8,143.7 L146.9,144.6 L147.9,145.4 L148.9,146.2 L149.9,147.0 L151.0,147.8 L152.0,148.6 L153.0,149.4 L154.0,150.2 L155.1,151.0 L156.1,151.9 L157.1,152.7 L158.1,153.5 L159.2,154.3 L160.2,155.1 L161.2,155.9 L162.3,156.7 L163.3,157.5 L164.4,158.2 L165.5,158.9 L166.6,159.6 L167.7,160.3 L168.9,161.0 L170.0,161.6 L171.2,162.2 L172.3,162.7 L173.5,163.3 L174.7,163.9 L175.9,164.4 L177.1,165.0 L178.3,165.5 L179.5,166.0 L180.7,166.6 L181.8,167.2 L183.0,167.7 L184.2,168.3 L185.4,168.8 L186.6,169.3 L187.8,169.8 L189.1,170.0 L190.4,169.9 L191.7,169.5 L192.8,168.9 L193.7,168.0 L194.4,166.9 L194.9,165.6 L195.2,164.4 L195.1,163.1 L194.9,161.8 L194.5,160.5 L193.9,159.4 L193.0,158.4 L192.0,157.6 L190.8,157.0 L189.6,156.6 L188.3,156.4 L187.0,156.3 L185.7,156.2 L184.4,156.1 L183.1,156.0 L181.8,155.9 L180.5,155.8 L179.2,155.6 L177.9,155.5 L176.5,155.4 L175.2,155.3 L173.9,155.2 L172.6,155.1 L171.3,154.9 L170.1,154.6 L168.9,153.9 L167.8,153.2 L166.7,152.6 L165.6,151.9 L164.5,151.2 L163.4,150.5 L162.3,149.8 L161.2,149.0 L160.4,148.0 L159.9,146.8 L159.6,145.6 L159.3,144.3 L159.0,143.0 L158.7,141.7 L158.5,140.4 L158.2,139.2 L158.0,137.9 L158.5,136.8 L159.8,136.5 L161.1,136.3 L162.4,136.1 L163.7,135.9 L164.9,135.7 L166.2,135.4 L167.3,134.7 L168.0,133.6 L168.2,132.3 L168.3,131.0 L168.3,129.7 L168.3,128.4 L168.2,127.1 L168.1,125.8 L167.4,124.7 L166.2,124.1 L165.0,123.9 L163.7,123.7 L162.4,123.7 L161.1,123.8 L159.8,124.0 L158.5,124.2 L157.2,124.4 L155.9,124.6 L154.6,124.8 L153.3,125.0 L152.0,125.2 L150.7,125.4 L149.4,125.6 L148.1,125.8 L146.8,125.9 L145.5,126.0 L144.2,125.9 L142.9,125.7 L141.7,125.2 L140.8,124.2 L140.1,123.1 L139.5,122.0 L138.8,120.8 L138.2,119.7 L137.6,118.6 L136.9,117.4 L136.3,116.3 L135.6,115.2 L134.9,114.0 L134.4,112.9 L134.1,111.6 L134.0,110.3 L134.0,109.0 L134.6,107.9 L135.8,107.4 L137.1,107.2 L138.4,107.0 L139.7,106.8 L141.0,106.6 L142.3,106.4 L143.6,106.2 L144.9,106.1 L146.2,105.9 L147.5,105.7 L148.8,105.5 L150.1,105.3 L151.4,105.1 L152.7,104.9 L154.0,104.8 L155.3,104.6 L156.6,104.4 L157.9,104.2 Z"}
+\ No newline at end of file
+diff --git a/src/app/season-2000/SeasonDashboard.tsx b/src/app/season-2000/SeasonDashboard.tsx
+new file mode 100644
+index 000000000..7b1586c17
+--- /dev/null
++++ b/src/app/season-2000/SeasonDashboard.tsx
+@@ -0,0 +1,157 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import {
++  DRIVERS, ROUNDS, HISTORICAL_RACES, HISTORICAL_POINTS, finishRound, gridForRound, radioMessage, simulateQualifying, standings,
++  type SeasonSave,
++} from "@/lib/season-2000/season";
++import styles from "../season-2016/season.module.css";
++import { SEASON_SAVE_KEY } from "@/lib/season-2000/race-link";
++
++const KEY = SEASON_SAVE_KEY;
++const initial = (): SeasonSave => ({ version: 1, player: "HAM", results: [], pending: null });
++function readSave(): SeasonSave {
++  try {
++    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as SeasonSave | null;
++    if (!s || s.version !== 1 || !DRIVERS.some(d => d.code === s.player) ||
++        !Array.isArray(s.results) || s.results.length > ROUNDS.length ||
++        !s.results.every((r, i) => r.round === i && Array.isArray(r.finish) &&
++          r.finish.length === 22 && new Set(r.finish).size === 22 &&
++          r.finish.every(c => gridForRound(i).some(d => d.code === c)) &&
++          Array.isArray(r.qualifying))) return initial();
++    if (s.pending && (!Array.isArray(s.pending) || s.pending.length !== 22 ||
++      !s.pending.every(q => gridForRound(s.results.length).some(d => d.code === q.code) &&
++        Array.isArray(q.times) && q.times.length === 3))) s.pending = null;
++    return s;
++  } catch { return initial(); }
++}
++const driverName = (code: string) => DRIVERS.find(d => d.code === code)?.name ?? code;
++const lap = (ms: number | null) => ms === null ? "—" : `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
++
++export function SeasonDashboard() {
++  const [save, setSave] = useState<SeasonSave>(initial);
++  const [ready, setReady] = useState(false);
++  const [position, setPosition] = useState(1);
++  const [message, setMessage] = useState("");
++  const [tab, setTab] = useState<"season" | "standings" | "calendar" | "history">("season");
++  useEffect(() => {
++    setSave(readSave()); setReady(true);
++    const refresh = () => setSave(readSave());
++    window.addEventListener("pageshow", refresh);
++    return () => window.removeEventListener("pageshow", refresh);
++  }, []);
++  useEffect(() => {
++    if (ready) { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* Storage may be disabled */ } }
++  }, [save, ready]);
++  const round = save.results.length;
++  const complete = round >= ROUNDS.length;
++  const grid = complete ? [] : gridForRound(round);
++  const selected = grid.some(d => d.code === save.player) ? save.player : (grid[0]?.code ?? "HAM");
++  const standingsNow = standings(save.results);
++  const trackId = ROUNDS[round]?.[3] ?? "albert-park-2016";
++  const driveUrl = `/play?track=${trackId}&car=formula-2016-lab&driver=${selected}&round=${Math.min(round,16)}&season=2000`;
++  function speak(text: string) {
++    setMessage(text);
++    if ("speechSynthesis" in window) {
++      window.speechSynthesis.cancel();
++      const voice = new SpeechSynthesisUtterance(text);
++      voice.lang = "en-GB";
++      window.speechSynthesis.speak(voice);
++    }
++  }
++  function launchRace() {
++    if (complete || !ready) return;
++    const next = { ...save, player: selected, pending: save.pending ?? simulateQualifying(round) };
++    try {
++      localStorage.setItem(KEY, JSON.stringify(next));
++      window.location.href = `${driveUrl}&seasonRace=1`;
++    } catch { setMessage("无法保存赛季，请检查浏览器的本地存储设置。"); }
++  }
++  function qualify() {
++    const q = simulateQualifying(round);
++    setSave(s => ({ ...s, player: selected, pending: q }));
++    const place = q.findIndex(d => d.code === selected) + 1;
++    setPosition(place);
++    speak(radioMessage("qualifying", place));
++  }
++  function record() {
++    if (!save.pending) return;
++    const result = finishRound(round, save.pending, selected, position);
++    setSave(s => ({ ...s, player: selected, results: [...s.results, result], pending: null }));
++    speak(radioMessage("race", position));
++  }
++  return <main className={styles.page}>
++    <header className={styles.header}>
++      <div><p className={styles.eyebrow}>LIBRECORSA · SEASON STUDY</p><h1>Formula 2000 Lab</h1>
++        <p>2000 赛季研究版 · 本地存档</p></div>
++      {!complete && <button className={styles.link} onClick={launchRace} disabled={!ready}>开始正赛 ↗</button>}
++    </header>
++    <nav className={styles.nav} aria-label="赛季导航">
++      {(["season", "standings", "calendar", "history"] as const).map((t, i) =>
++        <button key={t} className={tab === t ? styles.active : ""} onClick={() => setTab(t)}>{["赛季", "积分榜", "赛历", "历史成绩"][i]}</button>)}
++      <a className={styles.link} href="/season-2016">2016 赛季 ↗</a>
++      <a className={styles.link} href="/classics">经典赛道 ↗</a>
++    </nav>
++    {!ready ? <p>正在读取存档…</p> : tab === "season" ? <>
++      <section className={styles.panel}>
++        <p className={styles.eyebrow}>{complete ? "SEASON COMPLETE" : `ROUND ${round + 1} / 17`}</p>
++        <h2>{complete ? "赛季结束" : `${ROUNDS[round][0]} Grand Prix`}</h2>
++        {!complete && <>
++          <p>{ROUNDS[round][1]} · 正赛 {ROUNDS[round][2]} 圈</p>
++          <label>本站车手
++            <select value={selected} disabled={Boolean(save.pending)} onChange={e => setSave(s => ({ ...s, player: e.target.value }))}>
++              {grid.map(d => <option key={d.code} value={d.code}>{d.name} · {d.team}</option>)}
++            </select>
++          </label>
++          {!save.pending ? <button onClick={qualify}>模拟单节排位</button> : <>
++            <h3>排位结果</h3>
++            <div className={styles.tableWrap}><table><thead><tr><th>位次</th><th>车手</th><th>最快圈</th></tr></thead>
++              <tbody>{save.pending.map((q, i) => <tr key={q.code} className={q.code === selected ? styles.highlight : ""}>
++                <td>P{i + 1}</td><td>{driverName(q.code)}</td><td>{lap(q.times[0])}</td>
++              </tr>)}</tbody></table></div>
++            <button className={styles.link} onClick={launchRace}>开始正赛 · {ROUNDS[round][2]} 圈 ↗</button>
++            <p>冲线后自动保存比赛结果。也可以手动录入名次。</p>
++            <label>正赛名次
++              <select value={position} onChange={e => setPosition(Number(e.target.value))}>
++                {grid.map((_, i) => <option key={i} value={i + 1}>P{i + 1}</option>)}
++              </select>
++            </label>
++            <button onClick={record}>保存本站结果</button>
++          </>}
++        </>}
++        {!complete && <a href={driveUrl}>进入练习驾驶 ↗</a>}
++        {complete && <button onClick={() => setTab("standings")}>查看最终积分</button>}
++      </section>
++      {message && <aside className={styles.radio} role="status"><strong>ENGINEER RADIO</strong><p>{message}</p></aside>}
++      <p className={styles.note}>排位及对手成绩为模拟数据。赛车暂用无 Halo 的 2016 程序化模型及 2007 物理基线。部分赛道沿用后期布局，德国站尚未还原旧森林长赛道。</p>
++    </> : tab === "standings" ? <section className={styles.panel}>
++      <h2>赛季积分</h2><p>已完成 {round} / 17 站</p>
++      {!round && <p>保存第一站结果后显示积分。</p>}
++      <div className={styles.columns}>
++        <div><h3>车手</h3><table><tbody>{standingsNow.drivers.map(([code, pts], i) =>
++          <tr key={code}><td>{i + 1}</td><td>{driverName(code)}</td><td>{pts}</td></tr>)}</tbody></table></div>
++        <div><h3>车队</h3><table><tbody>{standingsNow.teams.map(([name, pts], i) =>
++          <tr key={name}><td>{i + 1}</td><td>{name}</td><td>{pts}</td></tr>)}</tbody></table></div>
++      </div>
++    </section> : tab === "history" ? <section className={styles.panel}>
++      <h2>2000 真实赛季成绩</h2>
++      <h3>各站冠军</h3>
++      <div className={styles.tableWrap}><table><thead><tr><th>站</th><th>日期</th><th>大奖赛</th><th>冠军</th></tr></thead>
++        <tbody>{HISTORICAL_RACES.map(([date, code], i) => <tr key={date}><td>{i+1}</td><td>{date}</td><td>{ROUNDS[i][0]}</td><td>{driverName(code)}</td></tr>)}</tbody>
++      </table></div>
++      <h3>年度车手积分</h3>
++      <table><thead><tr><th>排名</th><th>车手</th><th>积分</th></tr></thead>
++        <tbody>{HISTORICAL_POINTS.map(([code, points], i) => <tr key={code}><td>{i+1}</td><td>{driverName(code)}</td><td>{points}</td></tr>)}</tbody>
++      </table>
++      <p><a href="https://www.formula1.com/en/results/2000/races">Formula 1 官方赛果 ↗</a></p>
++    </section> : <section className={styles.panel}>
++      <h2>2000 赛历</h2>
++      <table><thead><tr><th>站</th><th>大奖赛</th><th>地点</th><th>圈数</th><th>状态</th></tr></thead>
++        <tbody>{ROUNDS.map(([name, city, laps], i) => <tr key={name}><td>{i + 1}</td><td>{name}</td><td>{city}</td><td>{laps}</td><td>{i < round ? "完成" : i === round ? "下一站" : "待举行"}</td></tr>)}</tbody></table>
++      <p className={styles.note}>赛历参考 Formula 1 官方 2000 比赛结果。赛道名称仅用于赛季标记。</p>
++    </section>}
++    {ready && <footer><button className={styles.reset} onClick={() => {
++      if (window.confirm("清除本地赛季进度？")) { setSave(initial()); setMessage(""); setPosition(1); setTab("season"); }
++    }}>重置赛季</button><a href="/classics">经典赛道练习 ↗</a><a href="/about">Powered by LibreCorsa</a></footer>}
++  </main>;
++}
+diff --git a/src/app/season-2000/page.tsx b/src/app/season-2000/page.tsx
+new file mode 100644
+index 000000000..d92426d47
+--- /dev/null
++++ b/src/app/season-2000/page.tsx
+@@ -0,0 +1,4 @@
++import type { Metadata } from "next";
++import { SeasonDashboard } from "./SeasonDashboard";
++export const metadata: Metadata = { title: "Formula 2000 Lab" };
++export default function SeasonPage() { return <SeasonDashboard />; }
+diff --git a/src/app/season-2016/SeasonDashboard.tsx b/src/app/season-2016/SeasonDashboard.tsx
+new file mode 100644
+index 000000000..e4a285433
+--- /dev/null
++++ b/src/app/season-2016/SeasonDashboard.tsx
+@@ -0,0 +1,146 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import {
++  DRIVERS, ROUNDS, finishRound, gridForRound, radioMessage, simulateQualifying, standings,
++  type SeasonSave,
++} from "@/lib/season-2016/season";
++import styles from "./season.module.css";
++import { SEASON_SAVE_KEY } from "@/lib/season-2016/race-link";
++
++const KEY = SEASON_SAVE_KEY;
++const initial = (): SeasonSave => ({ version: 1, player: "HAM", results: [], pending: null });
++function readSave(): SeasonSave {
++  try {
++    const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as SeasonSave | null;
++    if (!s || s.version !== 1 || !DRIVERS.some(d => d.code === s.player) ||
++        !Array.isArray(s.results) || s.results.length > ROUNDS.length ||
++        !s.results.every((r, i) => r.round === i && Array.isArray(r.finish) &&
++          r.finish.length === 22 && new Set(r.finish).size === 22 &&
++          r.finish.every(c => gridForRound(i).some(d => d.code === c)) &&
++          Array.isArray(r.qualifying))) return initial();
++    if (s.pending && (!Array.isArray(s.pending) || s.pending.length !== 22 ||
++      !s.pending.every(q => gridForRound(s.results.length).some(d => d.code === q.code) &&
++        Array.isArray(q.times) && q.times.length === 3))) s.pending = null;
++    return s;
++  } catch { return initial(); }
++}
++const driverName = (code: string) => DRIVERS.find(d => d.code === code)?.name ?? code;
++const lap = (ms: number | null) => ms === null ? "—" : `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
++
++export function SeasonDashboard() {
++  const [save, setSave] = useState<SeasonSave>(initial);
++  const [ready, setReady] = useState(false);
++  const [position, setPosition] = useState(1);
++  const [message, setMessage] = useState("");
++  const [tab, setTab] = useState<"season" | "standings" | "calendar">("season");
++  useEffect(() => {
++    setSave(readSave()); setReady(true);
++    const refresh = () => setSave(readSave());
++    window.addEventListener("pageshow", refresh);
++    return () => window.removeEventListener("pageshow", refresh);
++  }, []);
++  useEffect(() => {
++    if (ready) { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* Storage may be disabled */ } }
++  }, [save, ready]);
++  const round = save.results.length;
++  const complete = round >= ROUNDS.length;
++  const grid = complete ? [] : gridForRound(round);
++  const selected = grid.some(d => d.code === save.player) ? save.player : (grid[0]?.code ?? "HAM");
++  const standingsNow = standings(save.results);
++  const trackId = ["albert-park","bahrain","shanghai","sochi","catalunya","monaco","montreal","baku","red-bull-ring","silverstone","hungaroring","hockenheim","spa","monza","marina-bay","sepang","suzuka","austin","mexico","interlagos","yas-marina"][round] ?? "season-practice";
++  const driveUrl = `/play?track=${trackId}-2016&car=formula-2016-lab&driver=${selected}&round=${Math.min(round,20)}`;
++  function speak(text: string) {
++    setMessage(text);
++    if ("speechSynthesis" in window) {
++      window.speechSynthesis.cancel();
++      const voice = new SpeechSynthesisUtterance(text);
++      voice.lang = "en-GB";
++      window.speechSynthesis.speak(voice);
++    }
++  }
++  function launchRace() {
++    if (complete || !ready) return;
++    const next = { ...save, player: selected, pending: save.pending ?? simulateQualifying(round) };
++    try {
++      localStorage.setItem(KEY, JSON.stringify(next));
++      window.location.href = `${driveUrl}&seasonRace=1`;
++    } catch { setMessage("无法保存赛季，请检查浏览器的本地存储设置。"); }
++  }
++  function qualify() {
++    const q = simulateQualifying(round);
++    setSave(s => ({ ...s, player: selected, pending: q }));
++    const place = q.findIndex(d => d.code === selected) + 1;
++    setPosition(place);
++    speak(radioMessage("qualifying", place));
++  }
++  function record() {
++    if (!save.pending) return;
++    const result = finishRound(round, save.pending, selected, position);
++    setSave(s => ({ ...s, player: selected, results: [...s.results, result], pending: null }));
++    speak(radioMessage("race", position));
++  }
++  return <main className={styles.page}>
++    <header className={styles.header}>
++      <div><p className={styles.eyebrow}>LIBRECORSA · SEASON STUDY</p><h1>Formula 2016 Lab</h1>
++        <p>2016 赛季研究版 · 本地存档</p></div>
++      {!complete && <button className={styles.link} onClick={launchRace} disabled={!ready}>开始正赛 ↗</button>}
++    </header>
++    <nav className={styles.nav} aria-label="赛季导航">
++      {(["season", "standings", "calendar"] as const).map((t, i) =>
++        <button key={t} className={tab === t ? styles.active : ""} onClick={() => setTab(t)}>{["赛季", "积分榜", "赛历"][i]}</button>)}
++      <a className={styles.link} href="/season-2000">2000 赛季 ↗</a>
++      <a className={styles.link} href="/classics">经典赛道 ↗</a>
++    </nav>
++    {!ready ? <p>正在读取存档…</p> : tab === "season" ? <>
++      <section className={styles.panel}>
++        <p className={styles.eyebrow}>{complete ? "SEASON COMPLETE" : `ROUND ${round + 1} / 21`}</p>
++        <h2>{complete ? "赛季结束" : `${ROUNDS[round][0]} Grand Prix`}</h2>
++        {!complete && <>
++          <p>{ROUNDS[round][1]} · 正赛 {ROUNDS[round][2]} 圈</p>
++          <label>本站车手
++            <select value={selected} disabled={Boolean(save.pending)} onChange={e => setSave(s => ({ ...s, player: e.target.value }))}>
++              {grid.map(d => <option key={d.code} value={d.code}>{d.name} · {d.team}</option>)}
++            </select>
++          </label>
++          {!save.pending ? <button onClick={qualify}>模拟 Q1 / Q2 / Q3</button> : <>
++            <h3>排位结果</h3>
++            <div className={styles.tableWrap}><table><thead><tr><th>位次</th><th>车手</th><th>Q1</th><th>Q2</th><th>Q3</th></tr></thead>
++              <tbody>{save.pending.map((q, i) => <tr key={q.code} className={q.code === selected ? styles.highlight : ""}>
++                <td>P{i + 1}</td><td>{driverName(q.code)}</td>{q.times.map((t, j) => <td key={j}>{lap(t)}</td>)}
++              </tr>)}</tbody></table></div>
++            <button className={styles.link} onClick={launchRace}>开始正赛 · {ROUNDS[round][2]} 圈 ↗</button>
++            <p>冲线后自动保存比赛结果。也可以手动录入名次。</p>
++            <label>正赛名次
++              <select value={position} onChange={e => setPosition(Number(e.target.value))}>
++                {grid.map((_, i) => <option key={i} value={i + 1}>P{i + 1}</option>)}
++              </select>
++            </label>
++            <button onClick={record}>保存本站结果</button>
++          </>}
++        </>}
++        {!complete && <a href={driveUrl}>进入练习驾驶 ↗</a>}
++        {complete && <button onClick={() => setTab("standings")}>查看最终积分</button>}
++      </section>
++      {message && <aside className={styles.radio} role="status"><strong>ENGINEER RADIO</strong><p>{message}</p></aside>}
++      <p className={styles.note}>各站赛道和维修区为近似还原。车身为程序化模型。排位及对手成绩为模拟数据，前两站使用简化的淘汰排位。驾驶物理沿用 2007 基线。</p>
++    </> : tab === "standings" ? <section className={styles.panel}>
++      <h2>赛季积分</h2><p>已完成 {round} / 21 站</p>
++      {!round && <p>保存第一站结果后显示积分。</p>}
++      <div className={styles.columns}>
++        <div><h3>车手</h3><table><tbody>{standingsNow.drivers.map(([code, pts], i) =>
++          <tr key={code}><td>{i + 1}</td><td>{driverName(code)}</td><td>{pts}</td></tr>)}</tbody></table></div>
++        <div><h3>车队</h3><table><tbody>{standingsNow.teams.map(([name, pts], i) =>
++          <tr key={name}><td>{i + 1}</td><td>{name}</td><td>{pts}</td></tr>)}</tbody></table></div>
++      </div>
++    </section> : <section className={styles.panel}>
++      <h2>2016 赛历</h2>
++      <table><thead><tr><th>站</th><th>大奖赛</th><th>地点</th><th>圈数</th><th>状态</th></tr></thead>
++        <tbody>{ROUNDS.map(([name, city, laps], i) => <tr key={name}><td>{i + 1}</td><td>{name}</td><td>{city}</td><td>{laps}</td><td>{i < round ? "完成" : i === round ? "下一站" : "待举行"}</td></tr>)}</tbody></table>
++      <p className={styles.note}>赛历参考 Formula 1 官方 2016 比赛结果。赛道名称仅用于赛季标记。</p>
++    </section>}
++    {ready && <footer><button className={styles.reset} onClick={() => {
++      if (window.confirm("清除本地赛季进度？")) { setSave(initial()); setMessage(""); setPosition(1); setTab("season"); }
++    }}>重置赛季</button><a href="/classics">经典赛道练习 ↗</a><a href="/about">Powered by LibreCorsa</a></footer>}
++  </main>;
++}
+diff --git a/src/app/season-2016/page.tsx b/src/app/season-2016/page.tsx
+new file mode 100644
+index 000000000..ddd777fb0
+--- /dev/null
++++ b/src/app/season-2016/page.tsx
+@@ -0,0 +1,7 @@
++import type { Metadata } from "next";
++import { SeasonDashboard } from "./SeasonDashboard";
++
++export const metadata: Metadata = { title: "Formula 2016 Lab" };
++export default function SeasonPage() {
++  return <SeasonDashboard />;
++}
+diff --git a/src/app/season-2016/season.module.css b/src/app/season-2016/season.module.css
+new file mode 100644
+index 000000000..16c76b7db
+--- /dev/null
++++ b/src/app/season-2016/season.module.css
+@@ -0,0 +1,25 @@
++.page { min-height: 100vh; background: #101820; color: #f4f6f8; padding: clamp(20px, 5vw, 72px); font-family: system-ui, sans-serif; }
++.header, .nav, .panel, .radio, .note, .page footer { max-width: 1050px; margin: 0 auto 24px; }
++.header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
++.header h1 { font-size: clamp(36px, 6vw, 76px); line-height: 1; margin: 8px 0; letter-spacing: -.055em; }
++.eyebrow { color: #d8ff35; font-size: 12px; font-weight: 800; letter-spacing: .16em; }
++.page p { line-height: 1.55; }
++.page button, .link { background: #d8ff35; color: #101820; font: inherit; font-weight: 700; border: 0; border-radius: 8px; padding: 11px 18px; cursor: pointer; text-decoration: none; }
++.nav { display: flex; gap: 8px; }
++.nav button, .page .reset { background: #263440; color: #f4f6f8; }
++.nav .active { background: #d8ff35; color: #101820; }
++.panel, .radio { background: #1b2732; border: 1px solid #344451; border-radius: 16px; padding: clamp(16px, 3vw, 32px); }
++.panel h2 { font-size: clamp(26px, 4vw, 42px); margin: 8px 0; }
++.panel h3 { margin-top: 24px; }
++.panel label { display: flex; flex-direction: column; gap: 8px; margin: 18px 0; max-width: 420px; }
++.panel select { background: #101820; color: white; border: 1px solid #526272; border-radius: 8px; padding: 12px; font: inherit; }
++.tableWrap { overflow-x: auto; }
++.page table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
++.page th, .page td { text-align: left; padding: 9px 6px; border-bottom: 1px solid #344451; }
++.page th { color: #aab9c6; }
++.highlight { color: #d8ff35; }
++.columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 24px; }
++.radio { border-left: 4px solid #d8ff35; }
++.note { color: #aab9c6; font-size: 14px; }
++.page footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
++.page footer a { color: #aab9c6; }
+diff --git a/src/components/LibreCorsaSimulator.tsx b/src/components/LibreCorsaSimulator.tsx
+index 22a3f4e6b..e7df50cfc 100644
+--- a/src/components/LibreCorsaSimulator.tsx
++++ b/src/components/LibreCorsaSimulator.tsx
+@@ -1,4 +1,8 @@
+ "use client";
++import { gridForRound } from "@/lib/season-2016/season";
++import { gridForRound as grid2000, ROUNDS as rounds2000 } from "@/lib/season-2000/season";
++import { readSeasonRace as read2000, saveSeasonRace as save2000 } from "@/lib/season-2000/race-link";
++import { readSeasonRace, saveSeasonRace } from "@/lib/season-2016/race-link";
+ 
+ import { careerStartPending, useCareerDrive } from "@/components/career/useCareerDrive";
+ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+@@ -961,6 +965,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
+     setRulesOverlay(null);
+     session?.resetRun("session");
+     session?.setRace({ kind: "practice" });
++    session?.setRaceOverride(null);
+     clearSessionState();
+     session?.car.resetToStartGrid(false);
+     setPhase("title");
+@@ -1490,6 +1495,64 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
+     [session, startSession]
+   );
+ 
++  // A season race is launched once the selected circuit is ready.
++  const seasonStartedRef = useRef<DriveSession | null>(null);
++  const seasonSavedRef = useRef(false);
++  const [seasonSaved, setSeasonSaved] = useState(false);
++  useEffect(() => {
++    if (!session || !assetsReady || seasonStartedRef.current === session) return;
++    const query = new URLSearchParams(window.location.search);
++    if (query.get("seasonRace") !== "1") return;
++    const round = Number(query.get("round"));
++    const player = query.get("driver") ?? "";
++    const is2000 = query.get("season") === "2000";
++    if (!Number.isInteger(round) || round < 0 || round > (is2000 ? 16 : 20)) return;
++    const save = (is2000 ? read2000 : readSeasonRace)(round, player);
++    if (!save?.pending) return;
++    const laps = is2000 ? rounds2000[round][2] : [58,57,56,53,66,78,70,51,71,52,70,67,44,53,61,56,53,56,71,71,55][round];
++    const grid = (is2000 ? grid2000 : gridForRound)(round);
++    const driver = grid.find(d => d.code === player);
++    if (!driver) return;
++    seasonStartedRef.current = session;
++    seasonSavedRef.current = false;
++    setSeasonSaved(false);
++    const order = save.pending.map(q => q.code);
++    const place = order.indexOf(player);
++    const setup: RaceSetup = {
++      ...settingsRef.current.race, length: "laps", laps, qualifying: 0,
++      opponents: grid.length - 1, startMode: "standing", aiGrid: "pace",
++      grid: place === 0 ? "front" : place >= grid.length - 2 ? "back" : "middle",
++      pitStops: 1, fuelUse: false,
++    };
++    const drivers = order.filter(c => c !== player).flatMap((code, i) => {
++      const d = grid.find(x => x.code === code);
++      return d ? [{ code, name: d.name, teamColorHex: d.color, pace: 0.985 - i * 0.0008 }] : [];
++    });
++    session.setRaceOverride({ setup, skill: settingsRef.current.aiSkill, drivers });
++    const field = session.takeAiField();
++    field.startingOrder = order;
++    startSession({ kind: "ai", field });
++    startAiRace(field, setup, { code: player, color: driver.color }, true, settingsRef.current.autoGearbox);
++    session.unlockAudio();
++    setLoadingVisible(false);
++    setLaunchHint(true);
++  }, [session, assetsReady, startSession]);
++
++  useEffect(() => {
++    if (!seasonStartedRef.current || seasonSavedRef.current || raceKind !== "ai") return;
++    const results = telemetry.race?.results;
++    const playerResult = results?.find(r => r.isPlayer);
++    if (!results || !playerResult || playerResult.finishTimeS === null && !playerResult.dnf && !playerResult.dq) return;
++    const query = new URLSearchParams(window.location.search);
++    const round = Number(query.get("round"));
++    const player = query.get("driver") ?? "";
++    const finish = [...results].sort((a,b) => a.position - b.position).map(r => r.isPlayer ? player : r.driverCode);
++    if ((query.get("season") === "2000" ? save2000 : saveSeasonRace)(round, player, finish)) {
++      seasonSavedRef.current = true;
++      setSeasonSaved(true);
++    }
++  }, [raceKind, telemetry.race]);
++
+   // In the menus (after loading, after a race): have the next race's AI field ready (a car swap asks for its own).
+   // Not before the loading screen has gone: the press that leaves it shows the menus first
+   useEffect(() => {
+@@ -4108,6 +4171,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
+         if (phaseRef.current !== "loading" && !gpuNoticeKind) session?.unlockAudio();
+       }}
+     >
++      {seasonSaved && <a href={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("season") === "2000" ? "/season-2000" : "/season-2016"} className="fixed left-4 top-4 z-[9999] rounded-xl bg-lc-lime px-5 py-3 font-bold text-black">比赛结果已保存 · 返回赛季 ↗</a>}
+       <div ref={containerRef} className="h-full w-full touch-none" />
+       <OverheadNameplates overlayRef={nameplatesRef} />
+ 
+diff --git a/src/components/menu/TitleMenu.tsx b/src/components/menu/TitleMenu.tsx
+index 68c715258..24304bdc5 100644
+--- a/src/components/menu/TitleMenu.tsx
++++ b/src/components/menu/TitleMenu.tsx
+@@ -1886,6 +1886,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
+                 [
+                   // The press kit offers the other platforms' downloads: not in the App Store app
+                   ...(APPLE_APP ? [] : ([["press", t("press"), withBasePath("/press")]] as const)),
++                  ["season2000", "Formula 2000 Lab", withBasePath("/season-2000")],
++                  ["season2016", "Formula 2016 Lab", withBasePath("/season-2016")],
++                  ["classics", "Classic circuits", withBasePath("/classics")],
+                   ["privacy", t("privacy"), withBasePath("/privacy")],
+                   ["terms", t("terms"), withBasePath("/terms")],
+                   ["docs", t("docs"), DOCS_URL],
+diff --git a/src/lib/car-builder-2026.ts b/src/lib/car-builder-2026.ts
+index 29bcd8d49..52b3eaccd 100644
+--- a/src/lib/car-builder-2026.ts
++++ b/src/lib/car-builder-2026.ts
+@@ -969,7 +969,7 @@ export function createF1Car2026(
+    * `opponent`: a car that is not the player's (its driver's arms follow the wheel in steps). `shadowTwin`: the
+    * model's rigid bodywork casts through a simplified twin (lc26-car-model.ts; the player's car on WebGL)
+    */
+-  options: { opponent?: boolean; chassis?: Lc26RigChassis; shadowTwin?: boolean } = {}
++  options: { opponent?: boolean; chassis?: Lc26RigChassis; shadowTwin?: boolean; noHalo?: boolean; period2016?: boolean } = {}
+ ): F1CarRig2026 {
+   const root = new THREE.Group();
+   const chassisGroup = new THREE.Group();
+@@ -1095,12 +1095,6 @@ export function createF1Car2026(
+     clearcoatRoughness: 0.2,
+   });
+ 
+-  const titaniumHaloMat = new THREE.MeshPhysicalMaterial({
+-    color: 0x1c2029,
+-    roughness: 0.25,
+-    metalness: 0.65,
+-    clearcoat: 0.7,
+-  });
+ 
+   const tireRubberMat = new THREE.MeshPhysicalMaterial({
+     color: 0x14161b,
+@@ -1538,125 +1532,137 @@ export function createF1Car2026(
+   chassisGroup.add(sharkFinTrim);
+ 
+   // ============================================================================
+-  // 5. TRUE SCULPTED 3D TITANIUM HALO (Continuous Hoop + Dual-Band Sponsor Arch)
+-  // ============================================================================
+-  const haloGroup = new THREE.Group();
+-  const haloSponsorTex = createHaloSponsorTexture(initialLivery);
+-  const haloSponsorMat = new THREE.MeshStandardMaterial({
+-    map: haloSponsorTex.texture,
+-    roughness: 0.22,
+-    metalness: 0.14,
+-    side: THREE.DoubleSide,
+-    polygonOffset: true,
+-    polygonOffsetFactor: -2,
+-  });
++  // Pre-2018 cars have an open cockpit without a Halo.
++  let haloSponsorTex: ReturnType<typeof createHaloSponsorTexture> | null = null;
++  if (!options.noHalo) {
++    const titaniumHaloMat = new THREE.MeshPhysicalMaterial({
++      color: 0x1c2029,
++      roughness: 0.25,
++      metalness: 0.65,
++      clearcoat: 0.7,
++    });
+ 
+-  // Single continuous symmetric Halo curve from Left Rear (+X) through Front Apex (0) to Right Rear (-X) — zero center seam!
+-  const haloMainCurve = new THREE.CatmullRomCurve3([
+-    new THREE.Vector3(0.252, 0.525, 0.01), // Left rear structural mount
+-    new THREE.Vector3(0.292, 0.685, 0.26), // Left side rising beside helmet
+-    new THREE.Vector3(0.258, 0.788, 0.52), // Left upper branch sweeping forward
+-    new THREE.Vector3(0.132, 0.835, 0.69), // Left approach to front V-junction
+-    new THREE.Vector3(0.0, 0.842, 0.752), // Center front apex (zero seam!)
+-    new THREE.Vector3(-0.132, 0.835, 0.69), // Right approach to front V-junction
+-    new THREE.Vector3(-0.258, 0.788, 0.52), // Right upper branch sweeping forward
+-    new THREE.Vector3(-0.292, 0.685, 0.26), // Right side rising beside helmet
+-    new THREE.Vector3(-0.252, 0.525, 0.01), // Right rear structural mount
+-  ]);
+-  const haloMainGeom = new THREE.TubeGeometry(
+-    haloMainCurve,
+-    64,
+-    0.022,
+-    16,
+-    false
+-  );
+-  const haloMainMesh = new THREE.Mesh(haloMainGeom, titaniumHaloMat);
+-  haloMainMesh.castShadow = true;
+-  haloGroup.add(haloMainMesh);
+-
+-  // Conformal Dual-Band Halo Sponsor Arch Ribbon (u=0 Left +X -> u=1 Right -X, v=1 Painted Upper Fairing -> v=0 Dark Titanium Inner Hoop)
+-  const bannerSteps = 56;
+-  const bannerPos: number[] = [];
+-  const bannerUvs: number[] = [];
+-  const bannerIdx: number[] = [];
+-  for (let i = 0; i <= bannerSteps; i++) {
+-    const u = i / bannerSteps;
+-    // Span from uCurve = 0.13 (left side beside helmet) to uCurve = 0.87 (right side beside helmet)
+-    const uCurve = 0.13 + u * 0.74;
+-    const pt = haloMainCurve.getPointAt(uCurve);
+-    // Lower inner edge (v = 0) and Upper painted fairing crest (v = 1) facing driver & T-Cam (-Z/+Y)
+-    const xBot = pt.x * 0.945;
+-    const yBot = pt.y - 0.016;
+-    const zBot = pt.z - 0.021;
+-
+-    const xTop = pt.x * 1.015;
+-    const yTop = pt.y + 0.021;
+-    const zTop = pt.z - 0.006;
+-
+-    bannerPos.push(xBot, yBot, zBot, xTop, yTop, zTop);
+-    bannerUvs.push(u, 0, u, 1);
+-
+-    if (i < bannerSteps) {
+-      const b0 = i * 2;
+-      const b1 = (i + 1) * 2;
+-      bannerIdx.push(b0, b1, b1 + 1, b0, b1 + 1, b0 + 1);
+-    }
+-  }
+-  const haloBannerGeom = new THREE.BufferGeometry();
+-  haloBannerGeom.setAttribute(
+-    "position",
+-    new THREE.Float32BufferAttribute(bannerPos, 3)
+-  );
+-  haloBannerGeom.setAttribute(
+-    "uv",
+-    new THREE.Float32BufferAttribute(bannerUvs, 2)
+-  );
+-  haloBannerGeom.setIndex(bannerIdx);
+-  haloBannerGeom.computeVertexNormals();
+-  const haloBannerMesh = new THREE.Mesh(haloBannerGeom, haloSponsorMat);
+-  haloGroup.add(haloBannerMesh);
++    // 5. TRUE SCULPTED 3D TITANIUM HALO (Continuous Hoop + Dual-Band Sponsor Arch)
++    // ============================================================================
++    const haloGroup = new THREE.Group();
++    haloSponsorTex = createHaloSponsorTexture(initialLivery);
++    const haloSponsorMat = new THREE.MeshStandardMaterial({
++      map: haloSponsorTex.texture,
++      roughness: 0.22,
++      metalness: 0.14,
++      side: THREE.DoubleSide,
++      polygonOffset: true,
++      polygonOffsetFactor: -2,
++    });
+ 
+-  // Sculpted Halo Rear Transition Plinths & Front V-Transition Gussets
+-  for (const side of [-1, 1]) {
+-    const rearPlinth = new THREE.Mesh(
+-      new THREE.CapsuleGeometry(0.026, 0.09, 10, 14),
+-      titaniumHaloMat
++    // Single continuous symmetric Halo curve from Left Rear (+X) through Front Apex (0) to Right Rear (-X) — zero center seam!
++    const haloMainCurve = new THREE.CatmullRomCurve3([
++      new THREE.Vector3(0.252, 0.525, 0.01), // Left rear structural mount
++      new THREE.Vector3(0.292, 0.685, 0.26), // Left side rising beside helmet
++      new THREE.Vector3(0.258, 0.788, 0.52), // Left upper branch sweeping forward
++      new THREE.Vector3(0.132, 0.835, 0.69), // Left approach to front V-junction
++      new THREE.Vector3(0.0, 0.842, 0.752), // Center front apex (zero seam!)
++      new THREE.Vector3(-0.132, 0.835, 0.69), // Right approach to front V-junction
++      new THREE.Vector3(-0.258, 0.788, 0.52), // Right upper branch sweeping forward
++      new THREE.Vector3(-0.292, 0.685, 0.26), // Right side rising beside helmet
++      new THREE.Vector3(-0.252, 0.525, 0.01), // Right rear structural mount
++    ]);
++    const haloMainGeom = new THREE.TubeGeometry(
++      haloMainCurve,
++      64,
++      0.022,
++      16,
++      false
++    );
++    const haloMainMesh = new THREE.Mesh(haloMainGeom, titaniumHaloMat);
++    haloMainMesh.castShadow = true;
++    haloGroup.add(haloMainMesh);
++
++    // Conformal Dual-Band Halo Sponsor Arch Ribbon (u=0 Left +X -> u=1 Right -X, v=1 Painted Upper Fairing -> v=0 Dark Titanium Inner Hoop)
++    const bannerSteps = 56;
++    const bannerPos: number[] = [];
++    const bannerUvs: number[] = [];
++    const bannerIdx: number[] = [];
++    for (let i = 0; i <= bannerSteps; i++) {
++      const u = i / bannerSteps;
++      // Span from uCurve = 0.13 (left side beside helmet) to uCurve = 0.87 (right side beside helmet)
++      const uCurve = 0.13 + u * 0.74;
++      const pt = haloMainCurve.getPointAt(uCurve);
++      // Lower inner edge (v = 0) and Upper painted fairing crest (v = 1) facing driver & T-Cam (-Z/+Y)
++      const xBot = pt.x * 0.945;
++      const yBot = pt.y - 0.016;
++      const zBot = pt.z - 0.021;
++
++      const xTop = pt.x * 1.015;
++      const yTop = pt.y + 0.021;
++      const zTop = pt.z - 0.006;
++
++      bannerPos.push(xBot, yBot, zBot, xTop, yTop, zTop);
++      bannerUvs.push(u, 0, u, 1);
++
++      if (i < bannerSteps) {
++        const b0 = i * 2;
++        const b1 = (i + 1) * 2;
++        bannerIdx.push(b0, b1, b1 + 1, b0, b1 + 1, b0 + 1);
++      }
++    }
++    const haloBannerGeom = new THREE.BufferGeometry();
++    haloBannerGeom.setAttribute(
++      "position",
++      new THREE.Float32BufferAttribute(bannerPos, 3)
++    );
++    haloBannerGeom.setAttribute(
++      "uv",
++      new THREE.Float32BufferAttribute(bannerUvs, 2)
+     );
+-    rearPlinth.position.set(side * 0.258, 0.545, 0.05);
+-    rearPlinth.rotation.x = 0.52;
+-    rearPlinth.rotation.z = side * -0.14;
+-    haloGroup.add(rearPlinth);
+-
+-    const vGussetCurve = new THREE.CatmullRomCurve3([
+-      new THREE.Vector3(side * 0.075, 0.832, 0.72),
+-      new THREE.Vector3(side * 0.025, 0.775, 0.745),
+-      new THREE.Vector3(0, 0.72, 0.76),
++    haloBannerGeom.setIndex(bannerIdx);
++    haloBannerGeom.computeVertexNormals();
++    const haloBannerMesh = new THREE.Mesh(haloBannerGeom, haloSponsorMat);
++    haloGroup.add(haloBannerMesh);
++
++    // Sculpted Halo Rear Transition Plinths & Front V-Transition Gussets
++    for (const side of [-1, 1]) {
++      const rearPlinth = new THREE.Mesh(
++        new THREE.CapsuleGeometry(0.026, 0.09, 10, 14),
++        titaniumHaloMat
++      );
++      rearPlinth.position.set(side * 0.258, 0.545, 0.05);
++      rearPlinth.rotation.x = 0.52;
++      rearPlinth.rotation.z = side * -0.14;
++      haloGroup.add(rearPlinth);
++
++      const vGussetCurve = new THREE.CatmullRomCurve3([
++        new THREE.Vector3(side * 0.075, 0.832, 0.72),
++        new THREE.Vector3(side * 0.025, 0.775, 0.745),
++        new THREE.Vector3(0, 0.72, 0.76),
++      ]);
++      const vGussetMesh = new THREE.Mesh(
++        new THREE.TubeGeometry(vGussetCurve, 10, 0.013, 10, false),
++        titaniumHaloMat
++      );
++      haloGroup.add(vGussetMesh);
++    }
++
++    // Central Aerodynamic Teardrop Front Strut (slim 12mm profile)
++    const centerStrutCurve = new THREE.CatmullRomCurve3([
++      new THREE.Vector3(0, 0.835, 0.745),
++      new THREE.Vector3(0, 0.68, 0.775),
++      new THREE.Vector3(0, 0.54, 0.815),
+     ]);
+-    const vGussetMesh = new THREE.Mesh(
+-      new THREE.TubeGeometry(vGussetCurve, 10, 0.013, 10, false),
+-      titaniumHaloMat
++    const centerStrutGeom = new THREE.TubeGeometry(
++      centerStrutCurve,
++      12,
++      0.011,
++      10,
++      false
+     );
+-    haloGroup.add(vGussetMesh);
+-  }
++    centerStrutGeom.scale(0.62, 1.0, 1.45);
++    const centerStrutMesh = new THREE.Mesh(centerStrutGeom, titaniumHaloMat);
++    haloGroup.add(centerStrutMesh);
+ 
+-  // Central Aerodynamic Teardrop Front Strut (slim 12mm profile)
+-  const centerStrutCurve = new THREE.CatmullRomCurve3([
+-    new THREE.Vector3(0, 0.835, 0.745),
+-    new THREE.Vector3(0, 0.68, 0.775),
+-    new THREE.Vector3(0, 0.54, 0.815),
+-  ]);
+-  const centerStrutGeom = new THREE.TubeGeometry(
+-    centerStrutCurve,
+-    12,
+-    0.011,
+-    10,
+-    false
+-  );
+-  centerStrutGeom.scale(0.62, 1.0, 1.45);
+-  const centerStrutMesh = new THREE.Mesh(centerStrutGeom, titaniumHaloMat);
+-  haloGroup.add(centerStrutMesh);
++    chassisGroup.add(haloGroup);
+ 
+-  chassisGroup.add(haloGroup);
++  }
+ 
+   // Twin Thin Metallic Nose Telemetry / Pitot Antennas ahead of Halo V-Strut (Reference Images 1 & 2)
+   const antennaMat = new THREE.MeshStandardMaterial({
+@@ -2427,11 +2433,11 @@ export function createF1Car2026(
+   );
+   beamWing.position.set(0, 0.36, -1.88);
+   beamWing.rotation.x = 0.24;
+-  chassisGroup.add(beamWing);
++  if (!options.period2016) chassisGroup.add(beamWing);
+ 
+   // Rear Wing Spoon Mainplane
+   const rwMainPlane = new THREE.Mesh(
+-    new THREE.BoxGeometry(1.04, 0.034, 0.26),
++    new THREE.BoxGeometry(options.period2016 ? 0.75 : 1.04, 0.034, 0.26),
+     bodyLiveryMat
+   );
+   rwMainPlane.position.set(0, 0.73, -1.86);
+@@ -2446,7 +2452,7 @@ export function createF1Car2026(
+     metalness: 0.15,
+   });
+   const rearWingFlap = new THREE.Mesh(
+-    new THREE.BoxGeometry(1.02, 0.028, 0.22),
++    new THREE.BoxGeometry(options.period2016 ? 0.73 : 1.02, 0.028, 0.22),
+     [
+       secondaryPaintMat,
+       secondaryPaintMat,
+@@ -2472,14 +2478,14 @@ export function createF1Car2026(
+       new THREE.BoxGeometry(0.028, 0.56, 0.42),
+       bodyLiveryMat
+     );
+-    rwEndplate.position.set(side * 0.52, 0.61, -1.87);
++    rwEndplate.position.set(side * (options.period2016 ? 0.375 : 0.52), 0.61, -1.87);
+     chassisGroup.add(rwEndplate);
+ 
+     const rwEndplateTrim = new THREE.Mesh(
+       new THREE.BoxGeometry(0.032, 0.08, 0.43),
+       secondaryPaintMat
+     );
+-    rwEndplateTrim.position.set(side * 0.52, 0.84, -1.87);
++    rwEndplateTrim.position.set(side * (options.period2016 ? 0.375 : 0.52), 0.84, -1.87);
+     chassisGroup.add(rwEndplateTrim);
+ 
+     // Glowing Rear Endplate Vertical LED Strip (visible from Chase Cam!)
+@@ -2487,7 +2493,7 @@ export function createF1Car2026(
+       new THREE.BoxGeometry(0.018, 0.28, 0.02),
+       ersLightMaterial
+     );
+-    epLedStrip.position.set(side * 0.52, 0.56, -2.085);
++    epLedStrip.position.set(side * (options.period2016 ? 0.375 : 0.52), 0.56, -2.085);
+     chassisGroup.add(epLedStrip);
+   }
+ 
+@@ -2837,7 +2843,7 @@ export function createF1Car2026(
+     wheelBrowTex.redraw(livery);
+     helmetCrownTex.redraw(livery);
+     helmetSideTex.redraw(livery);
+-    haloSponsorTex.redraw(livery);
++    haloSponsorTex?.redraw(livery);
+   };
+ 
+   let currentCompound = initialCompound;
+@@ -2939,7 +2945,7 @@ export function createF1Car2026(
+   const proceduralParts = [...chassisGroup.children, ...root.children.filter((c) => c !== chassisGroup)];
+   if (options.opponent) disableCarCastShadow(root);
+   let rigDisposed = false;
+-  void loadLc26Template(modelUrl).then((template) => {
++  if (modelUrl) void loadLc26Template(modelUrl).then((template) => {
+     if (!template || rigDisposed) return;
+     lc26 = attachLc26Model(template, root, chassisGroup, attachOpts);
+     lc26.setTireCompound(currentCompound);
+diff --git a/src/lib/cars/car-names.ts b/src/lib/cars/car-names.ts
+index 62182ce21..e3f5f5100 100644
+--- a/src/lib/cars/car-names.ts
++++ b/src/lib/cars/car-names.ts
+@@ -34,6 +34,7 @@ export type BuiltInCarId =
+   | "chaparral-2d-67"
+   | "porsche-934-rsr"
+   | "copa-montana"
++  | "formula-2016-lab"
+   | "f1-2007"
+   | "cat04"
+   | "ka100";
+@@ -52,6 +53,7 @@ export interface CarDisplayMeta {
+ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
+   { id: "lc26", physics: "lc26", title: "LC26 Prototype" },
+   { id: "lc25", physics: "lc25", title: "LC25 Prototype" },
++  { id: "formula-2016-lab", physics: "f1-2007", title: "Formula 2016 Lab" },
+   { id: "f1-2007", physics: "f1-2007", title: "F1 2007" },
+   { id: "cat04", physics: "cat04", title: "ETSEIB Motorsport CAT04" },
+   { id: "amg-gt3", physics: "amg-gt3", title: "Mercedes-AMG GT3 Evo" },
+diff --git a/src/lib/cars/car-registry.ts b/src/lib/cars/car-registry.ts
+index f727570b7..ac1fd1bbe 100644
+--- a/src/lib/cars/car-registry.ts
++++ b/src/lib/cars/car-registry.ts
+@@ -664,6 +664,22 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
+     year: 2025,
+     sound: LC25_SOUND,
+   },
++  {
++    ...CAR_META_BY_ID["formula-2016-lab"],
++    classId: "f1",
++    sub: "2016 season study · procedural body · 2007 handling baseline",
++    badge: "LAB 16",
++    quality: "era",
++    credit: {
++      title: "Procedural formula study",
++      author: "LibreCorsa contributors",
++      url: "https://github.com/librecorsa/librecorsa",
++      license: "AGPL-3.0-or-later",
++      licenseUrl: "https://www.gnu.org/licenses/agpl-3.0.html",
++    },
++    year: 2016,
++    sound: { id: "formula-2016-lab", assetDir: "/audio/formula-2016-lab/", limiterRpm: 19000, synthOnly: true },
++  },
+   {
+     // The 2007 grid under one entry: each driver's livery brings their team's car (`CarSkin.modelUrl`), all eleven on
+     // the one physics the mod gives every team
+diff --git a/src/lib/drive-session.ts b/src/lib/drive-session.ts
+index a92ed0b11..b0a6420e8 100644
+--- a/src/lib/drive-session.ts
++++ b/src/lib/drive-session.ts
+@@ -1,14 +1,17 @@
++import { driverPaint, gridForRound } from "@/lib/season-2016/season";
++import { gridForRound as grid2000 } from "@/lib/season-2000/season";
+ import { cloneHudTelemetry, createHudTelemetryCommit } from "@/lib/hud-telemetry";
+ import { TelemetryStructWatch } from "@/lib/sim/telemetry-struct";
+ import { StaticShadowCache } from "@/lib/render/static-shadow-cache";
+ import { staticShadowFrame, staticShadowRoots } from "@/lib/render/static-shadow-epoch";
+ import { setDriverBodyOutsideView, setDriverBodyShown } from "@/lib/render/driver-figure";
+ import * as THREE from "three";
++import { addShanghaiGrandstand } from "@/lib/render/shanghai-grandstand";
+ import { SpotterEngine } from "@/lib/sim/spotter";
+ import { FlagCues } from "@/lib/sim/flag-cues";
+ import { text as tx } from "@/lib/text";
+ import { perLanguage } from "@/lib/per-language";
+-import { TURN_METADATA, inDeadZone, planCheckFor, resolveLivery, type BuiltTrackData } from "@/lib/track-data";
++import { TURN_METADATA, inDeadZone, planCheckFor, buildCustomLivery, resolveLivery, type BuiltTrackData } from "@/lib/track-data";
+ import { AUTOPILOT_REF_BASE, LINE_CHECK_REF_BASE, QualifyingSession } from "@/lib/sim/qualifying";
+ import { F1Physics2026, type ControlInputs } from "@/lib/f1-physics-2026";
+ import { trackColliders } from "@/lib/sim/track-colliders";
+@@ -308,7 +311,7 @@ import {
+ import { pageBuild } from "@/lib/build-id";
+ import { addContactShadow, seatContactShadow, setContactShadowUltra } from "@/lib/render/contact-shadow";
+ import {
+-  buildKeyLookup,
++  buildDrivingKeyLookup,
+   HUD_TOGGLE_EVENT,
+   isMfdDialKey,
+   keyLabel,
+@@ -1678,7 +1681,23 @@ export class DriveSession {
+     let raceOverride: RaceOverride | null = null;
+     const raceSetupNow = (): RaceSetup => raceSetupFor(raceOverride?.setup ?? settings.race, this.currentRace);
+     const aiSkillNow = (): number => raceOverride?.skill ?? settings.aiSkill;
+-    const driversNow = (opponents: number): AiDriverDef[] => raceOverride?.drivers ?? aiDriversFor(opponents);
++    const seasonQuery = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
++    const seasonRound = Math.max(0, Math.min(20, Number(seasonQuery?.get("round") ?? 0) || 0));
++    const seasonPlayer = seasonQuery?.get("driver") ?? "HAM";
++    const isSeason2000 = seasonQuery?.get("season") === "2000";
++    const driversNow = (opponents: number): AiDriverDef[] => raceOverride?.drivers ??
++      (carIdNow === "formula-2016-lab"
++        ? (isSeason2000 ? grid2000(seasonRound) : gridForRound(seasonRound)).filter(d => d.code !== seasonPlayer)
++            .sort((a, b) => b.strength - a.strength).slice(0, opponents)
++            .map(d => ({ code: d.code, name: d.name, teamColorHex: d.color, pace: 0.92 + d.strength * 0.0006 }))
++        : aiDriversFor(opponents));
++    const sessionLivery = (id: typeof settings.liveryId, custom: typeof settings.customLivery, car: CarId) => {
++      const driver00 = isSeason2000 ? grid2000(seasonRound).find(d => d.code === seasonPlayer) : null;
++      const paint = car === "formula-2016-lab" ? (isSeason2000
++        ? driver00 && { primary: driver00.color, secondary: "#20252b", accent: "#f2f3f5" }
++        : driverPaint(seasonPlayer)) : null;
++      return paint ? buildCustomLivery(paint) : resolveLivery(id, custom, car);
++    };
+     this.setRaceOverride = (override) => {
+       raceOverride = override;
+       // The spare field was built for the player's own race
+@@ -1687,9 +1706,9 @@ export class DriveSession {
+     };
+     this.raceSetup = raceSetupNow;
+     this.allowRestart = () => !raceOverride?.onRestart || raceOverride.onRestart();
+-    let keyLookup = buildKeyLookup(settings.keys);
++    let keyLookup = buildDrivingKeyLookup(settings.keys);
+     let assistSettings = steeringAssistSettings(settings.padTuning, settings.keyboardTuning);
+-    let livery = resolveLivery(settings.liveryId, settings.customLivery, carIdNow);
++    let livery = sessionLivery(settings.liveryId, settings.customLivery, carIdNow);
+     const raceNow = (): SessionRace => this.currentRace;
+     /**
+      * Bumped whenever the run on track starts over (see resetRun) and written into the telemetry every frame, so
+@@ -2020,7 +2039,7 @@ export class DriveSession {
+     // A circuit switch remounts this component: its track and warm-up load again (the car models stay cached)
+     assetProgress.reset(["track", "opponents", "shaders"]);
+     // The engine sound downloads alongside (decoded once the first key press unlocks audio)
+-    prefetchSoundBank(soundFor(carIdNow).assetDir);
++    if (!soundFor(carIdNow).synthOnly) prefetchSoundBank(soundFor(carIdNow).assetDir);
+     /** The authored track once the GLB is loaded: the f12026-car drives on its Track_Collider_* meshes */
+     let trackRoot: THREE.Object3D | null = null;
+ 
+@@ -2271,7 +2290,7 @@ export class DriveSession {
+         aiFieldSpare = null;
+         const car = physics;
+         const drivers = driversNow(raceSetupNow().opponents);
+-        return new WorkerAiField(link, getTrackEnv(), car, drivers.length, aiSkillNow(), () => car.groundQuery ?? null, raceOverride?.drivers);
++        return new WorkerAiField(link, getTrackEnv(), car, drivers.length, aiSkillNow(), () => car.groundQuery ?? null, carIdNow === "formula-2016-lab" ? drivers : raceOverride?.drivers);
+       }
+       const spare = aiFieldSpare;
+       aiFieldSpare = null;
+@@ -2302,7 +2321,7 @@ export class DriveSession {
+       // The race's car (or a restart in another) on the car's own setup too: createCar put the player's saved one on
+       if (raceFixedOn()) putRaceFixedSetup(physics, this.snapshot.defaultTyreSetup, DEFAULT_AERO_PRESET);
+       swapCarRig(car);
+-      prefetchSoundBank(soundFor(car).assetDir);
++      if (!soundFor(car).synthOnly) prefetchSoundBank(soundFor(car).assetDir);
+       lapRecorder.setContext({ vehicle, modCar: carById(car).mod ? car : null });
+       lapDelta.reset();
+       // A running race restarts from the lights with the new car
+@@ -3176,6 +3195,7 @@ export class DriveSession {
+       if (disposed) return;
+       noteLoadStep("circuit in: the session takes it on");
+       trackRoot = root;
++      if (trackId === "shanghai-2016") addShanghaiGrandstand(root, track);
+       depthPrepass?.setRoot(root);
+       // A circuit baked with occlusion (scripts/tracks/bake-ao.mjs) draws it; one without draws as before
+       if (lightingOn("bakedao") && installVertexOcclusion([root], BAKED_AO.directShare)) console.info("[light] baked occlusion on the circuit");
+@@ -3307,9 +3327,9 @@ export class DriveSession {
+           : createF1Car2026(
+               livery,
+               physics.tireCompound,
+-              def.physics === "lc25" ? LC25_MODEL_URL : LC26_MODEL_URL,
++              def.id === "formula-2016-lab" ? "" : def.physics === "lc25" ? LC25_MODEL_URL : LC26_MODEL_URL,
+               // WebGL: the model's rigid bodywork casts through a simplified twin, as a ported car's
+-              { ...(def.physics === "lc25" ? { chassis: model.rigConfig.chassis } : {}), shadowTwin: !prepared && settings.graphics.quality !== "low" }
++              { ...(def.physics === "lc25" || def.id === "formula-2016-lab" ? { chassis: model.rigConfig.chassis } : {}), noHalo: def.id === "formula-2016-lab", period2016: def.id === "formula-2016-lab", shadowTwin: !prepared && settings.graphics.quality !== "low" }
+             );
+       rig.setLivery(livery);
+       rig.setTireCompound(physics.tireCompound);
+@@ -3492,7 +3512,7 @@ export class DriveSession {
+       const heard = soundFor(carIdNow);
+       if (heard !== liverySound) {
+         liverySound = heard;
+-        prefetchSoundBank(heard.assetDir);
++        if (!heard.synthOnly) prefetchSoundBank(heard.assetDir);
+         audio?.setCar(heard);
+       }
+       const next = skinFor(carRigCar);
+@@ -3556,7 +3576,7 @@ export class DriveSession {
+       } else {
+         outgoingRig = { rig: carRig, untilMs: switchT0 + CAR_MODEL_WAIT_MS };
+       }
+-      livery = resolveLivery(settings.liveryId, settings.customLivery, car);
++      livery = sessionLivery(settings.liveryId, settings.customLivery, car);
+       carRig = createCarRig(car);
+       carRigCar = car;
+       showroomPanels = false;
+@@ -4178,7 +4198,7 @@ export class DriveSession {
+         audio?.setKerbVolume(next.audio.kerbs);
+         applyMusicSettings(next);
+       }
+-      if (next.keys !== prev.keys) keyLookup = buildKeyLookup(next.keys);
++      if (next.keys !== prev.keys) keyLookup = buildDrivingKeyLookup(next.keys);
+       if (next.padTuning !== prev.padTuning || next.keyboardTuning !== prev.keyboardTuning) {
+         assistSettings = steeringAssistSettings(next.padTuning, next.keyboardTuning);
+       }
+@@ -4202,7 +4222,7 @@ export class DriveSession {
+         next.customLivery.secondary !== prev.customLivery.secondary ||
+         next.customLivery.accent !== prev.customLivery.accent;
+       if (next.liveryId !== prev.liveryId || (next.liveryId === "custom" && customChanged)) {
+-        livery = resolveLivery(next.liveryId, next.customLivery, carRigCar);
++        livery = sessionLivery(next.liveryId, next.customLivery, carRigCar);
+         carRig.setLivery(livery);
+       }
+       const g = next.graphics;
+@@ -10247,6 +10267,7 @@ export class DriveSession {
+           carPos: camCarPos,
+           carVelocity: camCarVel,
+           anchor: onboardViews.resolve(camAnchors, mode, camCarId, camNudges, inVr),
++          clearCockpit: camCarId === "formula-2016-lab",
+           chassis: camChassis,
+           onboardFovShift,
+           headMovement: settingsNow.hud.headMovement,
+diff --git a/src/lib/hosted-content.ts b/src/lib/hosted-content.ts
+index 7def9a9ea..8ac47e556 100644
+--- a/src/lib/hosted-content.ts
++++ b/src/lib/hosted-content.ts
+@@ -29,10 +29,10 @@ export const HOSTED_ORIGIN = "https://librecorsa.org";
+ const hostedListed = (id: string): boolean => HOSTED_LISTED && (HOSTED_ALLOW === null || HOSTED_ALLOW.has(id));
+ 
+ /** The cars in the repository: none, every one is hosted */
+-export const REPO_CAR_IDS: ReadonlySet<string> = new Set([]);
++export const REPO_CAR_IDS: ReadonlySet<string> = new Set(["formula-2016-lab"]);
+ 
+ /** The circuits in the repository: none, every one is hosted */
+-export const REPO_TRACK_IDS: ReadonlySet<string> = new Set([]);
++export const REPO_TRACK_IDS: ReadonlySet<string> = new Set(["season-practice", "albert-park-2016", "shanghai-2016", "bahrain-2016", "sochi-2016", "catalunya-2016", "monaco-2016", "montreal-2016", "baku-2016", "red-bull-ring-2016", "silverstone-2016", "hockenheim-2016", "hungaroring-2016", "spa-2016", "monza-2016", "marina-bay-2016", "sepang-2016", "suzuka-2016", "austin-2016", "mexico-2016", "interlagos-2016", "yas-marina-2016", "yas-marina-2021", "imola-classic", "istanbul-classic", "nurburgring-classic", "adelaide-classic", "jerez-classic", "brands-hatch-classic", "nordschleife-classic", "zandvoort-2020", "madring-2026", "catalunya-2000", "indianapolis-2000", "magny-cours-2000"]);
+ 
+ /**
+  * What `npm run dev` lists beyond the repository's own: RISE Motordrome, the LC26 and the LC25, so a contributor can
+diff --git a/src/lib/input/bindings.ts b/src/lib/input/bindings.ts
+index 801a8d101..2403c0409 100644
+--- a/src/lib/input/bindings.ts
++++ b/src/lib/input/bindings.ts
+@@ -200,15 +200,14 @@ export const PAD_ACTIONS: readonly { id: PadAction; label: string }[] = [
+ ];
+ 
+ /**
+- * A new player's keys, and what Reset returns to: the WASD layout (KEY_LAYOUTS), driving on W A S D with the MFD under
+- * the right hand on the arrows. Saves from before the layouts (#561) drove on both and had the MFD on − = , .: they keep
++ * A new player can drive with WASD or the arrow keys. MFD dials use the punctuation keys. Saves from before the layouts (#561) drove on both and had the MFD on − = , .: they keep
+  * those keys as they were (parseKeys), shown as Custom until the player picks a layout.
+  */
+ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+-  throttle: ["KeyW"],
+-  brake: ["KeyS"],
+-  steerLeft: ["KeyA"],
+-  steerRight: ["KeyD"],
++  throttle: ["KeyW", "ArrowUp"],
++  brake: ["KeyS", "ArrowDown"],
++  steerLeft: ["KeyA", "ArrowLeft"],
++  steerRight: ["KeyD", "ArrowRight"],
+   boostHold: ["Space", "ShiftLeft", "ShiftRight"],
+   boostLatch: ["KeyB"],
+   // The one free key by the left hand (EA's M is the mute here)
+@@ -241,10 +240,10 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+   mfdPage: ["Enter", "KeyI"],
+   mfd: ["KeyO"],
+   // The MFD's dials on the arrows: up / down pick a row, left / right change it (#561)
+-  mfdUp: ["ArrowUp"],
+-  mfdDown: ["ArrowDown"],
+-  mfdPrev: ["ArrowLeft"],
+-  mfdNext: ["ArrowRight"],
++  mfdUp: ["Equal"],
++  mfdDown: ["Minus"],
++  mfdPrev: ["Comma"],
++  mfdNext: ["Period"],
+   hud: ["KeyH"],
+   // Beside the HUD's own key, away from L (which restarts the lap)
+   board: ["KeyJ"],
+@@ -342,10 +341,10 @@ export const KEY_LAYOUTS: Record<KeyLayout, KeyBindings> = {
+     racingLine: ["KeyI"],
+     mfdPage: ["KeyR"],
+     mfd: ["Digit3"],
+-    mfdUp: ["KeyW"],
+-    mfdDown: ["KeyS"],
+-    mfdPrev: ["KeyA"],
+-    mfdNext: ["KeyD"],
++    mfdUp: ["Equal"],
++    mfdDown: ["Minus"],
++    mfdPrev: ["Comma"],
++    mfdNext: ["Period"],
+   },
+ };
+ export const KEY_LAYOUT_IDS = Object.keys(KEY_LAYOUTS) as KeyLayout[];
+@@ -1018,6 +1017,26 @@ export function buildKeyLookup(bindings: KeyBindings): Map<string, KeyAction> {
+   return map;
+ }
+ 
++/**
++ * Both keyboard layouts can drive. Older saved layouts used the other set for
++ * MFD dials, so driving takes priority over dial bindings during a session.
++ * Explicit bindings to other actions remain intact.
++ */
++export function buildDrivingKeyLookup(bindings: KeyBindings): Map<string, KeyAction> {
++  const map = buildKeyLookup(bindings);
++  const aliases: readonly [string, KeyAction][] = [
++    ["KeyW", "throttle"], ["ArrowUp", "throttle"],
++    ["KeyS", "brake"], ["ArrowDown", "brake"],
++    ["KeyA", "steerLeft"], ["ArrowLeft", "steerLeft"],
++    ["KeyD", "steerRight"], ["ArrowRight", "steerRight"],
++  ];
++  for (const [code, action] of aliases) {
++    const current = map.get(code);
++    if (!current || isMfdDialKey(current)) map.set(code, action);
++  }
++  return map;
++}
++
+ /**
+  * Binds `code` to `action`'s `slot`. A key already used elsewhere moves here, and the
+  * binding it replaces moves to where that key was (a swap), so no action silently loses its key. A replaced key another
+diff --git a/src/lib/render/camera-rig.ts b/src/lib/render/camera-rig.ts
+index 671a97705..20e531deb 100644
+--- a/src/lib/render/camera-rig.ts
++++ b/src/lib/render/camera-rig.ts
+@@ -714,6 +714,8 @@ export interface CameraRigFrame {
+   driving: boolean;
+   /** In a VR headset, which is the driver's head */
+   inVr: boolean;
++  /** Raise the 2016 lab cockpit eye point above the steering wheel. */
++  clearCockpit?: boolean;
+   /** In the menus: the attract orbit (closer on the car-select step), framed for a viewport of width × height */
+   menu: CameraRigMenu | null;
+   /** Optional fly-camera controls when `mode === "free"` */
+@@ -1028,12 +1030,13 @@ export class CameraRig {
+       camera.updateProjectionMatrix();
+     } else if (mode === "cockpit" || mode === "dash") {
+       // The dash view has no pose of its own before a model's anchors arrive: it waits at the driver's eye
+-      // Reference Image 3: Driver Eye-Point Camera inside cockpit framing full Butterfly Steering Wheel OLED, Labeled Buttons, Rotary Dials, 3D Gloved Hands, Wing Mirrors & Wheel Brows under Halo
++      // The 2016 lab uses a higher eye point so the wheel stays below the road horizon.
++      const raisedEye = f.clearCockpit && !f.inVr;
+       camera.position
+         .copy(renderCarPos)
+-        .addScaledVector(carForward, 0.21 - physics.pitchRad * 0.2)
++        .addScaledVector(carForward, (raisedEye ? 0.12 : 0.21) - physics.pitchRad * 0.2)
+         .addScaledVector(carRight, -physics.rollRad * 0.22)
+-        .addScaledVector(carUp, 0.675 + physics.rideHeightOffsetM + kerbShake * 0.32);
++        .addScaledVector(carUp, (raisedEye ? 0.86 : 0.675) + physics.rideHeightOffsetM + kerbShake * 0.32);
+       camera.up
+         .copy(carUp)
+         .addScaledVector(carRight, -physics.rollRad * 0.2)
+@@ -1042,7 +1045,7 @@ export class CameraRig {
+         target
+           .copy(renderCarPos)
+           .addScaledVector(carForward, 8.0)
+-          .addScaledVector(carUp, 0.5 - physics.pitchRad * 3.5 + highSpeedBuffet)
++          .addScaledVector(carUp, (raisedEye ? 0.80 : 0.5) - physics.pitchRad * 3.5 + highSpeedBuffet)
+           .addScaledVector(carRight, -physics.yawRateRadS * 0.3)
+       );
+       camera.fov = FALLBACK_COCKPIT_FOV_DEG + speedNorm * 4 + f.onboardFovShift;
+diff --git a/src/lib/render/onboard-views.ts b/src/lib/render/onboard-views.ts
+index dea5c2f4d..20176917c 100644
+--- a/src/lib/render/onboard-views.ts
++++ b/src/lib/render/onboard-views.ts
+@@ -76,6 +76,7 @@ const OVER_WHEEL: Readonly<Record<CarId, OverWheelView>> = {
+   // Its wheel's rim reaches 0.72 m ahead of the eye, the windscreen's top edge 0.92 m: the lens just past the rim
+   "copa-montana": { fromEye: [0, 0, 0.76], pitchDeg: -4, fovDeg: 58 },
+   // As the other F1 cars' [est]
++  "formula-2016-lab": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
+   "f1-2007": { fromEye: [0, -0.03, 0.18], pitchDeg: -14, fovDeg: 58 },
+   // Just past a kart's wheel, which sits low and about 0.45 m ahead of the upright driver's eye, over the nose [est:
+   // to be placed on the body once it is in]
+diff --git a/src/lib/render/shanghai-grandstand.ts b/src/lib/render/shanghai-grandstand.ts
+new file mode 100644
+index 000000000..8161f5505
+--- /dev/null
++++ b/src/lib/render/shanghai-grandstand.ts
+@@ -0,0 +1,63 @@
++import * as THREE from "three";
++import type { BuiltTrackData } from "@/lib/track-data";
++
++/** Procedural Shanghai main straight structures. Dimensions and placement are approximate. */
++export function addShanghaiGrandstand(root: THREE.Object3D, track: BuiltTrackData): void {
++  const p = track.getSampleAtDistance(track.totalLengthM - 200);
++  const group = new THREE.Group();
++  group.name = "Shanghai main grandstand";
++  group.position.copy(p.position);
++  group.rotation.y = Math.atan2(p.tangent.x, p.tangent.z);
++  const mats = {
++    concrete: new THREE.MeshStandardMaterial({ color: 0x9c9d98, roughness: .9 }),
++    steel: new THREE.MeshStandardMaterial({ color: 0x69777b, roughness: .55, metalness: .45 }),
++    roof: new THREE.MeshStandardMaterial({ color: 0xb5bcb8, roughness: .5, metalness: .35 }),
++    glass: new THREE.MeshStandardMaterial({ color: 0x345c67, roughness: .3, metalness: .3 }),
++    seat: new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: .8 }),
++  };
++  const box = (x: number, y: number, z: number, w: number, h: number, d: number,
++    material: THREE.Material, tilt = 0) => {
++    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
++    mesh.position.set(x, y, z);
++    mesh.rotation.z = tilt;
++    mesh.castShadow = true;
++    mesh.receiveShadow = true;
++    group.add(mesh);
++  };
++  // The main stand sits opposite the garages, facing the start straight.
++  box(-34, 1.1, 0, 37, 2.2, 360, mats.concrete);
++  for (let row = 0; row < 18; row++) {
++    const x = -17 - row * 1.35, y = 2.3 + row * .72;
++    box(x, y / 2, 0, 1.4, y, 354, mats.concrete);
++  }
++  const seats = new THREE.InstancedMesh(new THREE.BoxGeometry(.78, .34, .72), mats.seat, 18 * 430);
++  const matrix = new THREE.Matrix4(), color = new THREE.Color();
++  let count = 0;
++  for (let row = 0; row < 18; row++) {
++    for (let col = 0; col < 430; col++) {
++      if (col % 43 < 3) continue; // aisles
++      matrix.makeTranslation(-17 - row * 1.35, 2.7 + row * .72, -172 + col * .8);
++      seats.setMatrixAt(count, matrix);
++      color.setHex((Math.floor(col / 18) + row) % 5 < 2 ? 0x4892a0 : 0xd2b65e);
++      seats.setColorAt(count++, color);
++    }
++  }
++  seats.count = count;
++  group.add(seats);
++  // Long cantilever roof and its supports.
++  box(-32, 19, 0, 35, .65, 366, mats.roof, -.06);
++  for (let z = -174; z <= 174; z += 29) {
++    box(-46, 10, z, .65, 20, .65, mats.steel);
++    box(-32, 18.5, z, 29, .35, .45, mats.steel, -.06);
++  }
++  // Pit building and the two elevated links across the circuit.
++  box(39, 4, 0, 16, 8, 330, mats.concrete);
++  box(39, 7, 0, 16.2, 2, 326, mats.glass);
++  box(39, 8.4, 0, 18, .65, 334, mats.roof);
++  for (const z of [-132, 132]) {
++    box(0, 12, z, 82, 2.5, 8, mats.concrete);
++    box(0, 13, z, 82.5, 1.2, 8.2, mats.glass);
++    box(0, 14, z, 84, .5, 9, mats.roof);
++  }
++  root.add(group);
++}
+diff --git a/src/lib/season-2000/race-link.ts b/src/lib/season-2000/race-link.ts
+new file mode 100644
+index 000000000..49fea038c
+--- /dev/null
++++ b/src/lib/season-2000/race-link.ts
+@@ -0,0 +1,26 @@
++import { gridForRound, type SeasonSave } from "./season";
++
++export const SEASON_SAVE_KEY = "formula2000-lab-v1";
++
++export function readSeasonRace(round: number, player: string): SeasonSave | null {
++  try {
++    const save = JSON.parse(localStorage.getItem(SEASON_SAVE_KEY) ?? "null") as SeasonSave | null;
++    if (!save || save.version !== 1 || save.results.length !== round || save.player !== player ||
++        !save.pending || save.pending.length !== 22 ||
++        new Set(save.pending.map(q => q.code)).size !== 22 ||
++        !save.pending.every(q => gridForRound(round).some(d => d.code === q.code))) return null;
++    return save;
++  } catch { return null; }
++}
++
++export function saveSeasonRace(round: number, player: string, finish: string[]): boolean {
++  const save = readSeasonRace(round, player);
++  if (!save?.pending || finish.length !== 22 || new Set(finish).size !== 22 ||
++      !finish.every(c => gridForRound(round).some(d => d.code === c))) return false;
++  try {
++    localStorage.setItem(SEASON_SAVE_KEY, JSON.stringify({
++      ...save, results: [...save.results, { round, qualifying: save.pending, finish }], pending: null,
++    }));
++    return true;
++  } catch { return false; }
++}
+diff --git a/src/lib/season-2000/season.ts b/src/lib/season-2000/season.ts
+new file mode 100644
+index 000000000..99a3e3c28
+--- /dev/null
++++ b/src/lib/season-2000/season.ts
+@@ -0,0 +1,114 @@
++/** 2000 championship study. Race outcomes and qualifying are simulated. */
++export const ROUNDS = [
++  ["Australia","Melbourne",58,"albert-park-2016"],
++  ["Brazil","Interlagos",71,"interlagos-2016"],
++  ["San Marino","Imola",62,"imola-classic"],
++  ["Great Britain","Silverstone",60,"silverstone-2016"],
++  ["Spain","Barcelona",65,"catalunya-2000"],
++  ["Europe","Nürburgring",67,"nurburgring-classic"],
++  ["Monaco","Monte Carlo",78,"monaco-2016"],
++  ["Canada","Montreal",69,"montreal-2016"],
++  ["France","Magny-Cours",72,"magny-cours-2000"],
++  ["Austria","A1-Ring",71,"red-bull-ring-2016"],
++  ["Germany","Hockenheim",45,"hockenheim-2016"],
++  ["Hungary","Budapest",77,"hungaroring-2016"],
++  ["Belgium","Spa-Francorchamps",44,"spa-2016"],
++  ["Italy","Monza",53,"monza-2016"],
++  ["United States","Indianapolis",73,"indianapolis-2000"],
++  ["Japan","Suzuka",53,"suzuka-2016"],
++  ["Malaysia","Sepang",56,"sepang-2016"],
++] as const;
++export interface Driver { code: string; name: string; team: string; color: string; strength: number }
++const team = (name: string, color: string, pair: readonly (readonly [string,string,number])[]): Driver[] =>
++  pair.map(([code, nameDriver, strength]) => ({code, name:nameDriver, team:name, color, strength}));
++export const DRIVERS: readonly Driver[] = [
++  ...team("Ferrari","#e82031",[["MSC","Michael Schumacher",100],["BAR","Rubens Barrichello",96]]),
++  ...team("McLaren Mercedes","#aeb5bd",[["HAK","Mika Häkkinen",99],["COU","David Coulthard",97]]),
++  ...team("Williams BMW","#345fc2",[["RSC","Ralf Schumacher",89],["BUT","Jenson Button",84]]),
++  ...team("Benetton Playlife","#27a588",[["FIS","Giancarlo Fisichella",88],["WUR","Alexander Wurz",81]]),
++  ...team("BAR Honda","#e5e5df",[["VIL","Jacques Villeneuve",88],["ZON","Ricardo Zonta",81]]),
++  ...team("Jordan Mugen Honda","#e6cc22",[["FRE","Heinz-Harald Frentzen",89],["TRU","Jarno Trulli",86]]),
++  ...team("Arrows Supertec","#ef7b25",[["VER","Jos Verstappen",84],["DLR","Pedro de la Rosa",82]]),
++  ...team("Sauber Petronas","#267d91",[["SAL","Mika Salo",83],["DIN","Pedro Diniz",78]]),
++  ...team("Jaguar Cosworth","#17754e",[["IRV","Eddie Irvine",84],["HER","Johnny Herbert",79],["BUR","Luciano Burti",77]]),
++  ...team("Prost Peugeot","#2867ac",[["ALE","Jean Alesi",79],["HEI","Nick Heidfeld",78]]),
++  ...team("Minardi Fondmetal","#30343b",[["GEN","Marc Gené",74],["MAZ","Gastón Mazzacane",72]]),
++];
++export function gridForRound(round: number): Driver[] {
++  return DRIVERS.filter(d => d.code !== (round === 9 ? "IRV" : "BUR"));
++}
++export const POINTS = [10,6,4,3,2,1] as const;
++export interface QualifyingResult { code: string; times: (number | null)[] }
++export interface RoundResult { round: number; qualifying: QualifyingResult[]; finish: string[] }
++export interface SeasonSave { version: 1; player: string; results: RoundResult[]; pending: QualifyingResult[] | null }
++function noise(seed: string): number {
++  let hash = 2166136261;
++  for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
++  return ((hash >>> 0) % 10000) / 10000;
++}
++// One timed qualifying session, as in 2000.
++export function simulateQualifying(round: number): QualifyingResult[] {
++  return gridForRound(round).map(d => ({code:d.code, times:[Math.round((75 + round%7*3 + (100-d.strength)*.12 + noise(d.code+round)*.3)*1000),null,null]}))
++    .sort((a,b)=>a.times[0]!-b.times[0]!);
++}
++export function finishRound(round: number, qualifying: QualifyingResult[], player: string, position: number): RoundResult {
++  const finish = gridForRound(round).filter(d=>d.code!==player)
++    .sort((a,b)=>(b.strength+noise(b.code+round+"race")*9)-(a.strength+noise(a.code+round+"race")*9)).map(d=>d.code);
++  finish.splice(Math.max(0,Math.min(position-1,finish.length)),0,player);
++  return {round,qualifying,finish};
++}
++export function standings(results: readonly RoundResult[]) {
++  const drivers = new Map<string, number>();
++  const teams = new Map<string, number>();
++  const driverFinishes = new Map<string, number[]>();
++  const teamFinishes = new Map<string, number[]>();
++  function countFinish(map: Map<string, number[]>, key: string, place: number) {
++    const counts = map.get(key) ?? Array<number>(22).fill(0);
++    counts[place] = (counts[place] ?? 0) + 1;
++    map.set(key, counts);
++  }
++  for (const result of results) {
++    const grid = gridForRound(result.round);
++    result.finish.forEach((code, i) => {
++      const points = POINTS[i] ?? 0;
++      drivers.set(code, (drivers.get(code) ?? 0) + points);
++      countFinish(driverFinishes, code, i);
++      const name = grid.find((d) => d.code === code)?.team;
++      if (name) {
++        teams.set(name, (teams.get(name) ?? 0) + points);
++        countFinish(teamFinishes, name, i);
++      }
++    });
++  }
++  const rank = (counts: Map<string, number[]>) => (a: [string, number], b: [string, number]) => {
++    if (b[1] !== a[1]) return b[1] - a[1];
++    for (let i = 0; i < 22; i++) {
++      const diff = (counts.get(b[0])?.[i] ?? 0) - (counts.get(a[0])?.[i] ?? 0);
++      if (diff) return diff;
++    }
++    return a[0].localeCompare(b[0]);
++  };
++  return {
++    drivers: [...drivers].sort(rank(driverFinishes)),
++    teams: [...teams].sort(rank(teamFinishes)),
++  };
++}
++export function radioMessage(stage: "qualifying" | "race", position: number): string {
++  if (stage === "qualifying") return position === 1 ? "Pole position. Great work. Prepare for the race." : `You qualify P${position}. We will start from there.`;
++  return position === 1 ? "P1. You won the race. Bring the car home." : `Chequered flag. You finished P${position}.`;
++}
++
++
++/** Historical results from the official Formula 1 2000 results archive. */
++export const HISTORICAL_RACES = [
++  ["2000-03-12","MSC"],["2000-03-26","MSC"],["2000-04-09","MSC"],["2000-04-23","COU"],
++  ["2000-05-07","HAK"],["2000-05-21","MSC"],["2000-06-04","COU"],["2000-06-18","MSC"],
++  ["2000-07-02","COU"],["2000-07-16","HAK"],["2000-07-30","BAR"],["2000-08-13","HAK"],
++  ["2000-08-27","HAK"],["2000-09-10","MSC"],["2000-09-24","MSC"],["2000-10-08","MSC"],
++  ["2000-10-22","MSC"],
++] as const;
++export const HISTORICAL_POINTS: readonly (readonly [string,number])[] = [
++  ["MSC",108],["HAK",89],["COU",73],["BAR",62],["RSC",24],["FIS",18],["VIL",17],
++  ["BUT",12],["FRE",11],["TRU",6],["SAL",6],["VER",5],["IRV",4],["ZON",3],
++  ["WUR",2],["DLR",2],["DIN",0],["HER",0],["GEN",0],["MAZ",0],["HEI",0],["ALE",0],["BUR",0],
++];
+diff --git a/src/lib/season-2016/race-link.ts b/src/lib/season-2016/race-link.ts
+new file mode 100644
+index 000000000..bfa3967c4
+--- /dev/null
++++ b/src/lib/season-2016/race-link.ts
+@@ -0,0 +1,26 @@
++import { gridForRound, type SeasonSave } from "./season";
++
++export const SEASON_SAVE_KEY = "formula2016-lab-v1";
++
++export function readSeasonRace(round: number, player: string): SeasonSave | null {
++  try {
++    const save = JSON.parse(localStorage.getItem(SEASON_SAVE_KEY) ?? "null") as SeasonSave | null;
++    if (!save || save.version !== 1 || save.results.length !== round || save.player !== player ||
++        !save.pending || save.pending.length !== 22 ||
++        new Set(save.pending.map(q => q.code)).size !== 22 ||
++        !save.pending.every(q => gridForRound(round).some(d => d.code === q.code))) return null;
++    return save;
++  } catch { return null; }
++}
++
++export function saveSeasonRace(round: number, player: string, finish: string[]): boolean {
++  const save = readSeasonRace(round, player);
++  if (!save?.pending || finish.length !== 22 || new Set(finish).size !== 22 ||
++      !finish.every(c => gridForRound(round).some(d => d.code === c))) return false;
++  try {
++    localStorage.setItem(SEASON_SAVE_KEY, JSON.stringify({
++      ...save, results: [...save.results, { round, qualifying: save.pending, finish }], pending: null,
++    }));
++    return true;
++  } catch { return false; }
++}
+diff --git a/src/lib/season-2016/season.ts b/src/lib/season-2016/season.ts
+new file mode 100644
+index 000000000..e908a13fe
+--- /dev/null
++++ b/src/lib/season-2016/season.ts
+@@ -0,0 +1,132 @@
++/** A local, playable season study. Historical entrants and calendar, with simulated results. */
++export const ROUNDS = [
++  ["Australia", "Melbourne", 58], ["Bahrain", "Sakhir", 57], ["China", "Shanghai", 56],
++  ["Russia", "Sochi", 53], ["Spain", "Barcelona", 66], ["Monaco", "Monte Carlo", 78],
++  ["Canada", "Montreal", 70], ["Europe", "Baku", 51], ["Austria", "Spielberg", 71],
++  ["Great Britain", "Silverstone", 52], ["Hungary", "Budapest", 70], ["Germany", "Hockenheim", 67],
++  ["Belgium", "Spa-Francorchamps", 44], ["Italy", "Monza", 53], ["Singapore", "Marina Bay", 61],
++  ["Malaysia", "Sepang", 56], ["Japan", "Suzuka", 53], ["United States", "Austin", 56],
++  ["Mexico", "Mexico City", 71], ["Brazil", "Interlagos", 71], ["Abu Dhabi", "Yas Marina", 55],
++] as const;
++
++export interface Driver {
++  code: string;
++  name: string;
++  team: string;
++  color: string;
++  strength: number;
++}
++const team = (name: string, color: string, drivers: readonly (readonly [string, string, number])[]): Driver[] =>
++  drivers.map(([code, driver, strength]) => ({ code, name: driver, team: name, color, strength }));
++
++export const DRIVERS: readonly Driver[] = [
++  ...team("Mercedes", "#00d2be", [["ROS", "Nico Rosberg", 99], ["HAM", "Lewis Hamilton", 100]]),
++  ...team("Red Bull", "#4264d5", [["RIC", "Daniel Ricciardo", 96], ["VER", "Max Verstappen", 95], ["KVY", "Daniil Kvyat", 91]]),
++  ...team("Ferrari", "#e82031", [["VET", "Sebastian Vettel", 97], ["RAI", "Kimi Räikkönen", 95]]),
++  ...team("Force India", "#f48942", [["PER", "Sergio Pérez", 88], ["HUL", "Nico Hülkenberg", 89]]),
++  ...team("Williams", "#d7e2f3", [["BOT", "Valtteri Bottas", 88], ["MAS", "Felipe Massa", 86]]),
++  ...team("McLaren", "#b6b6b6", [["ALO", "Fernando Alonso", 90], ["BUT", "Jenson Button", 87], ["VAN", "Stoffel Vandoorne", 82]]),
++  ...team("Toro Rosso", "#3454aa", [["SAI", "Carlos Sainz", 85]]),
++  ...team("Haas", "#a2a2a2", [["GRO", "Romain Grosjean", 84], ["GUT", "Esteban Gutiérrez", 78]]),
++  ...team("Renault", "#f6d52b", [["MAG", "Kevin Magnussen", 81], ["PAL", "Jolyon Palmer", 78]]),
++  ...team("Sauber", "#246aca", [["NAS", "Felipe Nasr", 76], ["ERI", "Marcus Ericsson", 76]]),
++  ...team("Manor", "#d02854", [["WEH", "Pascal Wehrlein", 80], ["HAR", "Rio Haryanto", 72], ["OCO", "Esteban Ocon", 78]]),
++];
++
++export function gridForRound(round: number): Driver[] {
++  return DRIVERS.flatMap((driver) => {
++    if (driver.code === "VAN" && round !== 1) return [];
++    if (driver.code === "ALO" && round === 1) return [];
++    if (driver.code === "VER" && round < 4) return [{ ...driver, team: "Toro Rosso", color: "#3454aa" }];
++    if (driver.code === "KVY" && round >= 4) return [{ ...driver, team: "Toro Rosso", color: "#3454aa" }];
++    if (driver.code === "HAR" && round >= 12) return [];
++    if (driver.code === "OCO" && round < 12) return [];
++    return [driver];
++  });
++}
++
++export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] as const;
++export interface QualifyingResult { code: string; times: (number | null)[] }
++export interface RoundResult { round: number; qualifying: QualifyingResult[]; finish: string[] }
++export interface SeasonSave { version: 1; player: string; results: RoundResult[]; pending: QualifyingResult[] | null }
++
++/** Deterministic variation keeps a saved round reproducible. Strength values are fictional tuning. */
++function noise(seed: string): number {
++  let hash = 2166136261;
++  for (const char of seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
++  return ((hash >>> 0) % 10000) / 10000;
++}
++export function simulateQualifying(round: number): QualifyingResult[] {
++  const grid = gridForRound(round);
++  const base = 72 + ((round * 17) % 37);
++  let active = grid.map((d) => ({
++    code: d.code,
++    times: [Math.round((base + (100 - d.strength) * 0.105 + noise(d.code + round) * 0.32) * 1000), null, null] as (number | null)[],
++  })).sort((a, b) => a.times[0]! - b.times[0]!);
++  // Australia and Bahrain used the 2016 elimination format.
++  const eliminated = active.splice(round < 2 ? 15 : 16);
++  for (const d of active) d.times[1] = d.times[0]! - Math.round(100 + noise(d.code + round + "Q2") * 350);
++  active.sort((a, b) => a.times[1]! - b.times[1]!);
++  const q2out = active.splice(round < 2 ? 8 : 10);
++  for (const d of active) d.times[2] = d.times[1]! - Math.round(100 + noise(d.code + round + "Q3") * 350);
++  active.sort((a, b) => a.times[2]! - b.times[2]!);
++  return [...active, ...q2out, ...eliminated];
++}
++
++/** The player supplies their finishing position after driving the practice circuit. */
++export function finishRound(round: number, qualifying: QualifyingResult[], player: string, position: number): RoundResult {
++  const grid = gridForRound(round);
++  const finish = grid.filter((d) => d.code !== player)
++    .sort((a, b) => (b.strength + noise(b.code + round + "race") * 9) - (a.strength + noise(a.code + round + "race") * 9))
++    .map((d) => d.code);
++  finish.splice(Math.max(0, Math.min(position - 1, finish.length)), 0, player);
++  return { round, qualifying, finish };
++}
++
++export function standings(results: readonly RoundResult[]) {
++  const drivers = new Map<string, number>();
++  const teams = new Map<string, number>();
++  const driverFinishes = new Map<string, number[]>();
++  const teamFinishes = new Map<string, number[]>();
++  function countFinish(map: Map<string, number[]>, key: string, place: number) {
++    const counts = map.get(key) ?? Array<number>(22).fill(0);
++    counts[place] = (counts[place] ?? 0) + 1;
++    map.set(key, counts);
++  }
++  for (const result of results) {
++    const grid = gridForRound(result.round);
++    result.finish.forEach((code, i) => {
++      const points = POINTS[i] ?? 0;
++      drivers.set(code, (drivers.get(code) ?? 0) + points);
++      countFinish(driverFinishes, code, i);
++      const name = grid.find((d) => d.code === code)?.team;
++      if (name) {
++        teams.set(name, (teams.get(name) ?? 0) + points);
++        countFinish(teamFinishes, name, i);
++      }
++    });
++  }
++  const rank = (counts: Map<string, number[]>) => (a: [string, number], b: [string, number]) => {
++    if (b[1] !== a[1]) return b[1] - a[1];
++    for (let i = 0; i < 22; i++) {
++      const diff = (counts.get(b[0])?.[i] ?? 0) - (counts.get(a[0])?.[i] ?? 0);
++      if (diff) return diff;
++    }
++    return a[0].localeCompare(b[0]);
++  };
++  return {
++    drivers: [...drivers].sort(rank(driverFinishes)),
++    teams: [...teams].sort(rank(teamFinishes)),
++  };
++}
++export function radioMessage(stage: "qualifying" | "race", position: number): string {
++  if (stage === "qualifying") return position === 1 ? "Pole position. Great work. Prepare for the race." : `You qualify P${position}. We will start from there.`;
++  return position === 1 ? "P1. You won the race. Bring the car home." : `Chequered flag. You finished P${position}.`;
++}
++
++/** A paint scheme made from team colours, using the game's procedural paint system. */
++export function driverPaint(code: string) {
++  const driver = DRIVERS.find(d => d.code === code);
++  if (!driver) return null;
++  return { primary: driver.color, secondary: "#20252b", accent: "#f2f3f5" };
++}
+diff --git a/src/lib/sim/CarAudio.ts b/src/lib/sim/CarAudio.ts
+index 35dcbf7a2..25cc0268f 100644
+--- a/src/lib/sim/CarAudio.ts
++++ b/src/lib/sim/CarAudio.ts
+@@ -43,6 +43,8 @@ import { getActiveSurfaceTable } from '@/lib/track-data';
+ export interface CarSoundSource {
+   id: string;
+   assetDir: string;
++  /** Use the procedural engine voice without fetching a recording bank. */
++  synthOnly?: boolean;
+   limiterRpm: number;
+   /**
+    * The limiter of the vehicle model driving this sound, when it differs from the recording's: the engine rpm is
+@@ -689,6 +691,10 @@ export class CarAudioEngine {
+   /** Prefer the car's converted sound bank; fall back to the bundled F1 loops when it is not available */
+   private async loadEngineSounds(ctx: AudioContext): Promise<void> {
+     const loadId = ++this.bankLoadId;
++    if (this.sound.synthOnly) {
++      this.setEngineVoice("synth");
++      return;
++    }
+     this.setEngineVoice('loading');
+     const bank = new Lc26SoundBank(
+       ctx,
+diff --git a/src/lib/sim/ai-opponents.ts b/src/lib/sim/ai-opponents.ts
+index bdcc45928..fc4a972a5 100644
+--- a/src/lib/sim/ai-opponents.ts
++++ b/src/lib/sim/ai-opponents.ts
+@@ -1320,6 +1320,7 @@ export interface AiFieldReport {
+ }
+ 
+ export class AiOpponentField implements AiRace {
++  public startingOrder?: string[];
+   public phase: RaceStatus['phase'] = 'racing';
+   /**
+    * False until startRace: the shell builds a spare field in the menus, and a field that never started is not a race
+@@ -2515,6 +2516,12 @@ export class AiOpponentField implements AiRace {
+    * with a lap's spread of luck), and the player's slot among them
+    */
+   private assignGrid(): void {
++    if (this.startingOrder?.length === this.cars.length &&
++        this.cars.every(c => this.startingOrder!.includes(c.label))) {
++      this.qualiResults = null;
++      this.cars.forEach(c => { c.gridSlot = this.startingOrder!.indexOf(c.label); });
++      return;
++    }
+     const ai = this.cars.filter((c) => c.ai);
+     const rng = seededRng(this.seed ^ 0x9e3779b9);
+     const quali = new Map<FieldCar, number>();
+diff --git a/src/lib/sim/ai-race.ts b/src/lib/sim/ai-race.ts
+index 1572c48bd..6b2486dac 100644
+--- a/src/lib/sim/ai-race.ts
++++ b/src/lib/sim/ai-race.ts
+@@ -37,6 +37,8 @@ export interface FieldCarRestorePose {
+ }
+ 
+ export interface AiRace {
++  /** Explicit qualifying order for a scheduled season race, pole first. */
++  startingOrder?: string[];
+   /** Race setup, read at the next `startRace` (race-setup.ts `startAiRace` writes them) */
+   raceLaps: number;
+   /**
+diff --git a/src/lib/sim/f12026-car/F12026CarSim.ts b/src/lib/sim/f12026-car/F12026CarSim.ts
+index 1b771cb30..cd8d92b6a 100644
+--- a/src/lib/sim/f12026-car/F12026CarSim.ts
++++ b/src/lib/sim/f12026-car/F12026CarSim.ts
+@@ -2439,7 +2439,7 @@ export class F12026CarSim implements SimulatorCar {
+     const { ground, walls } = trackColliders(root);
+     if (!ground) return false;
+     this.vehicle.setGround(ground);
+-    this.vehicle.setWalls(walls);
++    this.vehicle.setWalls(walls.segments.length > 0 ? walls : undefined);
+     this.onColliders = true;
+     this.collider = ground;
+     this.walls = walls.segments.length > 0 ? walls : null;
+@@ -3170,10 +3170,15 @@ export class F12026CarSim implements SimulatorCar {
+       }
+     } else {
+       const grid = this.track.spawnGrid;
+-      const slot = grid[Math.min(gridSlot, grid.length - 1)];
++      const slot = grid[gridSlot];
+       if (slot) {
+         this.progressHintS = this.poseHintS = slot.s;
+         this.resetVehicle(slot.position[0], slot.position[2], slot.yawRad);
++      } else if (grid.length > 1) {
++        const last = grid[grid.length - 1], previous = grid[grid.length - 2];
++        const extra = gridSlot - grid.length + 1;
++        const spacing = previous.s - last.s || 8;
++        this.placeAt(wrap(last.s - extra * spacing, L), extra % 2 ? previous.lateral : last.lateral, 0);
+       } else {
+         this.placeAt(L - 12 - gridSlot * 8, 0, 0);
+       }
+diff --git a/src/lib/sim/runtime/sim-protocol.ts b/src/lib/sim/runtime/sim-protocol.ts
+index 078f7bc20..a4826a642 100644
+--- a/src/lib/sim/runtime/sim-protocol.ts
++++ b/src/lib/sim/runtime/sim-protocol.ts
+@@ -83,6 +83,7 @@ export interface RaceStartSetup {
+   /** A timed race's time (min, `AiRace.raceMinutes`); absent: a race over `laps` */
+   raceMinutes?: number;
+   gridOrder: AiGridOrder;
++  startingOrder?: string[];
+   playerGrid: PlayerGridSlot;
+   damage: DamageLevel;
+   aggressionAdd: number;
+diff --git a/src/lib/sim/runtime/sim-runtime.ts b/src/lib/sim/runtime/sim-runtime.ts
+index 5e574717d..03d8c663d 100644
+--- a/src/lib/sim/runtime/sim-runtime.ts
++++ b/src/lib/sim/runtime/sim-runtime.ts
+@@ -359,6 +359,7 @@ export class SimRuntime {
+         field.pitStopsRequired = setup.pitStops ?? 0;
+         field.fuelUse = setup.fuelUse === true;
+         field.gridOrder = setup.gridOrder;
++        field.startingOrder = setup.startingOrder;
+         field.playerGrid = setup.playerGrid;
+         field.damageLevel = setup.damage;
+         field.aggressionAdd = setup.aggressionAdd;
+diff --git a/src/lib/sim/runtime/worker-ai-field.ts b/src/lib/sim/runtime/worker-ai-field.ts
+index 074b2318c..98436a726 100644
+--- a/src/lib/sim/runtime/worker-ai-field.ts
++++ b/src/lib/sim/runtime/worker-ai-field.ts
+@@ -34,6 +34,7 @@ const RESUME_GAP_MS = 100;
+ let raceNumber = 0;
+ 
+ export class WorkerAiField implements AiRace, WorkerRaceView {
++  startingOrder?: string[];
+   raceLaps = 5;
+   raceMinutes: number | undefined = undefined;
+   pitStopsRequired = 0;
+@@ -137,7 +138,8 @@ export class WorkerAiField implements AiRace, WorkerRaceView {
+     // The player's car on the grid at once: the worker places it in its own slot of the field, which the page can only
+     // tell for a fixed slot (the twin is shown until the worker's car is there, a frame or two)
+     const cars = this.opponents + 1;
+-    const slot = this.playerGrid === "front" ? 0 : this.playerGrid === "middle" ? Math.floor((cars - 1) / 2) : this.playerGrid === "back" ? cars - 1 : 0;
++    const seasonSlot = this.startingOrder?.indexOf(this.playerDriver?.code ?? "") ?? -1;
++    const slot = seasonSlot >= 0 ? seasonSlot : this.playerGrid === "front" ? 0 : this.playerGrid === "middle" ? Math.floor((cars - 1) / 2) : this.playerGrid === "back" ? cars - 1 : 0;
+     // A race's grid, as the worker's own car is placed: its lap times start over there and here alike
+     const epoch = this.link.placeTwin((twin) => twin.resetToStartGrid(!standing, slot, standing ? undefined : cars, true));
+     this.player.aiAutopilot = false;
+@@ -155,6 +157,7 @@ export class WorkerAiField implements AiRace, WorkerRaceView {
+         pitStops: this.pitStopsRequired,
+         ...(this.fuelUse ? { fuelUse: true } : {}),
+         gridOrder: this.gridOrder,
++        startingOrder: this.startingOrder,
+         playerGrid: this.playerGrid,
+         damage: this.damageLevel,
+         aggressionAdd: this.aggressionAdd,
+diff --git a/src/lib/sim/visual-fx.ts b/src/lib/sim/visual-fx.ts
+index a9d48fd44..41880e7d2 100644
+--- a/src/lib/sim/visual-fx.ts
++++ b/src/lib/sim/visual-fx.ts
+@@ -1,3 +1,5 @@
++import { driverPaint } from "@/lib/season-2016/season";
++import { buildCustomLivery } from "@/lib/track-data";
+ /**
+  * Visual Simulation FX: Persistent Tire Skidmark Ribbons, Instanced Tire Smoke/Gravel
+  * Particles & Multiplayer/AI Opponent Car 3D Renderer
+@@ -1391,6 +1393,10 @@ export class SimVisualFxManager {
+ 
+   /** The livery the peer picked, or the one its driver code gives (AI, older clients, a player on the default) */
+   private liveryOf(peer: InterpolatedPeerState): LiveryConfig {
++    if (peer.vehicle === "f1-2007" && peer.isAiPeer) {
++      const paint = driverPaint(liveryCodeOf(peer));
++      if (paint) return buildCustomLivery(paint);
++    }
+     return chosenLiveryId(peer) !== null ? resolveLivery(peer.liveryId, peer.customLivery) : this.mapDriverToLivery(liveryCodeOf(peer));
+   }
+ 
+@@ -2128,7 +2134,7 @@ function buildOpponentRig(
+   let rig: SimCarRig;
+   const kind = rigKind(vehicle);
+   if (kind === 'f1') {
+-    rig = createF1Car2026(livery, 'medium', undefined, { opponent: true });
++    rig = createF1Car2026(livery, 'medium', vehicle === 'f1-2007' ? '' : undefined, { opponent: true, noHalo: vehicle === 'f1-2007' });
+   } else if (kind === 'lc25') {
+     rig = createF1Car2026(livery, 'medium', LC25_MODEL_URL, { opponent: true, chassis: LC25_CAR_CONFIG.chassis });
+   } else {
+diff --git a/src/lib/track-registry.ts b/src/lib/track-registry.ts
+index 8732191be..f8a64f210 100644
+--- a/src/lib/track-registry.ts
++++ b/src/lib/track-registry.ts
+@@ -249,7 +249,339 @@ const DEV_TRACKS: readonly TrackInfo[] =
+  * On librecorsa.org every circuit; in a clone of the repository only the ones it carries (`hosted-content.ts`).
+  * Unlisted ones included: an id resolves wherever it comes from, and only the lists leave them out (`LISTED_TRACKS`).
+  */
+-export const TRACKS: TrackInfo[] = [...(trackIndex as TrackInfo[]).filter((t) => trackListed(t.id)), ...DEV_TRACKS];
++const SEASON_PRACTICE: TrackInfo = {
++  id: "season-practice",
++  name: "Season Practice",
++  layout: "Test Pad",
++  country: "LibreCorsa",
++  city: "Proving Ground",
++  lengthM: 1800,
++  turns: 7,
++  direction: "clockwise",
++  dataUrl: "/tracks/season-practice/track_data.json",
++  credit: {
++    title: "Test Pad",
++    author: "LibreCorsa",
++    url: "https://github.com/librecorsa/librecorsa",
++    license: "CC0 1.0",
++    licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
++  },
++  quality: "original",
++};
++
++const ALBERT_PARK_2016: TrackInfo = {
++  id: "albert-park-2016", name: "Albert Park", layout: "2016 approximate",
++  country: "Australia", city: "Melbourne", lengthM: 5300, turns: 16, direction: "clockwise",
++  dataUrl: "/tracks/albert-park-2016/track_data.json", quality: "original",
++  credit: {
++    title: "Albert Park historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md",
++    note: "Approximate flat adaptation. Pit geometry and barriers are provisional.",
++  },
++};
++
++const SHANGHAI_2016: TrackInfo = {
++  id: "shanghai-2016", name: "Shanghai International Circuit", layout: "2016 approximate",
++  country: "China", city: "Shanghai", lengthM: 5450, turns: 16, direction: "clockwise",
++  dataUrl: "/tracks/shanghai-2016/track_data.json", quality: "original",
++  credit: {
++    title: "Shanghai historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md",
++    note: "Approximate flat adaptation with provisional pit and grandstands.",
++  },
++};
++
++const BAHRAIN_2016: TrackInfo = {
++  id: "bahrain-2016", name: "Bahrain International Circuit", layout: "2016 approximate",
++  country: "Bahrain", city: "Sakhir", lengthM: 5410, turns: 15, direction: "clockwise",
++  dataUrl: "/tracks/bahrain-2016/track_data.json", quality: "original",
++  credit: { title: "Bahrain historical trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++const SOCHI_2016: TrackInfo = {
++  id: "sochi-2016", name: "Sochi Autodrom", layout: "2016 approximate",
++  country: "Russia", city: "Sochi", lengthM: 5850, turns: 18, direction: "clockwise",
++  dataUrl: "/tracks/sochi-2016/track_data.json", quality: "original",
++  credit: { title: "Sochi historical trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const CATALUNYA_2016: TrackInfo = {
++  id: "catalunya-2016", name: "Circuit de Barcelona-Catalunya", layout: "2016 chicane approximate",
++  country: "Spain", city: "Montmeló", lengthM: 4655, turns: 16, direction: "clockwise",
++  dataUrl: "/tracks/catalunya-2016/track_data.json", quality: "original",
++  credit: { title: "Catalunya 2007–2020 historical trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MONACO_2016: TrackInfo = {
++  id: "monaco-2016", name: "Circuit de Monaco", layout: "2016 approximate",
++  country: "Monaco", city: "Monte Carlo", lengthM: 3335, turns: 19, direction: "clockwise",
++  dataUrl: "/tracks/monaco-2016/track_data.json", quality: "original",
++  credit: { title: "Monaco historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MONTREAL_2016: TrackInfo = {
++  id: "montreal-2016", name: "Circuit Gilles Villeneuve", layout: "2016 approximate",
++  country: "Canada", city: "Montreal", lengthM: 4360, turns: 14, direction: "clockwise",
++  dataUrl: "/tracks/montreal-2016/track_data.json", quality: "original",
++  credit: { title: "Gilles Villeneuve historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const BAKU_2016: TrackInfo = {
++  id: "baku-2016", name: "Baku City Circuit", layout: "2016 approximate",
++  country: "Azerbaijan", city: "Baku", lengthM: 6000, turns: 20, direction: "anticlockwise",
++  dataUrl: "/tracks/baku-2016/track_data.json", quality: "original",
++  credit: { title: "Baku historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const RED_BULL_RING_2016: TrackInfo = {
++  id: "red-bull-ring-2016", name: "Red Bull Ring", layout: "2016 approximate",
++  country: "Austria", city: "Spielberg", lengthM: 4325, turns: 9, direction: "clockwise",
++  dataUrl: "/tracks/red-bull-ring-2016/track_data.json", quality: "original",
++  credit: { title: "Red Bull Ring historical geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const SILVERSTONE_2016: TrackInfo = {
++  id: "silverstone-2016", name: "Silverstone", layout: "2016 approximate",
++  country: "United Kingdom", city: "Silverstone", lengthM: 5890, turns: 18, direction: "clockwise",
++  dataUrl: "/tracks/silverstone-2016/track_data.json", quality: "original",
++  credit: { title: "Silverstone geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const HOCKENHEIM_2016: TrackInfo = {
++  id: "hockenheim-2016", name: "Hockenheimring", layout: "2016 approximate",
++  country: "Germany", city: "Hockenheim", lengthM: 4575, turns: 17, direction: "clockwise",
++  dataUrl: "/tracks/hockenheim-2016/track_data.json", quality: "original",
++  credit: { title: "Hockenheimring geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const HUNGARORING_2016: TrackInfo = {
++  id: "hungaroring-2016", name: "Hungaroring", layout: "2016 approximate",
++  country: "Hungary", city: "Budapest", lengthM: 4380, turns: 14, direction: "clockwise",
++  dataUrl: "/tracks/hungaroring-2016/track_data.json", quality: "original",
++  credit: { title: "Hungaroring geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const SPA_2016: TrackInfo = {
++  id: "spa-2016", name: "Spa-Francorchamps", layout: "2016 approximate",
++  country: "Belgium", city: "Spa", lengthM: 7005, turns: 19, direction: "clockwise",
++  dataUrl: "/tracks/spa-2016/track_data.json", quality: "original",
++  credit: { title: "Spa-Francorchamps geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MONZA_2016: TrackInfo = {
++  id: "monza-2016", name: "Monza", layout: "2016 approximate",
++  country: "Italy", city: "Monza", lengthM: 5795, turns: 11, direction: "clockwise",
++  dataUrl: "/tracks/monza-2016/track_data.json", quality: "original",
++  credit: { title: "Monza geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MARINA_BAY_2016: TrackInfo = {
++  id: "marina-bay-2016", name: "Marina Bay", layout: "2016 approximate",
++  country: "Singapore", city: "Singapore", lengthM: 5065, turns: 23, direction: "anticlockwise",
++  dataUrl: "/tracks/marina-bay-2016/track_data.json", quality: "original",
++  credit: { title: "Marina Bay geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const SEPANG_2016: TrackInfo = {
++  id: "sepang-2016", name: "Sepang", layout: "2016 approximate",
++  country: "Malaysia", city: "Kuala Lumpur", lengthM: 5545, turns: 15, direction: "clockwise",
++  dataUrl: "/tracks/sepang-2016/track_data.json", quality: "original",
++  credit: { title: "Sepang geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const SUZUKA_2016: TrackInfo = {
++  id: "suzuka-2016", name: "Suzuka", layout: "2016 approximate",
++  country: "Japan", city: "Suzuka", lengthM: 5805, turns: 18, direction: "clockwise",
++  dataUrl: "/tracks/suzuka-2016/track_data.json", quality: "original",
++  credit: { title: "Suzuka geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const AUSTIN_2016: TrackInfo = {
++  id: "austin-2016", name: "Circuit of the Americas", layout: "2016 approximate",
++  country: "United States", city: "Austin", lengthM: 5515, turns: 20, direction: "anticlockwise",
++  dataUrl: "/tracks/austin-2016/track_data.json", quality: "original",
++  credit: { title: "Circuit of the Americas geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MEXICO_2016: TrackInfo = {
++  id: "mexico-2016", name: "Hermanos Rodríguez", layout: "2016 approximate",
++  country: "Mexico", city: "Mexico City", lengthM: 4305, turns: 17, direction: "clockwise",
++  dataUrl: "/tracks/mexico-2016/track_data.json", quality: "original",
++  credit: { title: "Hermanos Rodríguez geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const INTERLAGOS_2016: TrackInfo = {
++  id: "interlagos-2016", name: "Interlagos", layout: "2016 approximate",
++  country: "Brazil", city: "São Paulo", lengthM: 4310, turns: 15, direction: "anticlockwise",
++  dataUrl: "/tracks/interlagos-2016/track_data.json", quality: "original",
++  credit: { title: "Interlagos geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const YAS_MARINA_2016: TrackInfo = {
++  id: "yas-marina-2016", name: "Yas Marina", layout: "2016 approximate",
++  country: "United Arab Emirates", city: "Abu Dhabi", lengthM: 5555, turns: 21, direction: "anticlockwise",
++  dataUrl: "/tracks/yas-marina-2016/track_data.json", quality: "original",
++  credit: { title: "Yas Marina geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const YAS_MARINA_2021: TrackInfo = {
++  id: "yas-marina-2021", name: "Yas Marina", layout: "2021 redesign",
++  country: "United Arab Emirates", city: "Abu Dhabi", lengthM: 5281, turns: 16, direction: "anticlockwise",
++  dataUrl: "/tracks/yas-marina-2021/track_data.json", quality: "original",
++  credit: { title: "Yas Marina geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const ZANDVOORT_2020: TrackInfo = {
++  id: "zandvoort-2020", name: "Circuit Zandvoort", layout: "2020 redesign",
++  country: "Netherlands", city: "Zandvoort", lengthM: 4259, turns: 14, direction: "clockwise",
++  dataUrl: "/tracks/zandvoort-2020/track_data.json", quality: "original",
++  credit: { title: "Circuit Zandvoort geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MADRING_2026: TrackInfo = {
++  id: "madring-2026", name: "Madring", layout: "2026 approximate",
++  country: "Spain", city: "Madrid", lengthM: 5414, turns: 22, direction: "clockwise",
++  dataUrl: "/tracks/madring-2026/track_data.json", quality: "original",
++  credit: { title: "Madring geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const CATALUNYA_2000: TrackInfo = {
++  id: "catalunya-2000", name: "Circuit de Barcelona-Catalunya", layout: "2000 approximate",
++  country: "Spain", city: "Barcelona", lengthM: 4730, turns: 16, direction: "clockwise",
++  dataUrl: "/tracks/catalunya-2000/track_data.json", quality: "original",
++  credit: { title: "Circuit de Barcelona-Catalunya geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const INDIANAPOLIS_2000: TrackInfo = {
++  id: "indianapolis-2000", name: "Indianapolis Motor Speedway", layout: "2000 approximate",
++  country: "United States", city: "Indianapolis", lengthM: 4190, turns: 13, direction: "anticlockwise",
++  dataUrl: "/tracks/indianapolis-2000/track_data.json", quality: "original",
++  credit: { title: "Indianapolis Motor Speedway geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const MAGNY_COURS_2000: TrackInfo = {
++  id: "magny-cours-2000", name: "Circuit de Nevers Magny-Cours", layout: "2000 approximate",
++  country: "France", city: "Magny-Cours", lengthM: 4250, turns: 17, direction: "clockwise",
++  dataUrl: "/tracks/magny-cours-2000/track_data.json", quality: "original",
++  credit: { title: "Circuit de Nevers Magny-Cours geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const IMOLA_CLASSIC: TrackInfo = {
++  id: "imola-classic", name: "Imola", layout: "Classic approximate",
++  country: "Italy", city: "Imola", lengthM: 4935, turns: 19, direction: "anticlockwise",
++  dataUrl: "/tracks/imola-classic/track_data.json", quality: "original",
++  credit: { title: "Imola geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const ISTANBUL_CLASSIC: TrackInfo = {
++  id: "istanbul-classic", name: "Istanbul Park", layout: "Classic approximate",
++  country: "Turkey", city: "Istanbul", lengthM: 5335, turns: 14, direction: "anticlockwise",
++  dataUrl: "/tracks/istanbul-classic/track_data.json", quality: "original",
++  credit: { title: "Istanbul Park geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const NURBURGRING_CLASSIC: TrackInfo = {
++  id: "nurburgring-classic", name: "Nürburgring", layout: "GP-Strecke",
++  country: "Germany", city: "Nürburg", lengthM: 5150, turns: 15, direction: "clockwise",
++  dataUrl: "/tracks/nurburgring-classic/track_data.json", quality: "original",
++  credit: { title: "Nürburgring GP geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const ADELAIDE_CLASSIC: TrackInfo = {
++  id: "adelaide-classic", name: "Adelaide Street Circuit", layout: "Classic approximate",
++  country: "Australia", city: "Adelaide", lengthM: 3780, turns: 16, direction: "anticlockwise",
++  dataUrl: "/tracks/adelaide-classic/track_data.json", quality: "original",
++  credit: { title: "Adelaide Street Circuit geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const JEREZ_CLASSIC: TrackInfo = {
++  id: "jerez-classic", name: "Circuito de Jerez", layout: "Classic approximate",
++  country: "Spain", city: "Jerez", lengthM: 4430, turns: 13, direction: "clockwise",
++  dataUrl: "/tracks/jerez-classic/track_data.json", quality: "original",
++  credit: { title: "Circuito de Jerez geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const BRANDS_HATCH_CLASSIC: TrackInfo = {
++  id: "brands-hatch-classic", name: "Brands Hatch GP", layout: "Classic approximate",
++  country: "United Kingdom", city: "Kent", lengthM: 4205, turns: 9, direction: "clockwise",
++  dataUrl: "/tracks/brands-hatch-classic/track_data.json", quality: "original",
++  credit: { title: "Brands Hatch GP geographic trace", author: "Tomislav Bacinger and jschoubben",
++    url: "https://git.novox.be/jschoubben/f1-circuits", license: "MIT",
++    licenseUrl: "https://git.novox.be/jschoubben/f1-circuits/src/branch/master/LICENSE.md" },
++};
++
++const NORDSCHLEIFE_CLASSIC: TrackInfo = {
++  id: "nordschleife-classic", name: "Nürburgring", layout: "Nordschleife",
++  country: "Germany", city: "Nürburg", lengthM: 20832, turns: 73, direction: "clockwise",
++  dataUrl: "/tracks/nordschleife-classic/track_data.json", quality: "original",
++  credit: { title: "Nordschleife geographic trace and terrain", author: "OpenStreetMap contributors / Copernicus / Open-Meteo",
++    url: "https://www.openstreetmap.org/relation/38566", license: "ODbL 1.0",
++    licenseUrl: "https://opendatacommons.org/licenses/odbl/1-0/",
++    note: "Elevation from Copernicus DEM via Open-Meteo. Widths, barriers and pit lane are approximate." },
++};
++
++export const TRACKS: TrackInfo[] = [...(trackIndex as TrackInfo[]).filter((t) => trackListed(t.id)), SEASON_PRACTICE, ALBERT_PARK_2016, SHANGHAI_2016, BAHRAIN_2016, SOCHI_2016, CATALUNYA_2016, MONACO_2016, MONTREAL_2016, BAKU_2016, RED_BULL_RING_2016, SILVERSTONE_2016, HOCKENHEIM_2016, HUNGARORING_2016, SPA_2016, MONZA_2016, MARINA_BAY_2016, SEPANG_2016, SUZUKA_2016, AUSTIN_2016, MEXICO_2016, INTERLAGOS_2016, YAS_MARINA_2016, YAS_MARINA_2021, CATALUNYA_2000, INDIANAPOLIS_2000, MAGNY_COURS_2000, IMOLA_CLASSIC, ISTANBUL_CLASSIC, NURBURGRING_CLASSIC, ADELAIDE_CLASSIC, JEREZ_CLASSIC, BRANDS_HATCH_CLASSIC, NORDSCHLEIFE_CLASSIC, ZANDVOORT_2020, MADRING_2026, ...DEV_TRACKS];
+ 
+ /** `?track=<id>`: the circuit a link opens. Read in the browser only, so the static pages (home) list without it */
+ export const LINKED_TRACK_ID: string | null = (() => {
