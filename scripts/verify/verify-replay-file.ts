@@ -7,6 +7,8 @@
  *   3. Untrusted input: cut short at any length, any byte changed, headers and payloads made up to be too big or wrong.
  *      Every one is refused with a `ReplayFileError` (or read as a valid replay), never another exception or a hang.
  *   4. The sizes a race really makes.
+ *   5. In and out of the game: what a capture puts in the file about other players, what opening needs of this copy,
+ *      the car's paint while it plays, and a download's name.
  *
  * Run: npx tsx scripts/verify/verify-replay-file.ts
  */
@@ -26,6 +28,13 @@ import {
 import { REPLAY_CAR_STRIDE, REPLAY_CHUNK_SIZE, REPLAY_FIELD } from "../../src/lib/sim/replay-fields";
 import { REPLAY_FLAG_OFF_TRACK, REPLAY_FLAG_PIT, ReplayBuffer } from "../../src/lib/sim/replay-buffer";
 import { DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
+import { packReplay, type ReplayCapture } from "../../src/lib/replay/replay-capture";
+import { planReplayOpen, savedViewOf } from "../../src/lib/replay/replay-open";
+import { replayFileName } from "../../src/lib/replay/replay-library";
+import { replayOverlay } from "../../src/lib/sim/session-rules";
+import { carSkinFor, showCarSkin } from "../../src/lib/cars/car-skins";
+import { CARS } from "../../src/lib/cars/car-registry";
+import { TRACKS } from "../../src/lib/track-registry";
 import type { ReplayCarState } from "../../src/lib/sim/lap-types";
 
 let passed = 0;
@@ -366,6 +375,81 @@ async function main(): Promise<void> {
     const tiny = new ReplayBuffer({ hz: 20 });
     tiny.push(0, [drive("player", 0, 0)]);
     await assert.rejects(pack({ buffer: tiny, ids: ["player"] }), (e: unknown) => e instanceof ReplayFileError && e.code === "empty");
+  });
+
+  console.log("\nIn and out of the game:");
+  const peer = "7f3a9c1e-22b1-4c0d";
+  const online = new ReplayBuffer({ hz: 20 });
+  for (let i = 0; i < 60; i++) online.push(i * 0.05, [drive("player", i * 0.05, 0), drive(peer, i * 0.05, 1), drive("ai_1", i * 0.05, 2)]);
+  const real = CARS[0].id;
+  const capture: ReplayCapture = {
+    snapshot: online.snapshot()!,
+    present: online.carIds(),
+    looks: new Map([
+      [peer, { code: "ZED", color: "#112233", carId: real, name: "Zed", liveryId: "custom", customLivery: { primary: "#000000", secondary: "#111111", accent: "#222222", image: "data:image/png;base64,AAAA" } as never }],
+      ["ai_1", { code: "BOT", color: "#445566", isAiPeer: true }],
+    ]),
+    driver: { code: "ALP", color: "#CCFF00", name: "Alp", carId: real },
+    totalLaps: 5,
+    race: "online",
+    hz: 20,
+    geometry: "0a1b2c3d",
+  };
+  const { track, kind, conditions, app } = header([]);
+  const saved = await packReplay(capture, { track, kind, conditions, app });
+  const reopened = await decodeReplayFile(saved.bytes);
+
+  await check("another player's network id is not kept, their name and colours are, and no image", async () => {
+    assert.deepEqual(reopened.header.cars.map((c) => c.id), ["player", "c1", "ai_1"]);
+    assert.equal(reopened.header.cars[1].name, "Zed");
+    assert.deepEqual(reopened.header.cars[1].customLivery, { primary: "#000000", secondary: "#111111", accent: "#222222" });
+    assert.ok(!JSON.stringify(reopened.header).includes(peer) && !JSON.stringify(reopened.header).includes("data:image"));
+  });
+
+  await check("the session gets the recording and each car's look back", () => {
+    const view = savedViewOf(reopened);
+    assert.equal(view.buffer.frameCount, online.frameCount);
+    assert.equal(view.looks.get("c1")?.name, "Zed");
+    assert.equal(view.looks.get("ai_1")?.isAiPeer, true);
+    assert.equal(view.driver.name, "Alp");
+    const a = online.frameAt(1.5)!.cars.find((c) => c.id === peer)!;
+    const b = view.buffer.frameAt(1.5)!.cars.find((c) => c.id === "c1")!;
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.002, "a car plays where it was");
+  });
+
+  await check("a circuit this copy lacks is refused by name; a car it lacks is stood in for", () => {
+    // (a circuit every copy lists: the Test Pad isn't one, run as the live site's build)
+    const h = { ...reopened.header, track: { ...reopened.header.track, id: TRACKS[0].id } };
+    const known = planReplayOpen(h);
+    assert.ok(known.ok && !known.standIn && known.trackId === TRACKS[0].id);
+    const gone = planReplayOpen({ ...h, track: { ...h.track, id: "nowhere", name: "Nowhere", layout: "Long" } });
+    assert.deepEqual(gone, { ok: false, circuit: "Nowhere Long" });
+    const mod = planReplayOpen({ ...h, track: { ...h.track, id: "mod_x", name: "Mod circuit", layout: "", mod: { id: "pack", name: "The Pack", version: "1" } } });
+    assert.deepEqual(mod, { ok: false, circuit: "Mod circuit", mod: "The Pack" });
+    const car = planReplayOpen({ ...h, driver: { ...h.driver, carId: "a_car_of_a_mod" } });
+    assert.ok(car.ok && car.standIn && CARS.some((c) => c.id === car.carId));
+  });
+
+  await check("a replay's weather is held for the drive, its paint never saved", () => {
+    const overlay = replayOverlay({ ...DEFAULT_SESSION_CONDITIONS, weather: "heavy_rain", timeOfDay: "dusk" });
+    assert.equal(overlay.source, "replay");
+    assert.equal(overlay.conditions.weather, "heavy_rain");
+    assert.equal(overlay.conditions.timeOfDay, "dusk");
+    assert.equal(overlay.conditions.timeScale, 0);
+    const painted = CARS.find((c) => (c.skins?.length ?? 0) > 1)!;
+    const own = carSkinFor(painted.id)!.id;
+    const other = painted.skins!.find((s) => s.id !== own)!.id;
+    showCarSkin(painted.id, other);
+    assert.equal(carSkinFor(painted.id)!.id, other);
+    showCarSkin(null);
+    assert.equal(carSkinFor(painted.id)!.id, own);
+  });
+
+  await check("a download's name is a safe file name", () => {
+    assert.match(replayFileName(saved.header), /^Test Pad \d{4}-\d\d-\d\d\.lcreplay$/);
+    const odd = replayFileName(saved.header, "../..\\ <b>:*?\"| " + "x".repeat(200));
+    assert.ok(!/[\\/<>:*?"|]/.test(odd) && odd.length <= 70 && odd.endsWith(".lcreplay"), odd);
+    assert.equal(replayFileName(saved.header, "///"), "replay.lcreplay");
   });
 
   console.log("\nSizes (synthetic driving, jittery frame spacing):");
