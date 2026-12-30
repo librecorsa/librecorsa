@@ -10,9 +10,6 @@ export type HudCue = "sector_pb" | "sector_best" | "lap_pb" | "lap_best" | "coun
 type Sink = (cue: HudCue) => void;
 
 let sink: Sink | null = null;
-/** Two parts of the HUD may mark the same moment (a layout's sector times, an event's strip): it is heard once (ms) */
-const SAME_MOMENT_MS = 600;
-let chimedAt = -Infinity;
 
 /** The session's player for the HUD's cues; returns the call that takes it away again */
 export function setHudCueSink(next: Sink): () => void {
@@ -24,11 +21,17 @@ export function setHudCueSink(next: Sink): () => void {
 
 /** Ask for a cue: heard where a session is driving, nothing otherwise */
 export function playHudCue(cue: HudCue): void {
-  if (!sink) return;
-  if (cue !== "count_pip" && cue !== "count_go") {
-    const now = performance.now();
-    if (now - chimedAt < SAME_MOMENT_MS) return;
-    chimedAt = now;
-  }
-  sink(cue);
+  sink?.(cue);
+}
+
+/** Two parts of the HUD may mark the same line crossed (a layout's sector times, an event's strip): heard once (ms) */
+const SAME_LINE_MS = 600;
+let chimedAt = -Infinity;
+
+/** The chime for a timing line, from whichever part of the HUD marks it first */
+export function playLineCue(cue: Exclude<HudCue, "count_pip" | "count_go">): void {
+  const now = performance.now();
+  if (now - chimedAt < SAME_LINE_MS) return;
+  chimedAt = now;
+  playHudCue(cue);
 }

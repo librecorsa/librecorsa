@@ -12,7 +12,7 @@ import { formatDelta, formatDeltaFit, formatLapTime, HUD_GLASS } from "@/compone
 import { Button, cx } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { DeltaBadge } from "@/components/ui/badges";
-import { playHudCue } from "@/lib/audio/hud-cues";
+import { playLineCue } from "@/lib/audio/hud-cues";
 import { Icon, Trend } from "@/components/ui/icons";
 import { SHOOTOUT_ENTRIES } from "@/lib/hillclimb/rivals";
 import { runMs } from "@/lib/hillclimb/pace";
@@ -126,8 +126,8 @@ const RunStrip: React.FC<{ view: HillRunView; rival: string | null }> = ({ view,
         setPassed({ gate: k, ms, deltaMs, place });
         // The quickest there of all chimes higher than the time to beat, beaten; a gate behind it passes in silence
         if (!run.lost) {
-          if (place === 1) playHudCue("sector_best");
-          else if (deltaMs !== null && deltaMs <= 0) playHudCue("sector_pb");
+          if (place === 1) playLineCue("sector_best");
+          else if (deltaMs !== null && deltaMs <= 0) playLineCue("sector_pb");
         }
         holdUntil = now + GATE_HOLD_MS;
       } else if (holdUntil && now > holdUntil) {
@@ -209,7 +209,7 @@ const FinishCard: React.FC<{ hill: HillClimbWeekend; card: HillCardView; view: H
   // Over the line in the lead, or quicker than the time to beat
   const chime = ms === null ? null : card.place === 1 ? "lap_best" : target && ms <= target.ms ? "lap_pb" : null;
   useEffect(() => {
-    if (chime) playHudCue(chime);
+    if (chime) playLineCue(chime);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

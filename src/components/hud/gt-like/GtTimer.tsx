@@ -9,7 +9,7 @@
 import React, { useEffect, useRef } from "react";
 import type { CarTelemetry } from "@/types/f1";
 import { Icon } from "@/components/ui/icons/Icon";
-import { playHudCue } from "@/lib/audio/hud-cues";
+import { playLineCue } from "@/lib/audio/hud-cues";
 import { LAP_MARK_COLOR, formatDeltaFit, formatLapClock, formatLapTime, lapClockMs, lapMark, sectorDone } from "../hud-format";
 import { useTimingEvent, type TimingEvent } from "../styles/game-style-parts";
 import { DEEP, LBL, LBL_TYPE, NONE, PLATE } from "../styles/BladeParts";
@@ -25,7 +25,7 @@ function useBestChime(event: TimingEvent | null, on: boolean): void {
     last.current = event.id;
     if (!on || event.mark === "slower") return;
     const lap = event.sector === 0;
-    playHudCue(event.mark === "best" ? (lap ? "lap_best" : "sector_best") : lap ? "lap_pb" : "sector_pb");
+    playLineCue(event.mark === "best" ? (lap ? "lap_best" : "sector_best") : lap ? "lap_pb" : "sector_pb");
   }, [event, on]);
 }
 
