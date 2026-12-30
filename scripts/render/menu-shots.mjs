@@ -52,12 +52,17 @@ const SHOTS = [
   { name: "assist-intermediate", s: 14395, side: -2.8, from: [-6.6, -1.4, 1.9], to: [14, -0.8, 0.6], racingLine: true, conditions: CLEAR },
   { name: "assist-sim", s: 14395, from: [8, -2.6, 0.7], to: [-3, 0, 0.8], conditions: CLEAR },
   ...["cockpit", "tv_pod", "chase"].map((camera) => ({ name: `camera-${camera}`, s: 13300, camera, conditions: CLEAR })),
-  ...["clear", "overcast", "light_rain", "heavy_rain", "drying", "dynamic"].map((weather) => ({ name: `weather-${weather}`, ...TOWARDS, conditions: { weather, timeOfDay: "midday" } })),
+  ...["clear", "overcast", "light_rain", "heavy_rain", "drying"].map((weather) => ({ name: `weather-${weather}`, ...TOWARDS, conditions: { weather, timeOfDay: "midday" } })),
   ...["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"].map((timeOfDay) => ({ name: `time-${timeOfDay}`, ...BEHIND, conditions: { weather: "clear", timeOfDay } })),
 ];
 
+/** Weather that changes: its picture is two of the others, side by side */
+const DYNAMIC = { name: "weather-dynamic", left: "weather-clear", right: "weather-heavy_rain" };
+
 const wanted = process.argv.slice(2);
-const shots = SHOTS.filter(({ name }) => !wanted.length || wanted.some((w) => name === w || name.startsWith(`${w}-`)));
+const isWanted = ({ name }) => !wanted.length || wanted.some((w) => name === w || name.startsWith(`${w}-`));
+// The split picture needs its two halves
+const shots = SHOTS.filter((shot) => isWanted(shot) || (isWanted(DYNAMIC) && [DYNAMIC.left, DYNAMIC.right].includes(shot.name)));
 if (!shots.length) throw new Error(`no such picture: ${wanted.join(" ")}`);
 mkdirSync(OUT, { recursive: true });
 
@@ -129,6 +134,14 @@ try {
     console.log(`${shot.name}: ${(size / 1024).toFixed(0)} KB (${QUALITY}, ${await page.evaluate(() => (window.__lcSim.state().webgpu ? "WebGPU" : "WebGL"))})`);
   }
   if (errors.length) console.warn(errors.join("\n"));
+  if (isWanted(DYNAMIC)) {
+    const { width, height } = SIZE;
+    const slant = 40;
+    const half = Buffer.from(`<svg width="${width}" height="${height}"><path d="M${width / 2 + slant} 0H${width}V${height}H${width / 2 - slant}Z"/></svg>`);
+    const right = await sharp(join(OUT, `${DYNAMIC.right}.webp`)).ensureAlpha().composite([{ input: half, blend: "dest-in" }]).png().toBuffer();
+    await sharp(join(OUT, `${DYNAMIC.left}.webp`)).composite([{ input: right }]).webp({ quality: 80, effort: 6 }).toFile(join(OUT, `${DYNAMIC.name}.webp`));
+    console.log(DYNAMIC.name);
+  }
 } finally {
   await browser.close();
 }
