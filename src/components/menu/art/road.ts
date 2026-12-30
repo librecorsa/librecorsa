@@ -12,19 +12,6 @@ export interface Bend {
 
 const STEP = 1.5;
 
-/** A smooth value along the road through its keys [distance, value] */
-export const along = (keys: readonly (readonly [number, number])[]) => (s: number) => {
-  if (s <= keys[0][0]) return keys[0][1];
-  for (let i = 0; i + 1 < keys.length; i++) {
-    const [a, va] = keys[i];
-    const [b, vb] = keys[i + 1];
-    if (s <= b) {
-      const t = (s - a) / (b - a);
-      return lerp(va, vb, t * t * (3 - 2 * t));
-    }
-  }
-  return keys[keys.length - 1][1];
-};
 type Along = number | ((s: number) => number);
 const at = (v: Along, s: number) => (typeof v === "number" ? v : v(s));
 
@@ -87,20 +74,9 @@ export function roadPen(r: Road, cam: Camera) {
     for (let s = s0 + first; s < s1; s += on + off) d += strip(a, b, s, Math.min(s1, s + on));
     return d;
   };
-  /** Arrowheads on the road, pointing the way it goes */
-  const chevrons = (middle: Along, half: number, s0: number, s1: number, gap: number): string => {
-    let d = "";
-    for (let s = s0; s < s1; s += gap) {
-      const m = at(middle, s);
-      const tip = at(middle, s + half * 1.5);
-      const p = (ds: number, side: number, c = m) => r.place(s + ds, c + side);
-      d += pathOf(l.polygon([p(half * 1.5, 0, tip), p(0, half), p(-half * 0.95, half), p(half * 0.55, 0, tip), p(-half * 0.95, -half), p(0, -half)]));
-    }
-    return d;
-  };
   const ground = (pts: readonly V3[]) => pathOf(l.polygon(pts));
   const horizon = cam.h * (cam.cy ?? 0.5) - ((-f[1] / Math.hypot(f[0], f[2])) * cam.h) / 2 / Math.tan((cam.fov * Math.PI) / 360);
-  return { strip, dashes, chevrons, ground, horizon, lens: l };
+  return { strip, dashes, ground, horizon, lens: l };
 }
 
 // ---- The SVG around it
@@ -118,11 +94,9 @@ export function skyline(w: number, base: number, height: number, seed: number): 
 }
 
 /** What stands on the road shades it, straight down with the light's lean: the outline of each slice along the car */
-export function shadowOf(faces: readonly Face[], pen: ReturnType<typeof roadPen>, heading = 0, slices = 14, lean = 0.3) {
-  const c = Math.cos(heading);
-  const k = Math.sin(heading);
+export function shadowOf(faces: readonly Face[], pen: ReturnType<typeof roadPen>, slices = 14, lean = 0.3) {
   const pts = faces.flatMap((f) => f.p);
-  const own = pts.map((p) => p[0] * k + p[2] * c);
+  const own = pts.map((p) => p[2]);
   const lo = own.reduce((a, b) => Math.min(a, b));
   const step = (own.reduce((a, b) => Math.max(a, b)) - lo) / slices;
   let d = "";

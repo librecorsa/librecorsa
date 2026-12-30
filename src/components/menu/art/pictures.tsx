@@ -3,23 +3,31 @@
 import React from "react";
 import type { AssistLevel } from "@/components/settings/defs";
 import { cx } from "@/components/ui/styles";
+import { withBasePath } from "@/lib/base-path";
 import { keyLabel, type KeyBindings } from "@/lib/input/bindings";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import type { TimeOfDayId, WeatherPresetId } from "@/lib/sim/weather";
 import type { CameraMode } from "@/types/f1";
 import { phoneScene, wheelScene } from "./device-scenes";
-import { assistScene, cameraScene } from "./driving-scenes";
 import { keyboardScene, keyLayoutScene } from "./keyboard-scenes";
 import { Picture } from "./Picture";
-import { timeScene, weatherScene } from "./sky-scenes";
 
-/** The drawn pictures of the menu's choice tiles (`OptionTile`'s `picture`): what to show, each filling its frame */
-export const AssistArt = ({ level }: { level: AssistLevel }) => <Picture name={`assist-${level}`} svg={() => assistScene(level)} />;
-export const CameraArt = ({ mode }: { mode: CameraMode }) => <Picture name={`camera-${mode}`} svg={() => cameraScene(mode)} className="object-bottom" />;
+/**
+ * A shot of the game itself (public/menu/, taken by scripts/render/menu-shots.mjs), for a choice the player will see in
+ * the game: a weather, an hour, a camera, an assist level. Hidden from screen readers: the tile has the words
+ */
+const Shot = ({ name }: { name: string }) => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <img src={withBasePath(`/menu/${name}.webp`)} alt="" width={720} height={405} loading="lazy" decoding="async" draggable={false} className="block size-full object-cover" />
+);
+export const AssistArt = ({ level }: { level: AssistLevel }) => <Shot name={`assist-${level}`} />;
+export const CameraArt = ({ mode }: { mode: CameraMode }) => <Shot name={`camera-${mode}`} />;
+export const TimeOfDayArt = ({ time }: { time: TimeOfDayId }) => <Shot name={`time-${time}`} />;
+export const WeatherArt = ({ weather }: { weather: WeatherPresetId }) => <Shot name={`weather-${weather}`} />;
+
+/** The devices, drawn (`Picture`) */
 export const WheelArt = () => <Picture name="wheel" svg={wheelScene} />;
 export const PhoneArt = ({ tilt, pedals }: { tilt: boolean; pedals: boolean }) => <Picture name={`phone-${tilt}-${pedals}`} svg={() => phoneScene(tilt, pedals)} />;
-export const TimeOfDayArt = ({ time }: { time: TimeOfDayId }) => <Picture name={`time-${time}`} svg={() => timeScene(time)} />;
-export const WeatherArt = ({ weather }: { weather: WeatherPresetId }) => <Picture name={`weather-${weather}`} svg={() => weatherScene(weather)} />;
 
 /** The keyboard, the player's own driving keys lit with what they print (Z Q S D on AZERTY) */
 export function KeyboardArt({ keys }: { keys: KeyBindings }) {

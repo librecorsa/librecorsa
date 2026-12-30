@@ -1,4 +1,4 @@
-import { cameraScene } from "./driving-scenes";
+import { chaseScene } from "./driving-scenes";
 import { svg } from "./road";
 import { type Tone, tone } from "./scene";
 
@@ -66,7 +66,7 @@ export function phoneScene(tilt: boolean, pedals: boolean): string {
   const [x, y, w, h] = [150, 74, 420, 204];
   const lit = tone("chalk");
   const pad = (px: number, py: number, pw: number, ph: number, fill: string) => `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" rx="9" fill="${fill}"/>`;
-  const screen = `<clipPath id="s"><rect x="${x + 12}" y="${y + 12}" width="${w - 24}" height="${h - 24}" rx="16"/></clipPath><g clip-path="url(#s)"><g transform="translate(${x + 12} ${y + 2}) scale(.55)">${cameraScene("chase").replace(/^<svg[^>]*>|<\/svg>$/g, "")}</g></g>`;
+  const screen = `<clipPath id="s"><rect x="${x + 12}" y="${y + 12}" width="${w - 24}" height="${h - 24}" rx="16"/></clipPath><g clip-path="url(#s)"><g transform="translate(${x + 12} ${y + 2}) scale(.55)">${chaseScene().replace(/^<svg[^>]*>|<\/svg>$/g, "")}</g></g>`;
   const arrow = (side: 1 | -1) => {
     // Round the phone's end, the way it turns
     const cx = W / 2;

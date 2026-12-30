@@ -1,13 +1,12 @@
-import { steeringWheel, type OnWheel } from "./steering-wheel";
 import { add, block, box, curve, type Face, type Ink, lerp, loft, mul, outward, type Ring, section, tube, type V3 } from "./scene";
 
 /**
  * The formula car of the drawn pictures, as a solid: no particular car, about the size of a 2026 one (5.3 m long, 1.9 m
  * wide), its nose ahead (+z) and the ground at y 0. Built here from sections, so it owes nothing to any car's model.
  */
-export const PAINT: Ink = { dark: ["keyline", "line", 0.6], light: "chalk" };
-export const ACCENT: Ink = { dark: "volt-dim", light: "volt" };
-export const CARBON: Ink = { dark: "void", light: "keyline" };
+const PAINT: Ink = { dark: ["keyline", "line", 0.6], light: "chalk" };
+const ACCENT: Ink = { dark: "volt-dim", light: "volt" };
+const CARBON: Ink = { dark: "void", light: "keyline" };
 const RUBBER: Ink = { dark: "well", light: "line" };
 const RIM: Ink = { dark: "titanium", light: "dim" };
 const BLACK: Ink = { dark: "well", light: "well" };
@@ -77,42 +76,8 @@ function plate(x0: number, x1: number, le: [number, number], te: [number, number
   return out;
 }
 
-interface CarPose {
-  /** The front wheels' angle, radians to the right */
-  steer?: number;
-  /** Leave the driver's head out (the camera is where it is) */
-  driver?: boolean;
-  /** The steering wheel in the driver's hands (only seen from the cockpit) */
-  hands?: boolean;
-}
-
-const GLOVE: Ink = { dark: "keyline", light: "fog" };
-
-/** The wheel in front of the driver, turned with the front wheels, and the two gloves on it */
-function cockpitWheel(turn: number): Face[] {
-  const at: V3 = [0, 0.682, 0.37];
-  const lean = 0.42;
-  const a = -turn * 2.2;
-  const on: OnWheel = (x, y, d = 0) => {
-    const u = x * Math.cos(a) - y * Math.sin(a);
-    const v = x * Math.sin(a) + y * Math.cos(a);
-    return add(at, [u, v * Math.cos(lean) + d * Math.sin(lean), v * Math.sin(lean) - d * Math.cos(lean)]);
-  };
-  const near = (faces: Face[], bias: number) => faces.map((f) => ({ ...f, bias }));
-  return [
-    // The wheel's parts are listed back to front
-    ...steeringWheel(on).map((f, i) => ({ ...f, bias: 0.3 + i * 0.001 })),
-    ...[-1, 1].flatMap((s) => {
-      const fingers = [0.034, 0.012, -0.011, -0.034].flatMap((y) => tube(curve([on(s * 0.15, y, -0.012), on(s * 0.158, y - 0.002, 0.014), on(s * 0.138, y - 0.003, 0.034), on(s * 0.116, y - 0.002, 0.024)], 3), 0.0118, GLOVE, 8));
-      const thumb = tube(curve([on(s * 0.15, 0.004, 0.022), on(s * 0.126, 0.03, 0.034), on(s * 0.1, 0.047, 0.026)], 3), 0.0135, GLOVE, 8);
-      const arm = tube(curve([on(s * 0.158, -0.004, 0.006), on(s * 0.195, -0.045, 0.03), add(on(s * 0.27, -0.11, 0.1), [0, -0.06, 0])], 4), 0.036, GLOVE, 12);
-      const cuff = tube([on(s * 0.196, -0.046, 0.031), on(s * 0.208, -0.055, 0.041)], 0.0385, ACCENT, 12);
-      return [...near(arm, 0.7), ...near(cuff, 0.71), ...near(fingers, 0.74), ...near(thumb, 0.76)];
-    }),
-  ];
-}
-
-export function formulaCar({ steer = 0, driver = true, hands = false }: CarPose = {}): Face[] {
+/** The car, its front wheels at `steer` radians to the right */
+export function formulaCar(steer = 0): Face[] {
   const f: Face[] = [];
   // Tub and nose: the top stripe in the accent
   const tub: [number, number, number, number, number][] = [
@@ -206,19 +171,16 @@ export function formulaCar({ steer = 0, driver = true, hands = false }: CarPose 
   f.push(...tube(curve(hoop, 3), 0.032, CARBON, 12, 0.8).map((x) => ({ ...x, bias: 0.1 })));
   f.push(...tube([[0, 0.96, 0.5], [0, 0.84, 0.62], [0, 0.63, 0.8]], 0.026, CARBON, 8).map((x) => ({ ...x, bias: 0.05 })));
   // Helmet and its visor
-  if (driver) {
-    const at: V3 = [0, 0.78, -0.02];
-    const rings = Array.from({ length: 17 }, (_, i): Ring => {
-      const a = (i / 16) * Math.PI;
-      const r = Math.max(0.004, Math.sin(a)) * 0.135;
-      return Array.from({ length: 28 }, (_, k): V3 => {
-        const b = (k / 28) * Math.PI * 2;
-        return add(at, [Math.cos(b) * r, Math.cos(a) * 0.145, Math.sin(b) * r * 1.12]);
-      });
+  const head: V3 = [0, 0.78, -0.02];
+  const rings = Array.from({ length: 17 }, (_, i): Ring => {
+    const a = (i / 16) * Math.PI;
+    const r = Math.max(0.004, Math.sin(a)) * 0.135;
+    return Array.from({ length: 28 }, (_, k): V3 => {
+      const b = (k / 28) * Math.PI * 2;
+      return add(head, [Math.cos(b) * r, Math.cos(a) * 0.145, Math.sin(b) * r * 1.12]);
     });
-    f.push(...loft(rings, (r, k) => (r >= 6 && r <= 8 && k >= 1 && k <= 12 ? BLACK : r === 2 || r === 3 ? ACCENT : PAINT)).map((x) => ({ ...x, bias: 0.16 })));
-  }
-  if (hands) f.push(...cockpitWheel(steer));
+  });
+  f.push(...loft(rings, (r, k) => (r >= 6 && r <= 8 && k >= 1 && k <= 12 ? BLACK : r === 2 || r === 3 ? ACCENT : PAINT)).map((x) => ({ ...x, bias: 0.16 })));
   // Mirrors on their stalks, the glass facing back
   f.push(...mirror([...box([0.5, 0.735, 0.53], [0.67, 0.805, 0.6], PAINT), { p: [[0.51, 0.742, 0.528], [0.66, 0.742, 0.528], [0.66, 0.798, 0.528], [0.51, 0.798, 0.528]], ink: GLASS, two: true, bias: 0.05 }, ...tube([[0.3, 0.64, 0.5], [0.52, 0.76, 0.56]], 0.012, CARBON, 6)]));
   // Suspension and wheels

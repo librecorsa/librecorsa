@@ -57,6 +57,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Mercedes-AMG GT3 Evo and BMW M4 GT3 Evo models | CC BY-NC-SA 4.0 (non-commercial, share-alike) |
   | Mercedes-AMG GT3 Evo Verstappen liveries (`public/cars/amg-gt3/skins/`) | By **overwu** after **Road Rhym**, and by **Simon Getz** (see *Mercedes-AMG GT3 Evo Verstappen liveries*); the designs stay their creators' |
   | LC-GT3 model and sound (`public/cars/lc-gt3-r3/`) | The body is the project's own, AGPL-3.0, built by `scripts/cars/build_lc_gt3_v3.py`. The model, its liveries and the scripts are free to use from [librecorsa/lc-gt3](https://github.com/librecorsa/lc-gt3), without the sound. The sound is mixed from recordings of **Pessio Garage**'s Euro NASCAR and **iballobar13**'s Ligier JS P4, used with permission, on the timing of the car's own simulated engine (`scripts/audio/engine-sim/lc_gt3_v8.mr`, run in Engine Simulator by AngeTheGreat and engine-sim-unity-audio by Vangardo, both MIT); the mixed sound is not covered by the code's licence (see *Car sounds*) |
+  | Menu pictures (`public/menu/`) | In-game pictures of the LC-GT3 on the Nürburgring Nordschleife, CC BY-NC-SA 4.0 (non-commercial, share-alike; see *Menu pictures*) |
   | LC-LMDH model (`public/cars/lc-lmdh/model/`) | By **kilianhoffmann13**, CC BY 4.0 |
   | Livery templates (`docs/livery-templates/`), drawn from the car models by `scripts/cars/build-livery-templates.ts` and, for the F1 cars' unfolded templates, `scripts/cars/build-livery-unfolded-templates.ts` | Each under its model's licence, crediting its author: the 2026 Prototype (Qvist Designs), LC25 Prototype (shunqi) and LC-LMDH (kilianhoffmann13) templates CC BY 4.0; the Mercedes-AMG GT3 Evo (Vecarz) and BMW M4 GT3 Evo (Ddiaz Design) templates CC BY-NC-SA 4.0 (non-commercial, share-alike) |
   | LC-LMDH engine sound (`public/cars/lc-lmdh/audio/`) | Engine sound: Engine Lab by bimbalanch, [https://ko-fi.com/bimbalanch](https://ko-fi.com/bimbalanch). Free for LibreCorsa only, used with the author's permission; the sound stays the author's and is **not licensed for redistribution** (see *Car sounds*) |
@@ -520,6 +521,13 @@ Made for this project by Alp Yalay from open survey data; no part of it comes fr
 * Leaves and bark of the broadleaved trees (LeafSet001, 014, 018 and 024, Bark001, 009 and 010): Lennart Demes, [ambientCG](https://ambientcg.com), [CC0](https://docs.ambientcg.com/license/).
 
 The other textures, boards and signs are drawn by the scripts. The map's files are free to use from [librecorsa/nordschleife](https://github.com/librecorsa/nordschleife) under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), with credit to LibreCorsa and the sources above. Nürburgring and Nordschleife are names of the circuit's owner, which has no part in this.
+
+### Menu pictures (`public/menu/`)
+
+The pictures of the driving assists, cameras, weathers and hours in first-run setup, Conditions and Settings are taken in the game (`scripts/render/menu-shots.mjs`), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). They show two of the project's open works:
+
+* [Nürburgring Nordschleife](https://github.com/librecorsa/nordschleife) by LibreCorsa (https://librecorsa.org), CC BY-NC-SA 4.0. Contains © GeoBasis-DE / LVermGeoRP 2025, dl-de/by-2-0, www.lvermgeo.rlp.de [data edited]. Names © OpenStreetMap contributors.
+* [LC-GT3](https://github.com/librecorsa/lc-gt3) by LibreCorsa (https://librecorsa.org), AGPL-3.0-or-later with additional terms.
 
 ---
 
