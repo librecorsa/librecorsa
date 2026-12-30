@@ -397,8 +397,6 @@ export class V4LapClock implements V4LapTimes {
     }
     if (trackS >= L - this.startBoxM) {
       if (Math.abs(this.reading[2]) < RUN_START_REST_MS) this.atRestOnLine = true;
-      // (short of the line no run's time goes by: the clock reads zero until the car crosses it)
-      this.lapStartT = this.prevT + dt;
     } else {
       this.atRestOnLine = false;
     }
