@@ -45,7 +45,10 @@ export interface ReplayLiveryColours {
   accent: string;
 }
 
-/** One column of the recording: the player ("player") or another car ("c1"…), as the replay draws it */
+/** A car id the file keeps as it is: the player's, or an AI driver's (its livery goes by it). Any other is renamed */
+export const keptReplayCarId = (id: string): boolean => /^(player|ai_\w{1,8})$/.test(id);
+
+/** One column of the recording: the player ("player"), an AI driver ("ai_…") or another car ("c1"…), as drawn */
 export interface SavedReplayCar {
   id: string;
   code: string;
@@ -324,7 +327,7 @@ const optional = <K extends string, V>(key: K, value: V | undefined): Partial<Re
 
 function cleanCar(v: unknown): SavedReplayCar {
   const c = obj(v, "car");
-  const id = typeof c.id === "string" && /^(player|c\d{1,3})$/.test(c.id) ? c.id : bad("car id");
+  const id = typeof c.id === "string" && (keptReplayCarId(c.id) || /^c\d{1,3}$/.test(c.id)) ? c.id : bad("car id");
   const name = cleanText(c.name, 32);
   return {
     id,

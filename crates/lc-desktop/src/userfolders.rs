@@ -70,7 +70,7 @@ impl PlayerFolder {
     pub const fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Screenshots => &["png", "jpg", "jpeg", "webp"],
-            Self::Replays => &["mp4", "webm", "mov", "mkv", "json"],
+            Self::Replays => &["mp4", "webm", "mov", "mkv", "json", "lcreplay"],
             Self::Setups => &["json"],
             Self::Results => &["json", "csv", "txt"],
             Self::Telemetry => &["ld", "ldx", "csv", "json"],

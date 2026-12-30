@@ -34,8 +34,18 @@ function all(): Record<string, string> {
   return current;
 }
 
+/** The skin a saved replay shows its driver's car in while it plays: never the player's choice, never stored */
+let shown: { car: CarId; skin: string } | null = null;
+
+export function showCarSkin(car: CarId | null, skinId: string | null = null): void {
+  const next = car && skinId && carById(car).skins?.some((s) => s.id === skinId) ? { car, skin: skinId } : null;
+  if (next?.car === shown?.car && next?.skin === shown?.skin) return;
+  shown = next;
+  listeners.forEach((l) => l());
+}
+
 /** The skin a car wears (null for a car without skins of its own) */
-export const carSkinFor = (car: CarId): CarSkin | null => carSkin(car, all()[car]);
+export const carSkinFor = (car: CarId): CarSkin | null => carSkin(car, shown?.car === car ? shown.skin : all()[car]);
 
 export function setCarSkin(car: CarId, skinId: string): void {
   if (!carById(car).skins?.some((s) => s.id === skinId) || all()[car] === skinId) return;

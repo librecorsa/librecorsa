@@ -31,9 +31,9 @@ import { DEFAULT_SESSION_CONDITIONS, type SessionConditions, type TimeOfDayId, t
 
 /**
  * What lies the rules over the player's own: a scheduled online race (while entered and racing), the week's race
- * against the AI, a time trial, a career round
+ * against the AI, a time trial, a career round, a saved replay on screen
  */
-export type RulesOverlaySource = "online" | "weekly" | "trial" | "career";
+export type RulesOverlaySource = "online" | "weekly" | "trial" | "career" | "replay";
 
 export interface RulesOverlay {
   source: RulesOverlaySource;
@@ -211,6 +211,24 @@ export function trialOverlay(trial: { assists: AssistPreset; realism: SimRealism
     assistPreset: trial.assists,
     realism: trial.realism,
     conditions: { weather: "clear", weatherNodes: undefined, ...(time ? { timeOfDay: time, timeScale: 0 } : {}) },
+  };
+}
+
+/** A saved replay's weather and time of day, its sky standing still: a replay doesn't move it */
+export function replayOverlay(c: SessionConditions): RulesOverlay {
+  return {
+    source: "replay",
+    conditions: {
+      weather: c.weather,
+      timeOfDay: c.timeOfDay,
+      seed: c.seed,
+      weatherNodes: c.weatherNodes,
+      weatherDurationS: c.weatherDurationS,
+      surfacePreset: c.surfacePreset,
+      surfaceTimeScale: c.surfaceTimeScale,
+      timeScale: 0,
+    },
+    timeOfDayChosen: true,
   };
 }
 
