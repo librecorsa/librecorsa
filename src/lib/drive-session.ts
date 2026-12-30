@@ -449,6 +449,7 @@ import { VrPresenter } from "@/lib/vr/vr-presenter";
 import { isXboxBrowser } from "@/lib/browser-support";
 import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
 import { driveModel as driveVrHud, headsetPanel, menuModel as menuVrHud, pausedModel as pausedVrHud } from "@/lib/vr/vr-hud";
+import { lessonLine } from "@/lib/tutorial/lesson-line";
 import { headsetTookPress } from "@/lib/vr/xr-pad";
 import { buildReportClip, type ReportClip } from "@/lib/net/report-clip";
 import { planCoverage, shotOnAir, type DirectorShot } from "@/lib/broadcast/director";
@@ -13561,7 +13562,7 @@ export class DriveSession {
                 : driveVrHud(
                     drivenTel(),
                     settingsNow.ui.units.speed,
-                    vr.showingPauseHint(nowMs) ? tx("game.vr.pauseHint") : null,
+                    vr.showingPauseHint(nowMs) ? tx("game.vr.pauseHint") : lessonLine.get(),
                     Boolean(track.pointToPoint)
                   );
           updateCityScenery(camera, true);

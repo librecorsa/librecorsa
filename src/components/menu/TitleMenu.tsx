@@ -169,6 +169,8 @@ export interface TitleMenuProps extends PauseMenuProps {
   onRaceSetupOpen?: () => void;
   /** Out on a free-roam map, loaded first when it isn't the one loaded; the circuit picked stays the player's next one */
   onFreeRoam?: (trackId: string) => void;
+  /** The guided first lap, whenever the player wants it (absent: before the first-run setup, which offers it, or in a room) */
+  onGuidedLap?: () => void;
   onControls: () => void;
   initialPanel?: TitlePanel | null;
   /**
@@ -1055,6 +1057,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const th = useTranslations("home.hub");
   const tg = useTranslations("game.circuitType");
   const tk = useTranslations("board.kinds");
+  const tl = useTranslations("hud.guidedLap");
   const tcommon = useTranslations("common");
   const tstate = useTranslations("common.state");
   const storeBuild = useStoreBuild();
@@ -1433,6 +1436,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     ...(storeBuild
       ? []
       : [{ id: "support", label: t("support"), icon: "support" as const, href: withBasePath("/support"), run: () => countSupportPress("title-menu", "page") }]),
+    ...(props.onGuidedLap ? [{ id: "guidedLap", label: tl("title"), icon: "racingLine" as const, run: props.onGuidedLap } satisfies MenuItem] : []),
     ...(desktopQuit.available
       ? [{ id: "quit-desktop", label: tq("label"), icon: "close" as const, run: () => (quitEnds ? setAskingQuit(true) : desktopQuit.quit()) } satisfies MenuItem]
       : []),
@@ -1876,7 +1880,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   <div aria-hidden className="h-3" />
                   {byId(["circuit", "car", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
-                  {byId(["credits", "mods", "request", "support", "whatsNew"]).map((item) => row(item, "md", true, marked))}
+                  {byId(["guidedLap", "credits", "mods", "request", "support", "whatsNew"]).map((item) => row(item, "md", true, marked))}
                 </>
               )}
             </MarkedRail>
@@ -2053,7 +2057,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               </div>
               {/* Desktop: secondary entries stay directly reachable; below 64rem they move into the More modal */}
               <div className={styles.extras}>
-                {byId(["whatsNew", "mods", "credits", "request", "support"]).map((item) => row(item, "sm"))}
+                {byId(["guidedLap", "whatsNew", "mods", "credits", "request", "support"]).map((item) => row(item, "sm"))}
                 <InstallAppButton />
               </div>
             </nav>
@@ -2153,7 +2157,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         </footer>
         <Modal title={moreLabel} open={moreOpen} onClose={() => setMoreOpen(false)} size="md">
           <div className="grid gap-1 sm:grid-cols-2">
-            {byId(["whatsNew", "mods", "credits", "request", "support"]).map((item) =>
+            {byId(["guidedLap", "whatsNew", "mods", "credits", "request", "support"]).map((item) =>
               row({ ...item, run: () => { setMoreOpen(false); item.run?.(); } }, "md"),
             )}
             <InstallAppButton />

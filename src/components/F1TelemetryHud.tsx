@@ -314,6 +314,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   paused: boolean;
   /** Settings is open over the pause menu: the menu keeps its state but is not drawn under it */
   pauseMenuCovered?: boolean;
+  /** The drive is held for something else (the guided lap's result): no pause menu */
+  pauseMenuOff?: boolean;
   onTogglePause: () => void;
   onOpenControls?: () => void;
   /** Opens Settings over the pause menu on a category (the pause menu's links from Conditions and the Garage) */
@@ -345,6 +347,9 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   gridRulesBanner?: React.ReactNode;
   /** A career test day's adaptive AI chip (hud/CalibrationChip.tsx), top centre with the other calls */
   careerChip?: React.ReactNode;
+  /** The guided first lap's instruction (tutorial/GuidedLapCard.tsx), over the other notices */
+  guidedLap?: React.ReactNode;
+  onSkipGuidedLap?: () => void;
   /** Wheel force meter (wheel with force feedback only) */
   ffbMeter?: React.ComponentProps<typeof FfbMeter> | null;
   /** Card after a completed lap */
@@ -1064,6 +1069,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
         )}
         {/* A flying lap's lead-in: 3, 2, 1 as the car comes up to its start, then GO as it is the driver's (sim/lead-in.ts) */}
         {props.replay || props.watch ? null : <LeadInCountdown compact={compactNotices || phone} />}
+        {props.guidedLap ?? null}
         {/* GT-Like's countdown ring in the gantry's place, the grid and launch notices under it */}
         {gtRing ? <GtCountdown t={telemetry} beeps={gtLike.countdownBeeps} /> : null}
         {props.gridRulesBanner ?? null}
@@ -1572,7 +1578,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
     ) : null}
 
     {/* In a headset the pause menu is the headset's HUD panel: this one would take the pad's presses unseen */}
-    {paused && !editMode && !props.displayPanel?.vrActive ? (
+    {paused && !editMode && !props.pauseMenuOff && !props.displayPanel?.vrActive ? (
       <PauseMenu
         {...props}
         mouseSteerEnabled={mouseSteerEnabled}
