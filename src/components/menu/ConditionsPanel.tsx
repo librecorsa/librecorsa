@@ -4,9 +4,8 @@ import React from "react";
 import { useTranslations } from "use-intl/react";
 import { t } from "@/i18n/runtime";
 import { Badge } from "@/components/ui/Badge";
-import { Button, Card, Disclosure, OptionTile, OptionTileGroup, Segmented, Select, SettingRow, Well } from "@/components/ui";
-import { Icon } from "@/components/ui/icons";
-import type { IconName } from "@/components/ui/icons/registry";
+import { Card, Disclosure, OptionTile, OptionTileGroup, Segmented, Select, SettingRow, Well } from "@/components/ui";
+import { TimeOfDayArt, WeatherArt } from "./art/pictures";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { TEMPERATURE_LABEL, temperatureIn } from "@/lib/settings/units";
 import {
@@ -67,26 +66,6 @@ export interface ConditionsPanelProps {
   session?: boolean;
 }
 
-const WEATHER_ICONS: Record<WeatherPresetId, IconName> = {
-  clear: "weatherClear",
-  overcast: "weatherCloud",
-  light_rain: "weatherDrizzle",
-  heavy_rain: "weatherRain",
-  drying: "weatherDrying",
-  dynamic: "random",
-};
-
-const TIME_OF_DAY_ICONS: Record<TimeOfDayId, IconName> = {
-  dawn: "dawn",
-  morning: "day",
-  noon: "day",
-  midday: "day",
-  afternoon: "day",
-  golden_hour: "goldenHour",
-  dusk: "dusk",
-  night: "night",
-};
-
 const clock = (h: number) => {
   const m = Math.round(h * 60) % (24 * 60);
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -144,8 +123,8 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
 
   return (
     // data-nav-columns: up / down read down the first column, then the second (menu-shell's reading order)
-    <div data-nav-columns="" className="grid grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] items-start gap-3">
-      <div className="flex min-w-0 flex-col gap-3">
+    <div data-nav-columns="" className="grid grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] items-start gap-3.5">
+      <div className="flex min-w-0 flex-col gap-3.5">
         <Card title={tx("weather")} action={weatherBadge}>
           <OptionTileGroup aria-label={tx("weatherGroup")} columns={3}>
             {WEATHER_PRESETS.map((id) => (
@@ -159,12 +138,8 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
                 onSelect={() =>
                   set({ weather: id, weatherNodes: undefined, seed: id === "dynamic" ? 1 + Math.floor(Math.random() * 9999) : conditions.seed })
                 }
-                title={
-                  <span className="flex items-center gap-2">
-                    <Icon name={WEATHER_ICONS[id]} className="text-lc-slate" />
-                    {WEATHER_LABELS[id].label}
-                  </span>
-                }
+                picture={<WeatherArt weather={id} />}
+                title={WEATHER_LABELS[id].label}
                 description={WEATHER_LABELS[id].detail}
               />
             ))}
@@ -188,7 +163,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
 
         {readout ? (
           <Card title={tx("now")}>
-            <dl className="m-0 grid grid-cols-[repeat(3,4rem)_minmax(0,1fr)] gap-x-4 py-1">
+            <dl className="m-0 grid grid-cols-[repeat(3,auto)_minmax(0,1fr)] gap-x-6 phone:grid-cols-2 phone:gap-y-3">
               {[
                 ["clock", tx("clock"), clock(readout.clockH)],
                 ["air", tx("air"), temp(readout.airC)],
@@ -201,7 +176,7 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
               ].map(([id, k, v]) => (
                 <div key={id} className="flex min-w-0 flex-col gap-0.5">
                   <dt className="lc-hint">{k}</dt>
-                  <dd title={v} className="lc-data m-0 truncate text-[15px] text-lc-chalk">{v}</dd>
+                  <dd title={v} className="lc-data m-0 truncate text-lc-stat text-lc-chalk">{v}</dd>
                 </div>
               ))}
             </dl>
@@ -209,25 +184,19 @@ export const ConditionsPanel: React.FC<ConditionsPanelProps> = ({
         ) : null}
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3.5">
         <Card title={tx("timeOfDay")} action={hostBadge ?? (timeHeld ? weatherBadge : undefined)}>
-          <OptionTileGroup aria-label={tx("timeOfDayGroup")} columns={3}>
+          <OptionTileGroup aria-label={tx("timeOfDayGroup")} columns={4}>
             {TIME_OF_DAY_PRESETS.map((id) => (
               <OptionTile
                 key={id}
                 checked={conditions.timeOfDay === id}
                 navDefault={conditions.timeOfDay === id}
                 disabled={timeHeld}
-                // Eight presets in a 3-column grid: Night spans the rest of the bottom row beside Dusk, so it never
-                // sits orphaned and down-navigation from any second-row tile lands on a tile
-                className={id === "night" ? "sm:col-span-2" : undefined}
                 onSelect={() => set({ timeOfDay: id })}
-                title={
-                  <span className="flex items-center gap-2">
-                    <Icon name={TIME_OF_DAY_ICONS[id]} className="text-lc-slate" />
-                    {TIME_OF_DAY_LABELS[id]}
-                  </span>
-                }
+                picture={<TimeOfDayArt time={id} />}
+                pictureSize="sm"
+                title={TIME_OF_DAY_LABELS[id]}
                 description={
                   id === trackTimeOfDay ? (
                     tx.rich("trackOwnTime", { clock: clock(TIME_OF_DAY_HOURS[id]), time: (chunks) => <span className="lc-mono">{chunks}</span> })

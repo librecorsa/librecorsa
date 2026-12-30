@@ -50,7 +50,7 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
     return true;
   });
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3.5">
       <div ref={topRef} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
         <p className="lc-body m-0 text-lc-slate">{tx("intro")}</p>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -81,15 +81,15 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
       {days === null ? null : days.length === 0 ? (
         <EmptyState icon={<Icon name="info" size="lg" />}>{tx("empty")}</EmptyState>
       ) : (
-        <ol ref={listRef} className="m-0 flex list-none flex-col p-0">
+        <ol ref={listRef} className="m-0 flex list-none flex-col gap-3.5 p-0">
           {days.map((entry, index) => (
             <li
               key={`${entry.date}-${entry.part ?? 1}`}
-              className="grid gap-x-7 gap-y-2 border-t border-lc-line py-4.5 last:border-b sm:grid-cols-[132px_minmax(0,1fr)]"
+              className="grid gap-x-7 gap-y-3 rounded-lc-card border border-white/9 bg-lc-carbon/82 inset-shadow-lc-edge p-4.5 sm:grid-cols-[148px_minmax(0,1fr)] phone:p-3.5"
             >
-              <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5">
+              <div className="flex items-baseline justify-between gap-3 sm:flex-col sm:items-start sm:justify-start sm:gap-1.5 sm:border-e sm:border-lc-line sm:pe-5">
                 {/* The notes are English in every language: they read left to right under a right-to-left page too */}
-                <span lang="en" dir="ltr" className="lc-data text-[14px] text-lc-chalk">
+                <span lang="en" dir="ltr" className="lc-data text-lc-panel text-lc-chalk">
                   {day(entry.date)}
                 </span>
                 <a
@@ -99,14 +99,14 @@ export const WhatsNewPanel: React.FC<{ days: readonly WhatsNewDay[] | null }> = 
                   onPointerEnter={focusOnHover}
                   data-nav-default={index === 0 ? "" : undefined}
                   data-day-link=""
-                  className="inline-flex items-center gap-1 rounded-lc-nub text-[12px] text-lc-slate no-underline transition-colors duration-200 hover:text-lc-chalk focus-visible:text-lc-chalk pointer-coarse:min-h-11"
+                  className="inline-flex items-center gap-1 rounded-lc-nub text-lc-ui-sm text-lc-slate no-underline transition-colors duration-200 hover:text-lc-chalk focus-visible:text-lc-chalk pointer-coarse:min-h-11"
                 >
                   <span className="lc-data">{tx("commits", { count: entry.commits })}</span>
                   <Icon name="externalLink" size="sm" />
                 </a>
               </div>
               <div lang="en" dir="ltr" className="flex min-w-0 flex-col gap-2">
-                <h3 className="lc-title m-0 text-[17px] leading-snug text-lc-chalk">{entry.title}</h3>
+                <h3 className="lc-title m-0 text-lc-tile leading-snug text-lc-chalk">{entry.title}</h3>
                 <ul className="m-0 -mb-1.5 list-none p-0">
                   {entry.items.map((item) => (
                     <li key={item} className="relative pb-1.5 ps-4 text-lc-ui leading-relaxed text-lc-fog">

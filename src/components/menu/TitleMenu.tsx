@@ -226,8 +226,8 @@ const lengthOf = (t: TrackInfo, unit: SpeedUnit) => `\u2066${distanceIn(t.length
  * each isolated (`iso`) so a right-to-left page keeps their quotes, years and brackets in place
  */
 const CreditRow: React.FC<{ title: string; lead?: React.ReactNode; note?: React.ReactNode; children?: React.ReactNode }> = ({ title, lead, note, children }) => (
-  <div className="flex flex-col gap-1.5 border-t border-lc-line py-4">
-    <h3 className="lc-row-label m-0">{title}</h3>
+  <div className="flex min-w-0 flex-col gap-2 rounded-lc-card border border-white/9 bg-lc-carbon/82 inset-shadow-lc-edge p-4.5 phone:p-3.5">
+    <h3 className="lc-title m-0 text-lc-tile text-lc-chalk">{title}</h3>
     {lead ? <p className="lc-body m-0">{lead}</p> : null}
     {children ? <p className="lc-body m-0 text-start">{children}</p> : null}
     {note ? <p className="lc-body m-0">{note}</p> : null}
@@ -283,8 +283,8 @@ const ModderSupport: React.FC = () => {
   const said = (works: readonly ModderWorkItem[]) => works.map((w) => workText(w, (part, title) => tw(part, { title })));
   if (store || !modders.length) return null;
   return (
-    <section aria-labelledby="support-modders" className="flex flex-col gap-1.5 border-t border-lc-line py-4">
-      <h3 id="support-modders" className="lc-row-label m-0">
+    <section aria-labelledby="support-modders" className="flex flex-col gap-2 rounded-lc-card border border-white/9 bg-lc-carbon/82 inset-shadow-lc-edge p-4.5 phone:p-3.5">
+      <h3 id="support-modders" className="lc-title m-0 text-lc-tile text-lc-chalk">
         {tx("supportModders")}
       </h3>
       <p className="lc-body m-0 max-w-[70ch]">{tx("supportModdersBody")}</p>
@@ -401,8 +401,8 @@ const CreditSupporters: React.FC = () => {
   }, []);
   if (!names.length) return null;
   return (
-    <section aria-labelledby="credit-supporters" className="flex flex-col gap-1.5 border-t border-lc-line py-4">
-      <h3 id="credit-supporters" className="lc-row-label m-0">
+    <section aria-labelledby="credit-supporters" className="flex flex-col gap-2 rounded-lc-card border border-white/9 bg-lc-carbon/82 inset-shadow-lc-edge p-4.5 phone:p-3.5">
+      <h3 id="credit-supporters" className="lc-title m-0 text-lc-tile text-lc-chalk">
         {tx("supporters")}
       </h3>
       <p className="lc-body m-0 max-w-[70ch]">{tx("supportersBody")}</p>
@@ -423,15 +423,15 @@ const Credits: React.FC = () => {
   // Store builds leave out payment links (Patreon, PayPal), as ModderSupport does
   const store = useStoreBuild();
   return (
-    <div className="flex flex-col gap-4.5">
+    <div className="flex flex-col gap-3.5">
       <p className="m-0 max-w-[760px] text-[18px] leading-snug font-semibold text-lc-chalk sm:text-[20px]">{tx("intro")}</p>
       <p className="lc-body m-0 max-w-[70ch]">{tx("modsPermission")}</p>
 
       <ModderSupport />
       <CreditSupporters />
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-x-8">
-        <div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] items-start gap-3.5">
+        <div className="flex min-w-0 flex-col gap-3.5">
           <CreditRow title={tx("physicsTitle")} lead={tx("physicsBody")} />
           <CreditRow title={tx("graphicsTitle")} lead={tx("graphicsBody")} />
           <CreditRow
@@ -464,7 +464,7 @@ const Credits: React.FC = () => {
             })}
           </CreditRow>
         </div>
-        <div>
+        <div className="flex min-w-0 flex-col gap-3.5">
           <CreditRow title={tx("carModelsTitle")}>
             {tx.rich("lc26Model", {
               car: "LC26 Prototype",

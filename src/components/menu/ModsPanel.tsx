@@ -418,13 +418,13 @@ export const ModsPanel: React.FC<{ dropped?: { file: File; seq: number } | null 
       {packages.length === 0 ? (
         <EmptyState icon={<Icon name="mods" />}>{tx("empty")}</EmptyState>
       ) : (
-        <ul className="m-0 flex list-none flex-col p-0">
+        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] gap-3.5 p-0">
           {packages.map((p) => (
-            <li key={p.id} className="flex flex-col gap-1.5 border-t border-lc-line py-3">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <span className="flex min-w-0 flex-1 flex-col">
+            <li key={p.id} className="flex min-w-0 flex-col gap-3 rounded-lc-card border border-white/9 bg-lc-carbon/82 inset-shadow-lc-edge p-4.5 phone:p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
                   {/* A long name is cut short, never its version */}
-                  <span className="flex min-w-0 items-baseline gap-1.5 font-semibold text-lc-chalk">
+                  <span className="lc-title flex min-w-0 items-baseline gap-1.5 text-lc-tile text-lc-chalk">
                     <Clipped text={p.name} className="truncate" />
                     {p.version ? <span className="max-w-[45%] shrink-0 truncate font-normal text-lc-slate">{p.version}</span> : null}
                   </span>
@@ -432,12 +432,20 @@ export const ModsPanel: React.FC<{ dropped?: { file: File; seq: number } | null 
                     {[p.manifest?.credit.author, p.id, counts(p), formatSize(p.bytes)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <Badge size="sm" tone="neutral" variant="outline">
-                  {tx(p.source === "browser" ? "sourceBrowser" : "sourceFolder")}
-                </Badge>
                 {p.manifest ? (
                   <Toggle checked={p.enabled} onChange={(on) => toggle(p, on)} aria-label={tx("use", { name: p.name })} />
                 ) : null}
+              </div>
+              {p.errors?.length ? (
+                <div className="flex flex-col gap-1">
+                  <span className="lc-hint font-medium text-lc-caution">{tx("broken")}</span>
+                  <ErrorList errors={p.errors} more={(count) => tx("moreProblems", { count })} />
+                </div>
+              ) : null}
+              <div className="mt-auto flex min-h-9 flex-wrap items-center gap-2 border-t border-lc-line pt-3">
+                <Badge size="sm" tone="neutral" variant="outline" className="me-auto">
+                  {tx(p.source === "browser" ? "sourceBrowser" : "sourceFolder")}
+                </Badge>
                 {testable && p.source === "folder" && p.manifest ? (
                   <Button
                     size="sm"
@@ -464,12 +472,6 @@ export const ModsPanel: React.FC<{ dropped?: { file: File; seq: number } | null 
                   </Button>
                 ) : null}
               </div>
-              {p.errors?.length ? (
-                <div className="flex flex-col gap-1">
-                  <span className="lc-hint font-medium text-lc-caution">{tx("broken")}</span>
-                  <ErrorList errors={p.errors} more={(count) => tx("moreProblems", { count })} />
-                </div>
-              ) : null}
             </li>
           ))}
         </ul>
