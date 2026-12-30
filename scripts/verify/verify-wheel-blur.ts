@@ -207,8 +207,8 @@ function deepWheel(isLeft: boolean, closed: boolean): THREE.Group {
   const spin = new THREE.Group();
   const rubber = new THREE.MeshStandardMaterial({ name: "tyre" });
   const metal = new THREE.MeshStandardMaterial({ name: "rim", color: 0x404048 });
-  const profile = [[0.255, -0.126], [0.3, -0.14], [0.36, -0.112], [0.36, 0.112], [0.3, 0.14], [0.255, 0.126]].map(([r, x]) => new THREE.Vector2(r, x));
-  const tyre = new THREE.Mesh(new THREE.LatheGeometry(profile, 48).rotateZ(-Math.PI / 2), rubber);
+  const profile = [[0.251, -0.2], [0.26, -0.203], [0.3, -0.21], [0.36, -0.18], [0.36, 0.18], [0.3, 0.21], [0.26, 0.203], [0.251, 0.2]].map(([r, x]) => new THREE.Vector2(r, x));
+  const tyre = new THREE.Mesh(new THREE.LatheGeometry(profile, 96).rotateZ(-Math.PI / 2), rubber);
   tyre.name = "WHEEL_LF_TYRE";
   spin.add(tyre);
   const add = (name: string, geometry: THREE.BufferGeometry, side: THREE.Side = THREE.DoubleSide) => {
@@ -216,50 +216,58 @@ function deepWheel(isLeft: boolean, closed: boolean): THREE.Group {
     mesh.name = name;
     spin.add(mesh);
   };
-  add("BARREL", new THREE.CylinderGeometry(0.22, 0.22, 0.252, 48, 1, true).rotateZ(Math.PI / 2));
-  for (const x of [-0.126, 0.126]) add("EDGE", new THREE.RingGeometry(0.22, 0.257, 48).rotateY(Math.PI / 2).translate(x, 0, 0));
-  if (closed) add("COVER", new THREE.CircleGeometry(0.22, 48).rotateY(Math.PI / 2).translate(s * 0.1, 0, 0));
-  else for (let i = 0; i < 10; i++) add("SPOKE", new THREE.PlaneGeometry(0.03, 0.2).translate(0, 0.12, 0).rotateY(Math.PI / 2).rotateX((i / 5) * Math.PI).translate(s * 0.1, 0, 0));
+  add("BARREL", new THREE.CylinderGeometry(0.22, 0.22, 0.4, 96, 1, true).rotateZ(Math.PI / 2));
+  // (each edge bulges past where the tyre sits, as the LC26's does)
+  for (const x of [-1, 1]) add("EDGE", new THREE.LatheGeometry([[0.22, 0.2], [0.235, 0.203], [0.245, 0.203], [0.2525, 0.2]].map(([r, d]) => new THREE.Vector2(r, x * d)), 96).rotateZ(-Math.PI / 2));
+  if (closed) add("COVER", new THREE.CircleGeometry(0.22, 48).rotateY(Math.PI / 2).translate(s * 0.16, 0, 0));
+  else for (let i = 0; i < 10; i++) add("SPOKE", new THREE.PlaneGeometry(0.03, 0.2).translate(0, 0.12, 0).rotateY(Math.PI / 2).rotateX((i / 5) * Math.PI).translate(s * 0.16, 0, 0));
   return spin;
 }
-/** The share of a wheel's opening (inside its tyre's bead, at the end nearer the eye) through which nothing of it is seen */
-function seenThrough(spin: THREE.Group, eye: THREE.Vector3): number {
+/** The share of a wheel's opening `x` m along the axle through which one sees what lies behind it from `eye` (both in the wheel's frame): rays in rings, dense where the rim meets the tyre */
+function shareSeenThrough(spin: THREE.Object3D, eye: THREE.Vector3, x: number, reach: number): number {
   spin.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
   spin.traverseVisible((o) => {
     if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
   });
+  const from = spin.localToWorld(eye.clone());
   const ray = new THREE.Raycaster();
   let rays = 0;
   let through = 0;
-  for (let y = -0.25; y <= 0.25; y += 0.02) {
-    for (let z = -0.25; z <= 0.25; z += 0.02) {
-      if (Math.hypot(y, z) > 0.25) continue;
-      ray.set(eye, new THREE.Vector3(Math.sign(eye.x) * 0.126, y, z).sub(eye).normalize());
-      const hits = ray.intersectObjects(meshes, false);
-      const colour = (h: THREE.Intersection) => (h.object as THREE.Mesh).geometry.getAttribute("color");
-      const left = hits.reduce((l, h) => l * (1 - (colour(h) && h.face ? (colour(h).getW(h.face.a) + colour(h).getW(h.face.b) + colour(h).getW(h.face.c)) / 3 : 1)), 1);
+  for (const share of [0.3, 0.6, 0.8, 0.88, 0.92, 0.95, 0.97, 0.98, 0.99, 1, 1.01]) {
+    for (let k = 0; k < 40; k++) {
+      const a = ((k + 0.37) / 40) * Math.PI * 2;
+      const to = spin.localToWorld(new THREE.Vector3(x, share * reach * Math.cos(a), share * reach * Math.sin(a)));
+      ray.set(from, to.sub(from).normalize());
+      let left = 1;
+      for (const hit of ray.intersectObjects(meshes, false)) {
+        const colour = (hit.object as THREE.Mesh).geometry.getAttribute("color");
+        left *= 1 - (hit.object.name.endsWith("_BLURDISC") && hit.face ? (colour.getW(hit.face.a) + colour.getW(hit.face.b) + colour.getW(hit.face.c)) / 3 : 1);
+        if (left < 0.01) break;
+      }
       rays++;
       if (left > 0.9) through++;
     }
   }
   return through / rays;
 }
+/** Where one sees a wheel from, in its own frame: the driver's eye, a chase camera, one low beside the other wheel, and one beside the car */
+const EYES = [new THREE.Vector3(-0.8, 0.75, -2.3), new THREE.Vector3(-0.8, 1.2, -6), new THREE.Vector3(-2, 0.1, 0.4), new THREE.Vector3(2, 0.6, -2)];
+
 for (const isLeft of [true, false]) {
   for (const closed of [true, false]) {
     const spin = deepWheel(isLeft, closed);
     const blur = attachWheelBlur(spin, "WHEEL_LF", { isLeft, tyreRadiusM: 0.36, ownMaterials: true })!;
-    // The driver's eye, a chase camera, and one beside the car
     const s = isLeft ? 1 : -1;
-    const eyes = [new THREE.Vector3(-0.8 * s, 0.45, -1.5), new THREE.Vector3(-0.8 * s, 1.2, -6), new THREE.Vector3(2 * s, 0.6, -2)];
+    const shares = () => EYES.map((e) => shareSeenThrough(spin, new THREE.Vector3(e.x * s, e.y, e.z), Math.sign(e.x) * s * 0.2, 0.2525));
     updateWheelBlur(blur, 0);
-    const rest = eyes.map((eye) => seenThrough(spin, eye));
+    const rest = shares();
     updateWheelBlur(blur, 1);
-    const speed = eyes.map((eye) => seenThrough(spin, eye));
+    const speed = shares();
     const print = (v: number[]) => v.map((x) => `${(100 * x).toFixed(1)} %`).join(", ");
     check(
-      `A ${closed ? "closed" : "spoked"} ${isLeft ? "left" : "right"} wheel at speed isn't seen through, from the cockpit, behind or beside the car`,
-      blur.blurred.visible && !blur.solid.visible && speed.every((v) => v < 0.01),
+      `A ${closed ? "closed" : "spoked"} ${isLeft ? "left" : "right"} wheel at speed is no more see-through than at rest, from the cockpit, behind, across or beside the car`,
+      blur.blurred.visible && !blur.solid.visible && speed.every((v, i) => v <= rest[i]),
       `${print(speed)} (at rest ${print(rest)})`
     );
   }
@@ -395,6 +403,7 @@ async function main(): Promise<void> {
         if (!disc) continue;
         worked++;
         faults.push(...workedFaults(spin, solid, disc).map((f) => `${wheel}: ${f}`));
+        faults.push(...holes(spin, solid, disc).map((f) => `${wheel}: ${f}`));
       }
       // The LC LMDh's spokes are filed with its body: they turn with the wheels
       if (car.id === "lc-lmdh") faults.push(...wheels.filter((w) => !meshesUnder(w).some((m) => (m.material as THREE.Material).name === "metal_002")).map((w) => `${w.name}: the spokes stand still`));
@@ -409,6 +418,24 @@ async function main(): Promise<void> {
   console.log(failed ? `\n${failed} wheel blur check(s) failed` : "\nAll wheel blur checks passed.");
   if (failed) process.exit(1);
   process.exit(0);
+}
+
+/** Where a wheel is seen through at speed and not at rest, by where one looks from */
+function holes(spin: THREE.Object3D, solid: THREE.Object3D, disc: THREE.Mesh): string[] {
+  const tyre = meshesUnder(spin).find((m) => m.name.endsWith("_TYRE"));
+  if (!tyre) return [];
+  spin.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(tyre).applyMatrix4(spin.matrixWorld.clone().invert());
+  // (the face looks away from the car)
+  const s = Math.sign(disc.geometry.getAttribute("normal").getX(0));
+  const share = (e: THREE.Vector3) => shareSeenThrough(spin, new THREE.Vector3(e.x * s, e.y, e.z), e.x * s > 0 ? box.max.x : box.min.x, radiusOf(disc));
+  const shown = [solid.visible, disc.visible];
+  [solid.visible, disc.visible] = [true, false];
+  const rest = EYES.map(share);
+  [solid.visible, disc.visible] = [false, true];
+  const speed = EYES.map(share);
+  [solid.visible, disc.visible] = shown;
+  return speed.flatMap((v, i) => (v > rest[i] + 0.005 ? [`seen through at speed from view ${i + 1} (${(100 * v).toFixed(1)} %, at rest ${(100 * rest[i]).toFixed(1)} %)`] : []));
 }
 
 /** What is wrong with a worked-out rim: see-through where the sharp one is solid all round, or a colour not the rim's */

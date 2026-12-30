@@ -27,8 +27,10 @@ const OPEN = 0.95;
 /** Faces of the rim's barrel: farther out than this share of the rim, facing the axle or away from it */
 const BARREL_FROM = 0.65;
 const BARREL_FACING = 0.85;
-/** A barrel is no deeper than this (m): a Formula 1 car's rear rim and a little more */
-const BARREL_DEPTH_M = 0.4;
+/** The barrel of a rim with nothing at a barrel's radius is no deeper than this (m) */
+const BARREL_DEPTH_M = 0.3;
+/** What reaches within this of the rim's edge (m) says where the tyre sits on it */
+const BEAD_M = 0.004;
 /** A closed rim shallower than this (m) has no barrel to stand in for, and no rim that shallow an inner edge */
 const BARREL_LEAST_M = 0.05;
 /** Where a closed rim that shows no barrel of its own gets one (share of the rim) */
@@ -409,6 +411,8 @@ function buildRim(parts: readonly RimPart[], options: RimOptions): RimLook | nul
     barrel.front = Math.min(barrel.front, sum[at * 6 + 3] / Math.max(1, covered[at]));
     if (barrel.front - barrel.back < BARREL_LEAST_M) barrel = null;
   }
+  // Its corners stand out by what its straight sides cut in, or the road would show in slivers between it and the tyre
+  const corner = radius / Math.cos(Math.PI / SEGMENTS);
   const edge = barrel !== null && barrel.front - barrel.back >= BARREL_LEAST_M;
 
   // Vertex rings: the axle, each ring's middle, the edge; then the barrel's two and its inner edge's two
@@ -431,9 +435,9 @@ function buildRim(parts: readonly RimPart[], options: RimOptions): RimLook | nul
     const ring = Math.min(RINGS - 1, Math.max(0, row - 1));
     const from = nearest(ring);
     const n = Math.max(1, covered[from]);
-    const r = row === 0 ? 0 : row === rows - 1 ? radius : ((row - 0.5) / RINGS) * radius;
-    // (a millimetre proud of the rim it stands in for)
-    const x = s * (sum[from * 6 + 3] / n + 0.001);
+    const r = row === 0 ? 0 : row === rows - 1 ? corner : ((row - 0.5) / RINGS) * radius;
+    // (a millimetre proud of the rim it stands in for, and at its edge out to where the tyre sits on it)
+    const x = s * (Math.max(sum[from * 6 + 3] / n, row === rows - 1 && barrel ? barrel.beadOut : -Infinity) + 0.001);
     depthOf[row] = s * x;
     opacityOf[row] = 1 - (1 - share(ring)) ** LIFT;
     const rgb = [sum[from * 6] / n, sum[from * 6 + 1] / n, sum[from * 6 + 2] / n];
@@ -459,10 +463,10 @@ function buildRim(parts: readonly RimPart[], options: RimOptions): RimLook | nul
       if (s > 0) indices.push(a, b + 1, b, a, a + 1, b + 1);
       else indices.push(a, b, b + 1, a, b + 1, a + 1);
     }
-    // From its inner end out to the tyre, facing the car
+    // From its inner end out to where the tyre sits, facing the car
     for (let row = 0; edge && row < 2; row++) {
       for (let seg = 0; seg < round; seg++) {
-        put((rows + 2 + row) * round + seg, s * barrel.back, row === 0 ? barrel.radius : radius, (seg / SEGMENTS) * Math.PI * 2, -s, 0, barrel.colour, 1);
+        put((rows + 2 + row) * round + seg, s * (row === 0 ? barrel.back : barrel.bead), row === 0 ? barrel.radius : corner, (seg / SEGMENTS) * Math.PI * 2, -s, 0, barrel.colour, 1);
       }
     }
     for (let seg = 0; edge && seg < SEGMENTS; seg++) {
@@ -514,6 +518,8 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
   let back = Infinity;
   // (a hub or a stub axle may reach farther in than the rim does)
   let rimBack = Infinity;
+  let bead = Infinity;
+  let beadOut = -Infinity;
   for (const part of parts) {
     const geometry = part.mesh.geometry;
     const position = geometry.getAttribute("position");
@@ -538,6 +544,9 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
         back = Math.min(back, v[k].x * s);
         const reach = Math.hypot(v[k].y, v[k].z);
         if (reach >= BARREL_FROM * radius && reach <= radius * 1.001) rimBack = Math.min(rimBack, v[k].x * s);
+        if (reach < radius - BEAD_M || reach > radius * 1.001) continue;
+        bead = Math.min(bead, v[k].x * s);
+        beadOut = Math.max(beadOut, v[k].x * s);
       }
       const c = [tint[0], tint[1], tint[2]];
       if (picture) {
@@ -555,10 +564,14 @@ function barrelOf(parts: readonly RimPart[], s: number, radius: number, colour: 
   }
   if (!(faces > 0)) return null;
   const at = area > 0 ? Math.min(0.97 * radius, Math.max(0.92 * lip, wide / area)) : lip;
+  const end = rimBack < Infinity ? rimBack : Math.max(front - BARREL_DEPTH_M, back);
   return {
     radius: at,
     front,
-    back: Math.max(front - BARREL_DEPTH_M, rimBack < Infinity ? rimBack : back),
+    back: end,
+    /** Where the rim's edge meets the tyre: at the inner end, and at the outer */
+    bead: bead < Infinity ? bead : end,
+    beadOut,
     colour: area > 0 ? rgb.map((c) => c / area) : all.map((c) => c / faces),
   };
 }
