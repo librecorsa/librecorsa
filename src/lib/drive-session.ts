@@ -7191,10 +7191,10 @@ export class DriveSession {
       if (!snapField?.restoresV4World) v4Play?.respawn();
       v4PitLane.respawned();
       wheelFfb.stop();
+      soloRewound = true;
       physics.invalidateLap?.();
       // Invalidate the current lap in LapRecorder & reconcile TrackLimitsMonitor watches for the rewound window
       lapRecorder.invalidateCurrentLap();
-      soloRewound = true;
       // The lap goes on from the time it showed then, and never counts
       v4Lap?.rewind(rewindS, snapField?.restoresV4World === true);
       trackLimits.noteFlashback(performance.now(), rewindS, { crossedLine, inLastSector });

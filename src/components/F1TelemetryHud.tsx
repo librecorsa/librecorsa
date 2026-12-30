@@ -634,15 +634,15 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const savedTouchParts = props.touchControls?.parts;
   const touchParts = editMode ? (draftTouchParts ?? savedTouchParts) : savedTouchParts;
   // Paused or in a replay, the HUD stays mounted (folds, lap history and timers carry on) but hides and takes no input;
-  // the results card owns the D-pad and keys while it is up
-  const hudMode: HudMode = editMode || paused || props.seatPanel || props.replay || podiumUp || showUp ? "hidden" : showResults ? "results" : "live";
+  // the results card (an event's finish card too) owns the D-pad and keys while it is up
+  const hudMode: HudMode = editMode || paused || props.seatPanel || props.replay || podiumUp || showUp ? "hidden" : showResults || props.stoodDown ? "results" : "live";
   const hudModeRef = useRef(hudMode);
   hudModeRef.current = hudMode;
   // The HUD pad button (R3 by default) clears every panel off the screen; start lights and alerts stay
   const [hudOff, setHudOff] = useState(false);
   // ... and the race results clear them too, as the podium does: the results are read over the car's cool-down lap, not
   // over a speedometer (the results card itself is not one of these panels)
-  const hudHidden = drivingHudOff(hudOff || props.stoodDown === true, hudMode);
+  const hudHidden = drivingHudOff(hudOff, hudMode);
   // The editor opens on the HUD with every panel up, from the layout as saved
   useEffect(() => {
     if (editMode) setHudOff(false);
