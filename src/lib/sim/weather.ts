@@ -359,6 +359,10 @@ const PRESET_STATE: Record<Exclude<WeatherPresetId, 'dynamic'>, PresetState> = {
   drying: { cloud: 0.45, rain: 0, waterMm: 0.9, lineWater: 0.55 },
 };
 
+/** Water on the racing line (mm) a session on this preset starts with */
+export const presetLineWaterMm = (preset: Exclude<WeatherPresetId, 'dynamic'>): number =>
+  PRESET_STATE[preset].waterMm * PRESET_STATE[preset].lineWater;
+
 /** Seeded 0..1 hash */
 function hash01(seed: number, k: number): number {
   const x = Math.sin(seed * 127.1 + k * 311.7) * 43758.5453;

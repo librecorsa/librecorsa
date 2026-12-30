@@ -2,8 +2,9 @@
  * A drive's own rules over the player's settings, for that drive only (playtest 4 Dec 2026, #3b and owner decision D5).
  *
  * A scheduled race, the week's time trial or its race against the AI, and a career round drive on rules of their own:
- * assists, realism, weather and time of day. Those used to be written into the saved settings, with the player's own
- * kept aside and put back on the way to the title menu; anything the player changed in between was lost, and a tab
+ * assists, realism, weather and time of day. So does a hill climb weekend's run, on its forecast's road. Those used to
+ * be written into the saved settings, with the player's own kept aside and put back on the way to the title menu;
+ * anything the player changed in between was lost, and a tab
  * closed mid-drive could keep the race's rules. Now the player's own settings are the only ones saved, and the drive's
  * rules lie over them for as long as it runs (`withRulesOverlay`): nothing to put back, nothing written.
  *
@@ -31,9 +32,9 @@ import { DEFAULT_SESSION_CONDITIONS, type SessionConditions, type TimeOfDayId, t
 
 /**
  * What lies the rules over the player's own: a scheduled online race (while entered and racing), the week's race
- * against the AI, a time trial, a career round
+ * against the AI, a time trial, a career round, a hill climb weekend's run
  */
-export type RulesOverlaySource = "online" | "weekly" | "trial" | "career";
+export type RulesOverlaySource = "online" | "weekly" | "trial" | "career" | "weekend";
 
 export interface RulesOverlay {
   source: RulesOverlaySource;
@@ -217,6 +218,15 @@ export function trialOverlay(trial: { assists: AssistPreset; realism: SimRealism
 /** A career round's weather and time of day (its seed's), the clock stood still */
 export function careerOverlay(c: { weather: WeatherPresetId; timeOfDay: TimeOfDayId }): RulesOverlay {
   return { source: "career", conditions: { weather: c.weather, timeOfDay: c.timeOfDay, weatherNodes: undefined, timeScale: 0 } };
+}
+
+/** A hill climb weekend's run: its session's weather, time of day and rubber, the clock and the road stood still */
+export function weekendOverlay(c: { weather: WeatherPresetId; timeOfDay: TimeOfDayId; rubber: SurfaceGripPresetId }): RulesOverlay {
+  return {
+    source: "weekend",
+    conditions: { weather: c.weather, timeOfDay: c.timeOfDay, weatherNodes: undefined, timeScale: 0, surfacePreset: c.rubber },
+    timeOfDayChosen: true,
+  };
 }
 
 /**

@@ -285,3 +285,21 @@
 | multiplier | moltiplicatore | |
 | pit stop / mandatory stop | sosta ai box / sosta obbligatoria | |
 | regions | Americhe, Europa, Asia-Pacifico | |
+
+## Hill climb weekend
+| English | Italian | Note |
+|---|---|---|
+| hill climb weekend | weekend di cronoscalata | |
+| Festival Weekend | Weekend del festival | Our own event name; "Pilota del festival" for its overall title |
+| run (up the hill) | salita | Practice run: salita di prova; timed run: salita a tempo |
+| hill / on the hill | tracciato / in salita | "Salita" alone is a run |
+| shootout | shootout (lo) | Sunday's deciding run |
+| go through | passare | "Passano i primi 8"; in the best 8: tra i primi 8 |
+| batch / class | classe | Stradali, Classiche, Turismo, GT, Prototipi, Monoposto. Over all classes: assoluta |
+| gate | intermedio | Intermediate timing point |
+| provisional | provvisoria | "P3 provvisoria" (posizione); so far: "Per ora P3" |
+| no time | nessun tempo | |
+| take back a run | annullare una salita | With a mulligan; run again: ripeti la salita |
+| paddock | paddock | |
+| rivals | rivali | |
+| trophy | trofeo | Trophy cabinet: bacheca dei trofei |

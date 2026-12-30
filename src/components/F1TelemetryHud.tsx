@@ -342,6 +342,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   gridRulesBanner?: React.ReactNode;
   /** A career test day's adaptive AI chip (hud/CalibrationChip.tsx), top centre with the other calls */
   careerChip?: React.ReactNode;
+  /** An event's run is over and the car filmed from outside: the driving HUD is off, the event's own card stays */
+  stoodDown?: boolean;
   /** Wheel force meter (wheel with force feedback only) */
   ffbMeter?: React.ComponentProps<typeof FfbMeter> | null;
   /** Card after a completed lap */
@@ -632,8 +634,8 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const savedTouchParts = props.touchControls?.parts;
   const touchParts = editMode ? (draftTouchParts ?? savedTouchParts) : savedTouchParts;
   // Paused or in a replay, the HUD stays mounted (folds, lap history and timers carry on) but hides and takes no input;
-  // the results card owns the D-pad and keys while it is up
-  const hudMode: HudMode = editMode || paused || props.seatPanel || props.replay || podiumUp || showUp ? "hidden" : showResults ? "results" : "live";
+  // the results card (an event's finish card too) owns the D-pad and keys while it is up
+  const hudMode: HudMode = editMode || paused || props.seatPanel || props.replay || podiumUp || showUp ? "hidden" : showResults || props.stoodDown ? "results" : "live";
   const hudModeRef = useRef(hudMode);
   hudModeRef.current = hudMode;
   // The HUD pad button (R3 by default) clears every panel off the screen; start lights and alerts stay

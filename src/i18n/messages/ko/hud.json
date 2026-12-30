@@ -645,7 +645,8 @@
       "switchGraphics": "지금 새 그래픽 적용",
       "switchRestarts": "주행이 다시 시작됩니다",
       "raceTheAi": "AI와 레이스",
-      "raceSettings": "레이스 설정"
+      "raceSettings": "레이스 설정",
+      "paddock": "패독으로 돌아가기"
     },
     "prompts": {
       "move": "이동",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "방에 있는 모두의 레이스가 그리드에서 다시 시작됩니다.",
       "quitTitle": "메인 메뉴로 나갈까요?",
       "quit": "메뉴로 나가기",
-      "keepDriving": "계속 주행"
+      "keepDriving": "계속 주행",
+      "paddockTitle": "패독으로 돌아갈까요?",
+      "paddockBody": "진행 중인 주행은 기록 없음으로 처리됩니다."
     },
     "madeBy": {
       "circuit": "서킷 제작: <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "수동 스타트: {clutch, select, held {클러치 유지 중} other {클러치를 유지하십시오}}, {revs, select, up {RPM 도달} other {RPM을 높이십시오}}",
     "holdNamed": "{control} 유지",
     "holdClutch": "클러치 유지",
-    "revsUp": "RPM 올리기"
+    "revsUp": "RPM 올리기",
+    "jumpVoid": "부정 출발 · 기록 없음"
   },
   "speedCluster": {
     "minimalRegion": "속도 및 기어",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "서킷 맵",
     "hint": "속도와 랩 타임 사이에 작은 지도를 표시합니다(공간이 있을 때)."
+  },
+  "hillRun": {
+    "goLabel": "출발",
+    "countLabel": "출발까지 {count}",
+    "go": "출발",
+    "staged": "녹색 불을 기다리세요",
+    "watch": "주행 보기",
+    "sessionRun": "예선 {run}/{runs}",
+    "session": {
+      "practice": "연습 주행",
+      "final": "슛아웃"
+    },
+    "lost": {
+      "limits": "트랙 이탈 · 기록 없음",
+      "wall": "방호벽 접촉 · 기록 없음",
+      "rewind": "플래시백 사용 · 기록 없음"
+    },
+    "target": {
+      "leader": "목표: {name}",
+      "own": "내 최고 기록",
+      "record": "내 역대 최고"
+    },
+    "noTarget": "목표 기록 없음",
+    "gate": "중간 계측 {n}",
+    "finish": "피니시",
+    "placeSoFar": "현재 P{place}",
+    "provisional": "잠정 P{place}",
+    "status": {
+      "invalid": "기록 없음",
+      "jump": "부정 출발",
+      "dnf": "리타이어"
+    },
+    "why": {
+      "invalid": "네 바퀴가 모두 트랙을 벗어났습니다",
+      "wall": "차량이 방호벽에 닿았습니다",
+      "rewind": "플래시백을 사용했습니다",
+      "jump": "녹색 불이 켜지기 전에 차량이 움직였습니다",
+      "dnf": "피니시 전에 차량이 멈췄습니다",
+      "quit": "피니시 전에 주행을 중단했습니다"
+    },
+    "cardLabel": "주행 결과",
+    "through": "상위 {count}위 이내",
+    "outside": "상위 {count}위 밖",
+    "against": "{who} {time}",
+    "ownBest": "내 최고 기록 대비 {gap}",
+    "cut": "{count}위: {time}",
+    "paddock": "패독으로 돌아가기",
+    "again": "다시 주행",
+    "againMulligan": "다시 주행 ({count}회 남음)",
+    "queue": {
+      "after": "{name} 다음이 내 차례입니다",
+      "moveUp": "내 차례입니다",
+      "clearing": "도로를 정리하는 중입니다"
+    }
   }
 }

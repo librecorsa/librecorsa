@@ -11,6 +11,8 @@
 import assert from 'node:assert/strict';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { F1Physics2026 } from '../../src/lib/f1-physics-2026';
+import { LapRecorder } from '../../src/lib/sim/lap-recorder';
+import { V4LapClock } from '../../src/lib/sim/v4-lap-clock';
 import { createFlatTestTrack } from '../lib/flat-track';
 import type { BuiltTrackData } from '../../src/lib/track-data';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
@@ -152,6 +154,64 @@ for (const engine of engines) {
     const res = launchAcrossLine(car);
     check(`${engine.name}: teleport at speed inside 10 m is invalid`, res.crossed && !res.valid, `${res.speedKmh.toFixed(1)} km/h`);
   }
+}
+
+console.log('\n== Under V4: the run the lap recorder hands on (drive-session.ts feeds it from V4\'s lap clock) ==');
+{
+  const FRAME = 1 / 60;
+  const clock = new V4LapClock({ lapLengthM: L, sectorStartsM: [600, 1200], pointToPoint: { finishS: 1900, startBoxM: 10 } });
+  const recorder = new LapRecorder({ trackLengthM: L, turns: [], trackId: 't', vehicle: 'lc-gt3', driverName: 'Test', driverCode: 'TST' });
+  let t = 0;
+  let s = L - 6;
+  const place = () => {
+    // (as drive-session.ts puts a car somewhere: whatever was under way can't count)
+    s = L - 6;
+    clock.restart();
+    recorder.invalidateCurrentLap();
+    clock.invalidate();
+  };
+  /** `seconds` at `speed`; the lap that ended in them, if one did */
+  const go = (seconds: number, speed: number, autopilot = false) => {
+    let ended: { valid: boolean; autopilot: boolean; ms: number } | null = null;
+    for (let i = 0; i < Math.round(seconds / FRAME); i++) {
+      t += FRAME;
+      s = (s + speed * FRAME) % L;
+      clock.update(t, s, speed);
+      const done = recorder.update({
+        telemetry: {
+          lapCount: clock.lapCount, currentLapTimeMs: clock.currentLapTimeMs, lastLapTimeMs: clock.lastLapTimeMs, sectorTimesMs: clock.sectorTimesMs,
+          lapInvalid: clock.lapInvalid, lastLapValid: clock.lastLapValid, trackDistanceM: s, speedKmh: speed * 3.6, throttle: 1, brake: 0, steering: 0, gear: 4, offTrack: false, runId: 0,
+        },
+        position: { x: s, y: 0, z: 0 },
+        quaternion: { x: 0, y: 0, z: 0, w: 1 },
+        conditions: { assists: 'realistic', compound: 'medium', surface: 'dry', realism: 'full', physicsVersion: 1, autopilot },
+      } as unknown as Parameters<LapRecorder['update']>[0]);
+      if (done) ended = { valid: done.summary.valid, autopilot: done.summary.autopilot, ms: done.summary.lapTimeMs };
+    }
+    return ended;
+  };
+  const RUN_S = 1906 / 40 + 1;
+  go(2, 0);
+  place();
+  go(6, 0);
+  let run = go(RUN_S, 40);
+  check('put on the line, held there, then driven clean: the run counts', run !== null && run.valid && Math.abs(run.ms - 47_500) < 20, JSON.stringify(run));
+  place();
+  go(3, 0, true);
+  run = go(RUN_S, 40);
+  check('... whatever drove the car before the line', run !== null && run.valid && !run.autopilot, JSON.stringify(run));
+  place();
+  go(3, 0);
+  go(10, 40);
+  clock.invalidate();
+  run = go(RUN_S - 10, 40);
+  check('a cut on the hill still costs the run', run !== null && !run.valid, JSON.stringify(run));
+  place();
+  go(3, 0);
+  go(10, 40);
+  recorder.invalidateCurrentLap();
+  run = go(RUN_S - 10, 40);
+  check('... and so does the car put back on it', run !== null && !run.valid, JSON.stringify(run));
 }
 
 if (failures.length) {

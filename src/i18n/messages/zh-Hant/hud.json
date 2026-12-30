@@ -645,7 +645,8 @@
       "switchGraphics": "立即套用新畫質",
       "switchRestarts": "這次駕駛會重新開始",
       "raceTheAi": "與 AI 比賽",
-      "raceSettings": "賽事設定"
+      "raceSettings": "賽事設定",
+      "paddock": "返回圍場"
     },
     "prompts": {
       "move": "移動",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "房間裡的所有人都將從發車格重新開始賽事。",
       "quitTitle": "返回主選單？",
       "quit": "返回選單",
-      "keepDriving": "繼續駕駛"
+      "keepDriving": "繼續駕駛",
+      "paddockTitle": "返回圍場？",
+      "paddockBody": "進行中的這一趟將記為無成績。"
     },
     "madeBy": {
       "circuit": "賽道作者：<name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "手動起跑：{clutch, select, held {已踩住離合器} other {請踩住離合器}}，{revs, select, up {轉速已就緒} other {請拉高轉速}}",
     "holdNamed": "按住{control}",
     "holdClutch": "踩住離合器",
-    "revsUp": "拉高轉速"
+    "revsUp": "拉高轉速",
+    "jumpVoid": "搶跑 · 無成績"
   },
   "speedCluster": {
     "minimalRegion": "車速與檔位",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "賽道地圖",
     "hint": "在速度與單圈計時之間顯示小地圖(空間足夠時)。"
+  },
+  "hillRun": {
+    "goLabel": "出發",
+    "countLabel": "起跑倒數 {count}",
+    "go": "出發",
+    "staged": "等待綠燈",
+    "watch": "觀看本趟",
+    "sessionRun": "排位賽 {run}/{runs}",
+    "session": {
+      "practice": "練習賽",
+      "final": "決勝賽"
+    },
+    "lost": {
+      "limits": "駛離賽道 · 無成績",
+      "wall": "觸碰護欄 · 無成績",
+      "rewind": "使用回溯 · 無成績"
+    },
+    "target": {
+      "leader": "目標：{name}",
+      "own": "你的最佳",
+      "record": "你的歷史最佳"
+    },
+    "noTarget": "尚無目標成績",
+    "gate": "計時點 {n}",
+    "finish": "終點",
+    "placeSoFar": "目前 P{place}",
+    "provisional": "暫列 P{place}",
+    "status": {
+      "invalid": "無成績",
+      "jump": "搶跑",
+      "dnf": "退賽"
+    },
+    "why": {
+      "invalid": "四輪全部駛離賽道",
+      "wall": "車輛觸碰了護欄",
+      "rewind": "使用了回溯",
+      "jump": "綠燈亮起前車輛已移動",
+      "dnf": "車輛在抵達終點前停下",
+      "quit": "未抵達終點就中途離開"
+    },
+    "cardLabel": "本趟結果",
+    "through": "進入前 {count} 名",
+    "outside": "未進前 {count} 名",
+    "against": "{who} {time}",
+    "ownBest": "較你的最佳 {gap}",
+    "cut": "第 {count} 名：{time}",
+    "paddock": "返回圍場",
+    "again": "再跑一趟",
+    "againMulligan": "重跑這一趟（剩 {count} 次）",
+    "queue": {
+      "after": "在{name}之後出場",
+      "moveUp": "輪到你了",
+      "clearing": "正在清理賽道"
+    }
   }
 }

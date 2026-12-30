@@ -183,6 +183,48 @@ Before starting a season (on round 1's circuit) or before any upcoming round, yo
 
 You can maintain multiple active careers across both Road and Historic ladders. Progress saves automatically in your browser (`librecorsa.career`) after every setting change, test day, round start, and race finish, and syncs across devices when signed in to an optional [account](ONLINE.md#accounts). Completed seasons live in your career's **History** tab with full round results, standings, objectives, and score breakdowns.
 
+## Hill climb weekend
+
+A weekend for one car, or for four, on any hill climb circuit: Goodwood (where it is called the Festival Weekend), Borgloh, and hill climbs from mods. Open it from the title menu. It saves after every run, so you can stop at any time and go on later.
+
+### Classes and entries
+
+Cars are timed in six classes, sorted by pace: road cars, classics, touring cars, GT, prototypes and formula cars. Each class has 12 entries. A mod car runs in the class of the car whose physics it uses.
+
+- **One car:** your current car runs for its class trophy, in about 10 minutes.
+- **Full festival:** one car in each of four places (road and touring, historic, GT, prototype and formula). Each class has its own trophy, and points from every shootout (`10-8-6-5-4-3-2-1`) decide the **Driver of the Festival**. Five rivals enter the same classes as you, and each is stronger in some than in others.
+
+### The three days
+
+- **Friday, practice:** as many runs as you like, on a green road. You can skip it.
+- **Saturday, qualifying:** two timed runs per car. Your best clean run counts, and the best eight go through.
+- **Sunday, shootout:** one run each, slowest qualifier first. The other runs are shown as on television: each rival's car is filmed at the start, both gates and the finish, with the order, the gaps and the clock on the picture. The cameras stay with a car that may take the lead. Go on to the next run or skip to your own at any time.
+  - **Your turn:** you wait in your car behind the one before you, watch it leave, see its whole run on the TV cameras, and roll up to the line for the marshal's count. **Go to the start** skips it. If that car stops on the way, you wait until the road is clear. A hill with no road behind its start line has no queue.
+  - **Leading:** while your time is the best, the cameras come back to you and your car by the finish after each run, until it is beaten or you have won.
+  - With reduced motion, where a car's model can't be loaded, or on Ultra before your first run since opening the game, the times appear without the film, the queue and the shots of you.
+
+The road rubbers in over the weekend, and the light goes from Friday morning to Sunday evening. Three weather choices: **Classic** (mostly dry), **Dry**, and **Changeable** (showers and a drying road). The paddock shows the chance of rain for the days to come. Between runs you can change the setup and tyres freely, and the car is repaired.
+
+### Runs
+
+- The marshal holds the car at the line, counts `3-2-1` and shows the green light. Leaving before it means the run has no time.
+- A run has no time once all four wheels leave the track or the car touches a barrier. A car that is wrecked or left before the finish has none either.
+- Flashbacks work in practice only, and ghosts in practice and qualifying. Damage is **Reduced** by default.
+- **Mulligans** (0 by default, up to 6) take back a qualifying or shootout run.
+- After the finish, brake to a stop on the run-off. The camera then circles the car, and the finish card offers the paddock, the next run where one is left today, and **Watch the run**, a replay from the start on the TV cameras.
+- People stand along the road on Medium graphics and up, and cheer cars away and home. You hear them on any setting, through the game's volume.
+- Clean runs also count for your best times and the online leaderboard, like any other run.
+- The weekend sets the weather, time of day and grip for its own runs. Your own settings come back when you leave.
+
+### Rivals
+
+The rivals don't drive on the road with you: their times are calculated for each car, on the same road as yours, from the car's grip and power, the gradient, and the quickest laps players have driven.
+
+- **Adaptive** (default): the best rival in your class is about 0.5 % quicker than your best run, and the eighth about 2.5 % behind that rival. Your record in the car counts too, and more running can only make the rivals quicker, so holding back on Friday gains next to nothing. Sunday's times are fixed before the first run.
+- **Rookie** to **Alien**: a fixed level. At Alien, the best rival in each car is as quick as the quickest clean lap players have driven in it, or as the calculated time where hardly anyone has.
+
+The weekend, trophies and class records are saved in your browser (`librecorsa.hillclimb`) and sync with an optional [account](ONLINE.md#accounts).
+
 ## Cameras, HUD, replay, and voice spotter
 
 - **Cameras:** The default driving camera is **T-Cam (`tv_pod`)**. Press `C` to cycle driving views (`F7` for free camera, `F8` for trackside TV camera), or hold `C` (or press `Alt` + arrow keys) to adjust cockpit seating. On a controller, the right stick looks around in in-car views.

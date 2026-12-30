@@ -1206,6 +1206,7 @@
     "setupFixedTrial": "此計時賽使用車輛原廠調校。離開後再套用此調校",
     "soundOnFirstInput": "按下第一個按鍵、點擊、觸碰或控制器按鈕後就會開始播放聲音。",
     "fixedRace": "本場比賽固定",
+    "fixedRun": "本趟固定",
     "setupFixedRace": "本場比賽使用車輛原廠調校。比賽結束後再套用此調校",
     "saveAllSaved": "已儲存。檔案內含你的車手金鑰：任何拿到它的人都能以你的名義上傳成績。",
     "saveAllBlocked": "此瀏覽器阻止儲存檔案",

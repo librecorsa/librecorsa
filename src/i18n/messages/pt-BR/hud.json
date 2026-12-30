@@ -645,7 +645,8 @@
       "switchGraphics": "Aplicar os novos gráficos agora",
       "switchRestarts": "A sessão reinicia",
       "raceTheAi": "Correr contra a IA",
-      "raceSettings": "Configurações de corrida"
+      "raceSettings": "Configurações de corrida",
+      "paddock": "Voltar ao paddock"
     },
     "prompts": {
       "move": "Mover",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "A corrida recomeça do grid para todos na sala.",
       "quitTitle": "Sair para o menu principal?",
       "quit": "Sair para o menu",
-      "keepDriving": "Continuar pilotando"
+      "keepDriving": "Continuar pilotando",
+      "paddockTitle": "Voltar ao paddock?",
+      "paddockBody": "A subida em andamento ficará sem tempo."
     },
     "madeBy": {
       "circuit": "Circuito por <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "Largada manual: {clutch, select, held {embreagem pressionada} other {segure a embreagem}}, {revs, select, up {rotação alta} other {suba a rotação}}",
     "holdNamed": "Segure {control}",
     "holdClutch": "Segure a embreagem",
-    "revsUp": "Suba a rotação"
+    "revsUp": "Suba a rotação",
+    "jumpVoid": "Queima de largada · sem tempo"
   },
   "speedCluster": {
     "minimalRegion": "Velocidade e marcha",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "Mapa do circuito",
     "hint": "Um mapa pequeno entre a velocidade e o cronômetro, onde houver espaço."
+  },
+  "hillRun": {
+    "goLabel": "Vai",
+    "countLabel": "Largada em {count}",
+    "go": "Vai",
+    "staged": "Espere a luz verde",
+    "watch": "Ver a subida",
+    "sessionRun": "Classificação {run} de {runs}",
+    "session": {
+      "practice": "Treino livre",
+      "final": "Final"
+    },
+    "lost": {
+      "limits": "Fora da pista · sem tempo",
+      "wall": "Tocou na barreira · sem tempo",
+      "rewind": "Flashback · sem tempo"
+    },
+    "target": {
+      "leader": "A bater: {name}",
+      "own": "Seu melhor tempo",
+      "record": "Seu recorde"
+    },
+    "noTarget": "Sem tempo a bater",
+    "gate": "Parcial {n}",
+    "finish": "Chegada",
+    "placeSoFar": "P{place} até agora",
+    "provisional": "P{place} provisório",
+    "status": {
+      "invalid": "Sem tempo",
+      "jump": "Queima de largada",
+      "dnf": "Abandonou"
+    },
+    "why": {
+      "invalid": "As quatro rodas saíram da pista",
+      "wall": "O carro tocou em uma barreira",
+      "rewind": "Um flashback foi usado",
+      "jump": "O carro se moveu antes da luz verde",
+      "dnf": "O carro parou antes da chegada",
+      "quit": "Você saiu da subida antes da chegada"
+    },
+    "cardLabel": "Resultado da subida",
+    "through": "Entre os {count} melhores",
+    "outside": "Fora dos {count} melhores",
+    "against": "{who}, {time}",
+    "ownBest": "Seu melhor tempo: {gap}",
+    "cut": "{count}º lugar: {time}",
+    "paddock": "Voltar ao paddock",
+    "again": "Subir de novo",
+    "againMulligan": "Repetir subida (mulligans: {count})",
+    "queue": {
+      "after": "Você larga depois de {name}",
+      "moveUp": "É a sua vez",
+      "clearing": "A pista está sendo liberada"
+    }
   }
 }

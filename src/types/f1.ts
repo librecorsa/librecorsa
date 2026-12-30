@@ -849,6 +849,8 @@ export interface CarTelemetry {
     jumped: boolean;
     /** What the jump start costs as it stands (s): +5, or +10 for a big one */
     penaltyS?: number;
+    /** An event's timed run: a jump start costs no time, the run itself is void */
+    voids?: boolean;
     clutch: StartClutchControl;
     clutchIn: number;
   };

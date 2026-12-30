@@ -645,7 +645,8 @@
       "switchGraphics": "Apply new graphics now",
       "switchRestarts": "Restarts the session",
       "raceTheAi": "Race the AI",
-      "raceSettings": "Race settings"
+      "raceSettings": "Race settings",
+      "paddock": "Back to the paddock"
     },
     "prompts": {
       "move": "Move",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "The race starts again from the grid for everyone in the room.",
       "quitTitle": "Quit to the main menu?",
       "quit": "Quit to menu",
-      "keepDriving": "Keep driving"
+      "keepDriving": "Keep driving",
+      "paddockTitle": "Go back to the paddock?",
+      "paddockBody": "A run under way counts as no time."
     },
     "madeBy": {
       "circuit": "Circuit by <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "Manual start: {clutch, select, held {clutch held} other {hold clutch}}, {revs, select, up {revs up} other {raise revs}}",
     "holdNamed": "Hold {control}",
     "holdClutch": "Hold clutch",
-    "revsUp": "Revs up"
+    "revsUp": "Revs up",
+    "jumpVoid": "Jump start · no time"
   },
   "speedCluster": {
     "minimalRegion": "Speed and gear",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "Circuit map",
     "hint": "A small map between the speed and the lap clock, shown where there is room for it."
+  },
+  "hillRun": {
+    "goLabel": "Go",
+    "countLabel": "Start in {count}",
+    "go": "Go",
+    "staged": "Wait for the green light",
+    "watch": "Watch the run",
+    "sessionRun": "Qualifying {run} of {runs}",
+    "session": {
+      "practice": "Practice run",
+      "final": "Shootout"
+    },
+    "lost": {
+      "limits": "Off track · no time",
+      "wall": "Barrier touched · no time",
+      "rewind": "Flashback · no time"
+    },
+    "target": {
+      "leader": "To beat: {name}",
+      "own": "Your best",
+      "record": "Your record"
+    },
+    "noTarget": "No time to beat",
+    "gate": "Gate {n}",
+    "finish": "Finish",
+    "placeSoFar": "P{place} so far",
+    "provisional": "Provisional P{place}",
+    "status": {
+      "invalid": "No time",
+      "jump": "Jump start",
+      "dnf": "Out"
+    },
+    "why": {
+      "invalid": "All four wheels left the track",
+      "wall": "The car touched a barrier",
+      "rewind": "A flashback was used",
+      "jump": "The car moved before the green light",
+      "dnf": "The car stopped before the finish",
+      "quit": "The run was left before the finish"
+    },
+    "cardLabel": "Run result",
+    "through": "In the best {count}",
+    "outside": "Outside the best {count}",
+    "against": "{who}, {time}",
+    "ownBest": "Your best: {gap}",
+    "cut": "Place {count}: {time}",
+    "paddock": "Back to the paddock",
+    "again": "Run again",
+    "againMulligan": "Run again ({count} left)",
+    "queue": {
+      "after": "You go after {name}",
+      "moveUp": "Your turn",
+      "clearing": "The road is being cleared"
+    }
   }
 }

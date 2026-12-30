@@ -10,6 +10,7 @@
  * - grid: the race after that qualifying. Only the grid in qualifying order and the start card.
  * - test: a test day, the opening's short version (the title, the circuit, one or two aerial shots, the tyres), then
  *   the car itself and the start card. Its cue starts late enough for the tyres to land on their section.
+ * - event: a hill climb weekend's shootout run, shorter still: the title, the hill, one aerial shot, the car.
  *
  * The start card waits for the player; nothing starts by itself.
  *
@@ -17,7 +18,7 @@
  * then pole); a second press within `DOUBLE_PRESS_MS` goes straight to the start card.
  */
 
-export type ShowKind = "race" | "qualifying" | "grid" | "test";
+export type ShowKind = "race" | "qualifying" | "grid" | "test" | "event";
 
 export type ShowSceneId = "title" | "circuit" | "aerial" | "tyres" | "gridIntro" | "gridPair" | "field" | "car" | "ready";
 
@@ -53,6 +54,10 @@ export const TEST_CIRCUIT_S = 9;
 export const TEST_AERIAL_S = 8;
 /** A test day's car, on its card (s) */
 export const CAR_S = 8;
+/** An event's circuit and aerial scenes, and its car (s) */
+export const EVENT_CIRCUIT_S = 7;
+export const EVENT_AERIAL_S = 6;
+export const EVENT_CAR_S = 6;
 /** The field (qualifying): a moment per row of four entries, within these (s) */
 const FIELD_MIN_S = 10;
 const FIELD_MAX_S = 20;
@@ -94,6 +99,11 @@ export function buildShowTimeline(kind: ShowKind, gridSize: number, markers: Sho
   const pairs = Math.ceil(cars / 2);
   let t = 0;
   let musicFromS = 0;
+  if (kind === "event") {
+    for (const [id, s] of [["title", TITLE_S], ["circuit", EVENT_CIRCUIT_S], ["aerial", EVENT_AERIAL_S], ["car", EVENT_CAR_S]] as const) add(id, t, (t += s));
+    scenes.push({ id: "ready", startS: t, endS: Infinity });
+    return { kind, scenes, readyAtS: t, musicFromS, pairS: 0 };
+  }
   if (kind === "test") {
     // The opening cut short, its cue started late enough for the tyres to come in on their section, then the car
     const circuitEnd = TITLE_S + TEST_CIRCUIT_S;

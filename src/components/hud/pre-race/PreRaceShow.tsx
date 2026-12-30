@@ -11,6 +11,7 @@ import type { TrackInfo } from "@/lib/track-registry";
 import { TIME_OF_DAY_LABELS, WEATHER_LABELS } from "@/lib/sim/weather";
 import { seriesById } from "@/lib/career/ladder";
 import { anyCarById, CAR_CLASSES, type CarId } from "@/lib/cars/car-registry";
+import type { HillBatchId } from "@/lib/hillclimb/batches";
 import { carTitle, seriesName } from "@/components/career/career-ui";
 import { COMPOUNDS, type Compound } from "@/components/ui/badges/compounds";
 import { PlayerTag } from "@/components/ui/badges";
@@ -221,7 +222,9 @@ const OpeningStage: React.FC<{ timeS: () => number; still: boolean }> = ({ timeS
 function useRoundLine(ctx: ShowContext | null): string | null {
   const tx = useTranslations("hud.preRace");
   const txCareer = useTranslations("menu.career");
+  const txHill = useTranslations("menu.hillClimb");
   if (!ctx) return null;
+  if (ctx.event) return `${txHill(ctx.event.festival ? "festivalWeekend" : "weekend")} · ${txHill(`batch.${ctx.event.batch as HillBatchId}`)}`;
   const series = seriesById(ctx.seriesId);
   const round = ctx.test ? tx("testDay") : tx("roundOf", { round: ctx.roundIndex + 1, rounds: ctx.rounds });
   return series ? `${seriesName(series, txCareer)} · ${round}` : round;
@@ -233,11 +236,12 @@ const placeOf = (t: TrackInfo) => [t.city, t.country].filter(Boolean).join(", ")
 const TitleCard: React.FC<{ ctx: ShowContext | null; trackInfo: TrackInfo }> = ({ ctx, trackInfo }) => {
   const tx = useTranslations("hud.preRace");
   const txCareer = useTranslations("menu.career");
+  const txHill = useTranslations("menu.hillClimb");
   const roundLine = useRoundLine(ctx);
   // A test day: "Test day" over its series, then its car at the circuit
   const test = ctx?.test;
   const testSeries = test ? seriesById(ctx.seriesId) : undefined;
-  const round = test ? (testSeries ? seriesName(testSeries, txCareer) : null) : roundLine;
+  const round = test && !ctx.event ? (testSeries ? seriesName(testSeries, txCareer) : null) : roundLine;
   const subtitle = test
     ? `${carTitle(test.car as CarId)} · ${trackInfo.name}`
     : [trackInfo.layout, placeOf(trackInfo)].filter(Boolean).join(" · ");
@@ -247,7 +251,7 @@ const TitleCard: React.FC<{ ctx: ShowContext | null; trackInfo: TrackInfo }> = (
         <div className="flex items-stretch gap-5 pl-2 sm:gap-7 sm:pl-3">
           <span aria-hidden className="lc-show-rise w-2.5 shrink-0 -skew-x-12 bg-lc-volt sm:w-3.5" />
           <h1 className="lc-show-title-wipe lc-disp min-w-0 pl-1 text-[36px] leading-[0.92] break-words sm:text-[82px] short:text-[34px]">
-            {test ? tx("testDay") : trackInfo.name}
+            {ctx?.event ? txHill("shootout") : test ? tx("testDay") : trackInfo.name}
           </h1>
         </div>
         <div className="mt-3 flex flex-wrap items-stretch gap-y-1.5 sm:mt-4 short:mt-2">
@@ -856,7 +860,7 @@ const ReadyCard: React.FC<{
   const round = useRoundLine(ctx);
   const terms = useTermsLine(ctx);
   const qualifying = kind === "qualifying";
-  const test = kind === "test";
+  const test = kind === "test" || kind === "event";
   // Not focused on arrival: a Space that skipped here would let go on the button and start the session (Enter starts)
   const compInfo = COMPOUNDS[compound];
   const compItem: InfoBarItem = { text: compInfo.name, dot: `var(--color-lc-${compInfo.color})`, tone: "chalk" };

@@ -23,3 +23,15 @@ export function setHudCueSink(next: Sink): () => void {
 export function playHudCue(cue: HudCue): void {
   sink?.(cue);
 }
+
+/** Two parts of the HUD may mark the same line crossed (a layout's sector times, an event's strip): heard once (ms) */
+const SAME_LINE_MS = 600;
+let chimedAt = -Infinity;
+
+/** The chime for a timing line, from whichever part of the HUD marks it first */
+export function playLineCue(cue: Exclude<HudCue, "count_pip" | "count_go">): void {
+  const now = performance.now();
+  if (now - chimedAt < SAME_LINE_MS) return;
+  chimedAt = now;
+  playHudCue(cue);
+}

@@ -249,7 +249,7 @@ export class PreRaceShowDirector {
       if (this.testMovingS >= TEST_UNDER_WAY_S) this.played.add("test");
       return;
     }
-    this.start("test", f, ctx);
+    this.start(ctx.event ? "event" : "test", f, ctx);
   }
 
   /** A race show is still to come this round: the drive builds the grid for it */
@@ -378,9 +378,10 @@ export class PreRaceShowDirector {
   }
 
   private start(kind: ShowKind, f: ShowFrame, ctx: ShowContext): void {
-    this.played.add(kind === "qualifying" || kind === "test" ? kind : "race");
-    this.grid = kind === "qualifying" || kind === "test" ? [] : f.grid;
-    const size = kind === "qualifying" ? Object.keys(ctx.drivers).length : kind === "test" ? 1 : f.grid.length;
+    const alone = kind === "test" || kind === "event";
+    this.played.add(kind === "qualifying" ? kind : alone ? "test" : "race");
+    this.grid = kind === "qualifying" || alone ? [] : f.grid;
+    const size = kind === "qualifying" ? Object.keys(ctx.drivers).length : alone ? 1 : f.grid.length;
     this.clock = new ShowClock(buildShowTimeline(kind, size, this.markers));
     this.musicWaitS = 0;
     this.lastPressMs = null;

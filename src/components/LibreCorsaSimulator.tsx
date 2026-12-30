@@ -1,6 +1,7 @@
 "use client";
 
 import { careerStartPending, useCareerDrive } from "@/components/career/useCareerDrive";
+import { useHillClimbWeekend } from "@/components/hillclimb/useHillClimbWeekend";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "use-intl/react";
 import { t as tr } from "@/i18n/runtime";
@@ -50,6 +51,8 @@ import { fetchRaceWaiting, type ScheduledRaceInfo } from "@/lib/net/race-results
 import { DEFAULT_RACE_SLOT_S, nextRaceSlot, RACE_COUNTDOWN_MS } from "@/lib/net/race-schedule";
 import { RaceRulesBanner } from "@/components/hud/RaceRulesBadges";
 import { CalibrationChip } from "@/components/hud/CalibrationChip";
+import { EngineersGarage } from "@/components/menu/EngineersGarage";
+import { HillRunHud } from "@/components/hud/HillRunHud";
 import { weeklyRaceTerms } from "@/lib/sim/session-race-setup";
 import { MultiplayerRace, watchesMpRace } from "@/lib/sim/race-session";
 import { buildResultsFile } from "@/lib/net/results-export";
@@ -100,7 +103,7 @@ import { trialEventById } from "@/lib/net/qualifying-events";
 import { countUsageLap, useUsageCounter } from "@/lib/net/use-usage-counter"; // polish:E
 import { timeTrialRulesFor, type TimeTrialRules } from "@/lib/sim/time-trial";
 import { timeTrialLockOf } from "@/lib/sim/time-trial-lock";
-import { careerOverlay, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
+import { careerOverlay, holdDriveRules, holdRulesOverlay, overlayAfterOwnEdit, scheduledEntryOverlay, scheduledRaceOverlay, trialOverlay, weekendOverlay, withRulesOverlay, type RulesOverlay } from "@/lib/sim/session-rules";
 import { holdRoomRacingLine, racingLineHeld, roomRacingLineRule, withRoomRacingLine } from "@/lib/sim/room-racing-line";
 import { enterRaceConditions, scheduledRaceRules, type RaceRulesSummary } from "@/lib/sim/race-entry";
 import { withRaceAids } from "@/lib/sim/race-aids";
@@ -230,6 +233,7 @@ const loadTelemetryHud = () =>
   (telemetryHudModule ??= import("@/components/F1TelemetryHud").then((m) => ({ default: m.F1TelemetryHud })));
 const F1TelemetryHud = lazy(loadTelemetryHud);
 const CareerScreen = lazy(() => import("@/components/career/CareerScreen").then((m) => ({ default: m.CareerScreen })));
+const HillClimbScreen = lazy(() => import("@/components/hillclimb/HillClimbScreen").then((m) => ({ default: m.HillClimbScreen })));
 const SettingsScreen = lazy(() => import("@/components/settings/SettingsScreen").then((m) => ({ default: m.SettingsScreen })));
 const FirstRunWizard = lazy(() => import("@/components/menu/FirstRunWizard").then((m) => ({ default: m.FirstRunWizard })));
 const LapTelemetryModal = lazy(() => import("@/components/hud/LapTelemetryModal").then((m) => ({ default: m.LapTelemetryModal })));
@@ -422,6 +426,7 @@ function samePeerStats(a: readonly PeerNetStats[], b: readonly PeerNetStats[]): 
 export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackId = DEFAULT_TRACK_ID, onSelectTrack, onRestart }) => {
   const tx = useTranslations("game.simulator");
   const txGrid = useTranslations("hud.pauseMenu.actions");
+  const txHill = useTranslations("menu.hillClimb");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nameplatesRef = useRef<OverheadNameplatesSink | null>(null);
   /** The drive on the mounted circuit: the scene, the car and the frame loop (created once the container exists) */
@@ -666,6 +671,10 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const rulesHeld = rulesOverlay?.source === "online" || (rulesOverlay?.source === "weekly" && raceKind === "ai");
   const rulesHeldRef = useRef(rulesHeld);
   rulesHeldRef.current = rulesHeld;
+  /** A hill climb weekend's run holds its road (the weather, the time of day, the rubber), and no more: aids stay free */
+  const roadHeld = rulesOverlay?.source === "weekend";
+  const roadHeldRef = useRef(roadHeld);
+  roadHeldRef.current = roadHeld;
   /**
    * Every edit of the player's own settings, from any menu, key or button: what a race holds (its rules:
    * session-rules.ts `holdRulesOverlay`) stays as it was; the driving aids stay the player's to switch. The car's own
@@ -675,7 +684,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const setSettings = useCallback((update: PlayerSettings | ((prev: PlayerSettings) => PlayerSettings)) => {
     setOwnSettings((prev) => {
       const next = typeof update === "function" ? update(prev) : update;
-      const held = rulesHeldRef.current ? holdRulesOverlay(prev, next, rulesOverlayRef.current) : next;
+      const held = rulesHeldRef.current || roadHeldRef.current ? holdRulesOverlay(prev, next, rulesOverlayRef.current) : next;
       // The racing line's switch and what it shows are the room's while its rule holds them: the player's stay as they were
       return holdRoomRacingLine(prev, held, racingLineRuleRef.current);
     });
@@ -1061,6 +1070,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     endMpRace(true);
     // The drive's own rules were for that drive only: the player's own assists, realism and weather are back
     setRulesOverlay(null);
+    weekendTyreRef.current = null;
     session?.resetRun("session");
     session?.setRace({ kind: "practice" });
     clearSessionState();
@@ -1204,6 +1214,32 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       session?.fitRecommendedTyre(true);
     },
   });
+  /** The tyre picked in the paddock for the weekend's run: goes on again after its road's own call below */
+  const weekendTyreRef = useRef<TireCompound | null>(null);
+  /** The hill climb weekend: its save, its screen and the runs driven for it (hillclimb/useHillClimbWeekend.ts) */
+  const hill = useHillClimbWeekend({
+    session,
+    trackId,
+    track,
+    onTrack: phase === "driving",
+    replaying: replayUi.active,
+    settingsRef,
+    carIdRef,
+    changeCar,
+    startSession,
+    leaveSession,
+    onSelectTrack,
+    whenCircuitReady,
+    dressVenue: (c) => setRulesOverlay((prev) => (c ? weekendOverlay(c) : prev?.source === "weekend" ? null : prev)),
+    // The session's road over the player's own conditions, for the run only (gone on leaving: leaveSession)
+    applyConditions: (c, tyre) => {
+      const next = setRulesOverlay(weekendOverlay(c));
+      getTrackEnv().setConditions(resolveTimeOfDay(next.conditions, next.timeOfDayChosen, trackTimeOfDay));
+      weekendTyreRef.current = tyre;
+      session?.fitRecommendedTyre(true);
+      if (tyre) session?.pickTireCompound(tyre);
+    },
+  });
   /**
    * A scheduled race entered while the player does something else (race-queue.ts): starting what leaves it asks first,
    * and an AI race, its qualifying or a career drive is never pulled out of by it (playtest 4 Dec 2026 #1)
@@ -1214,9 +1250,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     away: () => ({
       aiRace: sessionRef.current?.race.kind === "ai",
       aiQualifying: sessionRef.current?.getSnapshot().qualifying === true,
-      career: career.driving || careerStartPending(),
+      career: career.driving || careerStartPending() || hill.driving,
     }),
-    awayKey: `${raceKind}|${qualifying}|${career.driving}`,
+    awayKey: `${raceKind}|${qualifying}|${career.driving || hill.driving}`,
     notify: showMpCarNotice,
   });
   const queueGuard = raceQueue.guard;
@@ -1474,7 +1510,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const setMouseSteer = useCallback((enabled: boolean) => setPreference("mouseSteer", enabled), [setPreference]);
 
   const handleChangeSettings = useCallback((update: (prev: PlayerSettings) => PlayerSettings) => {
-    setSettings((prev) => holdDriveRules(prev, update(prev), trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null));
+    setSettings((prev) => holdDriveRules(prev, update(prev), trialLockRef.current, rulesHeldRef.current || roadHeldRef.current ? rulesOverlayRef.current : null));
   }, []);
 
   /** Recentre tilt (the touch controls' button, the pause menu): the screen's tilt as straight ahead, kept on the device */
@@ -1517,7 +1553,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         ),
       };
       // A time trial keeps its dry track, a race its own conditions
-      return holdDriveRules(prev, next, trialLockRef.current, rulesHeldRef.current ? rulesOverlayRef.current : null);
+      return holdDriveRules(prev, next, trialLockRef.current, rulesHeldRef.current || roadHeldRef.current ? rulesOverlayRef.current : null);
     });
     // If currently hosting a private room, propagate updated own conditions to the lobby so start.weather stays in sync
     const mp = getMultiplayerManager();
@@ -1566,6 +1602,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     // New conditions picked (or a drive's own put on): the tyre they call for goes on, a pick of the player's own
     // included, whether or not the road had them already (an entry to a race can put them on first)
     session?.fitRecommendedTyre(true);
+    if (weekendTyreRef.current) session?.pickTireCompound(weekendTyreRef.current);
   }, [conditionsKey, getTrackEnv, session]);
   useEffect(() => {
     getTrackEnv().setSimRealism(SIM_REALISM_FLAGS[realismNow]);
@@ -2558,7 +2595,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
    */
   const [joinLink, setJoinLink] = useState<{ room: string; held: boolean } | null>(null);
   const handleJoinLink = useCallback((room: string) => setJoinLink({ room, held: false }), []);
-  const linkOnTitle = phase === "title" && !career.open;
+  const linkOnTitle = phase === "title" && !career.open && !hill.open;
   const linkInRoom = lobby !== null;
   useEffect(() => {
     if (!joinLink) return;
@@ -2798,12 +2835,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const handleLeaveWithCar = useCallback(
     (next: CarId) => {
       // (a career round's car is the round's: the menus' own car change is off there too)
-      if (career.driving) return;
+      if (career.driving || hill.driving) return;
       handleChangeCar(next);
       if (carIdRef.current !== next) return;
       showCarChangedToast(tr("game.simulator.carChangedTo", { name: carById(next).title }));
     },
-    [handleChangeCar, showCarChangedToast, career.driving]
+    [handleChangeCar, showCarChangedToast, career.driving, hill.driving]
   );
   /**
    * The browser is why it runs slowly (browser-advice.ts): said once per device, in the title menu or the pause menu,
@@ -2975,7 +3012,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   useEffect(() => {
     const before = ownBeforeEditRef.current;
     ownBeforeEditRef.current = ownSettings;
-    if (rulesHeldRef.current || trialLockRef.current) return;
+    if (rulesHeldRef.current || roadHeldRef.current || trialLockRef.current) return;
     setRulesOverlay((prev) => overlayAfterOwnEdit(prev, before, ownSettings));
   }, [ownSettings, setRulesOverlay]);
   // Entered in a scheduled race: its rules over the player's own while entered (practice on the race's circuit) and in
@@ -3412,12 +3449,16 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       if (!race || !place) return;
       if (phaseRef.current === "title") {
         career.closeScreen();
+        hill.closeScreen();
         setTitleOpenRequest((prev) => ({ panel: "multiplayer", seq: (prev?.seq ?? 0) + 1 }));
       } else {
         setTitleInitialPanel("multiplayer");
         if (career.driving) {
           career.backToCareer();
           career.closeScreen();
+        } else if (hill.driving) {
+          hill.backToPaddock();
+          hill.closeScreen();
         } else leaveSession();
       }
       handleJoinRace(race, place);
@@ -3848,7 +3889,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const menusUp = phase !== "driving" || Boolean(settingsOpen) || (paused && !replayUi.active);
   /** The screen the notifications sit over: one step above it, so nothing counts down where it can't be seen */
   const noticesOver: NotificationOver | null =
-    settingsOpen || hudEditing || phase === "wizard" || (career.open && phase === "title")
+    settingsOpen || hudEditing || phase === "wizard" || ((career.open || hill.open) && phase === "title")
       ? "menu"
       : phase === "title" || (phase === "driving" && paused && !replayUi.active)
         ? "shell"
@@ -4130,7 +4171,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               : isQualifyingChallenge(activeTrial)
                 ? "Open race qualifying"
                 : "Weekly challenge"
-            : "Practice";
+            : hill.driving
+              ? "Hill climb weekend"
+              : "Practice";
     return collectReportFacts({
       settings: settingsRef.current,
       touchVisible,
@@ -4152,6 +4195,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
   const trialLockHint = trialLock ? tx(trialLock.weekly ? "fixedWeekly" : "fixedTrial") : null;
   /** The rows a race holds (its assists, realism, weather and time of day: `rulesHeld`), greyed with why ("Fixed for this race") */
   const rulesFixedHint = trialLockHint ?? (rulesHeld ? tx("fixedRace") : null);
+  /** The road a hill climb weekend's run holds */
+  const roadFixedHint = rulesFixedHint ?? (roadHeld ? tx("fixedRun") : null);
   /** The same for the garage's setup, which a race on the car's own setup holds too ("Fixed for this race") */
   const setupLockHint = setupLock?.race ? tx("fixedRace") : trialLockHint;
   /**
@@ -4167,6 +4212,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     raceKind === "practice" &&
     !qualifying &&
     !career.driving &&
+    !hill.driving &&
     !inScheduledRace &&
     lobby === null &&
     p2pStatus.state !== "connected" &&
@@ -4243,19 +4289,19 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
     gamepadRumble,
     aiOpponents: raceKind === "ai",
     // A career round is raced on its own terms: its field, skill, setup and car are not the pause menu's to change
-    onToggleAiOpponents: career.driving ? undefined : handleToggleAiOpponents,
+    onToggleAiOpponents: career.driving || hill.driving ? undefined : handleToggleAiOpponents,
     aiSkill: settings.aiSkill,
-    onChangeAiSkill: career.driving ? undefined : handleChangeAiSkill,
+    onChangeAiSkill: career.driving || hill.driving ? undefined : handleChangeAiSkill,
     raceSetup: settings.race,
     qualifyingFirst,
     // Only for the player's own race: a career round runs on its own setup, the weekly race on the week's (its rules)
     appliedRaceSetup: career.driving || (session?.race.kind === "ai" && session.race.rules) ? null : appliedRaceSetup,
     // The weekly race restarts on the week's start, not the session tab's
     restartStart: session?.race.kind === "ai" && session.race.setup ? raceStartKindOf(session.raceSetup()) : undefined,
-    onChangeRaceSetup: career.driving ? undefined : handleChangeRaceSetup,
+    onChangeRaceSetup: career.driving || hill.driving ? undefined : handleChangeRaceSetup,
     carId,
     vehicleModel,
-    onChangeCar: career.driving ? noCarChange : handleChangeCar,
+    onChangeCar: career.driving || hill.driving ? noCarChange : handleChangeCar,
     onToggleGamepadAssist: handleToggleGamepadAssist,
     onToggleGamepadRumble: handleToggleGamepadRumble,
     p2pStatus,
@@ -4295,11 +4341,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         }
       : null,
     // A round is raced from the lights; a test day is practice, round the circuit as the player likes
-    onSelectTurn: career.racing ? noTurnJump : handleSelectTurn,
+    onSelectTurn: career.racing || hill.driving ? noTurnJump : handleSelectTurn,
     careerRound: career.racing
       ? { restartNote: career.canRestart ? tx("restartMulligan", { count: career.mulligansLeft }) : null, live: career.livePanel }
       : undefined,
-    careerDrive: career.driving,
+    careerDrive: career.driving || hill.driving,
+    hillRun: hill.driving,
     onHostP2PRoom: handleHostP2PRoom,
     onJoinP2PRoom: handleJoinP2PRoom,
     // The Multiplayer panel's own (both menus spread these props onto it): the name it asks for before hosting or
@@ -4362,9 +4409,9 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       // A career round's weather, time of day and grip are the round's own (its seed), not changed mid-round
       roundControlled: career.racing,
       // A time trial's dry track and grip are its own, and a fixed-setup week's time of day
-      trialControlled: rulesFixedHint ?? undefined,
+      trialControlled: roadFixedHint ?? undefined,
       // A scheduled race's time of day is held too: midday for everyone (D5)
-      trialTimeControlled: Boolean(trialLock?.timeOfDay) || rulesHeld,
+      trialTimeControlled: Boolean(trialLock?.timeOfDay) || rulesHeld || roadHeld,
       readout: weatherHud,
     },
     library,
@@ -4550,14 +4597,15 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               ? openSettings("pause", "wheel", "wheel")
               : openSettings("pause")
           }
-          onExitToTitle={career.driving ? career.backToCareer : leaveSession}
+          onExitToTitle={career.driving ? career.backToCareer : hill.driving ? hill.backToPaddock : leaveSession}
           onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("pause", category, tab)}
           onOpenSettingsFromDrive={openSettingsFromDrive}
           preparingLights={preparingLights}
           hud={settings.hud}
           virtualMirror={virtualMirrorOn}
           gridRulesBanner={gridRules ? <RaceRulesBanner key={gridRules.seq} rules={gridRules.rules} /> : raceQueue.gridSoonBanner}
-          careerChip={career.testChip ? <CalibrationChip state={career.testChip} /> : null}
+          stoodDown={hill.card?.stopped === true || hill.queue?.phase === "away"}
+          careerChip={career.testChip ? <CalibrationChip state={career.testChip} /> : hill.view ? <HillRunHud hill={hill} playerName={settings.profile.name} playerCode={settings.profile.code} paused={paused || replayUi.active} /> : null}
           ffbMeter={
             ffbMeterOn
               ? {
@@ -4568,7 +4616,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               : null
           }
           lapSummary={
-            lapSummary
+            // (a weekend's run has its own finish card)
+            lapSummary && !hill.driving
               ? {
                   summary: lapSummary.summary,
                   onClose: closeLapSummary,
@@ -4688,6 +4737,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   hudShown: settings.hud.replayHud,
                   onToggleHud: handleToggleReplayHud,
                   graphics: session ? { read: session.replayBroadcast, choice: settings.hud.broadcastGraphics, onChoose: handleBroadcastGraphics } : undefined,
+                  session: hill.view ? txHill(`session.${hill.view.session}`) : undefined,
                   cameraDesk: session?.cameraDesk() ? { host: session.cameraDesk, trackName: ACTIVE_TRACK_ID } : undefined,
                   musicReplay: settings.hud.musicReplay,
                   onToggleMusicReplay: handleToggleMusicReplay,
@@ -4779,6 +4829,8 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           onOpenSettings={(category?: SettingsCategory, tab?: string) => openSettings("title", category, tab)}
           onOpenCareer={career.openScreen}
           careerStatus={career.status}
+          onOpenHillClimb={onSelectTrack ? hill.openScreen : undefined}
+          hillClimbStatus={hill.weekend}
           trackId={trackId}
           onSelectTrack={titleSelectTrack}
           challengePanel={
@@ -4876,6 +4928,22 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
         </Suspense>
       ) : null}
 
+      {hill.open && phase === "title" && !hudEditing ? (
+        <Suspense fallback={null}>
+          <HillClimbScreen
+            hill={hill}
+            trackId={trackId}
+            carId={carId}
+            playerName={settings.profile.name}
+            playerCode={settings.profile.code}
+            // The entry's own car, tyres and setup: the weekend picked the car, so it can't be changed here
+            garage={<EngineersGarage {...menuProps} onCycleCamera={cycleCamera} careerDrive />}
+            onGoToStart={(entry: number) => queueGuard("career", () => hill.goToStart(entry))}
+            onGoToVenue={(id: string) => queueGuard("circuit", () => hill.goToVenue(id))}
+          />
+        </Suspense>
+      ) : null}
+
       {career.open && phase === "title" && !hudEditing ? (
         <Suspense fallback={null}>
           <CareerScreen
@@ -4968,7 +5036,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
           password: getMultiplayerManager().hasRoomPassword,
         }}
         covered={loadingVisible}
-        dropHere={phase === "title" && !settingsOpen && !career.open && !loadingVisible}
+        dropHere={phase === "title" && !settingsOpen && !career.open && !hill.open && !loadingVisible}
         onDropArchive={(file) => setTitleOpenRequest({ panel: "mods", file, seq: Date.now() })}
         onJoinLink={handleJoinLink}
         wheelRange={

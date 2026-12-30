@@ -1206,6 +1206,7 @@
     "setupFixedTrial": "Ce contre-la-montre utilise les réglages d’origine de la voiture. Appliquez ceux-ci une fois sorti",
     "soundOnFirstInput": "Le son démarre à votre première touche, clic, toucher ou bouton de manette.",
     "fixedRace": "Imposé pour cette course",
+    "fixedRun": "Imposé pour cette montée",
     "setupFixedRace": "Cette course utilise les réglages d’origine de la voiture. Appliquez ceux-ci après la course",
     "saveAllSaved": "Enregistré. Le fichier contient votre clé de pilote : toute personne qui l’a peut publier des temps en votre nom.",
     "saveAllBlocked": "Ce navigateur bloque l’enregistrement du fichier",

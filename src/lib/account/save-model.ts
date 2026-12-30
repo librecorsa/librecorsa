@@ -13,6 +13,7 @@
 import { SAVE_DOC_VERSION, SHA256_HEX_RE, type CloudBestLap, type SaveDoc, type Stamped } from "./api-types";
 import type { FirstSyncChoice, SaveSummary } from "./account-store";
 import type { AudioSettings, InterfaceSettings, PlayerSettings } from "@/lib/settings/player-settings";
+import { combineHillclimb, hasHillclimb, HILL_STORAGE_KEY } from "@/lib/hillclimb/hill-save-merge";
 import { RACE_HISTORY_MAX } from "@/lib/sim/race-history";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -57,6 +58,8 @@ export const KEY_CLASSES: Readonly<Record<string, KeyClass>> = {
   "librecorsa.driverStats": "synced",
   // Careers (career/career-state.ts): combined per career, the newer of the two copies of one winning
   "librecorsa.career": "synced",
+  // Hill climb weekends (hillclimb/hill-save.ts): the one under way, the finished ones, trophies and records, combined
+  "librecorsa.hillclimb": "synced",
   "librecorsa.f1ModPhysics": "synced",
   // How much traffic free roam has, and what hits do to the car there (settings/traffic-level.ts, free-roam-damage.ts)
   "librecorsa.freeRoamTraffic": "synced",
@@ -872,13 +875,15 @@ function combineValues(local: SaveDoc, cloud: SaveDoc, base: SyncBase | null, ou
     else if (keySideHash(l) === keySideHash(c)) res = { ...c, t: Math.max(l.t, c.t) };
     else if (b !== undefined && keySideHash(l) === b) res = c;
     else if (b !== undefined && keySideHash(c) === b) res = l;
-    else if (!l.removed && !c.removed && (key === RACE_HISTORY_KEY || key === CAREER_KEY || isPresetsKey(key))) {
+    else if (!l.removed && !c.removed && (key === RACE_HISTORY_KEY || key === CAREER_KEY || key === HILL_STORAGE_KEY || isPresetsKey(key))) {
       const value =
         key === RACE_HISTORY_KEY
           ? combineRaceHistory(c.value, l.value)
           : key === CAREER_KEY
             ? combineCareers(c.value, l.value)
-            : combinePresets(c.value, l.value);
+            : key === HILL_STORAGE_KEY
+              ? combineHillclimb(c.value, l.value)
+              : combinePresets(c.value, l.value);
       res = { removed: false, value, t: Math.max(l.t, c.t) };
     } else res = pickSide(l.t, c.t) === "local" ? l : c;
     if (!res) continue;
@@ -1113,7 +1118,8 @@ export function combineCareers(cloud: string, local: string): string {
 }
 
 /**
- * Nothing in the save is the player's own work: no best laps, races, saved setups, car or tyre setups or liveries.
+ * Nothing in the save is the player's own work: no best laps, races, careers, hill climb
+ * weekends, saved setups, car or tyre setups or liveries.
  * The settings, the last car and circuit don't count: every device that opened the game once has them.
  */
 export function isEmptySave(doc: SaveDoc): boolean {
@@ -1126,6 +1132,10 @@ export function isEmptySave(doc: SaveDoc): boolean {
       } catch {
         // Unreadable: nothing the game would use
       }
+      continue;
+    }
+    if (key === HILL_STORAGE_KEY) {
+      if (hasHillclimb(s.value)) return false;
       continue;
     }
     if (key === RACE_HISTORY_KEY || isPresetsKey(key)) {

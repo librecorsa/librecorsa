@@ -1206,6 +1206,7 @@
     "setupFixedTrial": "This time trial uses the car's default setup. Apply this setup after leaving the trial",
     "soundOnFirstInput": "Audio starts on your first key press, click, tap, or button press.",
     "fixedRace": "Fixed for this race",
+    "fixedRun": "Fixed for this run",
     "setupFixedRace": "This race uses the car's default setup. Apply this setup after the race",
     "saveAllSaved": "Backup saved. It includes your driver key: anyone with this file can post laps as you.",
     "saveAllBlocked": "This browser blocked saving the file",

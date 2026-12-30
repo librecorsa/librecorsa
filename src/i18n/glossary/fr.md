@@ -286,3 +286,21 @@
 | multiplier | multiplicateur | |
 | pit stop / mandatory stop | pit stop / pit stop obligatoire | Pit box: stand |
 | regions | Amériques, Europe, Asie-Pacifique | |
+
+## Hill climb weekend
+| English | French | Note |
+|---|---|---|
+| hill climb weekend | week-end course de côte | |
+| Festival Weekend | Week-end festival | Our own event name; "Pilote du festival" for its overall title |
+| run (up the hill) | montée | Practice run: montée d’essais; timed run: montée chronométrée |
+| hill / on the hill | côte / dans la côte | |
+| shootout | finale | Sunday's deciding run; its run: montée finale |
+| go through | passer | "Les 8 meilleurs passent"; in the best 8: dans le top 8 |
+| batch / class | catégorie | Route, Classiques, Tourisme, GT, Prototypes, Monoplaces |
+| gate | inter | Intermediate timing point: "Inter 1" |
+| provisional | provisoire | "P3 provisoire"; so far: "P3 jusqu’ici" |
+| no time | pas de temps | |
+| take back a run | annuler une montée | With a mulligan; run again: refaire la montée |
+| paddock | paddock | |
+| rivals | rivaux | |
+| trophy | trophée | Trophy cabinet: vitrine à trophées |

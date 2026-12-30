@@ -230,3 +230,23 @@
 | career score / multiplier | キャリアスコア / 倍率 | |
 | pit stop(s) | ピットストップ / 義務ピットストップ | |
 | clean race | クリーンレース | |
+
+## ヒルクライムウィークエンド
+
+| English | 日本語 | 備考 |
+|---|---|---|
+| Festival Weekend | フェスティバルウィークエンド | 自作のイベント名。Goodwood の公式イベント名は使わない。他のコースは `ヒルクライムウィークエンド` |
+| weekend | ウィークエンド | イベントとしての週末。`週末` とは書かない |
+| full festival | フルフェスティバル | 4台で参加 |
+| shootout | シュートアウト | 日曜日の決勝ラン |
+| run | ラン | 本数は `本`（`予選 1本目`） |
+| batch / class | クラス | ロードカー、クラシック、ツーリングカー、GT、プロトタイプ、フォーミュラ |
+| gate | 中間計測 | `中間計測{n}` |
+| provisional | 暫定 | `暫定 P{place}`。`so far` は `現在 P{place}` |
+| go through | 進出 | `上位{count}名が進出` |
+| take back a run | ランを取り消す | マリガンを消費 |
+| your best / your record | 今回の自己ベスト / 自己ベスト | 前者はウィークエンド中、後者は歴代 |
+| paddock | パドック | |
+| rivals | ライバル | |
+| Driver of the Festival | 最優秀ドライバー | |
+| trophy / trophy cabinet | トロフィー / トロフィーケース | |

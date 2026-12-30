@@ -27,7 +27,7 @@ import { Icon } from "@/components/ui/icons/Icon";
 import { tokenColor } from "@/components/ui/token-color";
 import { onFreeRoamMap, untimedLapWord } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
-import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, NO_TIME, sessionWord, speedUnit } from "../hud-format";
+import { aidsActive, formatDeltaFit, formatGap, formatLapTime, formatSpeed, formatTemp, HUD_BEST, HUD_CAUTION, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, HUD_SLATE, hudClassCode, lapClockMs, NO_TIME, sessionWord, speedUnit } from "../hud-format";
 import type { CarClassCode } from "@/components/ui/badges/class-colors";
 import { aeroReadout, carHasDrs } from "../aero-label";
 import { useHudModeRef } from "../hud-mode";
@@ -266,7 +266,7 @@ const Standings: React.FC<{
             <span aria-hidden className="w-1.5 shrink-0 bg-(--tp-user)" />
             <span className="flex-1 self-center px-2 text-center" style={{ color: lapInvalid ? HUD_LOSS : "var(--tp-user)" }}>
               {/* Held at zero on the out-lap, where no lap is timed yet */}
-              {lapInvalid ? w.invalid : t.outLap ? "00:00.000" : lapTime(t.currentLapTimeMs)}
+              {lapInvalid ? w.invalid : lapClockMs(t) > 0 ? lapTime(lapClockMs(t)) : "00:00.000"}
             </span>
             <span className="w-20 shrink-0 self-center text-right" style={{ color: deltaS === null ? HUD_SLATE : deltaS <= 0 ? HUD_GAIN : HUD_LOSS }}>
               {deltaS === null ? NO_TIME : formatDeltaFit(deltaS)}

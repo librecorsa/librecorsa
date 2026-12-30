@@ -38,10 +38,12 @@ const emptySeats = new Set<THREE.Object3D>();
 let bodySetting = false;
 /** The camera is outside the car */
 let outsideView = false;
+/** The driver is out of the player's car, standing beside it (leader-spot.ts) */
+let driverOut = false;
 let bodyShown = false;
 
 const applyBodyShown = () => {
-  const shown = bodySetting || outsideView;
+  const shown = !driverOut && (bodySetting || outsideView);
   if (shown === bodyShown) return;
   bodyShown = shown;
   for (const g of figures) g.visible = shown;
@@ -60,6 +62,13 @@ export function setDriverBodyShown(shown: boolean): void {
  */
 export function setDriverBodyOutsideView(outside: boolean): void {
   outsideView = outside;
+  applyBodyShown();
+}
+
+/** The driver has got out of the player's car: its seat is empty in every view */
+export function setDriverOut(out: boolean): void {
+  if (out === driverOut) return;
+  driverOut = out;
   applyBodyShown();
 }
 

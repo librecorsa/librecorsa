@@ -284,3 +284,21 @@
 | multiplier | Multiplikator | Badge "{mult}× Score" |
 | pit stop / mandatory stop | Boxenstopp / Pflichtstopp | |
 | regions | Amerika, Europa, Asien-Pazifik | |
+
+## Hill climb weekend
+| English | German | Note |
+|---|---|---|
+| hill climb weekend | Bergrennen-Wochenende | |
+| Festival Weekend | Festival-Wochenende | Our own event name; "Fahrer des Festivals" for its overall title |
+| run (up the hill) | Lauf (pl. Läufe) | Practice run: Trainingslauf; timed run: Zeitlauf |
+| hill / on the hill | Bergstrecke / Am Berg | |
+| shootout | Shootout (das) | Sunday's deciding run; not through: "Shootout verpasst" |
+| go through | weiterkommen | "Die besten 8 kommen weiter" |
+| batch / class | Klasse | Straßenautos, Klassiker, Tourenwagen, GT, Prototypen, Formel |
+| gate | Zwischenzeit | Intermediate timing point |
+| provisional | vorläufig | "Vorläufig P3"; so far: "Bisher P3" |
+| no time | Keine Zeit | |
+| take back a run | Lauf zurücknehmen | With a mulligan; run again: Nochmal fahren |
+| paddock | Fahrerlager | |
+| rivals | Gegner | |
+| trophy | Pokal (pl. Pokale) | Trophy cabinet: Pokalvitrine |

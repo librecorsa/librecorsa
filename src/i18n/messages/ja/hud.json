@@ -645,7 +645,8 @@
       "switchGraphics": "新しいグラフィックを今すぐ適用",
       "switchRestarts": "セッションをリスタートします",
       "raceTheAi": "AIとレース",
-      "raceSettings": "レース設定"
+      "raceSettings": "レース設定",
+      "paddock": "パドックに戻る"
     },
     "prompts": {
       "move": "移動",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "ルーム内の全員がグリッドから再スタートします。",
       "quitTitle": "メインメニューに戻りますか？",
       "quit": "メニューへ戻る",
-      "keepDriving": "走行を続ける"
+      "keepDriving": "走行を続ける",
+      "paddockTitle": "パドックに戻りますか？",
+      "paddockBody": "走行中のランはタイムなしになります。"
     },
     "madeBy": {
       "circuit": "サーキット制作: <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "マニュアルスタート: {clutch, select, held {クラッチ保持中} other {クラッチを保持}}、{revs, select, up {回転数OK} other {回転数を上げる}}",
     "holdNamed": "{control}を保持",
     "holdClutch": "クラッチを保持",
-    "revsUp": "回転数を上げる"
+    "revsUp": "回転数を上げる",
+    "jumpVoid": "フライング · タイムなし"
   },
   "speedCluster": {
     "minimalRegion": "速度とギア",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "サーキットマップ",
     "hint": "速度とラップタイムの間に小さなマップを表示します(余白がある場合)。"
+  },
+  "hillRun": {
+    "goLabel": "スタート",
+    "countLabel": "スタートまで {count}",
+    "go": "Go",
+    "staged": "グリーンライトを待ってください",
+    "watch": "走行を見る",
+    "sessionRun": "予選 {run}/{runs}",
+    "session": {
+      "practice": "プラクティス",
+      "final": "シュートアウト"
+    },
+    "lost": {
+      "limits": "コース外 · タイムなし",
+      "wall": "バリア接触 · タイムなし",
+      "rewind": "フラッシュバック使用 · タイムなし"
+    },
+    "target": {
+      "leader": "目標: {name}",
+      "own": "今回の自己ベスト",
+      "record": "自己ベスト"
+    },
+    "noTarget": "目標タイムなし",
+    "gate": "中間計測{n}",
+    "finish": "フィニッシュ",
+    "placeSoFar": "現在 P{place}",
+    "provisional": "暫定 P{place}",
+    "status": {
+      "invalid": "タイムなし",
+      "jump": "フライングスタート",
+      "dnf": "リタイア"
+    },
+    "why": {
+      "invalid": "4輪すべてがコースを外れました",
+      "wall": "マシンがバリアに接触しました",
+      "rewind": "フラッシュバックを使用しました",
+      "jump": "グリーンライト点灯前にマシンが動きました",
+      "dnf": "フィニッシュ前にマシンが止まりました",
+      "quit": "フィニッシュ前にランを中断しました"
+    },
+    "cardLabel": "ランの結果",
+    "through": "トップ{count}圏内",
+    "outside": "トップ{count}圏外",
+    "against": "{who} {time}",
+    "ownBest": "今回の自己ベスト比 {gap}",
+    "cut": "{count}位: {time}",
+    "paddock": "パドックに戻る",
+    "again": "もう一度走る",
+    "againMulligan": "もう一度走る（残り{count}）",
+    "queue": {
+      "after": "{name}の次があなたの番です",
+      "moveUp": "あなたの番です",
+      "clearing": "コースを片付けています"
+    }
   }
 }

@@ -192,6 +192,8 @@ export interface PauseMenuProps extends MultiplayerPanelProps {
    * from here (a room joined mid-round would leave the round unfinished)
    */
   careerDrive?: boolean;
+  /** A run of a hill climb weekend: no restart and no flying lap (it is started by its marshal), and out is the paddock */
+  hillRun?: boolean;
   onTogglePause: () => void;
   /** Opens the controls setup (keyboard / controller / wheel) */
   onOpenControls?: () => void;
@@ -377,11 +379,12 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
   // A career round's qualifying is practice against the clock: its restart is a flying lap at the car's own pace, free,
   // as the restart key's is (a mulligan is the race's restart, and the grid start has no place in qualifying)
   const careerQualifying = Boolean(career && props.onEndQualifying);
-  const canRestart = !guest && !careerQualifying && (!career || career.restartNote !== null);
+  const hillRun = props.hillRun === true;
+  const canRestart = !guest && !careerQualifying && !hillRun && (!career || career.restartNote !== null);
   // The player's own race against the AI: one Restart race, by the start chosen in its race settings (no second rolling
   // restart beside it)
   const ownAiRace = aiOpponents && !mpRace && !career;
-  const canFly = !mpRace && !guest && (!career || careerQualifying) && !ownAiRace;
+  const canFly = !mpRace && !guest && !hillRun && (!career || careerQualifying) && !ownAiRace;
   // Rows changed since the race started wait for a restart: Restart race becomes Apply & restart race
   const { appliedRaceSetup, raceSetup } = props;
   const pendingRestart = useMemo(
@@ -657,7 +660,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       ...(onOpenControls
         ? [{ id: "settings", use: "settings" as const, label: tx("actions.settings"), icon: "settings" as const, run: onOpenControls }]
         : []),
-      ...(onExitToTitle ? [{ id: "title", use: "main_menu" as const, label: tx("actions.mainMenu"), icon: "leave" as const, run: () => setAsking("quit") }] : []),
+      ...(onExitToTitle ? [{ id: "title", use: "main_menu" as const, label: tx(hillRun ? "actions.paddock" : "actions.mainMenu"), icon: "leave" as const, run: () => setAsking("quit") }] : []),
       // Counted as leaving by the menu: the usage report's pause names are a fixed list (usage-modes.ts)
       ...(desktopQuit.available ? [{ id: "desktop", use: "main_menu" as const, label: tq("label"), icon: "close" as const, run: () => setAsking("desktop") }] : []),
     ],
@@ -671,6 +674,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       mpRace,
       props.rendererSwitch,
       canRestart,
+      hillRun,
       restartAsks,
       canFly,
       freeRoam,
@@ -1052,8 +1056,8 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
       </ConfirmDialog>
       <ConfirmDialog
         open={asking === "quit"}
-        title={tx("confirm.quitTitle")}
-        confirmLabel={tx("confirm.quit")}
+        title={tx(hillRun ? "confirm.paddockTitle" : "confirm.quitTitle")}
+        confirmLabel={tx(hillRun ? "actions.paddock" : "confirm.quit")}
         cancelLabel={tx("confirm.keepDriving")}
         icon={<Icon name="leave" size="lg" />}
         onCancel={() => setAsking(null)}
@@ -1063,7 +1067,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
           onExitToTitle?.();
         }}
       >
-        {mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
+        {hillRun ? tx("confirm.paddockBody") : mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
       </ConfirmDialog>
       {desktopQuit.available ? (
         <ConfirmDialog
@@ -1078,7 +1082,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = (props) => {
             desktopQuit.quit();
           }}
         >
-          {mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
+          {hillRun ? tx("confirm.paddockBody") : mpRace ? tx("header.leavesRace") : props.lobby ? tx("header.leavesRoom") : tx("header.endsSession")}
         </ConfirmDialog>
       ) : null}
     </div>

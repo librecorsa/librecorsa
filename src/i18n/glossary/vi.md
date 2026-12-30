@@ -234,3 +234,22 @@
 | podium (count) | lên bục | *{podiums} lên bục* |
 | series names | Club Cup, Coupé Cup, Touring Cup, Classic GT, Prototype Cup, GT3, Nguyên mẫu Sức bền, Grand Prix, Procar Series, Group 4 Classic, Can-Am Legends | Chỉ dịch tên mang tính mô tả |
 | regions | Châu Mỹ, Châu Âu, Châu Á-Thái Bình Dương | *{series} {region}* |
+
+## Hill climb weekend
+
+| English | Tiếng Việt | Ghi chú |
+|---|---|---|
+| hill climb weekend | cuối tuần đua leo đồi | Trên nút: *cuối tuần đua* |
+| Festival Weekend | Cuối tuần lễ hội | Tên sự kiện riêng của game; không dùng tên sự kiện của Goodwood |
+| Driver of the Festival | Tay đua của lễ hội | |
+| shootout | chung kết | Lượt quyết định ngày Chủ Nhật; *vào chung kết* = go through |
+| run (hill climb) | lượt / lượt chạy | *Lượt {n}*; không dùng *vòng* (đã dành cho lap) |
+| hill (the road) | cung đường | On the hill: *Đang leo đồi* |
+| batch / class | hạng | Trong câu: *hạng {batch}*; tên: Đường phố, Cổ điển, Touring, GT, Nguyên mẫu, Công thức |
+| gate | mốc | Mốc tính giờ giữa đường: *Mốc 1* |
+| provisional | tạm thời | *Tạm thời P1*; so far: *Hiện tại P2* |
+| to beat | mục tiêu | *Mục tiêu: {name}* |
+| no time (run does not count) | không tính giờ | Chưa chạy: *Chưa có* |
+| take back a run | chạy lại lượt vừa rồi | Dùng một lượt đua lại |
+| paddock | paddock | Giữ nguyên |
+| trophy / trophy cabinet | cúp / tủ cúp | |

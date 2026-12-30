@@ -159,7 +159,7 @@ export const LaunchCue: React.FC<{ telemetry: CarTelemetry; hudHidden?: boolean 
       <div role="status" className={`flex items-center gap-3 rounded-lc-row py-2.5 pe-5 ps-3 ${HUD_GLASS}`}>
         <StepRing progress={1} color={HUD_RED} done={false} />
         <span className="lc-title hud-text-shadow text-[16px] whitespace-nowrap uppercase sm:text-[18px]" style={{ color: HUD_RED }}>
-          {tx("jumpStart", { seconds: start.penaltyS ?? JUMP_START_PENALTY_S })}
+          {start.voids ? tx("jumpVoid") : tx("jumpStart", { seconds: start.penaltyS ?? JUMP_START_PENALTY_S })}
         </span>
       </div>
     );

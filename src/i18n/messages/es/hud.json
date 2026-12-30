@@ -645,7 +645,8 @@
       "switchGraphics": "Aplicar los gráficos nuevos ahora",
       "switchRestarts": "La sesión se reinicia",
       "raceTheAi": "Correr contra la IA",
-      "raceSettings": "Ajustes de carrera"
+      "raceSettings": "Ajustes de carrera",
+      "paddock": "Volver al paddock"
     },
     "prompts": {
       "move": "Mover",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "La carrera vuelve a empezar desde la parrilla para todos en la sala.",
       "quitTitle": "¿Salir al menú principal?",
       "quit": "Salir al menú",
-      "keepDriving": "Seguir conduciendo"
+      "keepDriving": "Seguir conduciendo",
+      "paddockTitle": "¿Volver al paddock?",
+      "paddockBody": "El intento en curso quedará sin tiempo."
     },
     "madeBy": {
       "circuit": "Circuito de <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "Salida manual: {clutch, select, held {embrague pisado} other {pisa el embrague}}, {revs, select, up {revoluciones altas} other {sube las revoluciones}}",
     "holdNamed": "Mantén {control}",
     "holdClutch": "Mantén el embrague",
-    "revsUp": "Sube revoluciones"
+    "revsUp": "Sube revoluciones",
+    "jumpVoid": "Salida en falso · sin tiempo"
   },
   "speedCluster": {
     "minimalRegion": "Velocidad y marcha",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "Mapa del circuito",
     "hint": "Un mapa pequeño entre la velocidad y el cronómetro, donde haya espacio."
+  },
+  "hillRun": {
+    "goLabel": "Ya",
+    "countLabel": "Salida en {count}",
+    "go": "Ya",
+    "staged": "Espera la luz verde",
+    "watch": "Ver el intento",
+    "sessionRun": "Clasificación {run} de {runs}",
+    "session": {
+      "practice": "Práctica",
+      "final": "Final"
+    },
+    "lost": {
+      "limits": "Fuera de pista · sin tiempo",
+      "wall": "Contacto con la barrera · sin tiempo",
+      "rewind": "Flashback · sin tiempo"
+    },
+    "target": {
+      "leader": "A batir: {name}",
+      "own": "Tu mejor tiempo",
+      "record": "Tu récord"
+    },
+    "noTarget": "Sin tiempo a batir",
+    "gate": "Parcial {n}",
+    "finish": "Meta",
+    "placeSoFar": "P{place} por ahora",
+    "provisional": "P{place} provisional",
+    "status": {
+      "invalid": "Sin tiempo",
+      "jump": "Salida en falso",
+      "dnf": "Retirado"
+    },
+    "why": {
+      "invalid": "Las cuatro ruedas salieron de la pista",
+      "wall": "El auto tocó una barrera",
+      "rewind": "Se usó un flashback",
+      "jump": "El auto se movió antes de la luz verde",
+      "dnf": "El auto se detuvo antes de la meta",
+      "quit": "Dejaste el intento antes de la meta"
+    },
+    "cardLabel": "Resultado del intento",
+    "through": "Entre los {count} mejores",
+    "outside": "Fuera de los {count} mejores",
+    "against": "{who}, {time}",
+    "ownBest": "Tu mejor tiempo: {gap}",
+    "cut": "Puesto {count}: {time}",
+    "paddock": "Volver al paddock",
+    "again": "Otro intento",
+    "againMulligan": "Repetir intento (mulligans: {count})",
+    "queue": {
+      "after": "Sales después de {name}",
+      "moveUp": "Te toca",
+      "clearing": "Se está despejando la pista"
+    }
   }
 }

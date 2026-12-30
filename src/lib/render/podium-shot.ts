@@ -209,7 +209,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const groundHit = {} as GroundHit;
 
 /** The ground's height under (x, z), looked for from `aboveM` over `yRef`; null where there is none */
-function groundHeight(ground: GroundQuery, x: number, z: number, yRef: number, aboveM: number): number | null {
+export function groundHeight(ground: GroundQuery, x: number, z: number, yRef: number, aboveM: number): number | null {
   return ground.query(x, z, yRef + aboveM, groundHit) && Number.isFinite(groundHit.height) ? groundHit.height : null;
 }
 
@@ -254,7 +254,7 @@ const tiltDegOf = (g: GroundSlope) => THREE.MathUtils.radToDeg(Math.atan(Math.hy
 type PodiumTrack = Pick<BuiltTrackData, "totalLengthM" | "getSampleAtDistance" | "spawnGrid">;
 
 /** The road at lap distance `s`: its sample, the level direction of travel there and the cars' left */
-function roadAt(track: PodiumTrack, s: number): { sample: ReturnType<PodiumTrack["getSampleAtDistance"]>; forward: THREE.Vector3; left: THREE.Vector3; yaw: number } | null {
+export function roadAt(track: PodiumTrack, s: number): { sample: ReturnType<PodiumTrack["getSampleAtDistance"]>; forward: THREE.Vector3; left: THREE.Vector3; yaw: number } | null {
   const L = track.totalLengthM;
   const sample = track.getSampleAtDistance(((s % L) + L) % L);
   const forward = new THREE.Vector3(sample.tangent.x, 0, sample.tangent.z);
@@ -322,7 +322,7 @@ export function podiumDistance(track: PodiumTrack, ground: GroundQuery | null, p
  * the ground under its wheels, so it stands on a banked or sloping road instead of level over it. Without a collider,
  * or where the ground under the car cannot be read, level at `p`. Null for a point that is not a number.
  */
-function seatCar(ground: GroundQuery | null, p: THREE.Vector3, yaw: number, forward: THREE.Vector3, left: THREE.Vector3): PodiumSlot | null {
+export function seatCar(ground: GroundQuery | null, p: THREE.Vector3, yaw: number, forward: THREE.Vector3, left: THREE.Vector3): PodiumSlot | null {
   const quaternion = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
   if (ground) {
     const slope = groundSlope(ground, p, forward, left, CAR_HALF_TRACK_M, CAR_HALF_BASE_M);
@@ -466,6 +466,23 @@ export function podiumStillTelemetry(t: CarTelemetry): CarTelemetry {
 const restTyre = (): TyreVisualState => ({ loadedRadiusM: 0, verticalDeflectionM: 0, lateralForceN: 0, camberRad: 0, onRoad: true });
 const REST_TYRES: readonly TyreVisualState[] = [restTyre(), restTyre(), restTyre(), restTyre()];
 
+/** The player's car drawn parked at a slot, whatever the sim has it doing (the podium shot, a shootout's leader spot) */
+export class ParkedCar {
+  private readonly seating: WheelSeating = { tyres: REST_TYRES, ground: null, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+
+  park(rig: SimCarRig, slot: PodiumSlot, telemetry: CarTelemetry, ground: GroundQuery | null, dt: number): void {
+    rig.root.position.copy(slot.position);
+    rig.root.quaternion.copy(slot.quaternion);
+    rig.chassisGroup.position.y = 0;
+    const seat = this.seating;
+    seat.ground = ground;
+    seat.position.copy(slot.position);
+    seat.quaternion.copy(slot.quaternion);
+    rig.updateFromTelemetry(podiumStillTelemetry(telemetry), 0, 0, 0, dt, seat);
+    seatContactShadow(rig.root, seat);
+  }
+}
+
 /** The race car of a podium row among the cars drawn: by code, then by name; null when not one car */
 export function podiumPeerFor(row: PodiumRow, peers: readonly InterpolatedPeerState[]): InterpolatedPeerState | null {
   const byCode = peers.filter((p) => !p.ghost && p.driverCode === row.driverCode);
@@ -514,7 +531,7 @@ export class PodiumDirector {
   private readonly listeners = new Set<() => void>();
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
-  private readonly seating: WheelSeating = { tyres: REST_TYRES, ground: null, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  private readonly parking = new ParkedCar();
   /** The full-screen podium's aerial tour, built on its first use */
   private aerial: MenuAerial | null = null;
   private readonly aerialPose: AerialPose = { position: new THREE.Vector3(), lookAt: new THREE.Vector3(), fovDeg: SHOT_FOV_DEG };
@@ -604,15 +621,7 @@ export class PodiumDirector {
       this.playerHidden = true;
       return;
     }
-    rig.root.position.copy(slot.position);
-    rig.root.quaternion.copy(slot.quaternion);
-    rig.chassisGroup.position.y = 0;
-    const seat = this.seating;
-    seat.ground = ground;
-    seat.position.copy(slot.position);
-    seat.quaternion.copy(slot.quaternion);
-    rig.updateFromTelemetry(podiumStillTelemetry(telemetry), 0, 0, 0, dt, seat);
-    seatContactShadow(rig.root, seat);
+    this.parking.park(rig, slot, telemetry, ground, dt);
   }
 
   /**

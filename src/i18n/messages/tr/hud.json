@@ -645,7 +645,8 @@
       "switchGraphics": "Yeni grafikleri şimdi uygula",
       "switchRestarts": "Sürüş yeniden başlar",
       "raceTheAi": "Yapay zekayla yarış",
-      "raceSettings": "Yarış ayarları"
+      "raceSettings": "Yarış ayarları",
+      "paddock": "Padoka dön"
     },
     "prompts": {
       "move": "Gezin",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "Yarış odadaki herkes için gridden yeniden başlar.",
       "quitTitle": "Ana menüye çıkılsın mı?",
       "quit": "Menüye çık",
-      "keepDriving": "Sürmeye devam et"
+      "keepDriving": "Sürmeye devam et",
+      "paddockTitle": "Padoka dönülsün mü?",
+      "paddockBody": "Yarım kalan tırmanışa süre yazılmaz."
     },
     "madeBy": {
       "circuit": "Pist: <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "Manuel kalkış: {clutch, select, held {debriyaj basılı} other {debriyaja basılı tut}}, {revs, select, up {devir hazır} other {devri yükselt}}",
     "holdNamed": "{control} basılı tut",
     "holdClutch": "Debriyaja basılı tut",
-    "revsUp": "Devri yükselt"
+    "revsUp": "Devri yükselt",
+    "jumpVoid": "Erken çıkış · süre yok"
   },
   "speedCluster": {
     "minimalRegion": "Hız ve vites",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "Pist haritası",
     "hint": "Hız ile tur süresi arasında küçük bir harita; yer varsa gösterilir."
+  },
+  "hillRun": {
+    "goLabel": "Başla",
+    "countLabel": "Kalkışa {count}",
+    "go": "Başla",
+    "staged": "Yeşil ışığı bekle",
+    "watch": "Tırmanışı izle",
+    "sessionRun": "Sıralama {run}/{runs}",
+    "session": {
+      "practice": "Antrenman",
+      "final": "Final"
+    },
+    "lost": {
+      "limits": "Pist dışı · süre yok",
+      "wall": "Bariyere temas · süre yok",
+      "rewind": "Flashback · süre yok"
+    },
+    "target": {
+      "leader": "Hedef: {name}",
+      "own": "En iyi zamanın",
+      "record": "Rekorun"
+    },
+    "noTarget": "Hedef yok",
+    "gate": "Ara zaman {n}",
+    "finish": "Bitiş",
+    "placeSoFar": "Şu an P{place}",
+    "provisional": "Geçici P{place}",
+    "status": {
+      "invalid": "Süre yok",
+      "jump": "Erken çıkış",
+      "dnf": "Yarış dışı"
+    },
+    "why": {
+      "invalid": "Dört tekerlek de pistten çıktı",
+      "wall": "Araç bir bariyere değdi",
+      "rewind": "Flashback kullanıldı",
+      "jump": "Araç yeşil ışıktan önce hareket etti",
+      "dnf": "Araç bitişe varmadan durdu",
+      "quit": "Tırmanış bitişten önce bırakıldı"
+    },
+    "cardLabel": "Tırmanış sonucu",
+    "through": "İlk {count} içinde",
+    "outside": "İlk {count} dışında",
+    "against": "{who}, {time}",
+    "ownBest": "En iyi zamanına fark: {gap}",
+    "cut": "{count}. sıra: {time}",
+    "paddock": "Padoka dön",
+    "again": "Tekrar sür",
+    "againMulligan": "Tekrar sür ({count} kaldı)",
+    "queue": {
+      "after": "{name} çıktıktan sonra sıra sende",
+      "moveUp": "Sıra sende",
+      "clearing": "Yol temizleniyor"
+    }
   }
 }

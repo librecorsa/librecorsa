@@ -645,7 +645,8 @@
       "switchGraphics": "Áp dụng đồ họa mới ngay",
       "switchRestarts": "Lượt chạy sẽ bắt đầu lại",
       "raceTheAi": "Đua với AI",
-      "raceSettings": "Cài đặt cuộc đua"
+      "raceSettings": "Cài đặt cuộc đua",
+      "paddock": "Về paddock"
     },
     "prompts": {
       "move": "Di chuyển",
@@ -741,7 +742,9 @@
       "restartBodyOnline": "Cuộc đua bắt đầu lại từ vạch xuất phát cho mọi người trong phòng.",
       "quitTitle": "Thoát ra menu chính?",
       "quit": "Thoát ra menu",
-      "keepDriving": "Tiếp tục lái"
+      "keepDriving": "Tiếp tục lái",
+      "paddockTitle": "Quay về paddock?",
+      "paddockBody": "Lượt đang chạy sẽ không được tính giờ."
     },
     "madeBy": {
       "circuit": "Đường đua của <name>{author}</name>",
@@ -1440,7 +1443,8 @@
     "manualStart": "Xuất phát thủ công: {clutch, select, held {đã giữ côn} other {giữ côn}}, {revs, select, up {đủ vòng tua} other {tăng vòng tua lên}}",
     "holdNamed": "Giữ {control}",
     "holdClutch": "Giữ côn",
-    "revsUp": "Tăng vòng tua"
+    "revsUp": "Tăng vòng tua",
+    "jumpVoid": "Xuất phát sớm · không tính giờ"
   },
   "speedCluster": {
     "minimalRegion": "Tốc độ và cấp số",
@@ -2421,5 +2425,59 @@
   "phoneMap": {
     "label": "Bản đồ đường đua",
     "hint": "Bản đồ nhỏ giữa tốc độ và đồng hồ vòng đua, hiển thị khi đủ chỗ."
+  },
+  "hillRun": {
+    "goLabel": "Chạy",
+    "countLabel": "Xuất phát sau {count}",
+    "go": "Chạy",
+    "staged": "Chờ đèn xanh",
+    "watch": "Xem lại lượt chạy",
+    "sessionRun": "Phân hạng {run}/{runs}",
+    "session": {
+      "practice": "Luyện tập",
+      "final": "Chung kết"
+    },
+    "lost": {
+      "limits": "Ngoài đường đua · không tính giờ",
+      "wall": "Chạm rào chắn · không tính giờ",
+      "rewind": "Flashback · không tính giờ"
+    },
+    "target": {
+      "leader": "Mục tiêu: {name}",
+      "own": "Tốt nhất của bạn",
+      "record": "Kỷ lục của bạn"
+    },
+    "noTarget": "Không có mục tiêu",
+    "gate": "Mốc {n}",
+    "finish": "Đích",
+    "placeSoFar": "Hiện tại P{place}",
+    "provisional": "Tạm thời P{place}",
+    "status": {
+      "invalid": "Không tính giờ",
+      "jump": "Xuất phát sớm",
+      "dnf": "Bỏ cuộc"
+    },
+    "why": {
+      "invalid": "Cả bốn bánh ra ngoài đường đua",
+      "wall": "Xe đã chạm rào chắn",
+      "rewind": "Đã dùng flashback",
+      "jump": "Xe di chuyển trước đèn xanh",
+      "dnf": "Xe dừng trước khi về đích",
+      "quit": "Lượt chạy bị bỏ dở trước khi về đích"
+    },
+    "cardLabel": "Kết quả lượt chạy",
+    "through": "Trong top {count}",
+    "outside": "Ngoài top {count}",
+    "against": "{who}, {time}",
+    "ownBest": "So với lượt tốt nhất của bạn: {gap}",
+    "cut": "Vị trí {count}: {time}",
+    "paddock": "Về paddock",
+    "again": "Chạy lại",
+    "againMulligan": "Chạy lại (còn {count})",
+    "queue": {
+      "after": "Bạn chạy sau {name}",
+      "moveUp": "Đến lượt bạn",
+      "clearing": "Đang dọn đường"
+    }
   }
 }

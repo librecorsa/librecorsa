@@ -26,6 +26,8 @@ import { LeaderboardPanel } from "@/components/hud/LeaderboardPanel";
 import { buildHudMap } from "@/components/hud/styles/hud-style-parts";
 import { ACTIVE_TRACK_ID, getActivePointToPoint, getTrackData } from "@/lib/track-data";
 import { CIRCUIT_VENUES, FREE_ROAM_VENUES, getTrackInfo, DEFAULT_TRACK_ID, isFreeRoamMap, LISTED_TRACKS, ROOM_VENUES, type TrackInfo } from "@/lib/track-registry";
+import { isFestival, weekendVenue } from "@/lib/hillclimb/venue";
+import type { HillWeekend } from "@/lib/hillclimb/weekend";
 import { CITY_SOUND_CREDITS } from "@/lib/audio/city/credits";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
 import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
@@ -193,6 +195,12 @@ export interface TitleMenuProps extends PauseMenuProps {
   onSupportThanked?: (maker: string) => void;
   /** The support card (support-card.ts) after a session with a personal best: in the note's place, which it stands for */
   supportCard?: SupportCardOffer | null;
+  /**
+   * Hill climb weekends (hillclimb/): opens their screen, and the one under way for the entry's line. On a hill climb
+   * the entry has Race AI's place; elsewhere it goes last among the ways to play
+   */
+  onOpenHillClimb?: () => void;
+  hillClimbStatus?: HillWeekend | null;
   /** The showroom's camera (drive-session setShowroom); without it there is no showroom */
   onShowroomCamera?: (state: ShowroomState | null) => void;
   /** The player turned, tilted or zoomed the showroom's camera */
@@ -1048,6 +1056,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const units = useUnits();
   const t = useTranslations("menu.title");
   const tc = useTranslations("menu.career");
+  const tw = useTranslations("menu.hillClimb");
   const tp = useTranslations("menu.prompts");
   const mtx = useTranslations("hud.multiplayerPanel");
   const tn = useTranslations("menu.upNext");
@@ -1248,6 +1257,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     const name = seriesName(series, tc);
     return status.round === null ? t("careerDetailPreseason", { series: name }) : t("careerDetailRound", { series: name, round: status.round, rounds: status.rounds });
   };
+  const hillVenue = props.hillClimbStatus?.trackId ?? weekendVenue(trackId);
+  /** The ways to play under Drive, in order */
+  const modes = hillClimb ? ["weekend", "career", "multiplayer", "challenge"] : ["race", "career", "multiplayer", "challenge", "weekend"];
   const items: MenuItem[] = [
     {
       id: "drive",
@@ -1276,6 +1288,20 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           ? { panel: "race" as const, run: () => openPanel("race") }
           : { run: onRaceAi }),
     } satisfies MenuItem]),
+    // Practice, qualifying and a shootout up a hill climb: the loaded hill's, else the festival's (any circuit)
+    ...(props.onOpenHillClimb && hillVenue
+      ? [
+          {
+            id: "weekend",
+            label: tw(isFestival(hillVenue) ? "festivalWeekend" : "weekend"),
+            detail: props.hillClimbStatus
+              ? tw("menuDetailDay", { day: tw(`day.${props.hillClimbStatus.day}`), hill: getTrackInfo(props.hillClimbStatus.trackId).name })
+              : tw("menuDetail"),
+            icon: "trackHillClimb" as const,
+            run: props.onOpenHillClimb,
+          } satisfies MenuItem,
+        ]
+      : []),
     // Only where there is a map to roam (and a way to load it)
     ...(props.onFreeRoam && roamMap
       ? [
@@ -1660,12 +1686,12 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   // so it never scrolls and can change by fading. A panel adds a second layer over the title screen's, darker behind
   // the sheet and lighter where the car is; the two composed match the panel view's scrim, so going in and out only
   // fades the second one (two gradients crossing would dip in the middle). The showroom fades both out. Mirrored right
-  // to left, where the rail is on the right
+  // to left, where the rail is on the right. A hill climb's shootout on the air has none of it (HillClimbScreen)
   const showroomCamera = showroomOpen ? props.onShowroomCamera : undefined;
   const showroomNudge = props.onShowroomNudge;
   const showroomShown = Boolean(showroomCamera && showroomNudge);
   const scrim = (
-    <div aria-hidden className="pointer-events-none fixed inset-0 z-(--z-lc-shell) rtl:-scale-x-100">
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-(--z-lc-shell) in-data-[hill-on-air]:invisible rtl:-scale-x-100">
       <div
         data-state={showroomShown ? "exit" : "open"}
         className={cx("lc-motion-fade absolute inset-0", styles.scrim)}
@@ -1865,7 +1891,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               {(marked) => (
                 <>
                   <HeroAction id={drive.id} label={drive.label} onClick={drive.run!} size="slim" sound="start" />
-                  {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "md", true, marked))}
+                  {byId(modes).map((item) => row(item, "md", true, marked))}
                   {byId(["freeRoam"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
                   {byId(["circuit", "car", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
@@ -2021,7 +2047,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             <nav className={styles.rail} data-nav-zone="rail" data-nav-enter="choice" aria-label={t("mainMenu")}>
               <div className={styles.modes} data-modes="">
                 <HeroAction id={drive.id} label={drive.label} detail={drive.detail} onClick={drive.run!} sound="start" />
-                {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "lg"))}
+                {byId(modes).map((item) => row(item, "lg"))}
                 {byId(["freeRoam"]).map((item) => row(item, "lg"))}
               </div>
               <div className={styles.shortcuts}>

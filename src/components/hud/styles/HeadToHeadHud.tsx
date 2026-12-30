@@ -24,7 +24,7 @@ import { Icon } from "@/components/ui/icons/Icon";
 import type { IconName } from "@/components/ui/icons/registry";
 import { onFreeRoamMap } from "@/lib/free-roam";
 import { useUnits } from "@/lib/settings/ui-prefs";
-import { aidsActive, formatSpeed, formatTemp, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, speedUnit } from "../hud-format";
+import { aidsActive, formatSpeed, formatTemp, HUD_GAIN, HUD_INFO, HUD_LOSS, HUD_SHIFT, lapClockMs, speedUnit } from "../hud-format";
 import { aeroReadout } from "../aero-label";
 import { ersButtons } from "../ers-buttons";
 import { type WeatherHudState } from "../WeatherBadge";
@@ -288,7 +288,7 @@ const PracticeBand: React.FC<{ t: CarTelemetry; deltaS: number | null; lapInvali
       <div className={`grid h-full ${COLS}`}>
         <span />
         <Stat
-          value={t.outLap ? "00:00.000" : lapTime(t.currentLapTimeMs)}
+          value={lapClockMs(t) > 0 ? lapTime(lapClockMs(t)) : "00:00.000"}
           caption={lapInvalid ? w.runningInvalid : w.runningLap}
           color={lapInvalid ? HUD_LOSS : undefined}
           align="end"

@@ -130,6 +130,8 @@ function useGapText(): (g: BoardGap) => string {
         return tr("dnf");
       case "dsq":
         return tr("dsq");
+      case "text":
+        return g.text;
     }
   };
 }
@@ -146,7 +148,7 @@ const STEP_HEIGHT: Record<number, string> = {
 const PODIUM_TEXT: Record<number, string> = { 1: "text-lc-podium-gold", 2: "text-lc-podium-silver", 3: "text-lc-podium-bronze" };
 
 /** One of the top three: the pre-race show's driver card (black silhouette in the driver's colour) on its step */
-const PodiumCard: React.FC<{ entry: BoardEntry; mirror: boolean; delayMs: number }> = ({ entry, mirror, delayMs }) => {
+export const PodiumCard: React.FC<{ entry: BoardEntry; mirror: boolean; delayMs: number }> = ({ entry, mirror, delayMs }) => {
   const tx = useTranslations("hud.podiumBoard");
   const gapText = useGapText();
   const { driver: d, position } = entry;

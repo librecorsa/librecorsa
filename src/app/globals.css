@@ -1524,6 +1524,43 @@ canvas {
 }
 
 /*
+ * The plate between two runs of a hill climb's shootout (hud/HillBroadcast.tsx): it wipes in over the picture on a slant,
+ * holds, and wipes on the same way. Timed with PLATE_MS there
+ */
+@keyframes lc-air-plate-in {
+  from {
+    clip-path: polygon(-20% 0, -20% 0, -40% 100%, -40% 100%);
+  }
+  to {
+    clip-path: polygon(-20% 0, 120% 0, 100% 100%, -40% 100%);
+  }
+}
+@keyframes lc-air-plate-out {
+  from {
+    clip-path: polygon(0 0, 140% 0, 120% 100%, -20% 100%);
+  }
+  to {
+    clip-path: polygon(140% 0, 140% 0, 120% 100%, 120% 100%);
+  }
+}
+.lc-air-plate {
+  /* ui-allow: off-token-duration the plate covers the picture in step with PLATE_MS in HillBroadcast.tsx */
+  animation: lc-air-plate-in 420ms cubic-bezier(0.7, 0, 0.2, 1) both;
+}
+.lc-air-plate[data-stage="out"] {
+  /* ui-allow: off-token-duration as it came */
+  animation: lc-air-plate-out 420ms cubic-bezier(0.7, 0, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lc-air-plate {
+    animation: lc-fade-in 150ms linear both;
+  }
+  .lc-air-plate[data-stage="out"] {
+    animation: lc-fade-in 150ms linear reverse both;
+  }
+}
+
+/*
  * The in-race broadcast's driver card (hud/RaceBroadcast.tsx), in the pre-race show's motion grammar: the panel opens
  * in the driver's colour, the silhouette rises, a shine sweeps it, the name slides in, the event bar opens.
  */
