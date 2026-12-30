@@ -240,6 +240,18 @@ async function main() {
     await big.webSocketMessage(bh, carState('peer_host', { pos: [NaN, 0, 0] }));
     ticks.shift()?.();
     check('relay: a guest can\'t send another\'s car or an AI car, nor a bundle; the host sends its AI cars', carsOf(players[3].ws).join() === 'bot_abc', carsOf(players[3].ws).join());
+    // Nor does anyone join as one: an AI id is nobody's, and the socket that asked for it may still join as itself
+    const forger = new FakeSocket();
+    await big.connect('guest', 'guesttokenaabcdef', forger, 'private', V);
+    await big.webSocketMessage(forger, JSON.stringify({ t: 'join', peerId: 'bot_1' }));
+    for (const p of players) p.ws.sent.length = 0;
+    await big.webSocketMessage(forger, carState('bot_1'));
+    ticks.shift()?.();
+    check('relay: nobody joins under an AI car\'s id, so none is sent for it', players.every((p) => carsOf(p.ws).length === 0), carsOf(players[3].ws).join());
+    await big.webSocketMessage(forger, JSON.stringify({ t: 'join', peerId: 'peer_g10' }));
+    await big.webSocketMessage(forger, carState('peer_g10'));
+    ticks.shift()?.();
+    check('relay: ... and it joins under its own', carsOf(players[3].ws).join() === 'peer_g10', carsOf(players[3].ws).join());
     // The car rule: a class-locked room passes on no car it doesn't allow
     await big.webSocketMessage(bh, JSON.stringify({ t: 'settings', settings: { carClass: 'gt3' } }));
     for (const p of players) p.ws.sent.length = 0;

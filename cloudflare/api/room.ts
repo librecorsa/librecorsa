@@ -833,7 +833,8 @@ export class RoomServer {
       }
 
       case "join": {
-        if (typeof msg.peerId !== "string" || !PEER_ID_RE.test(msg.peerId)) return;
+        // (nobody joins as one of the host's AI cars: those ids are never a player's, and each game makes its own)
+        if (typeof msg.peerId !== "string" || !PEER_ID_RE.test(msg.peerId) || isRoomAiId(msg.peerId)) return;
         const nextPeerId = msg.peerId;
         const reportedVehicle = asRoomVehicle(msg.vehicle) ?? who.vehicle;
         // Once a socket binds a peerId, prevent switching it mid-connection (idempotent re-send is a no-op, or updates vehicle)
