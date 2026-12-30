@@ -9,7 +9,7 @@ import { CONTACT_EMAIL, REPO_URL, SITE_NAME } from "@/lib/site";
 // the desktop app's own requests (launcher/update.go, launcher/toolchain.go).
 // Change this page in the same commit as anything that changes what is stored or sent.
 const DESCRIPTION = "What LibreCorsa keeps in your browser, what it sends online and when, and how to have it removed.";
-const UPDATED = "22 December 2026";
+const UPDATED = "30 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy",
@@ -36,7 +36,7 @@ export default function PrivacyPage() {
 
       <SiteSection id="browser" title="What stays in your browser">
         <p className={READ}>
-          Your settings, controls, car setups, saved laps, race history, careers and driver name are kept in your browser’s
+          Your settings, controls, car setups, saved laps, race history, careers, hill climb weekends and driver name are kept in your browser’s
           own storage on your device. So is a driver key: a random code that proves a name on the lap boards is yours.
           None of it leaves your device except as described below, and clearing this site’s data in your browser
           removes all of it. Telemetry out, if you switch it on, goes only to the bridge program running on your own
@@ -151,7 +151,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <span className={B}>The synced save.</span> Your settings (not controls, graphics or volumes), car setups,
-            liveries, race history, careers, driver totals, and best laps with their ghosts.
+            liveries, race history, careers, hill climb weekends, driver totals, and best laps with their ghosts.
           </li>
         </ul>
         <p className={READ}>
