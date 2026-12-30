@@ -15,8 +15,7 @@ import type { VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
 import { ASSIST_PRESETS, lapBoardClass, lapGoesOnBoards, lapPhysicsVersion } from "@/lib/sim/lap-types";
 import { loadBestLap, subscribeBestLaps } from "@/lib/sim/ghost-store";
-import { ownPaceFor, PROFILE_RACING_LINE } from "@/lib/sim/own-pace";
-import { ACTIVE_TRACK_ID, getTrackData, planCheckFor, racingLineFor } from "@/lib/track-data";
+import { aiLapMs } from "@/lib/sim/ai-lap";
 import { driverNameKey, fetchBoardPage, type BoardFilter } from "@/lib/net/board-client";
 import { loadBoardBest } from "@/lib/net/leaderboard";
 import { beatsTarget, coversPlaceAbove, hotLapTarget, ladderBoard, withPostedLap, type HotLapTarget } from "@/lib/net/hot-lap-ladder";
@@ -42,8 +41,6 @@ const BOARD_TTL_MS = 4 * 60_000;
 const ROWS = 100;
 /** How long the word on a beaten target stays up (ms) */
 const BEATEN_MS = 6000;
-/** An AI lap worked out from its own pace (no checked one here) is this much slower than the pace's plain sum */
-const PACE_TO_LAP = 1.02;
 
 interface Best {
   own: number | null;
@@ -74,24 +71,6 @@ function postedHere(trackId: string, vehicle: VehicleModelId, physics: number, r
       (surface) => loadBoardBest(`${trackId}|${vehicle}|${lapBoardClass({ physicsVersion: physics, assists, realism, surface, compound: "soft" })}`) !== null,
     ),
   );
-}
-
-/** The AI's lap in this car here (ms): the checked lap of its plan, else its own pace round the line. Null: neither */
-function aiLapMs(trackId: string, vehicle: VehicleModelId): number | null {
-  if (trackId !== ACTIVE_TRACK_ID) return null;
-  try {
-    const line = racingLineFor(PROFILE_RACING_LINE[vehicle], vehicle);
-    const plan = planCheckFor(vehicle, line);
-    if (plan?.ok) return Math.round(plan.physicsLapS * 1000);
-    const pace = ownPaceFor(getTrackData(), vehicle, line);
-    if (!pace) return null;
-    let s = 0;
-    for (const v of pace.expected) s += pace.ds / Math.max(5, v);
-    return Math.round(s * PACE_TO_LAP * 1000);
-  } catch {
-    // A circuit whose plan can't be worked out has no AI lap to offer
-    return null;
-  }
 }
 
 export const HotLapPanel = memo(function HotLapPanel({ trackId, vehicle, modCar, driverName, realism, wet, shared }: HotLapProps & { /** The lap board is on screen: it reads the open board */ shared: boolean }) {
