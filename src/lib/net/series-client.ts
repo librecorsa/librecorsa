@@ -5,12 +5,11 @@
  */
 import { isVehicleModelId, type AssistPreset } from "../../types/f1";
 import { SIM_REALISM_LEVELS, type SimRealism } from "../sim/sim-realism";
-import type { TimeOfDayId } from "../sim/weather";
 import type { ChampionshipRow, ChampionshipTable } from "./championship";
 import { noteQualifying } from "./qualifying-events";
-import { count, getOnlineJson, isRecord, parseScheduledRace, text, type ScheduledRaceInfo } from "./race-results";
+import { count, getOnlineJson, isRecord, isTimeOfDay, parseScheduledRace, text, type ScheduledRaceInfo } from "./race-results";
 import { qualifyingOf, RACE_SERIES_IDS, type RaceSeriesId } from "./race-series";
-import type { SeriesPair } from "./races-answer";
+import type { SeriesPair, SeriesStart } from "./races-answer";
 import { SPREAD_BARS, type LapSpread } from "./trial-targets";
 import type { QualifyingChallenge } from "./weekly-challenge";
 
@@ -25,11 +24,14 @@ export interface SeriesCardData {
   names: string[];
   seats?: number;
   splits: number[];
-  qualifying: QualifyingChallenge;
+  /** Null for a race without qualifying (Race A, on a new pair every start): its grid is set by the pair's open board */
+  qualifying: QualifyingChallenge | null;
   /** The last grid drawn from its qualifying board: its cars and their times (ms, quickest first) */
   lastGrid: { cars: number; timesMs: number[] } | null;
   /** The cars and circuits after this one, soonest first */
   then: SeriesPair[];
+  /** Race A's next starts after this one, each on a pair of its own; empty for the others */
+  soon: SeriesStart[];
 }
 
 export type SeriesBoard = Record<RaceSeriesId, SeriesCardData>;
@@ -37,7 +39,6 @@ export type SeriesBoard = Record<RaceSeriesId, SeriesCardData>;
 const TRACK_ID_RE = /^[a-z0-9_]{1,48}$/;
 const CAR_ID_RE = /^[a-z0-9-]{1,48}$/;
 const ASSISTS: readonly AssistPreset[] = ["pro", "semi_pro", "assisted"];
-const TIMES_OF_DAY: readonly TimeOfDayId[] = ["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"];
 const list = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -45,6 +46,11 @@ function parsePair(v: unknown, offsetMs: number): SeriesPair | null {
   if (!isRecord(v) || !finite(v.fromMs) || typeof v.trackId !== "string" || !TRACK_ID_RE.test(v.trackId)) return null;
   if (typeof v.vehicle !== "string" || !isVehicleModelId(v.vehicle)) return null;
   return { fromMs: v.fromMs + offsetMs, trackId: v.trackId, vehicle: v.vehicle, ...(typeof v.car === "string" && CAR_ID_RE.test(v.car) ? { car: v.car } : {}) };
+}
+
+function parseStart(v: unknown, offsetMs: number): SeriesStart | null {
+  const pair = parsePair(v, offsetMs);
+  return pair && isRecord(v) && isTimeOfDay(v.timeOfDay) ? { ...pair, timeOfDay: v.timeOfDay } : pair;
 }
 
 function parseQualifying(v: unknown, series: RaceSeriesId, offsetMs: number): QualifyingChallenge | null {
@@ -62,16 +68,18 @@ function parseQualifying(v: unknown, series: RaceSeriesId, offsetMs: number): Qu
     assists: v.assists as AssistPreset,
     realism: v.realism as SimRealism,
     ...(v.fixedSetup === true ? { fixedSetup: true as const } : {}),
-    ...(TIMES_OF_DAY.includes(v.timeOfDay as TimeOfDayId) ? { timeOfDay: v.timeOfDay as TimeOfDayId } : {}),
+    ...(isTimeOfDay(v.timeOfDay) ? { timeOfDay: v.timeOfDay } : {}),
   };
 }
 
 function parseSeriesNext(v: unknown, series: RaceSeriesId, offsetMs: number): SeriesCardData | null {
   if (!isRecord(v) || !isRecord(v.race) || !finite(v.startsMs)) return null;
   const race = parseScheduledRace({ ...v.race, index: v.index, startsMs: v.startsMs }, offsetMs);
-  const qualifying = parseQualifying(v.qualifying, series, offsetMs);
+  // Race A dealt a pair at every start: the qualifying still in the answer is for the pages from before it
+  const anew = Array.isArray(v.soon);
+  const qualifying = anew ? null : parseQualifying(v.qualifying, series, offsetMs);
   // (a race's number, in the millions, is read with the race: `count` stops short of it)
-  if (race?.index === undefined || race.series !== series || !qualifying) return null;
+  if (race?.index === undefined || race.series !== series || (!qualifying && !anew)) return null;
   const seats = count(v.seats);
   const splits = list(v.splits).slice(0, 16).map(count);
   const cars = isRecord(v.lastGrid) ? count(v.lastGrid.cars) : null;
@@ -88,6 +96,7 @@ function parseSeriesNext(v: unknown, series: RaceSeriesId, offsetMs: number): Se
     qualifying,
     lastGrid: cars ? { cars, timesMs: times.sort((a, b) => a - b) } : null,
     then: list(v.then).slice(0, 8).map((p) => parsePair(p, offsetMs)).filter((p): p is SeriesPair => p !== null),
+    soon: list(v.soon).slice(0, 8).map((p) => parseStart(p, offsetMs)).filter((p): p is SeriesStart => p !== null),
   };
 }
 
@@ -105,7 +114,7 @@ export function parseSeriesBoard(body: unknown, deviceNowMs: number = Date.now()
     out[id] = next;
   }
   const board = out as SeriesBoard;
-  noteQualifying(RACE_SERIES_IDS.map((id) => board[id].qualifying));
+  noteQualifying(RACE_SERIES_IDS.map((id) => board[id].qualifying).filter((q) => q !== null));
   return board;
 }
 

@@ -10,7 +10,7 @@ import { EmptyState, Modal } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { LOCAL_TIME_ZONE, minuteDate } from "./local-time";
 
-/** A race's qualifying times, the player's own pinned under them */
+/** The times a race's grid is set by, its qualifying's or its pair's open board's, the player's own pinned under them */
 export const QualifyingBoardModal: React.FC<{
   /** The race whose board is open; null: closed */
   card: SeriesCardData | null;
@@ -30,25 +30,26 @@ export const QualifyingBoardModal: React.FC<{
   const s = card ? { card, times, circuit } : shown;
   const mine = driverNameKey(driverName);
   const me = s.times?.me ?? null;
+  const qualifying = s.card?.qualifying ?? null;
   return (
     <Modal
       open={card !== null}
       onClose={onClose}
       size="md"
-      title={s.card ? tx("qualifyingTitle", { series: s.card.series }) : ""}
+      title={!s.card ? "" : qualifying ? tx("qualifyingTitle", { series: s.card.series }) : tx("lapsTitle")}
       subtitle={<p className="lc-body m-0">{s.circuit}</p>}
     >
       {me ? <MyPlace rank={me.rank} total={s.times?.total ?? me.rank} lapMs={me.entry.lapTimeMs} detail="" /> : null}
       {s.times === undefined ? (
-        <BoardSkeleton label={tx("qualifyingTable")} rows={8} />
+        <BoardSkeleton label={tx(qualifying ? "qualifyingTable" : "lapsTitle")} rows={8} />
       ) : s.times === null ? (
-        <EmptyState icon={<Icon name="offline" />}>{tx("qualifyingFailed")}</EmptyState>
+        <EmptyState icon={<Icon name="offline" />}>{tx(qualifying ? "qualifyingFailed" : "lapsFailed")}</EmptyState>
       ) : s.times.entries.length === 0 ? (
-        <EmptyState icon={<Icon name="time" />}>{tx("qualifyingNone")}</EmptyState>
+        <EmptyState icon={<Icon name="time" />}>{tx(qualifying ? "qualifyingNone" : "lapsNone")}</EmptyState>
       ) : (
         <BoardTable
           revealMine={false}
-          label={tx("qualifyingTable")}
+          label={tx(qualifying ? "qualifyingTable" : "lapsTitle")}
           legend={false}
           rows={pinOwnRow(
             s.times.entries.map(
@@ -69,9 +70,11 @@ export const QualifyingBoardModal: React.FC<{
       )}
       {s.card ? (
         <p className="lc-hint m-0">
-          {tx("qualifyingNote", {
-            date: format.dateTime(minuteDate(s.card.qualifying.endsMs), { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: LOCAL_TIME_ZONE }),
-          })}
+          {qualifying
+            ? tx("qualifyingNote", {
+                date: format.dateTime(minuteDate(qualifying.endsMs), { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: LOCAL_TIME_ZONE }),
+              })
+            : tx("lapsNote")}
         </p>
       ) : null}
     </Modal>

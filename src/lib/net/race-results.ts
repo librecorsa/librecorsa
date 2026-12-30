@@ -6,6 +6,7 @@
 import { getOnlineConfig, onlineUrl } from "./online-config";
 import { isVehicleModelId, type VehicleModelId } from "@/types/f1";
 import { isRaceMinutes } from "../sim/race-length";
+import type { TimeOfDayId } from "../sim/weather";
 import { parseSeriesBoard, type SeriesBoard } from "./series-client";
 import { isQualifyingId, isRaceSeriesId, type RaceSeriesId } from "./race-series";
 
@@ -178,7 +179,12 @@ export interface ScheduledRaceInfo {
   pitStops?: number;
   /** The clock runs this much faster than real time; absent: it stands still */
   timeScale?: number;
+  /** Another time of day than the circuit's usual one (some of Race A's) */
+  timeOfDay?: TimeOfDayId;
 }
+
+const TIMES_OF_DAY: readonly TimeOfDayId[] = ["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"];
+export const isTimeOfDay = (v: unknown): v is TimeOfDayId => TIMES_OF_DAY.includes(v as TimeOfDayId);
 
 const TRACK_ID_RE = /^[a-z0-9_]{1,48}$/;
 const CAR_ID_RE = /^[a-z0-9-]{1,48}$/;
@@ -187,7 +193,7 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 /** A race of the server's answer, its start moved onto this device's clock by `offsetMs` (device minus server); null if malformed */
 export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo | null {
   if (!isRecord(v)) return null;
-  const { trackId, vehicle, car, laps, raceMinutes, weekly, week, startsMs, index, fixedSetup, series, combo, pitStops, timeScale } = v;
+  const { trackId, vehicle, car, laps, raceMinutes, weekly, week, startsMs, index, fixedSetup, series, combo, pitStops, timeScale, timeOfDay } = v;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId) || typeof vehicle !== "string" || !isVehicleModelId(vehicle)) return null;
   if (typeof laps !== "number" || !Number.isInteger(laps) || laps < 1 || laps > 200 || typeof week !== "string" || !WEEK_RE.test(week)) return null;
   return {
@@ -205,6 +211,7 @@ export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo 
     ...(typeof combo === "string" && isQualifyingId(combo) ? { combo } : {}),
     ...(typeof pitStops === "number" && Number.isInteger(pitStops) && pitStops >= 1 && pitStops <= 5 ? { pitStops } : {}),
     ...(typeof timeScale === "number" && Number.isFinite(timeScale) && timeScale > 0 && timeScale <= 60 ? { timeScale } : {}),
+    ...(isTimeOfDay(timeOfDay) ? { timeOfDay } : {}),
   };
 }
 

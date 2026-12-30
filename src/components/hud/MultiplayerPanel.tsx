@@ -127,7 +127,7 @@ export interface MultiplayerPanelProps {
   /** The open scheduled races (only where they run, and only from the title menu) */
   races?: Omit<RacesCardProps, "poll">;
   /** What Race A, B and C take on top: the places held ahead, their qualifying */
-  openRaces?: Pick<RacesScreenProps, "bookings" | "loadBoard" | "boardVersion" | "onEnter" | "onCancel" | "onGo" | "onQualify">;
+  openRaces?: Pick<RacesScreenProps, "bookings" | "loadBoard" | "loadOpenBoard" | "boardVersion" | "onEnter" | "onCancel" | "onGo" | "onQualify">;
   /** The last online race's kept replay and its Watch button (absent: none kept) */
   lastRaceReplay?: (KeptReplayInfo & { onWatch: () => void }) | null;
   /**

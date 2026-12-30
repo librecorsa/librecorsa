@@ -193,10 +193,12 @@ async function answers(): Promise<void> {
     'every race has its number (in the millions), its start on this device\'s clock and its drivers',
     RACE_SERIES_IDS.every((id) => board[id].index === seriesSlotFrom(id, T0 + RACE_JOIN_CUTOFF_MS).index && board[id].startsMs === board[id].index * SERIES_TICK_S * 1000 + 7_000 && board[id].waiting === 11 && board[id].seats === 20),
   );
-  check('the race carries its series, its number and its board', RACE_SERIES_IDS.every((id) => board[id].race.series === id && board[id].race.index === board[id].index && board[id].race.combo === board[id].qualifying.id));
+  check('the race carries its series and its number', RACE_SERIES_IDS.every((id) => board[id].race.series === id && board[id].race.index === board[id].index));
+  check('... Race B and C their board, and Race A has no qualifying', (['b', 'c'] as const).every((id) => board[id].qualifying !== null && board[id].race.combo === board[id].qualifying?.id) && board.a.qualifying === null && board.a.race.combo === undefined);
   check('Race C says its time, its stop and its running clock', board.c.race.raceMinutes === 45 && board.c.race.pitStops === 1 && board.c.race.timeScale === 5 && board.a.race.pitStops === undefined);
-  check('the days to come are there', board.a.then.length === 4 && board.b.then.length === 4 && board.c.then.length === 1, [board.a.then.length, board.b.then.length, board.c.then.length]);
-  check('a race\'s qualifying is a time trial the game finds by its id', trialEventById(board.b.qualifying.id)?.trackId === board.b.race.trackId);
+  check('the days to come are there, and Race A\'s next four starts', board.a.then.length === 0 && board.b.then.length === 4 && board.c.then.length === 1, [board.a.then.length, board.b.then.length, board.c.then.length]);
+  check('... on this device\'s clock, a quarter of an hour apart', board.a.soon?.length === 4 && board.a.soon.every((s, i) => s.fromMs === board.a.startsMs + (i + 1) * 15 * MIN), board.a.soon);
+  check('a race\'s qualifying is a time trial the game finds by its id', board.b.qualifying !== null && trialEventById(board.b.qualifying.id)?.trackId === board.b.race.trackId);
   check('the older answer\'s reader passes it on', parseRaceWaiting(body, T0)?.series?.a.index === board.a.index && parseRaceWaiting(body, T0)?.waiting === 33);
   const spoiled = (change: (s: Record<RaceSeriesId, Record<string, unknown>>) => void): unknown => {
     const copy = JSON.parse(JSON.stringify(body)) as { series: Record<RaceSeriesId, Record<string, unknown>> };
@@ -220,12 +222,13 @@ function rules(): void {
   const grid = { cars: 6, timesMs: [90_000, 91_000, 92_000, 95_000] };
   check('a time\'s place on the last grid', placeOnGrid(91_500, grid) === 3 && placeOnGrid(89_000, grid) === 1 && placeOnGrid(99_000, grid) === 5);
   check('... none without a time or a grid', placeOnGrid(null, grid) === null && placeOnGrid(90_000, null) === null);
-  const race = raceFrom('a', T0);
+  // Race B's: Race A is on another car and circuit at its next start (verify-race-a-deal.ts)
+  const race = raceFrom('b', T0);
   const again = nextStartOf(race, race.startsMs + 9 * MIN);
-  check('the same race again is its next start, on the same car and circuit', again?.startsMs === race.startsMs + 15 * MIN && again.trackId === race.trackId && again.index === race.index + 3);
+  check('the same race again is its next start, on the same car and circuit', again?.startsMs === race.startsMs + 30 * MIN && again.trackId === race.trackId && again.index === race.index + 6);
   const slow = { ...race, startsMs: race.startsMs - 40_000 };
-  check('... on this device\'s clock, 40 s behind the server\'s', nextStartOf(slow, slow.startsMs + 9 * MIN)?.startsMs === slow.startsMs + 15 * MIN);
-  const last = raceFrom('a', Math.floor(T0 / DAY) * DAY + DAY - 15 * MIN);
+  check('... on this device\'s clock, 40 s behind the server\'s', nextStartOf(slow, slow.startsMs + 9 * MIN)?.startsMs === slow.startsMs + 30 * MIN);
+  const last = raceFrom('b', Math.floor(T0 / DAY) * DAY + DAY - 20 * MIN);
   check('... and none once the day has changed them', nextStartOf(last, last.startsMs + 9 * MIN) === null);
   check('... nor for a race of the older clock', nextStartOf({ ...race, series: undefined }, T0) === null && nextStartOf(null, T0) === null);
   const c = raceFrom('c', T0);
@@ -233,7 +236,7 @@ function rules(): void {
   const lights = scheduledRaceRules(c, T0, undefined, true);
   check('Race C runs from midday to dusk at the latest in a car without headlights', day.timeOfDay === 'midday' && day.timeOfDayEnd !== 'night' && day.ownSetup && day.pitStops === 1, day);
   check('... and into the evening in one with them', lights.timeOfDay === 'golden_hour' && lights.timeOfDayEnd !== 'golden_hour', lights);
-  const a = scheduledRaceRules(race, T0);
+  const a = scheduledRaceRules(raceFrom('a', T0), T0);
   check('Race A stands still, on the car\'s own setup', a.timeOfDayEnd === undefined && a.timeScale === undefined && !a.ownSetup && a.pitStops === undefined);
   check('a countdown over an hour says the hours', countdownLabel(T0 + 71 * MIN + 46_000, T0) === '1:11:46' && countdownLabel(T0 + 59 * MIN + 59_000, T0) === '59:59' && countdownLabel(T0, T0 + 5) === '0:00');
   check('a start half a second early still reads as its minute', minuteDate(T0 - 480).getTime() === T0 && minuteDate(T0 + 700).getTime() === T0);

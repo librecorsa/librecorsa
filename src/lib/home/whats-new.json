@@ -1,5 +1,20 @@
 [
   {
+    "date": "2026-12-30",
+    "title": "30 December: Race A is random again, without qualifying",
+    "items": [
+      "One more update before the New Year. From 00:00 UTC on 31 December, Race A has a random circuit and car at every start again, every 15 minutes. All 96 pairs of circuit and car come up equally often.",
+      "Race A has no qualifying any more. The grid goes by your best lap on the normal leaderboard for that circuit and car. Drivers without a lap there start behind them, in the order they joined.",
+      "The Multiplayer screen lists the next hour of Race A starts, so you can pick one you like. Practise until the start is back in the lobby too, and your clean laps there count on the leaderboard.",
+      "About one Race A start in eight is at dawn, at golden hour, at dusk or at night. The rest are in daylight.",
+      "Race B and Race C stay as they were: the real race weekends, with qualifying.",
+      "In a race with the Legends Car, the other cars look like Legends Cars now. They had the body of the LC26.",
+      "Circuits built for the game by players have a Community badge with their maker's name now: Mugello by A H Z A, and Yas Marina and Madring by AdityaJain. In the circuit list, Show → Community circuits lists only those."
+    ],
+    "commits": 25,
+    "lastSha": "b8602e157d2c830beaf3ce2f72effd170db5d154"
+  },
+  {
     "date": "2026-12-29",
     "title": "29 December: happy early New Year, three new circuits, Race A, B and C, dark nights, and new tyres for the GT cars",
     "items": [

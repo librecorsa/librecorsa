@@ -309,6 +309,11 @@
     "mod": "المودات المثبتة",
     "modDetail": "من حزمة مود ثبّتها. لم يفحصها LibreCorsa، ولا تدخل لفاتها لوحات الأزمنة على الإنترنت."
   },
+  "circuitCommunity": {
+    "badge": "المجتمع",
+    "filter": "حلبات المجتمع",
+    "detail": "صنعها أحد لاعبي LibreCorsa خصيصًا للعبة."
+  },
   "circuitType": {
     "permanent": "دائمة",
     "street": "شوارع",

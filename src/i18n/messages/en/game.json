@@ -309,6 +309,11 @@
     "mod": "Installed mods",
     "modDetail": "Installed from a mod package. Unverified by LibreCorsa; its laps aren't eligible for the online boards."
   },
+  "circuitCommunity": {
+    "badge": "COMMUNITY",
+    "filter": "Community circuits",
+    "detail": "Built for LibreCorsa by one of its players."
+  },
   "circuitType": {
     "permanent": "Permanent",
     "street": "Street",

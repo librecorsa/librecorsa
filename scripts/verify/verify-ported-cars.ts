@@ -8,13 +8,15 @@
  *   npx tsx scripts/verify/verify-ported-cars.ts
  */
 import * as THREE from "three";
-import { CAR_CLASSES, carById, CARS, carsByYear, carsInClass, resolveCarId } from "../../src/lib/cars/car-registry";
+import { anyCarForVehicle, CAR_CLASSES, carById, CARS, carsByYear, carsInClass, resolveCarId } from "../../src/lib/cars/car-registry";
 import { carPhysics, carTakesPhysicsSwitch } from "../../src/lib/cars/f1-mod-physics";
 import { carSurfaceKind, isInteriorGlassMaterial, isWindowStickerMaterial } from "../../src/lib/render/car-surface";
 import { installShadowTwin } from "../../src/lib/render/car-shadow-twin";
 import { cleanPortedCarMaterial } from "../../src/lib/render/ported-car-materials";
 import { carListed } from "../../src/lib/hosted-content";
 import { lapGoesOnBoards } from "../../src/lib/sim/lap-types";
+import { opponentBodyUrl } from "../../src/lib/sim/visual-fx";
+import { VEHICLE_MODEL_IDS } from "../../src/types/f1";
 
 let passed = 0;
 function check(name: string, cond: boolean, detail = ""): void {
@@ -74,6 +76,28 @@ check(
   }),
   CAR_CLASSES.map((k) => k.title).join(", ")
 );
+
+// Every ported vehicle model draws opponents in its own body URL (never falling back to the LC26 rig)
+{
+  const mismatches: string[] = [];
+  for (const v of VEHICLE_MODEL_IDS) {
+    const expected = anyCarForVehicle(v)?.modelUrl ?? null;
+    const actual = opponentBodyUrl(v);
+    if (actual !== expected) mismatches.push(`${v}: got ${String(actual)}, want ${String(expected)}`);
+  }
+  check("Every vehicle model's opponent rig matches its registry modelUrl", mismatches.length === 0, mismatches.join("; "));
+  check(
+    "Native F1 rigs return null opponent body URL",
+    opponentBodyUrl("lc26") === null && opponentBodyUrl("lc25") === null && opponentBodyUrl("f12026-car") === null
+  );
+  if (carListed("bmw-m4-gt3")) {
+    check(
+      "Guest car override uses the guest car's own body URL",
+      opponentBodyUrl("amg-gt3", "bmw-m4-gt3") === carById("bmw-m4-gt3").modelUrl,
+      String(opponentBodyUrl("amg-gt3", "bmw-m4-gt3"))
+    );
+  }
+}
 
 console.log("\nInterior glass and window sticker material checks (issue #371)");
 {

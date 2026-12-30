@@ -84,22 +84,26 @@ Three races run round the clock, each with one car and one circuit for everyone:
 | :-- | :-- | :-- | :-- |
 | **Length** | about 8 minutes | about 20 minutes | 45 minutes, against the clock |
 | **Starts** (UTC) | every 15 minutes: :00, :15, :30, :45 | every half hour: :10, :40 | every two hours: 20 past the even hours |
-| **Car and circuit change** | every day, 00:00 UTC | every day, 00:00 UTC | every Monday, 00:00 UTC |
+| **Car and circuit change** | at every start | every day, 00:00 UTC | every Monday, 00:00 UTC |
 | **Setup** | fixed | fixed | your own |
 | **Pit stops** | none | none | one required; a missed one adds 60 s |
-| **Time of day** | stands still | stands still | runs five times as fast |
+| **Time of day** | stands still; one start in eight at dawn, golden hour, dusk or night | stands still | runs five times as fast |
+| **Grid** | your best lap on the leaderboard | qualifying | qualifying |
 | **To enter** | open to anyone | open to anyone | one clean qualifying lap |
 | **Points for a win** | 25 | 50 | 100 |
 
-The server sets the schedule, so the cards always show the race you will get, and **This week** on the card beside the championship lists the days to come.
+The server sets the schedule, so the cards always show the race you will get. The card beside the championship lists Race A's next four starts, and **This week** on it Race B and C for the days to come.
 
-**Real race weekends:** when a series races at one of the game's circuits in 2027, the open races are there too, in the nearest car: Race A on the Saturday and Race B on the Sunday of a sprint weekend, Race C all week for an endurance race. On the other days they go round all the pairs of circuit and car, and no circuit or car is in two of a day's races.
+**Race A is random:** every start has another circuit and car. Each pair comes up about once a day, never the same circuit or car twice in a row, and never the pair Race B or C is on that day. Most races run at 14:00, or at night on a circuit raced under lights. One start in every two hours is at another time of day; night only comes up if the car has headlights or the circuit is lit.
+
+**Real race weekends:** when a series races at one of the game's circuits in 2027, the open races are there too, in the nearest car: Race B on the Sunday of a sprint weekend, Race C all week for an endurance race. On the other days they go round the other pairs of circuit and car, and Race B and C never share a circuit or a car on the same day.
 
 ### Qualifying
 
-- **Qualify** on a race's card puts you on track in its car and conditions with a flying start. In Races A and B you drive the fixed setup, in Race C your own.
+- Race B and C have qualifying, Race A doesn't. **Qualify** on a race's card puts you on track in its car and conditions with a flying start. In Race B you drive the fixed setup, in Race C your own.
 - Your best clean lap is saved by itself on that race's board and counts for **every start** until its car and circuit change. The card shows your time and where it would have put you on the last grid; **Times** opens the whole board.
-- Without a time you start at the back in Races A and B. Race C can't be entered without one.
+- Without a time you start at the back in Race B. Race C can't be entered without one.
+- **Race A's grid** goes by your best lap on the normal leaderboard for that circuit and car. Its card shows that lap and your place, and **Times** opens the leaderboard. Without a lap you start behind the drivers who have one. Once you've entered, **Practise until the start** puts you on track in the race's car, and a clean lap there counts too.
 
 ### Entering
 
@@ -112,7 +116,7 @@ The server sets the schedule, so the cards always show the race you will get, an
 
 ### Grid, start, and results
 
-- Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their time on the race's qualifying board, followed by drivers without a time in join order. If no other human joins, you race the AI field.
+- Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their time on the race's qualifying board (in Race A, on the leaderboard for its circuit and car), followed by drivers without a time in join order. If no other human joins, you race the AI field.
 - On the grid, a launch tip shows your start procedure: hold the clutch and revs and release at lights out for manual starts (jump starts cost `+5 s`, or `+10 s` for a large jump), or hold throttle for assisted starts.
 - Everyone spawns in the race's car on a dry track with the week's fixed assists. In Race C, a stop in your pit box also gives you fresh tyres, and the pit limiter and speeding penalties work as in a private room. There is no fuel burn.
 - Start type follows the car class. GT3 and prototype races use rolling starts (the field holds in formation through the grid phase, then runs to green under the rolling-start pace limiter). All other classes use standing starts with five red lights illuminating one second apart and extinguishing after a random hold.

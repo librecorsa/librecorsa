@@ -2,11 +2,12 @@
  * Which circuit and car Race A, B and C are on (race-series.ts has their clock). The server decides and tells the game,
  * as it always has for the scheduled races (race-rotation.ts): only the Worker and the checks import this file.
  *
- * The calendar is written out so anyone can read what is coming (race-year-2027.ts): Race A's and B's day by day and
- * Race C's week by week, from Monday 4 January 2027, 52 weeks, then round again. A real race weekend at a circuit of the
- * game is raced there in the nearest car; every other day mixes the pairs that race. Checked on every day of the year
- * (scripts/verify/verify-race-series.ts): no circuit and no car of a race is on it again the next day, and on no day do
- * two of the three races share a circuit or a car.
+ * Race A's are dealt anew for every start (race-a-deal.ts). Race B's and C's calendar is written out so anyone can read
+ * what is coming (race-year-2027.ts): Race B's day by day and Race C's week by week, from Monday 4 January 2027, 52
+ * weeks, then round again. A real race weekend at a circuit of the game is raced there in the nearest car; every other
+ * day mixes the pairs that race. The calendar's Race A is what it raced until 31 December 2026, a pair a day. Checked on
+ * every day of the year (scripts/verify/verify-race-series.ts): no circuit and no car of a race is on it again the next
+ * day, and on no day do two of the calendar's three races share a circuit or a car.
  *
  * To change the calendar, add an entry to CALENDARS that starts on a later Monday (and the next year's before this one
  * goes round again on 3 January 2028). Never edit a week that has begun: a day's qualifying board belongs to the car and
@@ -17,6 +18,7 @@
 import type { LapConditions } from "../sim/lap-types";
 import { DRIVER_PACE, longRaceLapsFor, MIN_RACE_LAPS, raceLapsFor, scheduledRace, SLOW_PACE, type RacePair, type ScheduledRace } from "./race-rotation";
 import { comboSpan, qualifyingId, qualifyingOf, RACE_SERIES, SERIES_FROM_MS, SERIES_TICK_S, seriesOfSlot, type RaceSeriesId } from "./race-series";
+import { RACE_A_DEALT_FROM_MS, raceADealAt, type RaceADeal } from "./race-a-deal";
 import { raceSlot } from "./race-schedule";
 import { RACE_YEAR_2027, type RaceWeek } from "./race-year-2027";
 import { canRace, pairNamed } from "./series-pairs";
@@ -46,12 +48,18 @@ export const pairsOf = (entry: string): RacePair[] => entry.split(" | ").map(pai
 
 const DAY_MS = 86_400_000;
 
+/** Race A's start at `startsMs` as it is dealt; null before RACE_A_DEALT_FROM_MS, when it had a pair a day */
+const raceADealtAt = (startsMs: number): RaceADeal | null =>
+  startsMs >= RACE_A_DEALT_FROM_MS ? raceADealAt(startsMs, (dayMs) => [seriesPair("b", dayMs), seriesPair("c", dayMs)]) : null;
+
 /** The car and circuit a series races at `startsMs`; a day without a pair that can race gives way to the next */
 export function seriesPair(id: RaceSeriesId, startsMs: number): RacePair {
+  const dealt = id === "a" ? raceADealtAt(startsMs) : null;
+  if (dealt) return dealt.pair;
   const { fromMs } = comboSpan(id, startsMs);
   const calendar = CALENDARS.filter((c) => c.fromMs <= fromMs).pop() ?? CALENDARS[0];
   const list = calendar[id];
-  const n = Math.round((fromMs - calendar.fromMs) / (RACE_SERIES[id].changes === "day" ? DAY_MS : 7 * DAY_MS));
+  const n = Math.round((fromMs - calendar.fromMs) / (RACE_SERIES[id].changes === "week" ? 7 * DAY_MS : DAY_MS));
   for (let k = 0; k < list.length; k++) {
     const pair = pairsOf(list[(((n + k) % list.length) + list.length) % list.length]).find(canRace);
     if (pair) return pair;
@@ -75,7 +83,8 @@ export function seriesRace(index: number): ScheduledRace | null {
   if (id === null) return null;
   const { startsMs } = raceSlot(index, SERIES_TICK_S);
   const spec = RACE_SERIES[id];
-  const pair = seriesPair(id, startsMs);
+  const dealt = id === "a" ? raceADealtAt(startsMs) : null;
+  const pair = dealt?.pair ?? seriesPair(id, startsMs);
   return {
     index,
     startsMs,
@@ -89,7 +98,9 @@ export function seriesRace(index: number): ScheduledRace | null {
     week: challengeAt(startsMs).id,
     ...(spec.fixedSetup ? { fixedSetup: true as const } : {}),
     series: id,
-    combo: qualifyingId(id, startsMs),
+    // (a dealt race has no board of its own: its grid is set by the pair's open board)
+    ...(dealt ? {} : { combo: qualifyingId(id, startsMs) }),
+    ...(dealt?.timeOfDay !== undefined ? { timeOfDay: dealt.timeOfDay } : {}),
     ...(spec.pitStops !== undefined ? { pitStops: spec.pitStops } : {}),
     ...(spec.timeScale !== undefined ? { timeScale: spec.timeScale } : {}),
   };
@@ -101,7 +112,13 @@ export function seriesRace(index: number): ScheduledRace | null {
  */
 export const raceOf = (index: number, slotS: number): ScheduledRace => (slotS === SERIES_TICK_S ? seriesRace(index) : null) ?? scheduledRace(index, slotS);
 
-/** The qualifying of a series at `startsMs` as a time trial: the race's car, circuit, setup and assists; null for no board's id */
+/** Whether the race of a series at `startsMs` has a qualifying board: not Race A's, whose pair is new at every start */
+export const hasQualifying = (id: RaceSeriesId, startsMs: number): boolean => id !== "a" || startsMs < RACE_A_DEALT_FROM_MS;
+
+/**
+ * The qualifying of a series at `startsMs` as a time trial: the race's car, circuit, setup and assists. A dealt Race A has
+ * none (`hasQualifying`): what this says of it only keeps a page from before 31 December 2026 reading the races' answer
+ */
 export function qualifyingChallenge(id: RaceSeriesId, startsMs: number): QualifyingChallenge {
   const { fromMs, toMs } = comboSpan(id, startsMs);
   const pair = seriesPair(id, startsMs);
@@ -123,7 +140,7 @@ export function qualifyingChallenge(id: RaceSeriesId, startsMs: number): Qualify
 
 export function qualifyingChallengeById(event: string): QualifyingChallenge | null {
   const q = qualifyingOf(event);
-  return q === null ? null : qualifyingChallenge(q.series, q.fromMs);
+  return q === null || !hasQualifying(q.series, q.fromMs) ? null : qualifyingChallenge(q.series, q.fromMs);
 }
 
 /** Null when `lap` may go on the qualifying board `event` at `nowMs`, else why not (`CHALLENGE_MISS_TEXT`) */

@@ -20,6 +20,7 @@ import { CIRCUITS_ON_HOLD } from "../circuits-on-hold";
 import { DEFAULT_RACE_SLOT_S, raceSlot } from "./race-schedule";
 import type { RaceSeriesId } from "./race-series";
 import { timedRaceLapEstimate } from "../sim/race-length";
+import type { TimeOfDayId } from "../sim/weather";
 import { challengeAt, challengeRaceLapS, WEEKLY_FIXED_SETUP_FROM_MS } from "./weekly-challenge";
 import type { VehicleModelId } from "@/types/f1";
 
@@ -78,6 +79,8 @@ export interface ScheduledRace {
   pitStops?: number;
   /** The race's clock runs this much faster than real time; absent: it stands still */
   timeScale?: number;
+  /** Another time of day than the circuit's usual one (some of Race A's, race-a-deal.ts) */
+  timeOfDay?: TimeOfDayId;
 }
 
 /**
@@ -494,7 +497,7 @@ export function weeklyRaceRuns(startsMs: number): boolean {
 }
 
 /** A seeded random number generator (mulberry32): the same seed, the same numbers, on the server and in the checks */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

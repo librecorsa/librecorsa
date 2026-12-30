@@ -343,7 +343,7 @@
         "operationId": "getUpcomingRaces",
         "tags": ["Races"],
         "summary": "Get upcoming scheduled races and lobby queue",
-        "description": "From 4 January 2027: the server clock and `series`, the next start of Race A, B and C, each with its race, the drivers entered, its qualifying board, the last grid's times and the cars and circuits of the days ahead. Before that day: the next scheduled race's start, the count and names of waiting drivers across splits, and the next three scheduled races.",
+        "description": "The server clock and `series`, the next start of Race A, B and C, each with its race and the drivers entered. Race B and C have a qualifying board, the last grid's times and the cars and circuits of the days ahead. Race A has another car and circuit at every start: `soon` lists its next starts, and its grid is set by the open board of its circuit and car. On a server with these races off: the next scheduled race's start, the count and names of waiting drivers across splits, and the next three scheduled races.",
         "responses": {
           "200": {
             "description": "Upcoming scheduled races and waiting lobby status.",
@@ -947,7 +947,8 @@
               "combo": { "type": "string" },
               "fixedSetup": { "type": "boolean", "const": true },
               "pitStops": { "type": "integer" },
-              "timeScale": { "type": "number" }
+              "timeScale": { "type": "number" },
+              "timeOfDay": { "type": "string", "description": "Only when it isn't the circuit's usual one." }
             }
           },
           "waiting": { "type": "integer", "minimum": 0 },
@@ -956,6 +957,7 @@
           "splits": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
           "qualifying": {
             "type": "object",
+            "description": "Not a board that takes laps where `soon` is there (Race A): kept for older versions of the game.",
             "required": ["id", "trackId", "vehicle", "startsMs", "endsMs"],
             "properties": {
               "id": { "type": "string", "description": "The board's ID, `event` in GET /api/laps." },
@@ -983,6 +985,21 @@
                 "trackId": { "type": "string" },
                 "vehicle": { "type": "string" },
                 "car": { "type": "string" }
+              }
+            }
+          },
+          "soon": {
+            "type": "array",
+            "description": "Race A only: its next starts after this one.",
+            "items": {
+              "type": "object",
+              "required": ["fromMs", "trackId", "vehicle"],
+              "properties": {
+                "fromMs": { "type": "integer", "description": "When it starts." },
+                "trackId": { "type": "string" },
+                "vehicle": { "type": "string" },
+                "car": { "type": "string" },
+                "timeOfDay": { "type": "string" }
               }
             }
           }

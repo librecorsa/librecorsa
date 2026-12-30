@@ -309,6 +309,11 @@
     "mod": "Mods installés",
     "modDetail": "Issu d’un pack de mods que vous avez installé. LibreCorsa ne l’a pas vérifié, et ses tours ne figurent pas dans les classements en ligne."
   },
+  "circuitCommunity": {
+    "badge": "COMMUNAUTÉ",
+    "filter": "Circuits de la communauté",
+    "detail": "Créé pour LibreCorsa par un membre de sa communauté."
+  },
   "circuitType": {
     "permanent": "Permanent",
     "street": "Urbain",

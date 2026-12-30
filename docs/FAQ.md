@@ -74,7 +74,7 @@ Over a USB cable, Chrome and other Chromium browsers on macOS (version 148 and l
 
 ### How do I race my friends?
 
-Open **Multiplayer** and click **Host a room**, then share the invite link or six-character code. Rooms hold up to 16 players (you and 15 friends), and everyone needs the same game version. There are also three open races round the clock: Race A every 15 minutes, Race B every half hour and the 45-minute Race C every two hours. See [Racing online](ONLINE.md).
+Open **Multiplayer** and click **Host a room**, then share the invite link or six-character code. Rooms hold up to 16 players (you and 15 friends), and everyone needs the same game version. There are also three open races round the clock: Race A every 15 minutes on a random circuit and car, Race B every half hour and the 45-minute Race C every two hours. See [Racing online](ONLINE.md).
 
 ### It's slow, the screen went black, or it crashed. What do I do?
 

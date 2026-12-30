@@ -25,7 +25,7 @@ import { moddersList } from "@/lib/modders";
 import { pressPieces } from "@/lib/press";
 import { homeQualityText } from "@/lib/home/quality";
 import { CONTACT_EMAIL, REPO_URL } from "@/lib/site";
-import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, DEFAULT_TRACK_ID, VENUE_HERO_WIDTHS, circuitModder, circuitType, venueHeroUrl } from "@/lib/track-registry";
+import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, DEFAULT_TRACK_ID, VENUE_HERO_WIDTHS, circuitModder, circuitType, communityMakerOf, venueHeroUrl } from "@/lib/track-registry";
 
 /** Written by scripts/site/build-home-outlines.ts, so its shape is LapOutline's (JSON reads a tuple as an array) */
 const OUTLINES = outlines as unknown as Record<string, LapOutline>;
@@ -126,6 +126,7 @@ export function buildHomeData(): HomeData {
         outline: t.id === DEFAULT_TRACK_ID ? (OUTLINES[t.id] ?? null) : null,
       })),
       hero: venueHeroOf(v.id),
+      community: communityMakerOf(v),
       source: trackModelSource(v.layouts[0]),
       permissionBy: trackPermissionBy(v.layouts[0]),
     })),

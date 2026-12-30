@@ -1167,6 +1167,7 @@
     },
     "type": "permanent",
     "quality": "sim",
+    "community": "AdityaJain",
     "defaultTimeOfDay": "golden_hour"
   },
   {
@@ -1190,6 +1191,7 @@
     },
     "type": "street",
     "quality": "sim",
+    "community": "AdityaJain",
     "defaultTimeOfDay": "golden_hour"
   },
   {
@@ -1212,6 +1214,7 @@
       "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
       "note": "The pit lane's lines and boards and the timing lines were measured on the aerial photo of Regione Toscana (Geoscopio WMS). Fonte dei dati: Regione Toscana."
     },
-    "quality": "sim"
+    "quality": "sim",
+    "community": "A H Z A"
   }
 ]

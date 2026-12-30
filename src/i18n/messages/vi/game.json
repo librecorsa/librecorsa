@@ -309,6 +309,11 @@
     "mod": "Mod đã cài",
     "modDetail": "Từ gói mod bạn đã cài. LibreCorsa chưa kiểm tra gói này và thành tích vòng sẽ không xuất hiện trên bảng xếp hạng trực tuyến."
   },
+  "circuitCommunity": {
+    "badge": "CỘNG ĐỒNG",
+    "filter": "Đường đua cộng đồng",
+    "detail": "Do một người chơi làm cho LibreCorsa."
+  },
   "circuitType": {
     "permanent": "Cố định",
     "street": "Đường phố",

@@ -309,6 +309,11 @@
     "mod": "Mod terpasang",
     "modDetail": "Dari paket mod yang kamu pasang. LibreCorsa belum memeriksanya, dan lap-nya tidak masuk ke papan waktu lap daring."
   },
+  "circuitCommunity": {
+    "badge": "KOMUNITAS",
+    "filter": "Sirkuit komunitas",
+    "detail": "Dibuat untuk LibreCorsa oleh salah satu pemainnya."
+  },
   "circuitType": {
     "permanent": "Permanen",
     "street": "Jalan raya",

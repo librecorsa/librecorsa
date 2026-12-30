@@ -1,7 +1,8 @@
 /**
  * The three open races: Race A (every 15 minutes, about 8 minutes long), Race B (every half hour, about 20 minutes) and
- * Race C (every two hours, 45 minutes with a required pit stop). Each has a car and a circuit for everyone, for a day (A
- * and B, from 00:00 UTC) or a week (C, from Monday 00:00 UTC), and a qualifying board of its own for as long as they run.
+ * Race C (every two hours, 45 minutes with a required pit stop). Each has a car and a circuit for everyone: Race A new
+ * ones at every start, Race B for a day (from 00:00 UTC) and Race C for a week (from Monday 00:00 UTC), those two with a
+ * qualifying board of their own for as long as they run.
  *
  * Every start falls on a five-minute tick of the clock and no two races share one, so a race's number is its tick
  * (`raceSlot(index, SERIES_TICK_S)`) and the number alone says which race it is: the race server's names, addresses and
@@ -42,8 +43,8 @@ export interface RaceSeriesSpec {
    * overlap by this can't both be held
    */
   busyMin: number;
-  /** Its car and circuit change every UTC day, or every Monday */
-  changes: "day" | "week";
+  /** Its car and circuit change at every start, every UTC day, or every Monday */
+  changes: "start" | "day" | "week";
   /** Everyone races the car's own setup; false: each driver's own garage setup */
   fixedSetup: boolean;
   /** A timed race's time (min); absent: a race over laps */
@@ -61,7 +62,7 @@ export interface RaceSeriesSpec {
 
 export const RACE_SERIES: Readonly<Record<RaceSeriesId, RaceSeriesSpec>> = {
   // :00, :15, :30, :45
-  a: { id: "a", everyMin: 15, offsetMin: 0, targetMin: 8, busyMin: 10, changes: "day", fixedSetup: true, winPoints: 25 },
+  a: { id: "a", everyMin: 15, offsetMin: 0, targetMin: 8, busyMin: 10, changes: "start", fixedSetup: true, winPoints: 25 },
   // :10, :40
   b: { id: "b", everyMin: 30, offsetMin: 10, targetMin: 20, busyMin: 25, changes: "day", fixedSetup: true, winPoints: 50 },
   // :20 of every even hour
@@ -107,9 +108,13 @@ export const nextSeriesSlot = (id: RaceSeriesId, nowMs: number): RaceSlot => ser
 /** Races ahead a game may enter: each series' next one, and for the short ones the one after that too */
 export const ENTER_AHEAD_MS = 2 * 60 * MINUTE_MS + 2 * MINUTE_MS;
 
-/** When the car and circuit of a race starting at `startsMs` came in and go out again (a UTC day, or a week from Monday) */
+/**
+ * When the car and circuit of a race starting at `startsMs` came in and go out again: a UTC day, or a week from Monday.
+ * Race A's: the day its starts are dealt for (race-a-deal.ts), and that its qualifying boards ran for until 31 December
+ * 2026
+ */
 export function comboSpan(id: RaceSeriesId, startsMs: number): { fromMs: number; toMs: number } {
-  if (RACE_SERIES[id].changes === "day") {
+  if (RACE_SERIES[id].changes !== "week") {
     const fromMs = Math.floor(startsMs / DAY_MS) * DAY_MS;
     return { fromMs, toMs: fromMs + DAY_MS };
   }

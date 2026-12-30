@@ -1,6 +1,7 @@
 /**
  * Checks of Race A, B and C: their clock (src/lib/net/race-series.ts), their calendars (series-rotation.ts), their
- * qualifying boards' ids and rules, and the championship's points (championship.ts).
+ * qualifying boards' ids and rules, and the championship's points (championship.ts). Race A's circuit and car of every
+ * start have their own suite (verify-race-a-deal.ts).
  *
  *   npx tsx scripts/verify/verify-race-series.ts
  */
@@ -92,7 +93,9 @@ console.log('The calendars');
   const pairsAt = (id: RaceSeriesId, d: number): RacePair[] => pairsOf(CALENDARS[0][id][id === 'c' ? Math.floor(d / 7) % 52 : d % DAYS]);
   // As the game has the circuits now, and with every pair of every entry: a circuit that comes into the game, or goes on hold, breaks no day
   const now = (id: RaceSeriesId, d: number): RacePair[] => [seriesPair(id, MONDAY + d * DAY + 5 * 60 * MIN)];
-  for (const [who, pairs] of [['', now], [', whichever circuits are in the game', pairsAt]] as const) {
+  // Race A has another pair at every start (verify-race-a-deal.ts): today's days are Race B's and C's, the calendar as written all three's
+  const held = (id: RaceSeriesId, d: number): RacePair[] => (id === 'a' ? [] : now(id, d));
+  for (const [who, pairs] of [[' as they are raced', held], [', whichever circuits are in the game', pairsAt]] as const) {
     const sameDay: string[] = [];
     const nextDay: string[] = [];
     const hit = (xs: RacePair[], ys: RacePair[]) => xs.some((x) => ys.some((y) => clash(x, y)));
@@ -135,7 +138,8 @@ console.log('The calendars');
   check('A circuit still to come has no other id in the game', renamed.length === 0, renamed.map((t) => t.id));
   check('Every new pair\'s circuit seats a full grid', SERIES_PAIRS.filter(canRace).every((p) => raceSeatsOn(p.trackId) >= 12), SERIES_PAIRS.filter((p) => canRace(p) && raceSeatsOn(p.trackId) < 12).map((p) => p.trackId));
   const same = (id: RaceSeriesId, t: number, u: number) => JSON.stringify(seriesPair(id, t)) === JSON.stringify(seriesPair(id, u));
-  check('A and B keep their car all day and change at midnight UTC', same('a', at(0, 0), at(23, 45)) && !same('a', at(23, 45), at(24, 0)) && same('b', at(0, 10), at(23, 40)) && !same('b', at(23, 40), at(24, 10)));
+  check('Race A has another car and circuit at every start', Array.from({ length: 96 }, (_, i) => i * 15).every((m) => !same('a', at(0, m), at(0, m + 15))));
+  check('B keeps its car all day and changes at midnight UTC', same('b', at(0, 10), at(23, 40)) && !same('b', at(23, 40), at(24, 10)));
   check('C keeps its car all week and changes on Monday', same('c', at(0, 20), at(22, 20, 6)) && !same('c', at(22, 20, 6), at(0, 20, 7)));
   check('A date before the first calendar has a race too', seriesRace(Date.UTC(2026, 11, 30, 13, 0) / (SERIES_TICK_S * 1000))?.series === 'a');
 }
@@ -152,7 +156,7 @@ console.log('The races');
   check('Race C is a 45-minute race with one stop, a moving clock and no fixed setup', c.raceMinutes === 45 && c.pitStops === 1 && c.timeScale === 5 && c.fixedSetup === undefined, c);
   const a = race('a');
   check('Race A and B run the fixed setup, no stop and a clock that stands still', a.fixedSetup === true && race('b').fixedSetup === true && a.pitStops === undefined && a.timeScale === undefined && a.raceMinutes === undefined, a);
-  check('Every race names its series, its qualifying board and its week', a.series === 'a' && a.combo === 'race-a-2027-01-04' && c.combo === 'race-c-2027-01-04' && a.week === challengeAt(MONDAY).id, a);
+  check('Every race names its series and its week, Race B and C their qualifying board', a.series === 'a' && a.combo === undefined && race('b').combo === 'race-b-2027-01-04' && c.combo === 'race-c-2027-01-04' && a.week === challengeAt(MONDAY).id, a);
 }
 
 console.log('Qualifying');
@@ -160,7 +164,7 @@ console.log('Qualifying');
   check('A board belongs to the day, or C\'s Monday', qualifyingId('b', at(23, 40)) === 'race-b-2027-01-04' && qualifyingId('b', at(24, 10)) === 'race-b-2027-01-05' && qualifyingId('c', at(22, 20, 6)) === 'race-c-2027-01-04');
   check('An id reads back as its series and its days', JSON.stringify(qualifyingOf('race-c-2027-01-04')) === JSON.stringify({ series: 'c', ...comboSpan('c', MONDAY) }));
   check('An id of no board is none', qualifyingOf('race-c-2027-01-05') === null && qualifyingOf('race-a-2027-02-31') === null && qualifyingOf('2027-W01') === null && !isQualifyingId('race-d-2027-01-04'));
-  const q = qualifyingChallenge('a', at(12, 0));
+  const q = qualifyingChallenge('b', at(12, 0));
   const conditions = {
     physicsVersion: lapPhysicsVersion(q.vehicle, q.trackId),
     surface: 'dry',

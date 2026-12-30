@@ -47,7 +47,7 @@ import {
   type VehicleRule,
 } from "@/lib/sim/multiplayer-sync";
 import { boardStateOf, watchOnlineConfig, type BoardState } from "@/lib/net/online-config";
-import type { ScheduledRaceInfo } from "@/lib/net/race-results";
+import { fetchRaceWaiting, type ScheduledRaceInfo } from "@/lib/net/race-results";
 import { DEFAULT_RACE_SLOT_S, nextRaceSlot, RACE_COUNTDOWN_MS } from "@/lib/net/race-schedule";
 import { RaceRulesBanner } from "@/components/hud/RaceRulesBadges";
 import { CalibrationChip } from "@/components/hud/CalibrationChip";
@@ -110,7 +110,7 @@ import { withRaceAids } from "@/lib/sim/race-aids";
 import { leavesRaceQueue } from "@/lib/sim/race-queue";
 import { useRaceQueue } from "@/components/race-queue/useRaceQueue";
 import { getRaceBookings, useBookedNotice, useBookedRaces, useRaceCall } from "@/components/races/useRaceBookings";
-import { nextStartOf, type BookableRace, type RaceBooking } from "@/lib/sim/race-bookings";
+import { nextStartMsOf, nextStartOf, onNewPairEachStart, type BookableRace, type RaceBooking } from "@/lib/sim/race-bookings";
 import type { NextRaceProps } from "@/components/hud/RaceResults";
 import { CALL_BEFORE_MS, racesOverlap } from "@/lib/net/race-series";
 import { carHasHeadlights } from "@/lib/render/car-headlights";
@@ -270,7 +270,7 @@ const placeOf = (res: SubmitResult): { rank: number; total: number | null; chall
 /** The car a week's challenge or its races are driven in: the one it names when this copy lists it, else the vehicle's */
 const weekCar = (rules: { vehicle: VehicleModelId; car?: string }) => CARS.find((c) => c.id === rules.car && c.physics === rules.vehicle) ?? carForVehicle(rules.vehicle);
 /** A race's circuit, car and laps: a scheduled race's as its server said them (race-results.ts ScheduledRaceInfo) */
-type RaceSpec = Pick<ScheduledRaceInfo, "trackId" | "vehicle" | "car" | "laps" | "raceMinutes" | "fixedSetup" | "pitStops" | "timeScale">;
+type RaceSpec = Pick<ScheduledRaceInfo, "trackId" | "vehicle" | "car" | "laps" | "raceMinutes" | "fixedSetup" | "pitStops" | "timeScale" | "timeOfDay">;
 /** The scheduled race being joined, as the Races card had it from the server, until its own welcome says it */
 let joiningRace: RaceSpec & Pick<ScheduledRaceInfo, "week" | "series" | "startsMs"> | null = null;
 /**
@@ -336,6 +336,7 @@ const vehicleRuleLabel = (rule: VehicleRule): string => {
 const nextRaceOffer = (slotS: number, onJoin: () => void): NextRaceProps | undefined => {
   const race = getMultiplayerManager().scheduledRace;
   if (!race?.series) return { startsAt: (now) => nextRaceSlot(now, slotS).startsMs, onJoin };
+  if (onNewPairEachStart(race)) return { startsAt: (now) => nextStartMsOf(race, now), onJoin };
   return nextStartOf(race, Date.now()) ? { series: race.series, startsAt: (now) => nextStartOf(race, now)?.startsMs ?? null, onJoin } : undefined;
 };
 /** The listed cars a room's class rule lets in, as the lobby offers them */
@@ -3277,6 +3278,12 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
       fetchRemoteBoard(trial.trackId, trial.vehicle, { event: trial.id, name: settingsRef.current.profile.name, limit: 20, version, physics }).catch(() => null),
     []
   );
+  /** A circuit and car's open board, as a race without qualifying sets its grid by it */
+  const loadOpenBoard = useCallback(
+    (pair: Pick<ScheduledRaceInfo, "trackId" | "vehicle">) =>
+      fetchRemoteBoard(pair.trackId, pair.vehicle, { name: settingsRef.current.profile.name, limit: 20, version: currentBoardBase(pair.trackId) }).catch(() => null),
+    []
+  );
   // Which active time trial is currently being driven on track (for the HUD target card and diagnostics)
   const activeTrial: TimeTrialEvent | null = useMemo(() => {
     if (!timeTrial) return null;
@@ -4001,11 +4008,21 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
 
   const handleJoinNextRace = useCallback(() => {
     // Race A, B or C again: its next start
-    const again = nextStartOf(getMultiplayerManager().scheduledRace, Date.now());
+    const raced = getMultiplayerManager().scheduledRace;
+    const again = nextStartOf(raced, Date.now());
     handleBackToLobby();
     if (again) handleEnterRace(again, null);
+    else if (onNewPairEachStart(raced)) {
+      // Race A's next one is on another car and circuit, which the server says; without its answer the cards are there
+      void fetchRaceWaiting()
+        .catch(() => null)
+        .then((w) => {
+          const next = w?.series?.a;
+          if (next && raceAvailable(next.race)) handleEnterRace({ ...next.race, index: next.index, startsMs: next.startsMs, series: "a" }, null);
+        });
+    }
     else handleJoinRace(null);
-  }, [handleBackToLobby, handleJoinRace, handleEnterRace]);
+  }, [handleBackToLobby, handleJoinRace, handleEnterRace, raceAvailable]);
 
   /**
    * The support card (support-card.ts): on the results of a race finished at the flag (an online race's once every car
@@ -4846,7 +4863,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
                   onJoin: handleJoinRace,
                   onLeave: handleLeaveRace,
                   // Out on the race's circuit (once the title has moved to it) in its car, until the start takes the
-                  // car to the grid (Race A, B and C: their qualifying, on the screen itself)
+                  // car to the grid (Race B and C: their qualifying, on the screen itself)
                   onPractise:
                     raceEntry.state === "joined" && (lobby?.settings.trackId ?? getMultiplayerManager().scheduledRace?.trackId) === trackId
                       ? () => handleTitleStart(false)
@@ -4859,6 +4876,7 @@ export const LibreCorsaSimulator: React.FC<LibreCorsaSimulatorProps> = ({ trackI
               ? {
                   bookings: bookedRaces,
                   loadBoard: loadTrialBoard,
+                  loadOpenBoard,
                   boardVersion,
                   onEnter: handleEnterRace,
                   onCancel: (index: number) => getRaceBookings().cancel(index),

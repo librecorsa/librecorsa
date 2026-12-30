@@ -53,7 +53,7 @@
  * game that reads neither still races in its split.
  *
  * Race A, B and C (src/lib/net/race-series.ts): the race's number says which of the three it is. The grid is drawn from
- * the race's own qualifying board (its `combo`), Race C's required pit stop is judged by race control in every
+ * the race's own qualifying board (its `combo`; Race A, on a new pair every start, from the pair's open board), Race C's required pit stop is judged by race control in every
  * STEWARD_MODE, and when a car left the race and why (it quit, its connection was lost, race control took it out, or it
  * was still running when the result closed) is stored with the result, beside the championship points of the finishers.
  *
@@ -66,6 +66,7 @@ import { isRaceMinutes } from "../../src/lib/sim/race-length";
 import { ghostsOpeningLap } from "../../src/lib/sim/mp-contact";
 import { DRIVER_PACE, type ScheduledRace } from "../../src/lib/net/race-rotation";
 import { raceOf } from "../../src/lib/net/series-rotation";
+import { RACE_A_SPECIAL_TIMES } from "../../src/lib/net/race-a-deal";
 import { isQualifyingId, isRaceSeriesId, RACE_SERIES } from "../../src/lib/net/race-series";
 import { lapPhysicsVersion } from "../../src/lib/sim/lap-types";
 import { roomSimRevision } from "../../src/lib/sim/v4-realism";
@@ -171,7 +172,7 @@ const slotSecondsOf = (slot: { index: number; startsMs: number }): number => Mat
  * What the game is told of the race's pair: the welcome's `race`, and a look at the next race's. `fixedSetup` only when
  * the race runs the car's own setup, so a race on the drivers' own setups reads as before; a game older than the rule
  * ignores it and still races (on its own setup: nothing here checks a car's setup). `series`, `combo` (its qualifying
- * board), `pitStops` and `timeScale` for Race A, B and C
+ * board), `pitStops`, `timeScale` and `timeOfDay` for Race A, B and C
  */
 export function publicPair(pair: ScheduledRace): Omit<ScheduledRace, "index" | "startsMs" | "lapS"> {
   return {
@@ -188,6 +189,7 @@ export function publicPair(pair: ScheduledRace): Omit<ScheduledRace, "index" | "
     ...(pair.combo !== undefined ? { combo: pair.combo } : {}),
     ...(pair.pitStops !== undefined ? { pitStops: pair.pitStops } : {}),
     ...(pair.timeScale !== undefined ? { timeScale: pair.timeScale } : {}),
+    ...(pair.timeOfDay !== undefined ? { timeOfDay: pair.timeOfDay } : {}),
   };
 }
 
@@ -248,7 +250,8 @@ function pairFromHeader(raw: string | null, index: number): ScheduledRace | unde
       (p.series === undefined || isRaceSeriesId(p.series)) &&
       (p.combo === undefined || (typeof p.combo === "string" && isQualifyingId(p.combo))) &&
       (p.pitStops === undefined || (Number.isInteger(p.pitStops) && p.pitStops >= 1 && p.pitStops <= MAX_PIT_STOPS)) &&
-      (p.timeScale === undefined || (typeof p.timeScale === "number" && Number.isFinite(p.timeScale) && p.timeScale > 0))
+      (p.timeScale === undefined || (typeof p.timeScale === "number" && Number.isFinite(p.timeScale) && p.timeScale > 0)) &&
+      (p.timeOfDay === undefined || RACE_A_SPECIAL_TIMES.includes(p.timeOfDay))
     ) {
       return p as ScheduledRace;
     }

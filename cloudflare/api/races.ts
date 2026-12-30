@@ -1,13 +1,14 @@
 /**
  * What the Races and Time trials screens read of Race A, B and C and of the week's trials, without a socket:
  *   GET /api/races/waiting -> SeriesWaiting (src/lib/net/races-answer.ts): the next start of each race with who is in it, the
- *                             qualifying board and the last grid drawn from it, and the cars and circuits to come
+ *                             qualifying board and the last grid drawn from it (Race B and C), and the cars and
+ *                             circuits to come
  *   GET /api/trials/spread?event= -> { ok, event, drivers, spread }: how far behind the fastest lap a time trial's
  *                             drivers are (trial-targets.ts `lapSpread`)
  */
 import type { SeriesNext, SeriesWaiting } from "../../src/lib/net/races-answer";
-import { comboSpan, nextSeriesSlot, RACE_SERIES_IDS, SERIES_TICK_S, type RaceSeriesId } from "../../src/lib/net/race-series";
-import { qualifyingChallenge, raceOf, seriesPair } from "../../src/lib/net/series-rotation";
+import { comboSpan, nextSeriesSlot, RACE_SERIES, RACE_SERIES_IDS, SERIES_TICK_S, type RaceSeriesId } from "../../src/lib/net/race-series";
+import { hasQualifying, qualifyingChallenge, raceOf, seriesPair, seriesRace } from "../../src/lib/net/series-rotation";
 import type { ScheduledRace } from "../../src/lib/net/race-rotation";
 import { MAX_RACE_SPLITS, raceObjectName } from "../../src/lib/net/race-splits";
 import { lapSpread } from "../../src/lib/net/trial-targets";
@@ -24,6 +25,8 @@ type Answer = { status: number; body: unknown };
 const DAY_MS = 86_400_000;
 /** The last grid of a board is looked up again this often (ms) */
 const LAST_GRID_KEPT_MS = 60_000;
+/** Race A's starts told ahead, after the next one: an hour of them */
+const STARTS_AHEAD = 4;
 /** The spread of a trial's laps is worked out again this often (ms) */
 export const SPREAD_KEPT_MS = 10 * 60_000;
 /** Laps a spread is worked out from at most (the fastest) */
@@ -76,15 +79,34 @@ function pairsAfter(id: RaceSeriesId, startsMs: number, count: number): SeriesNe
   return out;
 }
 
+/** Race A's next `count` starts after tick `index`, each with its own car and circuit */
+function startsAfter(index: number, count: number): NonNullable<SeriesNext["soon"]> {
+  const ticks = (RACE_SERIES.a.everyMin * 60) / SERIES_TICK_S;
+  return Array.from({ length: count }, (_, k) => seriesRace(index + (k + 1) * ticks)).flatMap((race) =>
+    race
+      ? [
+          {
+            fromMs: race.startsMs,
+            trackId: race.trackId,
+            vehicle: race.vehicle,
+            ...(race.car !== undefined ? { car: race.car } : {}),
+            ...(race.timeOfDay !== undefined ? { timeOfDay: race.timeOfDay } : {}),
+          },
+        ]
+      : [],
+  );
+}
+
 async function seriesNext(races: DurableObjectNamespace, db: D1Database | undefined, id: RaceSeriesId, url: URL, nowMs: number): Promise<SeriesNext> {
   const slot = nextSeriesSlot(id, nowMs);
+  const board = hasQualifying(id, slot.startsMs);
   const [seen, grid] = await Promise.all([
     peekRace(races, SERIES_TICK_S, slot.index, url),
-    db ? lastGridOf(db, id, slot.startsMs, nowMs).catch(() => null) : null,
+    db && board ? lastGridOf(db, id, slot.startsMs, nowMs).catch(() => null) : null,
   ]);
   // The race's own server has the last word on its pair once it has one
   const race = seen.race ?? raceOf(slot.index, SERIES_TICK_S);
-  // The rest of the week shown in advance (A, B: up to Sunday, and always tomorrow), or next week's (C)
+  // The rest of the week shown in advance (B: up to Sunday, and always tomorrow), or next week's (C)
   const days = id === "c" ? 1 : Math.max(1, Math.round((challengeAt(slot.startsMs).endsMs - comboSpan(id, slot.startsMs).toMs) / DAY_MS));
   return {
     index: slot.index,
@@ -96,7 +118,8 @@ async function seriesNext(races: DurableObjectNamespace, db: D1Database | undefi
     splits: seen.splits,
     qualifying: qualifyingChallenge(id, slot.startsMs),
     lastGrid: grid,
-    then: pairsAfter(id, slot.startsMs, days),
+    then: board ? pairsAfter(id, slot.startsMs, days) : [],
+    ...(board ? {} : { soon: startsAfter(slot.index, STARTS_AHEAD) }),
   };
 }
 

@@ -235,6 +235,10 @@ async function rejoinAndSleep() {
     if (startOf(ws) === undefined && ws.closed === null) await server.webSocketMessage(ws, JSON.stringify({ ctl: { type: "hello", name, code: "AAA", color: "#00FF00", vehicle: race.vehicle }, from: peer }));
     return ws;
   };
+  // Hal has a lap on the pair's open board, Gus a quicker one that only counts on a board of Race A's own
+  const board = { trackId: race.trackId, vehicle: race.vehicle, physics: lapPhysicsVersion(race.vehicle, race.trackId) };
+  await addLap(db, { name: "hal", ...board, event: "", ms: 90_000 });
+  await addLap(db, { name: "gus", ...board, event: qualifyingId("a", slot.startsMs), ms: 80_000 });
   const gus = await join1("gus");
   const hal = await join1("hal");
   check("Race A takes a driver without a qualifying time", gus.closed === null && hal.closed === null);
@@ -242,6 +246,7 @@ async function rejoinAndSleep() {
   for (const ws of [gus, hal]) state.autoPinged(ws, nowMs - 1000);
   await server.alarm();
   const start = startOf(gus)!;
+  check("Race A's grid goes by the open board, a driver without a lap there behind", start.grid.join() === "peer_hal,peer_gus", start.grid);
   check("Race A has no required stop and a clock that stands still", start.rules === undefined && start.timeScale === undefined && start.raceMinutes === undefined, start);
   nowMs = slot.startsMs + 60_000;
   await server.webSocketClose(gus, 1006);
@@ -311,10 +316,17 @@ async function screens(raced: { db: D1Database; combo: string; slot: { index: nu
   const w: SeriesWaiting = await seriesWaiting(races as unknown as Parameters<typeof seriesWaiting>[0], raced.db, new URL("https://librecorsa.org/api/races/waiting"), at);
   check("the next start of each race, with who is in it", RACE_SERIES_IDS.every((id) => w.series[id].index === nextSeriesSlot(id, at).index && w.series[id].race.series === id && w.series[id].names.join() === "X,Y"), w);
   check("every split counts", w.series.b.waiting === 5 && w.series.b.splits.join() === "3,2" && w.series.a.waiting === 3, w.series.b);
-  check("each race's qualifying is its board, car and circuit", RACE_SERIES_IDS.every((id) => w.series[id].qualifying.id === w.series[id].race.combo && w.series[id].qualifying.trackId === w.series[id].race.trackId && w.series[id].qualifying.vehicle === w.series[id].race.vehicle));
+  check("Race B's and C's qualifying is their board, and Race A has none", (["b", "c"] as const).every((id) => w.series[id].race.combo !== undefined && w.series[id].qualifying.id === w.series[id].race.combo) && w.series.a.race.combo === undefined);
+  check("the qualifying told for each race is on its car and circuit", RACE_SERIES_IDS.every((id) => w.series[id].qualifying.trackId === w.series[id].race.trackId && w.series[id].qualifying.vehicle === w.series[id].race.vehicle));
   check("the last grid drawn from Race C's board, quickest first", w.series.c.lastGrid?.cars === 4 && w.series.c.lastGrid.timesMs.join() === "91000,95000,97000,98000" && w.series.a.lastGrid === null, w.series.c.lastGrid);
-  check("the rest of the week for Race A and B, next week's for Race C", w.series.a.then.length === 6 && w.series.a.then[0].fromMs === MONDAY + DAY && w.series.c.then.length === 1 && w.series.c.then[0].fromMs === MONDAY + 7 * DAY, w.series.a.then);
-  check("tomorrow is told on a Sunday too", (await seriesWaiting(races as unknown as Parameters<typeof seriesWaiting>[0], undefined, new URL("https://x/"), MONDAY + 6 * DAY + HOUR)).series.a.then.length === 1);
+  const soon = w.series.a.soon ?? [];
+  check(
+    "Race A's next four starts, a quarter of an hour apart, each on its own pair",
+    w.series.a.then.length === 0 && soon.length === 4 && soon.every((s, i) => s.fromMs === w.series.a.startsMs + (i + 1) * 15 * 60_000 && s.trackId === seriesRace(seriesSlotFrom("a", s.fromMs).index)!.trackId && s.vehicle === seriesRace(seriesSlotFrom("a", s.fromMs).index)!.vehicle),
+    soon,
+  );
+  check("the rest of the week for Race B, next week's for Race C", w.series.b.then.length === 6 && w.series.b.then[0].fromMs === MONDAY + DAY && w.series.c.then.length === 1 && w.series.c.then[0].fromMs === MONDAY + 7 * DAY, w.series.b.then);
+  check("tomorrow is told on a Sunday too", (await seriesWaiting(races as unknown as Parameters<typeof seriesWaiting>[0], undefined, new URL("https://x/"), MONDAY + 6 * DAY + HOUR)).series.b.then.length === 1);
 
   const trial = sideTrialAt("classic", at)!;
   const physics = shippingLapPhysicsVersion(trial.vehicle, trial.trackId);

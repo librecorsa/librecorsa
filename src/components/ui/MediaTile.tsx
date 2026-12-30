@@ -237,7 +237,8 @@ export function MediaTile(props: MediaTileProps) {
         )}
       >
         {media}
-        {overlay ? <span data-tile-overlay="" className="absolute top-2 start-2 flex flex-wrap gap-1">{overlay}</span> : null}
+        {/* (room for a control on the picture's other corner: badges wrap before they run under it) */}
+        {overlay ? <span data-tile-overlay="" className={cx("absolute top-2 start-2 flex flex-wrap gap-1", action && !horizontal ? "end-12" : "end-2")}>{overlay}</span> : null}
       </span>
       {/* Side by side, the action sits on its own row under the text; stacked, it sits on the picture */}
       <span data-tile-copy="" className={cx("flex min-w-0 flex-1 flex-col gap-1 p-3", action && horizontal ? "pb-12" : undefined)}>

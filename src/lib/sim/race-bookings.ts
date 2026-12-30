@@ -16,6 +16,16 @@ import { CALL_BEFORE_MS, nextSeriesSlot, qualifyingId, racesOverlap, SERIES_TICK
 /** A race that can be entered ahead: one of the three, with its number and start */
 export type BookableRace = ScheduledRaceInfo & { index: number; startsMs: number; series: RaceSeriesId };
 
+/** Race A is on a new car and circuit at every start: no board of its own is named, and only the server knows the next */
+export const onNewPairEachStart = (race: Pick<ScheduledRaceInfo, "series" | "combo"> | null): boolean => race?.series === "a" && race.combo === undefined;
+
+/** When the race just driven starts next, whatever it is on then (epoch ms on this device's clock); null for no race of the three */
+export function nextStartMsOf(race: ScheduledRaceInfo | null, nowMs: number): number | null {
+  if (!race?.series || race.index === undefined || race.startsMs === null) return null;
+  const offsetMs = race.startsMs - race.index * SERIES_TICK_S * 1000;
+  return nextSeriesSlot(race.series, nowMs - offsetMs).startsMs + offsetMs;
+}
+
 /**
  * The next start of the race just driven, to be entered again; null once its car and circuit have changed (the server
  * says the new ones). Counted on the server's clock, which the race's own number and start give (a device's may be off)

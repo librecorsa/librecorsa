@@ -5,7 +5,7 @@ import { useFormatter, useTranslations } from "use-intl/react";
 import { RACE_SERIES_IDS, type RaceSeriesId } from "@/lib/net/race-series";
 import type { ScheduledRaceInfo } from "@/lib/net/race-results";
 import type { SeriesBoard } from "@/lib/net/series-client";
-import type { SeriesPair } from "@/lib/net/races-answer";
+import type { SeriesPair, SeriesStart } from "@/lib/net/races-answer";
 import { Clipped } from "@/components/board/Clipped";
 import { Button, Card, Modal, Skeleton } from "@/components/ui";
 import { LOCAL_TIME_ZONE, minuteDate } from "./local-time";
@@ -17,15 +17,19 @@ interface Names {
   carTitle: (race: Pick<ScheduledRaceInfo, "vehicle" | "car">) => string;
 }
 
-/** The races' cars and circuits that come next: tomorrow's, and the rest of what is known on a button */
+/**
+ * The races' cars and circuits that come next: Race A's next starts, each on its own, then Race B's and C's next change,
+ * and the rest of what is known on a button
+ */
 export const NextRacesCard: React.FC<Names & { board: SeriesBoard | null }> = ({ board, trackName, carTitle }) => {
   const tx = useTranslations("hud.openRaces.next");
   const format = useFormatter();
+  const soon = board?.a.soon ?? [];
   const [open, setOpen] = useState(false);
   const all: Row[] = board
     ? RACE_SERIES_IDS.flatMap((series) => board[series].then.map((p) => ({ ...p, series }))).sort((a, b) => a.fromMs - b.fromMs || (a.series < b.series ? -1 : 1))
     : [];
-  // The next change: Race A's and B's at the end of the day, Race C's too when that is a Sunday
+  // The next change: Race B's at the end of the day, Race C's too when that is a Sunday
   const nextMs = all[0]?.fromMs;
   const next = all.filter((r) => r.fromMs === nextMs);
   const withC = next.some((r) => r.series === "c");
@@ -38,7 +42,7 @@ export const NextRacesCard: React.FC<Names & { board: SeriesBoard | null }> = ({
   const tomorrow = nextMs === undefined || date(nextMs) === date(Date.now() + 86_400_000);
   return (
     <Card
-      title={tx(tomorrow ? "title" : "titleLater")}
+      title={tx(tomorrow && soon.length === 0 ? "title" : "titleLater")}
       action={
         all.length > next.length ? (
           <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
@@ -54,7 +58,18 @@ export const NextRacesCard: React.FC<Names & { board: SeriesBoard | null }> = ({
           <Skeleton shape="line" className="w-2/3" />
         </div>
       ) : (
-        <PairList rows={next} trackName={trackName} carTitle={carTitle} />
+        <>
+          {soon.length > 0 ? (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="lc-row-label m-0">{tx("race", { series: "a" })}</h3>
+              <StartList rows={soon} time={time} trackName={trackName} carTitle={carTitle} />
+            </section>
+          ) : null}
+          <section className="flex flex-col gap-1.5">
+            {soon.length > 0 && tomorrow ? <h3 className="lc-row-label m-0">{tx("title")}</h3> : null}
+            <PairList rows={next} trackName={trackName} carTitle={carTitle} />
+          </section>
+        </>
       )}
       {nextMs !== undefined ? (
         <p className="lc-hint m-0 mt-auto">
@@ -70,6 +85,27 @@ export const NextRacesCard: React.FC<Names & { board: SeriesBoard | null }> = ({
         ))}
       </Modal>
     </Card>
+  );
+};
+
+/** Race A's starts to come: when, where, in what, and the time of day where it isn't the usual one */
+const StartList: React.FC<Names & { rows: readonly SeriesStart[]; time: (ms: number) => string }> = ({ rows, time, trackName, carTitle }) => {
+  const rx = useTranslations("hud.raceRules");
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+      {rows.map((r) => (
+        <li key={r.fromMs} className="flex items-baseline gap-3 text-lc-ui">
+          <span className="lc-mono shrink-0 text-lc-fog">{time(r.fromMs)}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <Clipped text={trackName(r.trackId)} className="truncate" />
+            <span className="flex min-w-0 items-baseline gap-2.5">
+              <Clipped text={carTitle(r)} className="min-w-0 truncate text-lc-slate" />
+              {r.timeOfDay ? <span className="shrink-0 text-lc-fog">{rx("timeOfDay", { time: r.timeOfDay })}</span> : null}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 };
 

@@ -72,17 +72,17 @@ export function timeOfDayAfter(start: TimeOfDayId, minutes: number, timeScale: n
  * the default grip at midday (14:00), or at night on a circuit raced under lights (`circuitTimeOfDay`: its circuit's
  * own time of day, track-registry.ts `trackDefaultTimeOfDay`) (owner decision D5 and the owner's word of 4 Dec 2026).
  * The same rules the game applies at the grid (LibreCorsaSimulator's `applyScheduledRaceRules`, session-rules.ts
- * `scheduledRaceOverlay`). A race with a running clock (Race C) starts where `movingTimeOfDay` says (`headlights`: its
+ * `scheduledRaceOverlay`). A race whose server names a time of day (some of Race A's) runs at that. A race with a running clock (Race C) starts where `movingTimeOfDay` says (`headlights`: its
  * car has them)
  */
 export function scheduledRaceRules(
-  race: Pick<ScheduledRaceInfo, "week" | "fixedSetup" | "timeScale" | "pitStops" | "raceMinutes"> | null | undefined,
+  race: Pick<ScheduledRaceInfo, "week" | "fixedSetup" | "timeScale" | "timeOfDay" | "pitStops" | "raceMinutes"> | null | undefined,
   nowMs: number = Date.now(),
   circuitTimeOfDay?: TimeOfDayId,
   headlights = false
 ): RaceRulesSummary {
   const rules = (race?.week ? challengeById(race.week) : null) ?? challengeAt(nowMs);
-  const start = race?.timeScale ? movingTimeOfDay(circuitTimeOfDay, headlights) : scheduledRaceTimeOfDay(circuitTimeOfDay);
+  const start = race?.timeOfDay ?? (race?.timeScale ? movingTimeOfDay(circuitTimeOfDay, headlights) : scheduledRaceTimeOfDay(circuitTimeOfDay));
   return {
     assists: rules.assists,
     realism: rules.realism,

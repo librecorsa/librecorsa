@@ -1,8 +1,9 @@
 /**
- * The real race weekends of 2027 at the game's circuits, and what the game races for them: Race A on the Saturday and
- * Race B on the Sunday for a sprint weekend, Race C the whole week for an endurance race or a GT meeting, in the car
- * that is nearest to the ones racing there. plan-race-year.ts builds the year round them, and verify-race-series.ts
- * holds the calendar to them.
+ * The real race weekends of 2027 at the game's circuits, and what the game races for them: Race B on the Sunday
+ * (or the race's own day) for a sprint weekend, Race C the whole week for an endurance race or a GT meeting, in the car
+ * that is nearest to the ones racing there. The Saturdays under `a` were Race A's until it went to a new pair at every
+ * start (race-a-deal.ts, 31 December 2026), and are only in the calendar now. plan-race-year.ts builds the year round
+ * them, and verify-race-series.ts holds the calendar to them.
  *
  * Dates as the championships and circuits had published them by 29 December 2026.
  */
@@ -34,11 +35,11 @@ export const RACE_WEEKENDS_2027: readonly RaceWeekend[] = [
   { event: "DTM: Oschersleben", days: ["2027-05-07", "2027-05-09"], a: { "2027-05-08": "oschersleben amg-gt3" }, b: { "2027-05-09": "oschersleben amg-gt3" } },
   { event: "GT World Challenge America: Watkins Glen", days: ["2027-05-21", "2027-05-23"], c: "watkins_glen bmw-m4-gt3" },
   { event: "Superrace: Yeongam", days: ["2027-05-22", "2027-05-23"], a: { "2027-05-22": "korea_national copa-montana" }, b: { "2027-05-23": "korea_national copa-montana" } },
-  { event: "Roadster Party Race: Okayama", days: ["2027-05-30", "2027-05-30"], a: { "2027-05-30": "okayama mx5-cup" } },
+  { event: "Roadster Party Race: Okayama", days: ["2027-05-30", "2027-05-30"], b: { "2027-05-30": "okayama mx5-cup" } },
   { event: "F1: the Monaco Grand Prix", days: ["2027-06-04", "2027-06-06"], a: { "2027-06-05": "monaco lc26" }, b: { "2027-06-06": "monaco lc26" } },
   { event: "WEC: the 24 Hours of Le Mans", days: ["2027-06-09", "2027-06-13"], c: "le_mans_82 lc-lmdh" },
   { event: "SCCA: the June Sprints at Road America", days: ["2027-06-11", "2027-06-13"], b: { "2027-06-13": "road_america mx5-cup" } },
-  { event: "Porsche Sprint Challenge: VIR", days: ["2027-06-11", "2027-06-13"], a: { "2027-06-12": "vir porsche-911-rsr" } },
+  { event: "Porsche Sprint Challenge: VIR", days: ["2027-06-11", "2027-06-13"], b: { "2027-06-12": "vir porsche-911-rsr" } },
   { event: "IMSA: the Six Hours of the Glen", days: ["2027-06-24", "2027-06-27"], c: "watkins_glen oreca-07" },
   { event: "MX-5 Cup: Road America", days: ["2027-06-24", "2027-06-27"], b: { "2027-06-27": "road_america mx5-cup" } },
   { event: "DTM: the Norisring", days: ["2027-07-02", "2027-07-04"], a: { "2027-07-03": "norisring amg-gt3" }, b: { "2027-07-04": "norisring lc-gt3" } },
@@ -60,7 +61,7 @@ export const RACE_WEEKENDS_2027: readonly RaceWeekend[] = [
   { event: "Super Taikyu: Okayama", days: ["2027-10-30", "2027-10-31"], c: "okayama bmw-m4-gt3" },
   { event: "F1: the São Paulo Grand Prix", days: ["2027-11-05", "2027-11-07"], a: { "2027-11-06": "interlagos lc26 | grobnik lc26" }, b: { "2027-11-07": "interlagos lc26 | willow_springs lc26" } },
   { event: "F1: the Las Vegas Grand Prix", days: ["2027-11-18", "2027-11-20"], a: { "2027-11-19": "las_vegas lc26" }, b: { "2027-11-20": "las_vegas lc26" } },
-  { event: "Roadster Party Race: the Japan Tour at Okayama", days: ["2027-11-28", "2027-11-28"], a: { "2027-11-28": "okayama mx5-cup" } },
+  { event: "Roadster Party Race: the Japan Tour at Okayama", days: ["2027-11-28", "2027-11-28"], b: { "2027-11-28": "okayama mx5-cup" } },
   { event: "F1: the Qatar Grand Prix", days: ["2027-12-03", "2027-12-05"], a: { "2027-12-04": "lusail lc26" }, b: { "2027-12-05": "lusail lc26" } },
   { event: "F1: the Abu Dhabi Grand Prix", days: ["2027-12-10", "2027-12-12"], a: { "2027-12-11": "yas_marina_gp lc26 | qiddiya lc26" }, b: { "2027-12-12": "yas_marina_gp lc26 | qiddiya lc26" } },
 ];

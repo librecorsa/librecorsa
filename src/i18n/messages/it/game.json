@@ -309,6 +309,11 @@
     "mod": "Mod installate",
     "modDetail": "Da un pacchetto mod che hai installato. LibreCorsa non l’ha verificato e i suoi giri restano fuori dalle classifiche online."
   },
+  "circuitCommunity": {
+    "badge": "COMMUNITY",
+    "filter": "Circuiti della community",
+    "detail": "Creato per LibreCorsa da un membro della sua community."
+  },
   "circuitType": {
     "permanent": "Permanente",
     "street": "Cittadino",

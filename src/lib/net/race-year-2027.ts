@@ -137,20 +137,20 @@ export const RACE_YEAR_2027: readonly RaceWeek[] = [
   },
   // 24 May. Roadster Party Race: Okayama
   {
-    a: ["road_america audi-r8-hit", "vir_patriot_reverse mtr-496r", "daytona amg-gt3", "hokkaido nissan-r33-jgtc", "valencia lc25", "sachsenring bmw-m6-gt3", "okayama mx5-cup"],
-    b: ["sachsenring amg-gt3", "willow_springs lc26", "rwanda_official vanwall-680", "watkins_glen_short mx5-gt4", "oschersleben aston-vantage-gte", "jeddah lc25", "norisring amg-gt3"],
+    a: ["road_america audi-r8-hit", "vir_patriot_reverse mtr-496r", "daytona amg-gt3", "hokkaido nissan-r33-jgtc", "valencia lc25", "sachsenring bmw-m6-gt3", "norisring amg-gt3"],
+    b: ["sachsenring amg-gt3", "willow_springs lc26", "rwanda_official vanwall-680", "watkins_glen_short mx5-gt4", "oschersleben aston-vantage-gte", "jeddah lc25", "okayama mx5-cup"],
     c: "istanbul_park ferrari-488-gte",
   },
   // 31 May. F1: the Monaco Grand Prix
   {
     a: ["watkins_glen porsche-934-rsr", "korea amg-gt3", "chang mx5-gt4", "daytona lc-lmdh", "vir_south liana", "monaco lc26", "las_vegas f1-2007"],
-    b: ["okayama nissan-r33-jgtc", "yas_marina_gp lc26", "watkins_glen_short copa-montana", "madring amg-gt3", "grobnik ferrari-488-gte", "sachsenring bmw-m6-gt3", "monaco lc26"],
+    b: ["yas_marina_gp lc26", "okayama nissan-r33-jgtc", "watkins_glen_short copa-montana", "madring amg-gt3", "grobnik ferrari-488-gte", "sachsenring bmw-m6-gt3", "monaco lc26"],
     c: "oschersleben aston-vantage-gte",
   },
   // 7 Jun. WEC: the 24 Hours of Le Mans; SCCA: the June Sprints at Road America; Porsche Sprint Challenge: VIR
   {
-    a: ["mugello lc25", "spielberg_south chaparral-2d-67", "rwanda_official_short lc-gt3", "watkins_glen oreca-07", "istanbul_park ferrari-488-gte", "vir porsche-911-rsr", "lusail lc26"],
-    b: ["rwanda_official_short bmw-m4-gt3", "okayama ferrari-488-gte", "las_vegas zonda-c12r", "sebring audi-r8-hit", "madring lc26", "spielberg amg-gt3", "road_america mx5-cup"],
+    a: ["mugello lc25", "spielberg_south chaparral-2d-67", "rwanda_official_short lc-gt3", "watkins_glen oreca-07", "istanbul_park ferrari-488-gte", "spielberg amg-gt3", "lusail lc26"],
+    b: ["rwanda_official_short bmw-m4-gt3", "okayama ferrari-488-gte", "las_vegas zonda-c12r", "sebring audi-r8-hit", "madring lc26", "vir porsche-911-rsr", "road_america mx5-cup"],
     c: "le_mans_82 lc-lmdh",
   },
   // 14 Jun
@@ -293,8 +293,8 @@ export const RACE_YEAR_2027: readonly RaceWeek[] = [
   },
   // 22 Nov. Roadster Party Race: the Japan Tour at Okayama
   {
-    a: ["sachsenring bmw-m6-gt3", "spielberg amg-gt3", "jeddah mtr-496r", "rwanda_official_short lc-gt3", "hokkaido_east nissan-r32-jtcc", "istanbul_park ferrari-488-gte", "okayama mx5-cup"],
-    b: ["korea_national copa-montana", "okayama ferrari-488-gte", "vir_grand_west bmw-m6-gt3", "las_vegas f1-2007", "norisring amg-gt3", "watkins_glen porsche-911-rsr", "sebring audi-r8-hit"],
+    a: ["sachsenring bmw-m6-gt3", "spielberg amg-gt3", "jeddah mtr-496r", "rwanda_official_short lc-gt3", "hokkaido_east nissan-r32-jtcc", "istanbul_park ferrari-488-gte", "sebring audi-r8-hit"],
+    b: ["korea_national copa-montana", "okayama ferrari-488-gte", "vir_grand_west bmw-m6-gt3", "las_vegas f1-2007", "norisring amg-gt3", "watkins_glen porsche-911-rsr", "okayama mx5-cup"],
     c: "qiddiya lc26",
   },
   // 29 Nov. F1: the Qatar Grand Prix

@@ -39,6 +39,7 @@ import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
 import { EURO_NASCAR_CONFIG } from './stock/EuroNascarConfig';
+import { LEGENDS_CAR_CONFIG } from './stock/LegendsCarConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
 import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
 import { FR35_CONFIG } from './formula/Fr35Config';
@@ -2221,6 +2222,11 @@ const PORTED_ONLY = {
     config: EURO_NASCAR_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG.euronascar,
   },
+  'legends-car': {
+    url: '/cars/legends-car/model/legends-car.glb',
+    config: LEGENDS_CAR_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['legends-car'],
+  },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {
     url: f12007BodyUrl('ferrari'),
@@ -2247,7 +2253,7 @@ const PORTED_ONLY = {
     config: CAT04_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG.cat04,
   },
-} as const satisfies Partial<Record<VehicleModelId, { url: string; config: unknown; lockDeg: number }>>;
+} as const satisfies Record<Exclude<VehicleModelId, 'lc26' | 'lc25' | 'f12026-car'>, { url: string; config: unknown; lockDeg: number }>;
 type PortedKind = keyof typeof PORTED_ONLY;
 const isPortedKind = (vehicle: VehicleModelId | undefined): vehicle is PortedKind => vehicle !== undefined && vehicle in PORTED_ONLY;
 /** Which opponent rig a model's AI cars get: a ported body (`PORTED_ONLY`), the LC25 body, or the 2026 car's */
@@ -2263,6 +2269,12 @@ const poolKey = (vehicle: VehicleModelId | undefined, ghost: boolean, carId?: Ca
   `${guestCar(vehicle, carId)?.id ?? rigKind(vehicle)}${ghost ? ':ghost' : ''}`;
 /** The body an opponent on a ported model wears before its livery's own */
 const bodyUrl = (kind: PortedKind, carId: CarId | undefined): string => guestCar(kind, carId)?.modelUrl ?? PORTED_ONLY[kind].url;
+
+/** The body model URL an opponent on `vehicle` (and optional `carId`) loads, or null for the native F1 rigs */
+export function opponentBodyUrl(vehicle: VehicleModelId | undefined, carId?: CarId): string | null {
+  const kind = rigKind(vehicle);
+  return kind === 'f1' || kind === 'lc25' ? null : bodyUrl(kind, carId);
+}
 
 export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined, carId?: CarId): GtTyreBrand | null {
   if (!vehicle) return null;

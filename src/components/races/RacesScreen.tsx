@@ -3,7 +3,8 @@
 /**
  * The open races on the Multiplayer screen: Race A, B and C each on a card (when it starts, who is in it, the player's
  * qualifying time and where it would have put them, Enter and Qualify), and under them the week's championship, what
- * comes next and the way into a private room. Entered in the race about to start, that race stands over the cards with
+ * comes next and the way into a private room. Race A is on a new pair every start and has no qualifying: its card has
+ * the player's lap on the pair's open board, which sets its grid. Entered in the race about to start, that race stands over the cards with
  * its lobby.
  */
 import React, { useEffect, useMemo, useState } from "react";
@@ -59,6 +60,8 @@ export interface RacesScreenProps {
   bookings: readonly RaceBooking[];
   /** A time trial's or a race's qualifying board, with the player's place on it; null when it can't be read */
   loadBoard: (trial: TimeTrialEvent) => Promise<RemoteBoard | null>;
+  /** A circuit and car's open board, with the player's place on it; null when it can't be read */
+  loadOpenBoard: (pair: Pick<ScheduledRaceInfo, "trackId" | "vehicle">) => Promise<RemoteBoard | null>;
   /** Changes when a board may have changed (a lap went up) */
   boardVersion: number;
   /** Takes a place in a race, giving up the one it overlaps (`instead`) */
@@ -70,6 +73,8 @@ export interface RacesScreenProps {
   /** To the race whose call is out */
   onGo: (index: number) => void;
   onQualify: (trial: QualifyingChallenge) => void;
+  /** Out on the circuit of the race entered, in its car, until its grid (absent while the circuit still loads) */
+  onPractise?: () => void;
 }
 
 const carOf = (race: Pick<ScheduledRaceInfo, "vehicle" | "car">): CarDefinition | undefined =>
@@ -87,23 +92,27 @@ function useNow(): number {
   return now;
 }
 
-/** The player's time on each race's qualifying board: read when the boards change and when a lap goes up */
-function useQualifyingTimes(board: SeriesBoard | null, p: Pick<RacesScreenProps, "loadBoard" | "boardVersion" | "driverName">) {
+/** The board a race's grid is set by: its qualifying's, or its pair's open one */
+const boardKeyOf = (card: SeriesCardData): string => card.qualifying?.id ?? `${card.race.trackId}|${card.race.vehicle}`;
+
+/** The player's time on the board each race's grid is set by: read when the boards change and when a lap goes up */
+function useGridTimes(board: SeriesBoard | null, p: Pick<RacesScreenProps, "loadBoard" | "loadOpenBoard" | "boardVersion" | "driverName">) {
   const [boards, setBoards] = useState<Readonly<Record<string, RemoteBoard | null>>>({});
-  const { loadBoard, boardVersion, driverName } = p;
-  const ids = board ? RACE_SERIES_IDS.map((id) => board[id].qualifying.id).join() : "";
-  const trials = useMemo(() => (board ? RACE_SERIES_IDS.map((id) => board[id].qualifying) : []), [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { loadBoard, loadOpenBoard, boardVersion, driverName } = p;
+  const keys = board ? RACE_SERIES_IDS.map((id) => boardKeyOf(board[id])).join() : "";
+  const cards = useMemo(() => (board ? RACE_SERIES_IDS.map((id) => board[id]) : []), [keys]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
-    for (const trial of trials) {
-      void loadBoard(trial).then((b) => {
-        if (live) setBoards((prev) => ({ ...prev, [trial.id]: b ?? prev[trial.id] ?? null }));
+    for (const card of cards) {
+      const key = boardKeyOf(card);
+      void (card.qualifying ? loadBoard(card.qualifying) : loadOpenBoard(card.race)).then((b) => {
+        if (live) setBoards((prev) => ({ ...prev, [key]: b ?? prev[key] ?? null }));
       });
     }
     return () => {
       live = false;
     };
-  }, [trials, loadBoard, boardVersion, driverName]);
+  }, [cards, loadBoard, loadOpenBoard, boardVersion, driverName]);
   return boards;
 }
 
@@ -120,7 +129,7 @@ export const RacesScreen: React.FC<
 > = ({ board, failed, onRefresh, room, ...p }) => {
   const tx = useTranslations("hud.openRaces");
   const now = useNow();
-  const boards = useQualifyingTimes(board, p);
+  const boards = useGridTimes(board, p);
   const [lead, setLead] = useState<RaceSeriesId>("a");
   const [asking, setAsking] = useState<{ race: BookableRace; instead: RaceBooking | null } | null>(null);
   const [shownBoard, setShownBoard] = useState<RaceSeriesId | null>(null);
@@ -177,7 +186,7 @@ export const RacesScreen: React.FC<
                 mine={mine}
                 joined={same}
                 clash={clash}
-                times={boards[card.qualifying.id]}
+                times={boards[boardKeyOf(card)]}
                 onEnter={(race) => enter(race, other)}
                 onBoard={() => setShownBoard(id)}
               />
@@ -206,7 +215,7 @@ export const RacesScreen: React.FC<
       </ConfirmDialog>
       <QualifyingBoardModal
         card={shownBoard && board ? board[shownBoard] : null}
-        times={shownBoard && board ? boards[board[shownBoard].qualifying.id] : undefined}
+        times={shownBoard && board ? boards[boardKeyOf(board[shownBoard])] : undefined}
         circuit={shownBoard && board ? p.trackName(board[shownBoard].race.trackId) : ""}
         driverName={p.driverName}
         onClose={() => setShownBoard(null)}
@@ -258,15 +267,16 @@ const RaceCard: React.FC<
     joined: boolean;
     /** The race entered that it overlaps */
     clash: SeriesEntry | null;
-    /** Its qualifying board; undefined while it is read, null when it can't be */
+    /** The board its grid is set by; undefined while it is read, null when it can't be */
     times: RemoteBoard | null | undefined;
     onEnter: (race: BookableRace) => void;
     onBoard: () => void;
   }
 > = ({ card, now, lead, onLead, mine, joined, clash, times, onEnter, onBoard, ...p }) => {
   const tx = useTranslations("hud.openRaces");
+  const rx = useTranslations("hud.raceRules");
   const format = useFormatter();
-  const { series, race } = card;
+  const { series, race, qualifying } = card;
   const spec = RACE_SERIES[series];
   const car = carOf(race);
   const rules = p.rulesOf(race);
@@ -288,11 +298,12 @@ const RaceCard: React.FC<
       {tx(mine?.state === "asking" ? "entering" : "entered")}
     </span>
   ) : null;
-  const qualify = (label: "qualify" | "improve" | "qualifyToEnter", as: "primary" | "secondary", className?: string) => (
-    <Button variant={as} className={className ?? HALF} icon={<Icon name="time" />} onClick={() => p.onQualify(card.qualifying)}>
-      {tx(me && label === "qualify" ? "improve" : label)}
-    </Button>
-  );
+  const qualify = (label: "qualify" | "improve" | "qualifyToEnter", as: "primary" | "secondary", className?: string) =>
+    qualifying ? (
+      <Button variant={as} className={className ?? HALF} icon={<Icon name="time" />} onClick={() => p.onQualify(qualifying)}>
+        {tx(me && label === "qualify" ? "improve" : label)}
+      </Button>
+    ) : null;
   return (
     <article
       role="listitem"
@@ -332,6 +343,8 @@ const RaceCard: React.FC<
           <Fact icon="garage">{tx(rules.ownSetup ? "ownSetup" : "fixedSetup")}</Fact>
           {rules.timeOfDayEnd && rules.timeOfDay ? (
             <Fact icon={TIME_ICON[rules.timeOfDayEnd] ?? "day"}>{tx("movingTime", { span: `${rules.timeOfDay}_${rules.timeOfDayEnd}` })}</Fact>
+          ) : race.timeOfDay ? (
+            <Fact icon={TIME_ICON[race.timeOfDay] ?? "day"}>{rx("timeOfDay", { time: race.timeOfDay })}</Fact>
           ) : null}
         </ul>
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -356,18 +369,18 @@ const RaceCard: React.FC<
                 <span>
                   {tx.rich("yourTime", { time: formatLapTime(me.entry.lapTimeMs), rank: me.rank, total: times?.total ?? me.rank, b: mono, s: quiet })}
                 </span>
-                <LastGrid lapMs={me.entry.lapTimeMs} grid={card.lastGrid} />
+                {qualifying ? <LastGrid lapMs={me.entry.lapTimeMs} grid={card.lastGrid} /> : <span className="lc-hint">{tx("lapSetsGrid")}</span>}
               </>
             ) : times === null ? (
-              <span className="text-lc-slate">{tx("timeFailed")}</span>
+              <span className="text-lc-slate">{tx(qualifying ? "timeFailed" : "lapFailed")}</span>
             ) : (
               <>
-                <span>{tx("noTime")}</span>
-                <span className="lc-hint">{tx(needsTime ? "noTimeNeeded" : "noTimeBack")}</span>
+                <span>{tx(qualifying ? "noTime" : "noLap")}</span>
+                <span className="lc-hint">{tx(needsTime ? "noTimeNeeded" : qualifying ? "noTimeBack" : "noLapBehind")}</span>
               </>
             )}
           </span>
-          <Button variant="ghost" size="sm" aria-label={tx("boardAria", { series })} onClick={onBoard}>
+          <Button variant="ghost" size="sm" aria-label={qualifying ? tx("boardAria", { series }) : tx("lapsTitle")} onClick={onBoard}>
             {tx("board")}
           </Button>
         </Well>
@@ -449,7 +462,7 @@ const RaceCardSkeleton: React.FC<{ series: RaceSeriesId }> = ({ series }) => {
 
 const LINK = "text-lc-chalk underline decoration-lc-keyline underline-offset-2 hover:decoration-lc-chalk";
 
-/** The race the player is in the lobby of: its clock, its drivers, its rules, and qualifying for it until the grid forms */
+/** The race the player is in the lobby of: its clock, its drivers, its rules, and qualifying or practice for it until the grid forms */
 const JoinedRace: React.FC<RacesScreenProps & { now: number; board: SeriesBoard | null }> = ({ now, board, joined, entry, entrants, split, seats, safetyExit, ...p }) => {
   const tx = useTranslations("hud.openRaces");
   const cx2 = useTranslations("hud.racesCard");
@@ -462,7 +475,8 @@ const JoinedRace: React.FC<RacesScreenProps & { now: number; board: SeriesBoard 
   const exitNote = joined && lengthM ? safetyExitNote(safetyExit, (joined.laps * lengthM) / 1000) : null;
   const card = joined?.series && board ? board[joined.series] : null;
   // Its own board: the car and circuit may have changed at midnight since
-  const qualifying = card && card.qualifying.id === joined?.combo ? card.qualifying : null;
+  const qualifying = card?.qualifying && card.qualifying.id === joined?.combo ? card.qualifying : null;
+  const practise = joined && joined.combo === undefined && !racing ? p.onPractise : undefined;
   return (
     <Card
       title={
@@ -478,6 +492,10 @@ const JoinedRace: React.FC<RacesScreenProps & { now: number; board: SeriesBoard 
           {qualifying && !racing ? (
             <Button variant="primary" icon={<Icon name="time" />} onClick={() => p.onQualify(qualifying)}>
               {tx("qualify")}
+            </Button>
+          ) : practise ? (
+            <Button variant="primary" icon={<Icon name="drive" />} onClick={practise}>
+              {cx2("practise")}
             </Button>
           ) : null}
           <Button variant="secondary" onClick={p.onLeave}>

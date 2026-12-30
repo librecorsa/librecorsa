@@ -667,7 +667,10 @@ const LastRaces: React.FC<{ history: readonly RaceRecord[] }> = ({ history }) =>
 export interface NextRaceProps {
   /** When the next one starts, on this device's clock (epoch ms); null once there is none to join any more */
   startsAt: (nowMs: number) => number | null;
-  /** The same race's next start, of Race A, B and C: a place is taken in it, ahead of time when it is far off */
+  /**
+   * The same race's next start, of Race B and C (and Race A while it kept its car and circuit for a day): a place is
+   * taken in it, ahead of time when it is far off. Absent: the next race is another one
+   */
   series?: RaceSeriesId;
   onJoin: () => void;
 }
