@@ -339,6 +339,26 @@ section('host lobby: the setting, the cap, older builds');
   check('a current build joins it', internals(host).members.has('peer_newcomer'));
 }
 
+section('a restart in running order: the AI cars the lobby has a place for');
+{
+  const host = new MultiplayerSyncManager();
+  host.hostLocal();
+  host.setIdentity({ name: 'Host', code: 'HST', color: '#ffffff' }, 'lc26', 'test_pad');
+  host.setLobbySettings({ trackId: 'test_pad', laps: 3, aiDrivers: MAX_ROOM_AI });
+  const guest = (i: number) =>
+    sendCtl(attach(host, `room_guest_${i}`), `peer_g${i}`, { type: 'hello', name: `G${i}`, code: `G${i}`, color: '#123456', vehicle: 'lc26', trackId: 'test_pad', ...VERSIONS, ai: true, aiMax: MAX_ROOM_AI });
+  for (let i = 1; i <= 13; i++) guest(i);
+  const bots = (ids: readonly string[] | undefined) => (ids ?? []).filter((id) => id.startsWith('bot_')).join();
+  const first = host.startRace(1000)!;
+  check('14 players and six AI cars: a full grid', first.grid.length === 20 && bots(first.grid) === 'bot_1,bot_2,bot_3,bot_4,bot_5,bot_6', `${first.grid.length}: ${bots(first.grid)}`);
+  // One more player comes in while they race: an AI car or two fewer have room
+  guest(14);
+  const again = host.restartRace([...first.grid].reverse())!;
+  const listed = host.lobby?.ai?.map((a) => a.id) ?? [];
+  const onGrid = again.grid.filter((id) => id.startsWith('bot_'));
+  check('every AI car on the new grid is one the lobby lists, and every player is there', onGrid.length > 0 && [...onGrid].sort().join() === [...listed].sort().join() && again.grid.length === 15 + onGrid.length && again.grid.includes('peer_g14'), `grid ${onGrid.join()}, lobby ${listed.join()}`);
+}
+
 section('spoofing: no guest sends or speaks as an AI driver');
 {
   const host = new MultiplayerSyncManager();
