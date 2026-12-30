@@ -49,8 +49,9 @@ const make = () => {
 {
   const { wait, log, timer } = make();
   wait.hold();
+  const waiting = !wait.isLost;
   timer()!.fn();
-  check("4. no answer at all is a failure too", log.join() === "lost failed: no answer", log.join());
+  check("4. no answer at all is a failure too, and only then is V4 lost", waiting && wait.isLost && log.join() === "lost failed: no answer", log.join());
 }
 {
   const { wait, log, timer } = make();

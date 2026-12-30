@@ -4,13 +4,14 @@
  *
  * 1. The host in its pause menu, with its tab hidden, watching another car, in another car for the next race.
  * 2. A guest leaves; the host leaves.
- * 3. V4 can't run them (failed before the race or in it, never there, a build without what a room's race needs): the
- *    room races without them and says so on every screen, and nothing else drives them.
+ * 3. The host's V4 late (its page still loading at the lights): they go once it is there. V4 can't run them (failed
+ *    before the race or in it, a build without what a room's race needs): the room races without them and says so on
+ *    every screen, and nothing else drives them.
  * 4. A timed race ends them with everybody else.
+ * 5. Players who never leave the grid: the AI cars behind them race.
  *
  *   npx tsx scripts/verify/verify-room-ai-trouble.ts
  */
-import { ROOM_AI_LATE_S } from '../../src/lib/sim/room-ai';
 import { v4SessionCar, hasV4Wasm } from '../lib/v4-session';
 import { botsOf, cars, isBot, racing, room, until } from '../lib/room-ai-check';
 import type { RoomAiRace, RoomAiRaceOptions, Side } from '../lib/room-race-harness';
@@ -113,10 +114,18 @@ async function leaving(): Promise<void> {
 const told = (s: Side) => (s.race?.status(s.frame!, 0).raceControl ?? []).filter((x) => /AI drivers/.test(x.text)).length;
 
 async function without(): Promise<void> {
-  section("3. V4 can't run them");
+  section("3. V4 late, or it can't run them");
+  await room({ aiDrivers: 2, laps: 9, v4: 'starting' }, async (h) => {
+    await h.startRace(300);
+    await until(h, 60, () => racing(h) && h.host.frame!.raceTimeS > 20);
+    check('V4 not there at the lights: they are still in the race, nobody told otherwise', h.host.mp.lobby?.ai?.every((a) => a.out !== true) === true && told(h.host) === 0 && botsOf(h.guest!).length === 0);
+    h.v4Now = undefined;
+    for (let i = 0; i < 60 * 8; i++) await h.step();
+    check('it comes 20 s on: they go from the grid, and the guest sees them', cars(h).length === 2 && cars(h).every((c) => !c.retired && c.clock.distM > 60 && c.clock.distM < 600) && botsOf(h.guest!).length === 2, `${m(dists(h))} m after 8 s`);
+  });
   const cases: { name: string; opts: Partial<RoomAiRaceOptions>; during?: (h: RoomAiRace) => void; afterS: number }[] = [
     { name: 'V4 failed on this device', opts: { v4: 'failed' }, afterS: 0 },
-    { name: 'V4 never comes', opts: { v4: 'starting' }, afterS: ROOM_AI_LATE_S },
+    { name: 'V4 on its way at the lights, then failed', opts: { v4: 'starting' }, during: (h) => (h.v4Now = 'failed'), afterS: 3 },
     { name: "a build without the room's contact rules", opts: { lacks: ['set_contact_rules'] }, afterS: 0 },
     { name: 'a build without AI drivers', opts: { lacks: ['enable_ai_driver'] }, afterS: 0 },
     { name: 'V4 fails in the race', opts: {}, during: (h) => (h.v4Now = 'failed'), afterS: 3 },
@@ -165,13 +174,27 @@ async function timed(): Promise<void> {
   });
 }
 
+async function parked(): Promise<void> {
+  section('5. Players who never leave the grid');
+  for (const { collisions, withinS } of [{ collisions: 'ghost_lap1' as const, withinS: 12 }, { collisions: 'on' as const, withinS: 40 }]) {
+    await room({ aiDrivers: 2, laps: 9, collisions }, async (h) => {
+      await h.startRace(300);
+      for (const s of h.sides()) s.car.aiAutopilot = false;
+      const at = h.sides().map((s) => s.car.sMeters);
+      const by = await until(h, 60, () => racing(h) && (h.host.frame!.raceTimeS > withinS || dists(h).every((d) => d > 50)));
+      const still = h.sides().every((s, i) => Math.abs(s.car.sMeters - at[i]) < 5);
+      check(`${collisions}: the AI cars behind two parked cars get by them`, by && still && dists(h).every((d) => d > 50) && cars(h).every((c) => !c.retired), `${m(dists(h))} m after ${h.host.frame!.raceTimeS.toFixed(0)} s`);
+    });
+  }
+}
+
 async function main(): Promise<void> {
   if (!hasV4Wasm()) {
     console.log('SKIP  no V4 build (public/wasm/st): scripts/build-wasm.sh makes it');
     process.exit(0);
   }
   const only = process.argv.slice(2);
-  for (const [name, run] of Object.entries({ away: hostAway, leaving, without, timed })) if (only.length === 0 || only.includes(name)) await run();
+  for (const [name, run] of Object.entries({ away: hostAway, leaving, without, timed, parked })) if (only.length === 0 || only.includes(name)) await run();
   console.log(failures.length === 0 ? '\nAll room AI trouble checks passed.' : `\n${failures.length} FAILED:\n  ${failures.join('\n  ')}`);
   process.exit(failures.length === 0 ? 0 : 1);
 }

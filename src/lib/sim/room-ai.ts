@@ -40,16 +40,20 @@ import { ROOM_REMOTES, V4RoomRules } from './v4-room-rules';
 
 /** One contact report per pair this often at most (ms), as a player's game sends them */
 const CONTACT_REPORT_GAP_MS = 1500;
+/**
+ * A car standing still (under this speed, m/s) this long into the race (s), which cars pass through now (Ghost mode, the
+ * opening lap's ghost): one whose player never left the grid. The AI cars drive on through it, as the players do
+ */
+const STANDING_MS = 2;
+const STANDING_FROM_S = 4;
 /** The host's car's grid place in its V4 world */
 const HOST_PLACE = 0;
-/** Without its AI cars in V4 this long after it went, the race goes on without them (s) */
-export const ROOM_AI_LATE_S = 10;
 
 export interface RoomAiSetup {
   /** The V4 field of this race's AI cars, new (`RoomAiHostContext.makeField`) */
   field: V4AiField;
   /** The host's car: it follows V4's car 0 */
-  hostCar: Pick<SimulatorCar, 'worldPosition'>;
+  hostCar: Pick<SimulatorCar, 'worldPosition' | 'vxMs'>;
   start: RaceStartInfo;
   /** The lobby's AI drivers for this race (their ids on the grid) */
   roster: readonly RoomAiDriver[];
@@ -198,8 +202,8 @@ export class RoomAiDrivers {
     field.setRoomClock(f.frame.raceTimeS, f.race.flagOut, f.race.endLaps);
     field.setRoomVsc(f.race.raceFlag?.kind === 'vsc');
     field.roomNeutralised = f.race.raceFlag?.kind === 'fcy' || f.race.raceFlag?.kind === 'red';
-    field.setRoomHostOff(f.hostPaused);
-    field.setRoomRemotes(this.remotesOf(f.players));
+    field.setRoomHostOff(f.hostPaused || this.standsInNoWay(f, f.race.lapClock.distM, this.setup.hostCar.vxMs));
+    field.setRoomRemotes(this.remotesOf(f));
     // (a car V4 would not take is out of the race; the room's grid waits for nobody)
     field.startWaits(f.pageDtS);
     field.drawnFrameMs = f.nowMs;
@@ -321,12 +325,18 @@ export class RoomAiDrivers {
     return car.state.retired || car.state.incident || this.pitLaneNow(car);
   }
 
+  /** A player's car (its race distance and speed) standing where every AI car passes through it: nothing to go round */
+  private standsInNoWay(f: RoomAiFrame, distM: number, speedMs: number): boolean {
+    if (f.frame.phase !== 'racing' || f.frame.raceTimeS < STANDING_FROM_S || Math.abs(speedMs) >= STANDING_MS) return false;
+    return this.collisions === 'off' || (f.race.ghostsOpeningLap && !f.race.openingLapDone(distM));
+  }
+
   /** The other players in this race, as the field's stand-ins take them */
-  private remotesOf(players: readonly InterpolatedPeerState[]): RoomRemoteInput[] {
+  private remotesOf(f: RoomAiFrame): RoomRemoteInput[] {
     const out: RoomRemoteInput[] = [];
-    for (const p of players) {
+    for (const p of f.players) {
       if (p.bot || p.isAiPeer || isRoomAiId(p.peerId) || p.ghost || p.stale) continue;
-      if (p.race?.id !== this.start.id) continue;
+      if (p.race?.id !== this.start.id || this.standsInNoWay(f, p.race.dist, p.speedKmh / 3.6)) continue;
       const slot = this.start.grid.indexOf(p.peerId);
       out.push({
         id: p.peerId,
@@ -504,7 +514,7 @@ export interface RoomAiHostContext {
     setRoomAiOut(id: string): void;
     publishBots(nowMs: number, packets: ReturnType<RoomAiDrivers['packets']>): void;
   };
-  /** The session's V4: it has the host's car, is on its way, or won't come */
+  /** The session's V4: it has the host's car, is on its way (the host's page still loads), or won't come */
   v4: 'ready' | 'starting' | 'failed';
   /** A new V4 field of `count` AI cars like the host's (grid places 1 up) at `skill` (0-100), in the host's V4 world */
   makeField: (count: number, skill: number) => V4AiField;
@@ -518,9 +528,9 @@ export interface RoomAiHostContext {
  * grid), dropped when that race is over. Nothing else ever makes AI cars in a room: not its practice, not its
  * qualifying.
  *
- * V4 may not run them: it failed on this device, isn't there {@link ROOM_AI_LATE_S} after the race went, is a build
- * without what a room's race needs, or took none of the cars in. Then they are out of the race on every screen, which
- * says so; nothing else drives them
+ * The race waits for nobody: with the host's page still loading at the lights, they go once V4 is there, as the host's own
+ * car does. V4 may not run them at all: it failed on this device, is a build without what a room's race needs, or took
+ * none of the cars in. Then they are out of the race on every screen, which says so; nothing else drives them
  */
 export class RoomAiHost {
   private drivers: RoomAiDrivers | null = null;
@@ -549,7 +559,7 @@ export class RoomAiHost {
     }
     if (this.gaveUp) return null;
     const racing = frame?.phase === 'racing';
-    if (ctx.v4 === 'failed' || this.drivers?.lost || (!this.drivers && racing && frame.raceTimeS > ROOM_AI_LATE_S)) {
+    if (ctx.v4 === 'failed' || this.drivers?.lost) {
       this.giveUp(want, mp);
       return null;
     }

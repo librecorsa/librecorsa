@@ -10179,7 +10179,7 @@ export class DriveSession {
       let carStepped = true;
       const roomAi = roomAiHost.sync(mpRace, mpFrame, {
         mp: multiplayerSync,
-        v4: v4Play?.failed != null ? "failed" : v4Play?.ready ? "ready" : "starting",
+        v4: !v4Requested || v4Wait.isLost || v4Play?.failed != null ? "failed" : v4Play?.ready ? "ready" : "starting",
         makeField: (count, skill) => v4FieldOf(physics, aiDriversFor(count), skill),
         car: physics,
         trackId,
