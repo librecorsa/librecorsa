@@ -93,6 +93,7 @@ import { LauncherUpdate } from "@/components/launcher/LauncherUpdate";
 import { DesktopStatusLine, useQuitToDesktop } from "@/components/launcher/QuitToDesktop";
 import { RetiredAppNotice } from "./RetiredAppNotice";
 import { TitleMusic } from "./TitleMusic";
+import { ReplaysPanel, type ReplaysPanelProps } from "./ReplaysPanel";
 import { Showroom } from "./showroom/Showroom";
 import type { BackdropPreset, ShowroomState } from "@/lib/render/showroom-camera";
 
@@ -108,7 +109,7 @@ const BACKDROP_FOR: Partial<Record<TitlePanel, BackdropPreset>> = {
   leaderboard: "leaderboard",
 };
 
-type TitlePanel = "race" | "circuit" | "car" | "conditions" | "garage" | "multiplayer" | "challenge" | "leaderboard" | "display" | "credits" | "mods" | "request" | "whatsNew";
+type TitlePanel = "race" | "circuit" | "car" | "conditions" | "garage" | "multiplayer" | "challenge" | "leaderboard" | "replays" | "display" | "credits" | "mods" | "request" | "whatsNew";
 /** Where a panel opened from another place goes back to */
 type ReturnTo = "race" | "multiplayer" | "showroom" | "garage";
 
@@ -133,6 +134,7 @@ const SHEET_WIDTHS: Partial<Record<TitlePanel, string>> = {
   // (the open races three abreast; a room's lobby keeps SHEET_WIDTH, below)
   multiplayer: "lg:max-w-[1480px]",
   leaderboard: "lg:max-w-[1200px]",
+  replays: "lg:max-w-[960px]",
   request: "lg:max-w-[1080px]",
   whatsNew: "lg:max-w-[960px]",
   garage: "lg:max-w-[1000px]",
@@ -178,11 +180,13 @@ export interface TitleMenuProps extends PauseMenuProps {
    * circuit and car; or Mods with an archive dropped on the desktop app's window (`file`); or Multiplayer on a room a
    * desktop app's `librecorsa://join/` link asked for (its code comes as `initialRoomCode`). A new `seq` opens it again
    */
-  openRequest?: { panel: "race" | "leaderboard" | "mods" | "multiplayer"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
+  openRequest?: { panel: "race" | "leaderboard" | "replays" | "mods" | "multiplayer"; board?: { trackId: string; vehicle: VehicleModelId }; file?: File; seq: number } | null;
   /** Active circuit id */
   trackId?: string;
   /** Switches circuit (reloads the scene); settles when the load fails or lands */
   onSelectTrack?: (id: string) => void | Promise<boolean | void>;
+  /** The replays saved on this device */
+  replaysPanel?: ReplaysPanelProps;
   /** This week's challenge (only with an online board) */
   challengePanel?: ChallengePanelProps;
   /** Career mode: its screen (career/CareerScreen.tsx) opens over the menu, as Settings does */
@@ -1399,6 +1403,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           },
         ]
       : []),
+    ...(props.replaysPanel
+      ? [{ id: "replays", label: t("replays"), icon: "replay" as const, panel: "replays" as const, run: () => openPanel("replays") } satisfies MenuItem]
+      : []),
     {
       id: "settings",
       label: t("settings"),
@@ -1878,7 +1885,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   {byId(["race", "career", "multiplayer", "challenge"]).map((item) => row(item, "md", true, marked))}
                   {byId(["freeRoam"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
-                  {byId(["circuit", "car", "garage", "conditions", "leaderboard", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
+                  {byId(["circuit", "car", "garage", "conditions", "leaderboard", "replays", "settings", "showroom"]).map((item) => row(item, "md", true, marked))}
                   <div aria-hidden className="h-3" />
                   {byId(["guidedLap", "credits", "mods", "request", "support", "whatsNew"]).map((item) => row(item, "md", true, marked))}
                 </>
@@ -2011,6 +2018,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   {panel === "leaderboard" && props.leaderboardPanel ? (
                     <LeaderboardPanel {...props.leaderboardPanel} jumpTarget={leaderboardJump} />
                   ) : null}
+                  {panel === "replays" && props.replaysPanel ? <ReplaysPanel {...props.replaysPanel} /> : null}
                   {panel === "credits" ? <Credits /> : null}
                   {panel === "whatsNew" ? <WhatsNewPanel days={whatsNew.days} /> : null}
                   {panel === "mods" && modsHere ? <ModsPanel dropped={modsDrop} /> : null}
@@ -2057,7 +2065,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
               </div>
               {/* Desktop: secondary entries stay directly reachable; below 64rem they move into the More modal */}
               <div className={styles.extras}>
-                {byId(["guidedLap", "whatsNew", "mods", "credits", "request", "support"]).map((item) => row(item, "sm"))}
+                {byId(["guidedLap", "replays", "whatsNew", "mods", "credits", "request", "support"]).map((item) => row(item, "sm"))}
                 <InstallAppButton />
               </div>
             </nav>
@@ -2157,7 +2165,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
         </footer>
         <Modal title={moreLabel} open={moreOpen} onClose={() => setMoreOpen(false)} size="md">
           <div className="grid gap-1 sm:grid-cols-2">
-            {byId(["guidedLap", "whatsNew", "mods", "credits", "request", "support"]).map((item) =>
+            {byId(["guidedLap", "replays", "whatsNew", "mods", "credits", "request", "support"]).map((item) =>
               row({ ...item, run: () => { setMoreOpen(false); item.run?.(); } }, "md"),
             )}
             <InstallAppButton />

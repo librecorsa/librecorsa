@@ -205,6 +205,8 @@ import {
   sanitizeReplayTelemetry,
   type ReplayLapMarker,
 } from "@/lib/sim/replay-buffer";
+import { liveryColours, type ReplayCapture } from "@/lib/replay/replay-capture";
+import type { SavedReplayDriver } from "@/lib/sim/replay-file";
 import { GHOST_CAR_COLOR, steerAngleOf, steerNormOf, wheelRpmAtSpeed } from "@/lib/sim/car-pose";
 import { nearestCarId, ReplayFramePool, ReplayMomentWatch } from "@/lib/sim/replay-record";
 import { REPLAY_TRACE_MAX, REPLAY_TRACE_S, replayCarView, sameReplayUi, type ReplayCarView } from "@/lib/sim/replay-view";
@@ -1091,7 +1093,7 @@ export interface DriveKeys {
 }
 
 /** How a recorded car is drawn in the replay (the frames only hold its pose), as it was last seen live */
-interface ReplayCarLook {
+export interface ReplayCarLook {
   code: string;
   color: string;
   vehicle?: VehicleModelId;
@@ -1116,6 +1118,15 @@ export interface KeptReplayInfo {
   windowFull: boolean;
   /** The car on track is another than the one raced: the replay opens back in that one */
   otherCar: boolean;
+}
+
+/** A saved replay to watch (replay-library.ts or a file), its recording restored and its cars' looks */
+export interface SavedReplayView {
+  buffer: ReplayBuffer;
+  looks: Map<string, ReplayCarLook>;
+  totalLaps: number | null;
+  /** Who drove it: the replay shows their code, name, colour and paint, not the player's */
+  driver: SavedReplayDriver;
 }
 
 /** A car the replay camera can focus on */
@@ -1162,6 +1173,8 @@ export interface ReplayUi {
   lapMarkers: readonly ReplayLapMarker[];
   /** Watching the kept replay of the last online race (not the run on track) */
   kept?: boolean;
+  /** Watching a saved replay (from the library or a file) */
+  saved?: boolean;
   /** The run outlasted the window: the replay is its last this many minutes (absent: the whole run) */
   windowMinutes?: number;
   /** A flashback reaches back less than the race (a V4 race's snapshots): this many minutes */
@@ -1430,6 +1443,12 @@ export class DriveSession {
   readonly openReplay: (opts?: { fromStart?: boolean; play?: boolean }) => boolean;
   /** Opens the last online race's kept replay (from its start, playing, unless told otherwise) */
   readonly openKeptReplay: (opts?: { fromStart?: boolean; play?: boolean }) => boolean;
+  /** The recording on screen (or the run's own), for packing into a file; null with under a second of it */
+  readonly captureReplay: () => ReplayCapture | null;
+  /** Plays a saved replay from its start, in a practice session on its circuit and car (exitReplay closes it) */
+  readonly openSavedReplay: (saved: SavedReplayView) => boolean;
+  /** The circuit's `trackGeometryKey`: what a saved replay is checked against */
+  readonly trackGeometry: () => string;
   /** The television director takes the replay's car and camera, or leaves them (a view or a car picked by hand does too) */
   readonly replayDirect: (on: boolean) => void;
   /** Swaps the player's car in the running scene (the run starts over with it) */
@@ -2113,6 +2132,8 @@ export class DriveSession {
      * circuit changes (a new session): its recording, its cars' looks and the car it was raced in
      */
     let keptReplay: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook>; carId: CarId; laps: number | null } | null = null;
+    /** Who drove the saved replay being watched (null: any other replay is the player's own) */
+    let savedDriver: SavedReplayDriver | null = null;
     /** Watching the kept replay: the run's own recording and looks, put back when it closes */
     let keptAside: { buffer: ReplayBuffer; names: Map<string, ReplayCarLook>; laps: number | null } | null = null;
     /** The length of the race being recorded (laps), as last known; null outside a race and until a timed one is up */
@@ -6706,8 +6727,8 @@ export class DriveSession {
         centreline: track.samples.filter((_, i) => i % 2 === 0).map((p) => ({ x: p.position.x, z: p.position.z })),
       });
     const buildReplayCarOptions = (): ReplayCarOption[] => {
-      const playerCode = (settings.profile.code || "YOU").slice(0, 3).toUpperCase();
-      const playerColor = settings.profile.color || "#CCFF00";
+      const playerCode = (savedDriver?.code ?? (settings.profile.code || "YOU")).slice(0, 3).toUpperCase();
+      const playerColor = savedDriver?.color ?? (settings.profile.color || "#CCFF00");
       const cars = replay.buffer.carIds().map((id) => {
         if (id === "player") return { id, label: playerCode, color: playerColor, isPlayer: true };
         const info = replayNames.get(id);
@@ -6785,7 +6806,7 @@ export class DriveSession {
           cars: rp.cars.map((car) => {
             const look = replayNames.get(car.id);
             const def = car.isPlayer || !look?.vehicle ? carById(carIdNow) : opponentCar(look.vehicle, look.carId);
-            const name = car.isPlayer ? settings.profile.name : look?.name;
+            const name = car.isPlayer ? (savedDriver ? savedDriver.name : settings.profile.name) : look?.name;
             return { id: car.id, code: car.label, ...(name ? { name } : {}), color: car.color, isPlayer: car.isPlayer, carId: def.id, limiterRpm: limiterRpmOf(def.physics) };
           }),
           lengthM: p2p?.finishS ?? track.totalLengthM,
@@ -6829,7 +6850,8 @@ export class DriveSession {
         focusedCarId: rp.focusedCarId,
         cars: rp.cars,
         lapMarkers: rp.lapMarkers,
-        kept: keptAside !== null,
+        kept: keptAside !== null && savedDriver === null,
+        saved: savedDriver !== null,
         ...(rp.buffer.windowFull ? { windowMinutes: Math.round(rp.buffer.maxSeconds / 60) } : {}),
         ...flashbackReachUi(),
         view: replayViewNow(),
@@ -6916,6 +6938,11 @@ export class DriveSession {
       // The replay only moved the drawn car (the physics never left the live pose): put the drawing back
       physics.worldPosition.copy(replaySaved.pos);
       physics.worldQuaternion.copy(replaySaved.quat);
+      // A saved replay closes: the player's own paint back on the car
+      if (savedDriver) {
+        savedDriver = null;
+        carRig.setLivery(livery);
+      }
       // The kept replay closes: the run's own recording is the replay again
       if (keptAside) {
         replay.buffer = keptAside.buffer;
@@ -7010,6 +7037,46 @@ export class DriveSession {
       replayNames = keptReplay.names;
       replayRaceLaps = keptReplay.laps;
       return beginReplay({ fromStart: opts.fromStart ?? true, play: opts.play ?? true });
+    };
+    const captureReplay = (): ReplayCapture | null => {
+      const { buffer } = replay;
+      // A saved one is packed already
+      if (savedDriver || !(buffer.durationS >= 1)) return null;
+      const snapshot = buffer.snapshot();
+      if (!snapshot) return null;
+      const online = keptAside ? buffer === keptReplay?.buffer : replayHoldsOnlineRace;
+      const custom = settings.liveryId === "custom" ? settings.customLivery : undefined;
+      return {
+        snapshot,
+        present: buffer.carIds(),
+        looks: new Map(replayNames),
+        driver: {
+          code: (settings.profile.code || "YOU").slice(0, 3).toUpperCase(),
+          color: settings.profile.color || "#CCFF00",
+          name: settings.profile.name,
+          carId: carIdNow,
+          vehicle: vehicleNow,
+          ...(settings.liveryId ? { liveryId: settings.liveryId } : {}),
+          ...(custom ? { customLivery: liveryColours(custom) } : {}),
+          ...(carSkinFor(carIdNow) ? { skinId: carSkinFor(carIdNow)!.id } : {}),
+        },
+        totalLaps: replayRaceLaps,
+        race: online ? "online" : raceNow().kind === "ai" ? "ai" : "practice",
+        hz: REPLAY_HZ,
+        geometry: trackGeometryKey(track),
+      };
+    };
+    const openSavedReplay = (saved: SavedReplayView): boolean => {
+      // Never with others on track: the car is parked while it plays
+      if (disposed || appPhaseNow !== "driving" || raceNow().kind !== "practice" || isInOnlineRoom(multiplayerSync.status, peersOnTrack)) return false;
+      if (replay.active) exitReplay();
+      keptAside = { buffer: replay.buffer, names: replayNames, laps: replayRaceLaps };
+      replay.buffer = saved.buffer;
+      replayNames = saved.looks;
+      replayRaceLaps = saved.totalLaps;
+      savedDriver = saved.driver;
+      carRig.setLivery(resolveLivery(saved.driver.liveryId, saved.driver.customLivery ?? settings.customLivery, carIdNow));
+      return beginReplay({ fromStart: true, play: true });
     };
     const flashbackReplay = (): boolean => {
       const rp = replay;
@@ -7107,6 +7174,9 @@ export class DriveSession {
     };
     this.openReplay = (opts) => openReplay(opts);
     this.openKeptReplay = (opts) => openKeptReplay(opts);
+    this.captureReplay = () => (disposed ? null : captureReplay());
+    this.openSavedReplay = (saved) => openSavedReplay(saved);
+    this.trackGeometry = () => trackGeometryKey(track);
     this.flashbackReplay = () => (disposed ? false : flashbackReplay());
     this.toggleReplay = () => {
       if (disposed) return;

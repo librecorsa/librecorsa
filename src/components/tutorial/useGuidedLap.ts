@@ -80,7 +80,7 @@ export interface GuidedLapDeps {
   vr: boolean;
   touchVisible: boolean;
   settingsRef: React.RefObject<PlayerSettings>;
-  /** Resolves to false when the circuit could not be loaded: this one stays */
+  /** Resolves to false when the circuit was not mounted: it could not be loaded, or another was picked meanwhile */
   onSelectTrack?: (id: string, opts?: { remember?: boolean }) => void | Promise<boolean | void>;
   whenCircuitReady: (run: () => void) => void;
   leaveLoading: () => void;

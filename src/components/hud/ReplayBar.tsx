@@ -84,6 +84,10 @@ export interface ReplayBarProps {
   clip?: Pick<ClipExportProps, "record" | "drawHeight" | "soundRate" | "trackId" | "overlay">;
   /** Watching the kept replay of the last online race */
   kept?: boolean;
+  /** Keeps this replay on the device (the title menu's Replays); absent where there's nothing new to save */
+  onSave?: () => void;
+  /** "failed": the device wouldn't keep it, and `onSave` downloads it */
+  saveState?: "idle" | "saving" | "saved" | "failed";
   /** The run outlasted the replay's window: it holds the last this many minutes */
   windowMinutes?: number;
   /** A flashback reaches back less than the replay does: this many minutes (absent: as far as the replay) */
@@ -181,6 +185,8 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
   freeCameraKeyLabel = "F7",
   clip,
   kept = false,
+  onSave,
+  saveState = "idle",
   windowMinutes,
   flashbackReachMinutes,
   hudShown = false,
@@ -243,6 +249,10 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
       hintFreeCamKey: tx("hints.freeCamKey"),
       hintFlashback: tx("hints.flashback"),
       lastRace: tx("lastRace"),
+      save: tx("save"),
+      saved: tx("saved"),
+      saveTitle: tx("saveTitle"),
+      download: tx("download"),
       showHud: tx("showHud"),
       hideHud: tx("hideHud"),
       musicReplay: tx("musicReplay"),
@@ -716,6 +726,21 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({
                   className="shrink-0"
                 >
                   {L.flashback}
+                </Button>
+              ) : null}
+
+              {onSave ? (
+                <Button
+                  variant="secondary"
+                  size={btnSize}
+                  icon={<Icon name={saveState === "saved" ? "check" : saveState === "failed" ? "download" : "downloaded"} />}
+                  loading={saveState === "saving"}
+                  disabled={saveState === "saved"}
+                  onClick={onSave}
+                  title={saveState === "failed" ? L.download : L.saveTitle}
+                  className="shrink-0"
+                >
+                  {saveState === "saved" ? L.saved : saveState === "failed" ? L.download : L.save}
                 </Button>
               ) : null}
 

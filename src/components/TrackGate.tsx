@@ -280,7 +280,7 @@ export const TrackGate: React.FC = () => {
 
   // Only the latest pick counts: a slower load of a circuit picked earlier must not land after it
   const requestRef = useRef(0);
-  /** Loads a circuit and mounts it. Resolves to false when it could not be loaded and the one in use stayed */
+  /** Loads a circuit and mounts it. Resolves to false when it was not mounted: it could not be loaded, or another was picked meanwhile */
   const select = useCallback(async (id: string, opts?: { remember?: boolean }): Promise<boolean | void> => {
     const req = ++requestRef.current;
     const pickedAtMs = performance.now();
@@ -289,13 +289,13 @@ export const TrackGate: React.FC = () => {
     // `?perf=1`: the load report's module in hand before the pick lands, so its new run starts before the remount
     const profiler = perfRequested() ? await loadProfiler() : null;
     const { tracks, start } = await loadBootModules();
-    if (req !== requestRef.current) return;
+    if (req !== requestRef.current) return false;
     // A free-roam map on a standalone headset is not started (free-roam.ts freeRoamFits): the page would run out of memory
     const tooBig = tracks.isFreeRoamMap(id) && isStandaloneHeadset();
     try {
       if (tooBig) throw new Error(`${id} needs more memory than this device's browser has`);
       const info = await tracks.activateTrack(id, opts);
-      if (req !== requestRef.current) return;
+      if (req !== requestRef.current) return false;
       // The page's first circuit: its models start downloading while the simulator is still built. Once its script is
       // in (the models would take its bandwidth), which it usually is by now
       if (trackIdRef.current === null) void loadSimulator().then(start.fetchStartFiles).catch(() => {});
@@ -305,7 +305,7 @@ export const TrackGate: React.FC = () => {
       trackIdRef.current = info.id;
       setTrackId(info.id);
     } catch (err) {
-      if (req !== requestRef.current) return;
+      if (req !== requestRef.current) return false;
       const current = trackIdRef.current;
       if (current !== null) {
         // A failed load never replaces the active circuit: the one in use stays, as it is
@@ -320,13 +320,13 @@ export const TrackGate: React.FC = () => {
         if (!fallback || fallback === id) throw err;
         await tracks.activateTrack(fallback);
       } catch (fallbackErr) {
-        if (req !== requestRef.current) return;
+        if (req !== requestRef.current) return false;
         // Offline, or the circuits' host is down: nothing to mount until one loads
         console.error("Default circuit fallback failed:", fallbackErr);
         setNoCircuit("failed");
         return;
       }
-      if (req !== requestRef.current) return;
+      if (req !== requestRef.current) return false;
       trackIdRef.current = fallback;
       setTrackId(fallback);
       setError(tooBig ? tr("game.trackGate.freeRoamDevice") : tr("game.trackGate.loadFailedDefault", { circuit: tracks.getTrackInfo(fallback).name }));
