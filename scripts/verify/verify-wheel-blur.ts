@@ -224,7 +224,7 @@ function deepWheel(isLeft: boolean, closed: boolean): THREE.Group {
   return spin;
 }
 /** The share of a wheel's opening `x` m along the axle through which one sees what lies behind it from `eye` (both in the wheel's frame): rays in rings, dense where the rim meets the tyre */
-function shareSeenThrough(spin: THREE.Object3D, eye: THREE.Vector3, x: number, reach: number): number {
+function shareSeenThrough(spin: THREE.Object3D, eye: THREE.Vector3, x: number, reach: number, coarse = false): number {
   spin.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
   spin.traverseVisible((o) => {
@@ -234,9 +234,10 @@ function shareSeenThrough(spin: THREE.Object3D, eye: THREE.Vector3, x: number, r
   const ray = new THREE.Raycaster();
   let rays = 0;
   let through = 0;
-  for (const share of [0.3, 0.6, 0.8, 0.88, 0.92, 0.95, 0.97, 0.98, 0.99, 1, 1.01]) {
-    for (let k = 0; k < 40; k++) {
-      const a = ((k + 0.37) / 40) * Math.PI * 2;
+  const round = coarse ? 16 : 40;
+  for (const share of coarse ? [0.8, 0.92, 0.96, 0.98, 0.99, 1] : [0.3, 0.6, 0.8, 0.88, 0.92, 0.95, 0.97, 0.98, 0.99, 1, 1.01]) {
+    for (let k = 0; k < round; k++) {
+      const a = ((k + 0.37) / round) * Math.PI * 2;
       const to = spin.localToWorld(new THREE.Vector3(x, share * reach * Math.cos(a), share * reach * Math.sin(a)));
       ray.set(from, to.sub(from).normalize());
       let left = 1;
@@ -403,7 +404,8 @@ async function main(): Promise<void> {
         if (!disc) continue;
         worked++;
         faults.push(...workedFaults(spin, solid, disc).map((f) => `${wheel}: ${f}`));
-        faults.push(...holes(spin, solid, disc).map((f) => `${wheel}: ${f}`));
+        // (one a side and one an axle)
+        if (/_(LF|RR)$/.test(wheel)) faults.push(...holes(spin, solid, disc).map((f) => `${wheel}: ${f}`));
       }
       // The LC LMDh's spokes are filed with its body: they turn with the wheels
       if (car.id === "lc-lmdh") faults.push(...wheels.filter((w) => !meshesUnder(w).some((m) => (m.material as THREE.Material).name === "metal_002")).map((w) => `${w.name}: the spokes stand still`));
@@ -420,7 +422,7 @@ async function main(): Promise<void> {
   process.exit(0);
 }
 
-/** Where a wheel is seen through at speed and not at rest, by where one looks from */
+/** Where a wheel is seen through at speed and not at rest, from the cockpit and beside the car. Few rays: a car's wheel has many triangles, and there are many cars */
 function holes(spin: THREE.Object3D, solid: THREE.Object3D, disc: THREE.Mesh): string[] {
   const tyre = meshesUnder(spin).find((m) => m.name.endsWith("_TYRE"));
   if (!tyre) return [];
@@ -428,14 +430,15 @@ function holes(spin: THREE.Object3D, solid: THREE.Object3D, disc: THREE.Mesh): s
   const box = new THREE.Box3().setFromObject(tyre).applyMatrix4(spin.matrixWorld.clone().invert());
   // (the face looks away from the car)
   const s = Math.sign(disc.geometry.getAttribute("normal").getX(0));
-  const share = (e: THREE.Vector3) => shareSeenThrough(spin, new THREE.Vector3(e.x * s, e.y, e.z), e.x * s > 0 ? box.max.x : box.min.x, radiusOf(disc));
+  const share = (e: THREE.Vector3) => shareSeenThrough(spin, new THREE.Vector3(e.x * s, e.y, e.z), e.x * s > 0 ? box.max.x : box.min.x, radiusOf(disc), true);
   const shown = [solid.visible, disc.visible];
   [solid.visible, disc.visible] = [true, false];
-  const rest = EYES.map(share);
+  const eyes = [EYES[0], EYES[3]];
+  const rest = eyes.map(share);
   [solid.visible, disc.visible] = [false, true];
-  const speed = EYES.map(share);
+  const speed = eyes.map(share);
   [solid.visible, disc.visible] = shown;
-  return speed.flatMap((v, i) => (v > rest[i] + 0.005 ? [`seen through at speed from view ${i + 1} (${(100 * v).toFixed(1)} %, at rest ${(100 * rest[i]).toFixed(1)} %)`] : []));
+  return speed.flatMap((v, i) => (v > rest[i] + 0.005 ? [`seen through at speed from ${i ? "beside the car" : "the cockpit"} (${(100 * v).toFixed(1)} %, at rest ${(100 * rest[i]).toFixed(1)} %)`] : []));
 }
 
 /** What is wrong with a worked-out rim: see-through where the sharp one is solid all round, or a colour not the rim's */
