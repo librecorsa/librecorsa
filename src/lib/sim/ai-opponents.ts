@@ -4901,8 +4901,10 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     // Right after a rolling start's green flag drops, the pack is still accelerating away from formation pace
     if (this.rollingGreenAtS > 0 && this.raceTimeS - this.rollingGreenAtS < 8) return false;
     // Off the start everyone is slow; and a finished car on its in-lap is no obstacle anyone races
+    // (one still standing there 10 s on is: the car behind a player who never left the grid waited there for good)
     const early = this.rc.earlyHazard > 0;
-    if (early ? car.distM - car.clock.startDistM < 50 : this.raceTimeS < 10 || car.distM - car.clock.startDistM < 150) return false;
+    const stopped = Math.abs(car.sim.vxMs) < DOUBLE_STOPPED_MS;
+    if (early ? car.distM - car.clock.startDistM < 50 : this.raceTimeS < 10 || (car.distM - car.clock.startDistM < 150 && !stopped)) return false;
     // Slow for this car, at its own pace here (`ownSpeedMs`); under the VSC the whole field runs at its share of it
     const road = this.ownSpeedMs(car, true) * (this.vscActive ? VSC_PACE_SHARE : 1);
     // A slow car (a road car, the back of a long grid) is still getting up to speed well past 10 s: not a hazard until it
@@ -4910,7 +4912,7 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
     // HAZARD_LAUNCH_MAX_S whatever
     if (!early && !car.launched) {
       if (hasLaunched(Math.abs(car.sim.vxMs), road) || this.raceTimeS > HAZARD_LAUNCH_MAX_S) car.launched = true;
-      else if (!(Math.abs(car.sim.vxMs) < DOUBLE_STOPPED_MS && this.raceTimeS > HAZARD_STALL_AFTER_S)) return false;
+      else if (!(stopped && this.raceTimeS > HAZARD_STALL_AFTER_S)) return false;
     }
     const crawling = isHazardSpeed(Math.abs(car.sim.vxMs), road) && !this.queuing(car);
     const now = crawling || Math.abs(this.headingErr(car.sim)) > (early ? 0.6 : 1.2);
