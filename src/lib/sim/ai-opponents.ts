@@ -2060,8 +2060,8 @@ export class AiOpponentField<S extends FieldSim = SimulatorCar> implements AiRac
       this.syncPeer(car);
     }
     if (this.pitLane) {
-      let slot = 1;
-      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.isPlayer ? 0 : slot++, this.cars.length);
+      // (each car's box by its slot on the room's grid, as every player's game takes its own: drive-session.ts)
+      for (const c of this.cars) if (!c.remote) c.pitBox = pitBoxIndex(this.pitLane, c.gridSlot, opts.fieldSize);
       this.environment.aiTyresByField = (sim) => this.callsTyres(sim);
     }
     this.weatherTyres.reset(this.seed + this.raceCount * 0x9e37);

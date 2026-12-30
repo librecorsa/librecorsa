@@ -23,6 +23,7 @@ import { botsOf, cars, isBot, racing, room, until } from '../lib/room-ai-check';
 import { startV4PageRace } from '../lib/v4-page-race';
 import { FCY_TOLERANCE_KMH, FLAG_GRACE_S, GREEN_DELAY_S, RED_LIMIT_KMH } from '../../src/lib/net/steward/race-flags';
 import type { RaceFlagRequest } from '../../src/lib/net/wire';
+import { pitBoxIndex } from '../../src/lib/sim/pit/ai-pit';
 import { hasV4Wasm } from '../lib/v4-session';
 
 const failures: string[] = [];
@@ -285,7 +286,10 @@ async function starts(): Promise<void> {
     return;
   }
   await room({ trackId: 'rwanda_official_short', aiDrivers: 1, laps: 3, pitStops: 1, guest: true }, async (h) => {
-    await h.startRace(300);
+    const start = (await h.startRace(300))!;
+    // (a player's box: drive-session.ts, by its slot on the room's grid)
+    const boxes = start.grid.map((id, i) => (isBot(id) ? (h.field as unknown as { cars: { ai: unknown; pitBox: number }[] }).cars.find((c) => c.ai)!.pitBox : pitBoxIndex(h.track.pitLane!, i, start.grid.length)));
+    check('each car has a pit box of its own, the AI car too', new Set(boxes).size === start.grid.length, start.grid.map((id, i) => `${id} ${boxes[i]}`).join(', '));
     await until(h, 30, () => racing(h) && h.host.frame!.raceTimeS > 5);
     h.hostPaused = true;
     // On to the end of its second lap, where it means to stop (each move short enough for its lap clock)
