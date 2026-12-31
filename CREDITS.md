@@ -35,6 +35,7 @@ People whose pull requests are in the game (the list the home page's About secti
   | Asset | Licence |
   | :--- | :--- |
   | RISE Motordrome (`public/tracks/rwanda_official/`, `public/tracks/rwanda_official_short/`; its build scripts aren't in the repository) | The project's own, all rights reserved: played in LibreCorsa and, from its OverTake release, in Assetto Corsa only; its two tree models CC BY 4.0 |
+  | Shanghai International Circuit, procedural (`public/tracks/shanghai/` and its layouts `public/tracks/shanghai_*/`, built by `scripts/shanghai/`) | By **Hitesh Shivkumar**, CC BY-NC-SA 4.0 (non-commercial, share-alike); map data © OpenStreetMap contributors (ODbL 1.0); third-party textures and data keep their own licences (CC0, CC BY 4.0), [listed below](#shanghai-international-circuit) |
   | F1 2026 model (Qvist Designs), F1 2025 McLaren MCL39 model (`public/cars/lc25-r2/model/`, shunqi) and the AM26 steering wheel (DeX) | CC BY 4.0 |
   | Chang, Okayama, Spielberg (Red Bull Ring), Automotodrom Grobnik, Oschersleben and Monaco circuits | By **Mitja Bonca** (Used with permission) |
   | Barbagallo Raceway and Virginia International Raceway circuits | By **dazzyb2k3** (Used with permission) |
@@ -498,6 +499,28 @@ Each model below is licensed under [Creative Commons Attribution 4.0 (CC BY 4.0)
 ### RISE Motordrome (`public/tracks/rwanda_official/`, `public/tracks/rwanda_official_short/`)
 
 Made for this project. © 2026 Alp Yalay, all rights reserved ([its licence](docs/licenses/rise-motordrome.md), and a copy beside the circuit): it is played in LibreCorsa, on librecorsa.org only, and in Assetto Corsa from its [release on OverTake](https://www.overtake.gg/downloads/rise-motordrome-bugesera-rwanda.88890/), and anything else needs my permission. Until December 2026 its files and build scripts were in this repository under CC BY-NC-SA 4.0; copies taken from there keep that licence, which doesn't reach anything changed or added since. The licence covers the model, its data and its build scripts; it gives no rights to the real circuit's design or name. The build scripts make the circuit in Blender from the published renders and figures of the official design. Its textures are drawn by the scripts; the barrier, fence, pit wall and gantry textures are the project's own too, drawn by an earlier script of this project. The ground's heights come from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, hosted by AWS; here SRTM data by NASA / USGS). Tree spots, ground colours and the lake's outline were read from Esri World Imagery and, around the venue, from the published aerial render; no imagery is in the files. The model is version 0.5 of my Assetto Corsa release of the circuit, read by the build scripts: its ground, run-off, barriers, pits, stands and buildings, less what can't be seen from the track. The people's body shapes are made from the [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh (CC0).
+
+### Shanghai International Circuit
+
+**Shanghai International Circuit for LibreCorsa by Hitesh Shivkumar, licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)** (`public/tracks/shanghai/` and its other layouts, `public/tracks/shanghai_*/`). The code that builds it, in `scripts/shanghai/`, is under this repository's code licence.
+
+The road, kerbs, walls, fences, gantries, stands, buildings and trees are the project's own geometry, built by `scripts/shanghai/v2/`. Nothing comes from a game or a mod. The boards and painted run-offs carry only LibreCorsa's logo and the circuit's own name: no sponsors, real or invented.
+
+**Textures** (everything not listed here is drawn by the scripts):
+
+* **[Poly Haven](https://polyhaven.com), CC0 1.0:** `asphalt_track`, `asphalt_04`, `asphalt_pit_lane`, `concrete_floor_01`, `gravel_floor`, `withered_grass` and `leafy_grass` (the road, run-offs, kerbs, gravel and grass; retiled and recoloured), and `tree_small_02` (the trees' leaves and bark, rendered to a texture).
+* **[ambientCG](https://ambientcg.com), CC0 1.0:** `Concrete034` and `Rubber004` (walls and tyre barriers).
+* **Lettering:** all under the [SIL Open Font License 1.1](https://openfontlicense.org), turned into outlines; no font file ships with the track. Chakra Petch, Geist Mono, Noto Sans SC; Archivo (The Archivo Project Authors); Bree Serif (TypeTogether; Reserved Font Names "Bree" and "Bree Serif"); Inter (The Inter Project Authors); Jost (The Jost Project Authors); Kanit (The Kanit Project Authors); Marcellus (Brian J. Bonislawsky DBA Astigmatic; Reserved Font Name "Marcellus"); Montserrat (The Montserrat Project Authors); Mr Dafoe (Alejandro Paul; Reserved Font Name "Mr Dafoe"); Nunito (The Nunito Project Authors); Saira (The Saira Project Authors). The marshal posts' and distance signs' numbers are set in DejaVu Sans Bold ([Bitstream Vera licence](https://dejavu-fonts.github.io/License.html)), drawn into pictures.
+
+**Data:**
+
+* **© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/):** building outlines, roads, water, rail, power lines and tree rows around the circuit.
+* **[racetrack-database](https://github.com/TUMFTM/racetrack-database)** by the Institute of Automotive Technology, Technical University of Munich, [LGPL-3.0](https://github.com/TUMFTM/racetrack-database/blob/master/LICENSE), itself drawn from OpenStreetMap: the first centre line and widths. Changed: every edge was measured again and corrected.
+* **© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):** where trees grow. Changed: cropped to the circuit and resampled to a 10 m grid.
+* **[OpenF1](https://openf1.org)**, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): the lap's height profile and corner positions, worked out from public timing data. Only the results are stored.
+* **Measurements** from the FIA's published 2026 Chinese Grand Prix documents, satellite pictures, public photos and public videos of the 2024 and 2026 race weekends (track walk, onboards, helicopter shots). None of those pictures, videos or documents is in the files.
+
+This is a reconstruction. The licence gives no rights to the real circuit's design, name or marks, which belong to their owners.
 
 ### Town13 Downtown, the free-roam city (`public/tracks/carla_town13_slice/`)
 
