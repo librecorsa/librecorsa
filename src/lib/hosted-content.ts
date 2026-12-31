@@ -49,5 +49,15 @@ const DEV_LISTED_IDS: ReadonlySet<string> = new Set(
 /** Whether this copy lists a car: never one still on hold (cars/cars-on-hold.ts) */
 export const carListed = (id: string): boolean => !CARS_ON_HOLD.has(id) && (REPO_CAR_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
 
+/**
+ * Circuits whose files a developer has built into `public/` locally (gitignored, like the hosted ones), listed without
+ * turning on everything hosted: `NEXT_PUBLIC_LOCAL_TRACK_IDS=shanghai` in `.env.local`. Empty by default, so the
+ * deploy and a plain clone behave exactly as before.
+ */
+export const LOCAL_TRACK_IDS: ReadonlySet<string> = new Set(
+  (process.env.NEXT_PUBLIC_LOCAL_TRACK_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean)
+);
+
 /** Whether this copy lists a circuit */
-export const trackListed = (id: string): boolean => !CIRCUITS_ON_HOLD.has(id) && (REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id));
+export const trackListed = (id: string): boolean =>
+  !CIRCUITS_ON_HOLD.has(id) && (REPO_TRACK_IDS.has(id) || DEV_LISTED_IDS.has(id) || hostedListed(id) || LOCAL_TRACK_IDS.has(id));
