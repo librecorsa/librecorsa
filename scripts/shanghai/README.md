@@ -47,6 +47,7 @@ scripts/shanghai/v2/build_v2.sh --venue-split                        # one share
 | `v2/kerbs.json`, `kerbs_extra.json` | kerbs of the lap, and of the layouts' own roads |
 | `v2/barriers.json` | walls, fences, tyre and TecPro barriers |
 | `v2/start_lines.json` | the racing line East Handling 1 starts from: the builder's first guess is too rough there |
+| `v2/line_fixes.json` | stretches of the racing lines that `line_fixes.py` smooths, because the AI drivers ran wide there |
 | `v2/lines.json`, `bank.json` | road markings; the road's sideways tilt |
 | `v2/brand_words.json`, `brand_zh_outline.json` | the wording on the boards, and the circuit's Chinese name as outlines |
 | `v2/parts/` | finished pictures and small models the build uses as they are |

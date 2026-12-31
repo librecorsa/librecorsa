@@ -108,6 +108,11 @@ if has --lines; then
   line --car f1
   line --car gt3
   if [ $ID = shanghai_west_short ]; then line --car f1 --edge 0.8 --replace; fi # its tight corners: a line further from the edges
+  # line_fixes.json: stretches of those lines that V4's driver can't follow, smoothed; --lock keeps them as they come
+  $PY $V2/line_fixes.py $ID $V2/out/$ID.f1.json $V2/out/$ID.gt3.json
+  for l in f1 gt3; do
+    if [ -f $V2/out/$ID.$l.json ]; then line --car $l --no-mintime --seed $V2/out/$ID.$l.json --lock 0:99999; fi
+  done
   took lines
 fi
 
