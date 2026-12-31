@@ -1,0 +1,11 @@
+# Everything the Shanghai build uses, on Python 3.12 or newer, in an environment of its own (README). These are the versions the circuit
+# was built with. numpy differs from scripts/tracks/requirements.txt on purpose: 2.4.3 rounds the last decimal differently, and the
+# ground far from the lap is then thinned to other (equally good) triangles.
+numpy==2.5.4
+scipy==1.18.1
+opencv-python-headless==4.13.0.92
+pillow==13.0.0
+scikit-image==0.26.0
+shapely==2.2.0       # every road, run-off and wall is a 2D shape first
+fonttools==4.69.1    # the circuit's name, set as outlines
+brotli==1.2.1        # (the fonts are WOFF2)
