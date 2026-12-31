@@ -1,0 +1,15 @@
+{
+ "grass": 12.0,
+ "gravel": 12.0,
+ "lawn": 8.0,
+ "runoff": 12.0,
+ "concrete": 8.0,
+ "track": 6.0,
+ "paving": 3.2,
+ "paint": 6.0,
+ "mint": 2.4,
+ "slab": 8.005,
+ "rubble": 3.0,
+ "yard": 20.0,
+ "runway": 21.0
+}
