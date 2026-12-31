@@ -17,6 +17,7 @@
  */
 export const ROAD_BAKES: Readonly<Record<string, string>> = {
   barbagallo: "5cbddbc2",
+  bathurst: "849c966e",
   borgloh: "8fc7f72d",
   bridgehampton: "8ae4bbb7",
   chang: "524b975d",

@@ -125,6 +125,11 @@ const CIRCUIT_NIGHT_SPECS: Readonly<Record<string, CircuitNightSpec>> = {
   },
   watkins_glen: WATKINS,
   watkins_glen_short: WATKINS,
+  bathurst: {
+    mode: "lamps",
+    // Street lamps along Pit Straight, and the lamps over the largest billboards on the mountain
+    lamps: [{ materials: ["LampGlow"], color: WARM_WHITE, glowMaterial: true, glow: 6, pool: 0.9, glowSizeM: 2.4 }],
+  },
   willow_springs: {
     mode: "lamps",
     // Light poles by the paddock and the pit road (the material is the whole pole)
