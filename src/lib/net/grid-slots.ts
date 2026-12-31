@@ -39,6 +39,8 @@ export const STRAIGHT_GRID_CARS: Readonly<Record<string, number>> = {
   le_mans_82: 13,
   // The line stands 20 m after T13
   nordschleife: 2,
+  // The 13th slot is in the last corner
+  shanghai_east3: 12,
   speedvegas: 15,
   // The kart circuit: a sixth kart would start in the first corner
   speedvegas_kart: 5,

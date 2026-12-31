@@ -1216,5 +1216,203 @@
     },
     "quality": "sim",
     "community": "A H Z A"
+  },
+  {
+    "id": "shanghai",
+    "name": "Shanghai International Circuit",
+    "layout": "Grand Prix layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 5460.37,
+    "turns": 16,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_westlong",
+    "name": "Shanghai International Circuit",
+    "layout": "West Long layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 3048.59,
+    "turns": 11,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_westlong/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_moto_westlong",
+    "name": "Shanghai International Circuit",
+    "layout": "Motorcycle West Long layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 2940.53,
+    "turns": 10,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_moto_westlong/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_west_short",
+    "name": "Shanghai International Circuit",
+    "layout": "West Short layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 2197.13,
+    "turns": 9,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_west_short/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_intermediate",
+    "name": "Shanghai International Circuit",
+    "layout": "Intermediate layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 4609.11,
+    "turns": 14,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_intermediate/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_moto_gp",
+    "name": "Shanghai International Circuit",
+    "layout": "Motorcycle Grand Prix layout",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 5352.2,
+    "turns": 15,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_moto_gp/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_east1",
+    "name": "Shanghai International Circuit",
+    "layout": "East Handling Circuit 1",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 2891.86,
+    "turns": 5,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_east1/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_east2",
+    "name": "Shanghai International Circuit",
+    "layout": "East Handling Circuit 2",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 1245.57,
+    "turns": 3,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_east2/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
+  },
+  {
+    "id": "shanghai_east3",
+    "name": "Shanghai International Circuit",
+    "layout": "East Handling Circuit 3",
+    "country": "China",
+    "city": "Shanghai",
+    "lengthM": 1005.0,
+    "turns": 6,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/shanghai_east3/track_data.json",
+    "credit": {
+      "title": "Shanghai International Circuit",
+      "author": "Hitesh Shivkumar",
+      "url": "https://github.com/librecorsa/librecorsa/tree/main/scripts/shanghai",
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "A reconstruction. Buildings, water, roads and tree rows © OpenStreetMap contributors (ODbL). First centre line: TUM racetrack-database (LGPL-3.0). Heights measured from OpenF1 timing data (openf1.org, CC BY-NC-SA 4.0). Where trees grow: ESA WorldCover 2021 (CC BY 4.0)."
+    },
+    "quality": "original",
+    "community": "TFM_HITESH"
   }
 ]
