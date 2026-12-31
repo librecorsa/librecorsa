@@ -240,6 +240,10 @@ async function main(): Promise<void> {
   check("RISE Motordrome's trees (CC BY 4.0) stay plain", node.staysPlain("tracks/rwanda_official/scenery/foliage.glb"));
   check("RISE Motordrome itself (all rights reserved) is sealed", !node.staysPlain("tracks/rwanda_official/rwanda_official.glb"));
   check("the SpeedVegas kart circuit (CC BY 4.0 props) stays plain", node.staysPlain("tracks/speedvegas_kart/speedvegas_kart.glb"));
+  check(
+    "Shanghai and its layouts (CC BY-NC-SA 4.0) stay plain",
+    ["shanghai/shanghai.shared.0.glb", "shanghai/scenery/trees.glb", "shanghai_east3/shanghai_east3.layout.0.glb"].every((f) => node.staysPlain(`tracks/${f}`))
+  );
 
   if (failed) {
     console.error(`\n${failed} check(s) failed`);
