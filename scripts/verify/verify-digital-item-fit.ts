@@ -4,12 +4,13 @@
  *   npx tsx scripts/verify/verify-digital-item-fit.ts
  *
  * Covers the rule and its measurement (src/lib/render/digital-item-fit.ts) on a wheel made here: a plate with a screen
- * on it. `AcDigitalItems` itself draws on a canvas and needs a browser; no ported car's model is read (the Vanwall's
- * is hosted sealed), so what its gear item's SIZE, font and parent node are is not checked here.
+ * on it. A digit too large that still lies on one surface is past that rule: the Vanwall's was, and its font's own
+ * metrics size it (`atDrawnSize`). `AcDigitalItems` itself draws on a canvas and needs a browser; no ported car's model
+ * is read (the Vanwall's is hosted sealed), so its gear item's numbers below are its mod's digital_instruments.ini's.
  */
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { fontMetrics, quadCenterX, type AcDigitalItem } from "../../src/lib/render/ac-digital-items";
+import { atDrawnSize, fontMetrics, quadCenterX, type AcDigitalItem } from "../../src/lib/render/ac-digital-items";
 import {
   FIT_TOLERANCE,
   MIN_FIT_SCALE,
@@ -175,6 +176,17 @@ check("a right-aligned text is measured under its box's middle, not at its POSIT
   const left = gear(0.012, { type: "SPEED", align: "LEFT", position: [0.02, 0.003, 0] });
   assert.ok(quadCenterX(left) < left.position[0]);
   assert.equal(quadCenterX(gear(0.012)), 0);
+});
+
+console.log("== A font whose sheet leaves its cell mostly empty");
+check("the Vanwall's gear is as tall as its sheet draws it, round its window's node", () => {
+  // arial_hd's digits are the top fifth of its cell (rows 0.04 to 0.22 of it), so the item's SIZE of 68 mm, set 59 mm
+  // under the node, draws a 12 mm digit with its middle on the node; drawn as a plain sans it was 46 mm
+  const drawn = atDrawnSize(gear(0.068, { font: "arial_hd", position: [0.0008, -0.059, 0] }));
+  const d = digits(drawn);
+  near(d.top - d.bottom, 0.18 * 0.068, 0.0003, "height");
+  near((d.top + d.bottom) / 2, 0, 0.0008, "middle");
+  assert.equal(drawn.position[0], 0.0008);
 });
 
 console.log(`\n${passed} checks passed`);

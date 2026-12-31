@@ -24,12 +24,12 @@ import type { SteeringSource } from "../steering-assist";
 import type { TrackSurfaceKind } from "../track-surfaces";
 import type { CarState } from "./car-state";
 import { FIELD_POSE_STRIDE, packFieldPoses, type FieldSlot } from "./field-frame";
+import { SHARED_WAKE } from "./worker-pacer";
 import type { WorkerFfbMeter } from "./sim-protocol";
 
 /** The lockstep frames the worker has handled */
 export const SHARED_FRAMES = 0;
-/** The page's messages posted to the worker, counted to wake it */
-export const SHARED_WAKE = 1;
+export { SHARED_WAKE };
 /** Atomic seqlock counter for the flat CarState + metadata snapshot (odd = writing, even = valid) */
 export const SHARED_STATE_SEQ = 2;
 /** Wait-free SPSC FFB ring monotonic write index (owned by worker) */

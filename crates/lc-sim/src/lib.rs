@@ -19,7 +19,7 @@
 //!   [`ers_2026`], [`kerb_hits`], [`plank_contact`], [`body_outline`],
 //!   [`road_texture`] and [`straight_mode_zones`].
 //! - [`vehicle`]: `VehiclePhysics.ts` itself, ported in parts.
-//! - [`v4`]: the V4 tyre ([`PhysicsModel::V4`]); V3 stays the default.
+//! - [`v4`]: the V4 tyre ([`PhysicsModel::V4`], the default).
 
 #![deny(clippy::disallowed_methods)]
 #![forbid(unsafe_code)]
@@ -65,7 +65,7 @@ pub use v4::PhysicsModel;
 /// V4's physics revision: bumped whenever how a V4 car drives changes (the locked V4 digests move), so a page, a
 /// replay or a board can tell laps from different V4 physics apart. `lc-ai`'s `determinism_threads` pins it with the
 /// V4 digests.
-pub const V4_PHYSICS_REVISION: u32 = 8;
+pub const V4_PHYSICS_REVISION: u32 = 10;
 
 pub(crate) mod js;
 

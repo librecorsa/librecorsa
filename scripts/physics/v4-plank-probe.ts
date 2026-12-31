@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   const circuit = loadCircuit(trackId);
   if (!circuit) throw new Error(`no files for ${trackId}`);
   const { car: ts, start } = startOf(circuit, carId, true);
-  const car = await V4Car.create(carId, circuit, start, { driver: { skill: Number(opt('skill', '1')), aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
+  const car = await V4Car.create(carId, circuit, start, { driver: { skill: Number(opt('skill', '1')), aggression: 0.5 }, line: ts.racingLineId ?? 'f1', asPlayer: true });
   const plank = new PlankProbe(v4CarConfig(carId)!);
   const L = circuit.track.totalLengthM;
   const DT = batch * STEP_S;

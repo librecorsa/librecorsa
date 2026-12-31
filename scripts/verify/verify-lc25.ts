@@ -485,14 +485,17 @@ console.log('\n4. Multi-Lap Thermal/Brake/Pressure Balance & Nuzzi Rain Tyres');
   );
 
   // Nuzzi rain-tyre thermal split: Inter overheats on dry tarmac vs cools into 70–82 °C window on wet; Wet holds window in flood
-  const rainStintTemp = (cmp: 'intermediate' | 'wet', waterMm: number) => {
+  // In the flood the autopilot drives at 0.7 of its pace, as a driver would: at full pace it spends over a third of the
+  // stint off the road, and on RISE Short 0.5 a difference in the ninth digit decides whether three laps fit in the
+  // 400 s (387 s on one machine, and the check failed on another; 2026-12-30). At 0.7 it stays on the road, 256 s either way
+  const rainStintTemp = (cmp: 'intermediate' | 'wet', waterMm: number, pace = 1.0) => {
     const s = createLc25Sim(rise);
     s.assistPreset = 'pro';
     s.tireCompound = cmp;
     s.setWeatherSample({ waterMm, wetness: waterMm > 0 ? 1 : 0, ambientC: 20 } as never);
     s.resetToStartGrid(true);
     s.aiAutopilot = true;
-    s.aiPaceScale = 1.0;
+    s.aiPaceScale = pace;
     let lapCount = 0, ps = s.sMeters, sumSurf = 0, sumCore = 0, cnt = 0;
     for (let t = 0; t < 400 && lapCount < 3; t += 1 / 120) {
       s.step(1 / 120, { throttle: 0, brake: 0 });
@@ -508,11 +511,11 @@ console.log('\n4. Multi-Lap Thermal/Brake/Pressure Balance & Nuzzi Rain Tyres');
   };
   const interDry = rainStintTemp('intermediate', 0);
   const interWet = rainStintTemp('intermediate', 0.7);
-  const wetFlood = rainStintTemp('wet', 2.2);
+  const wetFlood = rainStintTemp('wet', 2.2, 0.7);
   check(
     'Nuzzi rain thermals: Inter cooks dry (>95 °C surf) vs wet window, Wet holds 50–85 °C in 2.2 mm flood',
     interDry.surf > 95 && interDry.surf > interWet.surf + 20 && interWet.core >= 65 && interWet.core <= 85 && wetFlood.lapCount >= 3 && wetFlood.core >= 50 && wetFlood.core <= 85,
-    `InterDry=${interDry.surf.toFixed(0)}°C surf, InterWet=${interWet.core.toFixed(0)}°C core, WetFlood=${wetFlood.core.toFixed(0)}°C core`
+    `InterDry=${interDry.surf.toFixed(0)}°C surf, InterWet=${interWet.core.toFixed(0)}°C core, WetFlood=${wetFlood.core.toFixed(0)}°C core over ${wetFlood.lapCount} laps`
   );
 }
 

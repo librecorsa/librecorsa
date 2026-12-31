@@ -40,7 +40,7 @@ const USED = "librecorsa-files-v1-used";
 /** The earlier worker's caches, one per build (`librecorsa-assets-<build>`): deleted */
 const LEGACY_PREFIX = "librecorsa-assets-";
 /** Folders (under the site's base path) of hosted files: models, textures, sounds, track data */
-const ASSET_PATH = /\/(tracks|cars|lc26|gt3|audio)\/[^?#]+\.(glb|gltf|bin|webp|png|jpg|jpeg|ktx2|ogg|wav|mp3|json)$/i;
+const ASSET_PATH = /\/(tracks|cars|lc26|gt3|audio|racing-lines)\/[^?#]+\.(glb|gltf|bin|webp|png|jpg|jpeg|ktx2|ogg|wav|mp3|json)$/i;
 /**
  * Content-hashed circuit GLBs (ktx2-models.ts, model-builds.ts, venue-models.ts): their 8+ hex build hash in the
  * filename changes whenever the file is rebuilt, so a kept copy is served cache-first with zero network round-trip.

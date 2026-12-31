@@ -19,6 +19,7 @@ import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { LapClock } from '../../src/lib/sim/race-session';
 import { stretchTimeS } from '../../src/lib/sim/course-limits';
 import { COURSE_CUT_MIN_PENALTY_S, TrackLimitsMonitor } from '../../src/lib/sim/track-limits';
+import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
 import { otherLayoutRoads } from '../lib/layout-limits';
 import { SCENERY_CREDITS, type SceneryCredit } from '../../src/lib/render/scenery-credits';
 import { createGroundHit, TrackColliderQuery, TrackWallQuery, WALL_SEGMENT_STRIDE } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
@@ -209,29 +210,40 @@ const track = getActiveTrackData(1200);
   check(`the game's height model follows the road within ${(WANT.modelM * 100).toFixed(1)} cm`, worst < WANT.modelM, `worst ${(worst * 100).toFixed(1)} cm`);
 }
 if (SHORT) {
-  // Where the link leaves the main road (1,160 m) cars are flat out, and the road they leave climbs at 14 % on its
-  // banking. The link gave that grade up within 25 m: 15 m/s2 of lift at the 266 km/h an F1 car has there. Lift is
-  // read off the model along the centre and 4 m either side of it, at that speed
+  // Where the link leaves the main road (1,190 m) cars are flat out, and the road they leave climbs at 14 % on its
+  // banking. RISE 0.5's link turns off it on the left and gives the grade and the banking up there, so the crest is
+  // sharper toward the outside of the bend, on the right. Lift is read off the model at the 266 km/h an F1 car has
+  // there: along both racing lines, which run on the inside (5.2 and 5.3 m/s2), along the centre and 4 m either side.
+  // 4 m right of the centre it is more than a car's weight, 14 m/s2: no line goes there, and it may get no worse
   const v = 266 / 3.6;
   const n = track.samples.length;
   const ds = WANT.lengthM / n;
   const from = Math.round(1140 / ds);
   const to = Math.round(1260 / ds);
-  const lift = [0, 0, 0];
+  const lanes: { name: string; max: number; at: (smp: (typeof track.samples)[number]) => number }[] = [
+    { name: 'F1 line', max: 5.5, at: (smp) => aiLineOffsetM(smp, 'f1') },
+    { name: 'GT3 line', max: 5.5, at: (smp) => aiLineOffsetM(smp, 'gt3') },
+    { name: '4 m left', max: 6, at: () => -4 },
+    { name: 'centre', max: 8.5, at: () => 0 },
+    { name: '4 m right', max: 15, at: () => 4 },
+  ];
   let missed = 0;
-  [-4, 0, 4].forEach((lat, c) => {
+  const lift = lanes.map(({ at }) => {
     const h: number[] = [];
     for (let i = from - 1; i <= to + 1; i++) {
       const smp = track.samples[i];
       const b = Math.hypot(smp.binormal.x, smp.binormal.z);
+      const lat = at(smp);
       const ok = ground.query(smp.position.x + (smp.binormal.x / b) * lat, smp.position.z + (smp.binormal.z / b) * lat, smp.position.y + 3, hit);
       if (!ok) missed++;
       h.push(ok ? hit.height : NaN);
     }
-    for (let k = 1; k < h.length - 1; k++) lift[c] = Math.max(lift[c], (-(h[k + 1] - 2 * h[k] + h[k - 1]) / (ds * ds)) * v * v);
+    let worst = 0;
+    for (let k = 1; k < h.length - 1; k++) worst = Math.max(worst, (-(h[k + 1] - 2 * h[k] + h[k - 1]) / (ds * ds)) * v * v);
+    return worst;
   });
-  check('the link leaves the main road without a crest: under 4.5 m/s2 of lift along its centre, 6 m/s2 4 m either side',
-    missed === 0 && lift[1] < 4.5 && lift[0] < 6 && lift[2] < 6, `${lift.map((a) => a.toFixed(1)).join(' / ')} m/s2 at 266 km/h`);
+  check('the crest where the link leaves the main road: under 5.5 m/s2 of lift along both racing lines, no sharper beside them than RISE 0.5 has it',
+    missed === 0 && lanes.every((l, i) => lift[i] < l.max), `${lanes.map((l, i) => `${l.name} ${lift[i].toFixed(1)}`).join(', ')} m/s2 at 266 km/h`);
 }
 {
   let kerbs = 0;
@@ -465,8 +477,8 @@ console.log("The other lap's road");
   // Driving: the autopilot on this lap's line from a flying start to `untilS`; from `cut` on, the other lap's road.
   // Race-style (judged) limits, so only a cut deletes the lap; the race clock and race control follow the car, race
   // control measuring a cut against the car's own speed profile (there is no best lap yet)
-  const drive = (untilS: number, cut?: { fromS: number; k: number; toK: number }) => {
-    const c = new F12026CarSim(track, root);
+  const drive = (untilS: number, cut?: { fromS: number; k: number; toK: number }, model = root) => {
+    const c = new F12026CarSim(track, model);
     c.trackLimitsMode = 'judged';
     c.resetToStartGrid(true);
     c.aiAutopilot = true;
@@ -479,7 +491,7 @@ console.log("The other lap's road");
     let k = -1;
     let crossed = false;
     let prevS = c.sMeters;
-    const out = { hopAt: null as null | number, hops: 0, offFrames: 0, invalidBeforeHop: false, invalidAfter: false, clockFollows: false, sector1: null as number | null, penaltyS: 0, estSavedS: null as number | null, endS: 0 };
+    const out = { hopAt: null as null | number, hops: 0, offFrames: 0, invalidBeforeHop: false, invalidAfter: false, clockFollows: false, sector1: null as number | null, penaltyS: 0, estSavedS: null as number | null, endS: 0, farthestM: 0 };
     for (let i = 0; i < 60 * 90; i++) {
       if (cut && crossed && k < 0 && c.sMeters > cut.fromS && c.sMeters < cut.fromS + 100) {
         c.aiAutopilot = false;
@@ -507,6 +519,7 @@ console.log("The other lap's road");
         continue;
       }
       if (c.telemetry.offTrack) out.offFrames++;
+      out.farthestM = Math.max(out.farthestM, c.sMeters);
       if (Math.abs(ds) > 100) {
         out.hops++;
         out.hopAt ??= c.sMeters;
@@ -526,10 +539,20 @@ console.log("The other lap's road");
   check(`the ${SHORT ? 'link' : 'loop'} on this lap's own line: on the track all the way, the lap counts, no penalty`,
     own.offFrames === 0 && own.hops === 0 && !own.invalidBeforeHop && !own.invalidAfter && own.penaltyS === 0, `${own.offFrames} frames off, ${own.hops} jump(s)`);
   if (!SHORT) {
-    // The short lap's link: its samples from 1,080 to 1,460 m. Both drives start alike, so the time the cut saved is
-    // the honest drive's time to 2,000 m less the cut one's
-    const cut = drive(2000, { fromS: 1000, k: 216, toK: 292 });
-    check("taking the short lap's link: off the track on it, and the lap jumps the loop",
+    // The short lap's link, its samples from 1,080 to 1,460 m. RISE 0.5 closes it on this lap with a barrier: a car
+    // sent down it stops there
+    const link = { fromS: 1000, k: 216, toK: 292 };
+    const shut = drive(2000, link);
+    check("the short lap's link is closed: a car sent down it is off the track, the barrier holds it, no jump",
+      shut.offFrames > 60 && shut.hops === 0 && shut.farthestM < 1400, `${shut.offFrames} frames off, ${shut.hops} jump(s), no further than ${shut.farthestM.toFixed(0)} m`);
+    // The rule against the cut must hold without the barrier too: the same drive with this lap's own barriers taken
+    // out. Both drives start alike, so the time the cut saved is the honest drive's time to 2,000 m less the cut one's
+    const open = loadGlbGeometry(GLB);
+    const barrier = open.children.find((c) => c.name === 'Lap_Wall_GP');
+    check("this lap's own barriers are a part of their own in the model", barrier !== undefined);
+    if (barrier) open.remove(barrier);
+    const cut = drive(2000, link, open);
+    check("with the barrier away, taking the link: off the track on it, and the lap jumps the loop",
       cut.offFrames > 60 && cut.hops === 1 && cut.hopAt !== null && cut.hopAt > 1800, `${cut.offFrames} frames off, ${cut.hops} jump(s), to ${cut.hopAt?.toFixed(0)} m`);
     check('the lap is cut, and its first sector is no best', !cut.invalidBeforeHop && cut.invalidAfter && cut.sector1 === null, `sector 1 ${cut.sector1}`);
     const savedS = own.endS - cut.endS;

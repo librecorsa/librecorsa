@@ -48,6 +48,9 @@
     "testVibrationHint": "نبضة اهتزاز قصيرة في كل وحدة تحكم متصلة",
     "test": "اختبار"
   },
+  "vibrationKinds": {
+    "title": "ما الذي يهتز"
+  },
   "padButtons": {
     "title": "الأزرار",
     "descriptionStick": "العصا اليمنى للأعلى للتسارع، وللأسفل للمكابح، واليسرى للتوجيه",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} مخصص لـ {pedal, select, throttle {التسارع} brake {المكابح} other {القابض}}. اضغط زرًا آخر، أو انقل الدواسات إلى العصا اليسرى",
     "capturing": "اضغط زرًا في وحدة التحكم. Esc للإلغاء؛ يتوقف بعد {seconds} s",
     "moveOrPress": "حرّك عصا أو اضغط",
-    "pressForPedal": "حرّك عصا أو اضغط زرًا من أجل {pedal}",
+    "pressForPedal": "حرّك عصا أو أدرها، أو اضغط زرًا من أجل {pedal}",
     "pedalAria": "{pedal}: {source}. تغيير",
-    "capturingPedal": "حرّك عصا أو اضغط زرًا في وحدة التحكم. Esc للإلغاء؛ يتوقف بعد {seconds} s",
+    "capturingPedal": "حرّك عصا، أو أدرها دائريًا لاستخدام كل الاتجاهات، أو اضغط زرًا. Esc للإلغاء؛ يتوقف بعد {seconds} s",
     "refusedSteerLeft": "العصا اليسرى مخصصة للتوجيه. استخدم العصا اليمنى أو زرًا",
     "refusedSteerRight": "العصا اليمنى مخصصة للتوجيه. استخدم العصا اليسرى أو زرًا",
     "refusedPedal": "هذا الإدخال مخصص لـ {pedal, select, throttle {التسارع} other {المكابح}}. اختر إدخالًا آخر",
+    "anyDirection": "{pedal, select, throttle {التسارع} brake {المكابح} other {القابض}}: أي اتجاه",
+    "anyDirectionHint": "ادفع العصا في أي اتجاه؛ وكلما دفعتها أكثر زاد الضغط على الدواسة",
+    "pedalMoved": "انتقلت {pedal, select, throttle {التسارع} brake {المكابح} other {القابض}} إلى {source}: لا يمكن لعصا واحدة تشغيل دواستين",
+    "clutchTakenOff": "أُلغي تعيين القابض: لا يمكن لعصا واحدة تشغيل دواستين",
     "hint": "اختر خانة ثم اضغط الزر الذي تريده. الضغط على «رفع الترس» و«خفض الترس» معًا يختار الوضع المحايد.",
     "buttonMap": "خريطة الأزرار",
     "hideMap": "إخفاء الخريطة",
@@ -129,7 +136,8 @@
     "mfdValue": "قيمة MFD",
     "notUsed": "غير مستخدم",
     "axisPedal": "{pedal, select, throttle {التسارع} brake {المكابح} other {القابض}} {direction, select, up {للأعلى} down {للأسفل} left {لليسار} other {لليمين}}",
-    "axisPedals": "{first, select, throttle {التسارع} brake {المكابح} other {القابض}} {firstDirection, select, up {للأعلى} down {للأسفل} left {لليسار} other {لليمين}}، {second, select, throttle {التسارع} brake {المكابح} other {القابض}} {secondDirection, select, up {للأعلى} down {للأسفل} left {لليسار} other {لليمين}}"
+    "axisPedals": "{first, select, throttle {التسارع} brake {المكابح} other {القابض}} {firstDirection, select, up {للأعلى} down {للأسفل} left {لليسار} other {لليمين}}، {second, select, throttle {التسارع} brake {المكابح} other {القابض}} {secondDirection, select, up {للأعلى} down {للأسفل} left {لليسار} other {لليمين}}",
+    "anyDirectionPedal": "{pedal, select, throttle {التسارع} brake {المكابح} other {القابض}}، أي اتجاه"
   },
   "keyBindings": {
     "title": "تعيينات المفاتيح",
@@ -186,6 +194,8 @@
     "triggerStiffness": "صلابة الزنادات",
     "brakeThresholdWall": "عتبة الكبح",
     "brakeThresholdWallHint": "يضيف نقطة مقاومة صلبة قرب 70% من مشوار المكابح للمساعدة على التحكم دون ABS",
+    "gearEffects": "تبديل التروس والمحددات",
+    "gearEffectsHint": "تُحَسّ في الزنادات واللمس التفاعلي عالي الدقة",
     "rumbleStrength": "قوة الاهتزاز",
     "hapticStrength": "قوة اللمس التفاعلي",
     "engineVibration": "اهتزاز المحرك",

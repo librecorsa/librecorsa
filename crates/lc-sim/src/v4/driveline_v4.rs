@@ -26,6 +26,27 @@ use lc_math::det64;
 use crate::js;
 use crate::kernels::driveline::{DiffMode, SalisburyDiff, SalisburyParams, TorsionalParams, TorsionalState, TorsionalStepper};
 
+/// The pressure a shut throttle's pumping costs an engine over its cycle (Pa) [est]: about one bar, the most an intake
+/// near vacuum can take.
+pub const PUMPING_PA: f64 = 1.0e5;
+/// The pumping's share of the closed-throttle drag of an engine whose size isn't known [est]: the median of the 25 cars
+/// whose size is, each at its limiter (0.09 to 0.61).
+pub const PUMPING_SHARE: f64 = 0.22;
+
+/// How long a dog box's control unit takes to give the engine's whole torque back once an up-shift's cut is over (s)
+/// [est]. No source gives a figure for any of the cars. Race control units take "10 to 100ms"
+/// (https://support.haltech.com/portal/en/kb/articles/torque-reduction-elite), 50 to 100 ms by a tuner's account
+/// (https://www.hpacademy.com/forum/webinar-questions/show/gear-shift-with-ignition-cut/).
+pub const UPSHIFT_RAMP_S: f64 = 0.08;
+
+/// What an engine drags with its throttle open and its spark off (N·m at the crank): its closed-throttle drag less the
+/// pumping past a shut throttle, one [`PUMPING_PA`] over its swept volume (L) each two turns.
+#[must_use]
+pub fn open_throttle_drag_nm(closed_nm: f64, size_l: Option<f64>) -> f64 {
+    let pumping_nm = size_l.map_or(PUMPING_SHARE * closed_nm, |l| PUMPING_PA * 1e-3 * l / (4.0 * core::f64::consts::PI));
+    js::max(0.0, closed_nm - pumping_nm)
+}
+
 /// Gauss-Seidel sweeps a sub-step.
 pub const V4_DRIVELINE_ITERATIONS: usize = 16;
 /// The gearbox input's share of the engine's inertia (clutch, input shaft, primary gears).

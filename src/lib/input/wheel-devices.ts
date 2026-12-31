@@ -344,3 +344,24 @@ const byIds = new Map(KNOWN_DEVICES.map((d) => [(d.vendorId << 16) | d.productId
 export function knownDevice(vendorId: number, productId: number): KnownDevice | null {
   return byIds.get((vendorId << 16) | productId) ?? null;
 }
+
+/**
+ * Vendor ids that belong to one sim-racing maker alone (never a chip vendor's or a registry's shared id, see
+ * docs/WHEEL-HARDWARE.md, "Shared vendor ids"), so an id of theirs that is not listed yet is still their wheel gear: a
+ * new base, a firmware's new product id. Logitech and Thrustmaster are left out, since they make gamepads too. The
+ * fallback only says the device is wheel gear: whether it steers is still told by its name, as for any unlisted
+ * device, and a listed id always wins.
+ */
+export const WHEEL_MAKER_VENDORS: ReadonlyMap<number, string> = new Map([
+  [MOZA_VENDOR_ID, "MOZA"],
+  [0x0eb7, "Fanatec"],
+  [0x3670, "Simagic"],
+  [0x2433, "Asetek"],
+  [0x3416, "Cammus"],
+  [0x3514, "Conspit"],
+]);
+
+/** The sim-racing maker that alone uses this vendor id, or null (a shared or unknown vendor id) */
+export function wheelMakerOf(vendorId: number): string | null {
+  return WHEEL_MAKER_VENDORS.get(vendorId) ?? null;
+}

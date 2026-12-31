@@ -23,11 +23,12 @@ import { isVehicleModelId, VEHICLE_MODELS } from "./cars/vehicle-models";
 import { DEFAULT_CHASSIS_SETUP, FUEL_LOAD, STEER_RATIO_BASE, WING_CLICK_DEG, type ChassisSetup } from "./sim/car-setup";
 import { lowestFuelSetup } from "./sim/time-trial";
 import { V4_BRAKE_FRONT_SHARE } from "./sim/v4-brake-bias";
+import { V4_COLD_PRESSURE_PSI } from "./sim/v4-cold-pressure";
 import { v4PhysicsRevision } from "./sim/v4-realism";
 import { F12026_ELECTRONICS, type CarSimProfile } from "./sim/f12026-car/F12026CarSim";
-import { steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
+import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type SteeringAssistSettings } from "./sim/steering-assist";
 import { carConfigToJson } from "./sim/transport/vehicle-codes";
-import { padSteerController, type V4PadSteerVariant, V4_PAD_FREE_WHEEL_FIELD, V4_PAD_REAR_LIMIT_CARS, V4_PAD_REAR_LIMIT_FIELD } from "./input/v4-pad-steer";
+import { padSteerController, type V4PadSteerVariant, V4_PAD_FREE_WHEEL_FIELD } from "./input/v4-pad-steer";
 import type { PlayerSettings } from "./settings/player-settings";
 import type { AssistPreset, LiveTunerState, VehicleModelId } from "@/types/f1";
 
@@ -69,8 +70,7 @@ export type DriverAidSettings = Pick<PlayerSettings, "keyboardTuning" | "padTuni
  *   `maxRoadWheelDeg` × `steer_ratio`), and the assist's resolved settings per device (steering-assist.ts
  *   `SteeringAssistSettings`), with the car's own keyboard curve (`keyboard_steer`, null for the default ramp).
  * - `car`: the electronics (`CarElectronicsProfile`, F12026CarSim.ts), the assist presets' dials, whether the class
- *   allows ABS, has the endurance ABS maps or the slip-angle dial, whether the real car has TC of its own, and whether
- *   its rear tyres limit a pad's stick held into a turn (`V4_PAD_REAR_LIMIT_CARS`; a car on physics of its own always).
+ *   allows ABS, has the endurance ABS maps or the slip-angle dial, and whether the real car has TC of its own.
  */
 export interface DriverAidsJson {
   version: number;
@@ -92,7 +92,6 @@ export interface DriverAidsJson {
     endurance_abs_maps: boolean;
     tc_slip_angle_dial: boolean;
     factory_tc: boolean;
-    pad_rear_limit: boolean;
     assist_dials: Record<string, unknown>;
     electronics: Record<string, unknown>;
   };
@@ -206,16 +205,24 @@ export function v4BrakeFrontShare(vehicle: VehicleModelId, own?: CarSimProfile |
   return V4_BRAKE_FRONT_SHARE[vehicle] ?? simProfile(vehicle).config.brakes.front_bias;
 }
 
+/** The cold pressures V4 gives a model's slicks in place of its config's, front and rear; none on a converted car (`own`) */
+export function v4ColdPressures(vehicle: VehicleModelId, own?: CarSimProfile | null): readonly [number, number] | undefined {
+  return own ? undefined : V4_COLD_PRESSURE_PSI[vehicle];
+}
+
 /**
  * A slider at 0 % means none of it. `deviceAssistTuning` keeps a floor under its whole range, so at 0 the part is taken
- * out here: no self-steer (its angle capped at 0, and no free wheel, which is self-steer in a slide), no yaw damping
+ * out here: no self-steer (its angle capped at 0), no yaw damping. The free wheel is self-steer in a slide: whole from
+ * the slider's default up, less in step with it below, none at 0
  */
 function noneAtZero(device: Record<string, unknown>, tuning: { selfSteerStrength?: number; dampingStrength: number }): Record<string, unknown> {
-  const noSelfSteer = tuning.selfSteerStrength === 0;
+  const selfSteer = tuning.selfSteerStrength ?? DEFAULT_DEVICE_ASSIST_TUNING.selfSteerStrength;
   return {
     ...device,
-    ...(noSelfSteer ? { max_self_steer_angle_deg: 0 } : {}),
-    ...(noSelfSteer && V4_PAD_FREE_WHEEL_FIELD in device ? { [V4_PAD_FREE_WHEEL_FIELD]: 0 } : {}),
+    ...(selfSteer === 0 ? { max_self_steer_angle_deg: 0 } : {}),
+    ...(V4_PAD_FREE_WHEEL_FIELD in device
+      ? { [V4_PAD_FREE_WHEEL_FIELD]: Math.min(1, Math.max(0, selfSteer / DEFAULT_DEVICE_ASSIST_TUNING.selfSteerStrength)) }
+      : {}),
     ...(tuning.dampingStrength === 0 ? { damping_strength: 0 } : {}),
   };
 }
@@ -262,7 +269,6 @@ export function driverAids(
       endurance_abs_maps: profile.enduranceAbsMaps === true,
       tc_slip_angle_dial: profile.tcSlipAngleDial === true,
       factory_tc: profile.assistDials.pro.tcLevel > 0,
-      [V4_PAD_REAR_LIMIT_FIELD]: own ? true : V4_PAD_REAR_LIMIT_CARS.has(vehicle),
       assist_dials: snake(profile.assistDials) as Record<string, unknown>,
       electronics: snake(profile.electronics ?? F12026_ELECTRONICS) as Record<string, unknown>,
     },

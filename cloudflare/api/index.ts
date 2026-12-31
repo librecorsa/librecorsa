@@ -6,7 +6,10 @@
  *   POST /api/drivers/rename                           a driver's new name, their laps with it (board.ts)
  *   POST /api/drivers/lookup                           the driver name and code held by a driver key (board.ts)
  *   GET /api/races/next, /api/races/<n>                 WebSocket to a scheduled race's server (race.ts)
- *   GET /api/races/waiting                              who is waiting for the next race (race.ts, read only)
+ *   GET /api/races/waiting                              Race A, B and C: the next of each, who is in it, the week's
+ *                                                       cars and circuits (races.ts); before RACE_SERIES, one race a slot
+ *   GET /api/championship                               the week's championship over them (championship.ts)
+ *   GET /api/trials/spread                              how the laps on a time trial's board are spread (races.ts)
  *   POST /api/usage               one stretch of driving for the anonymous daily totals (usage.ts)
  *   GET /api/admin/stats          the owner's numbers, with the admin key as `Authorization: Bearer <key>` (admin.ts)
  *   GET /api/admin/cloudflare     Cloudflare's numbers for the site, the same way, once an analytics token is set (analytics.ts)
@@ -44,12 +47,16 @@
  * query string: every reader shares the one copy at the edge.
  */
 import { DEFAULT_RACE_SLOT_S, nextRaceSlot, RACE_SCHEDULE_VERSION, raceSlot } from "../../src/lib/net/race-schedule";
-import { racesFrom, type ScheduledRace } from "../../src/lib/net/race-rotation";
+import { ENTER_AHEAD_MS, isQualifyingId, SERIES_TICK_S, seriesOfSlot } from "../../src/lib/net/race-series";
+import { qualifyingProblem } from "../../src/lib/net/series-rotation";
+import { racesFrom } from "../../src/lib/net/race-rotation";
 import { MAX_RACE_SPLITS, PAIR_HEADER, raceObjectName, SPILL_HEADER, SPILL_STATUS } from "../../src/lib/net/race-splits";
 import { PROTOCOL_VERSION } from "../../src/lib/net/wire";
 import { publicPair } from "./race";
 import { challengeProblem } from "../../src/lib/net/weekly-challenge";
-import { boardDeps, driverNameKey, ghostOf, listLaps, lookupDriver, pruneLapPosts, renameDriver, submitLap } from "./board";
+import { boardDeps, driverNameKey, ghostOf, listLaps, lookupDriver, pruneLapPosts, pruneQualifying, renameDriver, submitLap, type EventRule } from "./board";
+import { awardChampionship, championship } from "./championship";
+import { nextStarts, peekRace, seriesWaiting, trialSpread } from "./races";
 import { driverRecord, listRaceResults } from "./results";
 import { driverProfile } from "./profile";
 import { ROOM_CODE_RE } from "./room";
@@ -75,11 +82,20 @@ export { PresenceCounter } from "./presence";
 
 const on = (value: string | undefined): boolean => value === "on";
 
-/** Seconds between scheduled races: RACE_SLOT_S, else every 15 minutes */
+/** Seconds between scheduled races of the clock with one race a slot: RACE_SLOT_S, else every 15 minutes */
 export function raceSlotSeconds(env: Env): number {
   const s = Number(env.RACE_SLOT_S);
   return Number.isInteger(s) && s >= 30 && s <= 86_400 ? s : DEFAULT_RACE_SLOT_S;
 }
+
+/** Race A, B and C run instead of one race a slot: RACE_SERIES "on", or from the day it names ("2027-01-04", 00:00 UTC) */
+export function raceSeriesOn(env: Env, nowMs: number): boolean {
+  const from = env.RACE_SERIES ?? "";
+  return from === "on" || (/^\d{4}-\d{2}-\d{2}$/.test(from) && nowMs >= Date.parse(`${from}T00:00:00Z`));
+}
+
+/** What a lap has to be for its event's board: a race's qualifying (Race A, B, C), or a time trial */
+const eventProblem: EventRule = (lap, event, nowMs) => (isQualifyingId(event) ? qualifyingProblem(lap, event, nowMs) : challengeProblem(lap, event, nowMs));
 
 /** What the game may use online, as the Worker is configured right now */
 export function onlineConfig(env: Env): {
@@ -159,6 +175,8 @@ export const SHARED_ANSWER_S = {
   record: 60,
   raceResults: 60,
   raceWaiting: 10,
+  championship: 60,
+  trialSpread: 300,
   ghost: 86_400,
   popular: 21_600,
   totals: 3600,
@@ -395,28 +413,10 @@ export async function raceWaiting(
   races: (ReturnType<typeof publicPair> & { index: number; startsMs: number })[];
 }> {
   const slot = nextRaceSlot(nowMs, slotS);
-  const to = new URL(url.toString());
-  to.search = "";
-  to.searchParams.set("peek", "1");
-  type Peek = { waiting?: unknown; names?: unknown; race?: ScheduledRace; seats?: unknown; spilled?: unknown } | null;
-  const peekSplit = async (split: number): Promise<Peek> => {
-    const res = await races.get(races.idFromName(raceObjectName(slotS, slot.index, split))).fetch(new Request(to));
-    return (await res.json().catch(() => null)) as Peek;
-  };
-  const seen = await peekSplit(1);
-  const countOf = (p: Peek) => (typeof p?.waiting === "number" ? p.waiting : 0);
-  const splits = [countOf(seen)];
-  // The splits a full one opened, in turn (a split that never spilled has none after it)
-  for (let last = seen; last?.spilled === true && splits.length < MAX_RACE_SPLITS; ) {
-    last = await peekSplit(splits.length + 1);
-    splits.push(countOf(last));
-  }
-  const waiting = splits.reduce((a, b) => a + b, 0);
-  const names = Array.isArray(seen?.names) ? seen.names.filter((n): n is string => typeof n === "string") : [];
-  const seats = typeof seen?.seats === "number" ? seen.seats : undefined;
+  const { waiting, names, seats, splits, race } = await peekRace(races, slotS, slot.index, url);
   const upcoming = racesFrom(slot.index, UPCOMING_RACES, slotS);
   // The next race's own server has the last word on its pair once it has one
-  if (seen?.race && typeof seen.race === "object" && seen.race.index === slot.index) upcoming[0] = seen.race;
+  if (race) upcoming[0] = race;
   return {
     now: nowMs,
     startsMs: slot.startsMs,
@@ -455,7 +455,9 @@ export async function routeRaceSocket(races: DurableObjectNamespace, request: Re
 
 /**
  * The Worker's hourly cron (wrangler.jsonc `triggers`): rolls up waiting usage reports into `usage_extra` (usage.ts),
- * fills the usage summaries' finished days and trims old raw usage rows (usage-summary.ts), and prunes expired `lap_posts` and aged `steward_incidents` off the request hot paths. Nothing to do without D1.
+ * fills the usage summaries' finished days and trims old raw usage rows (usage-summary.ts), gives a finished week's
+ * championship medals (championship.ts), takes down the qualifying boards of races long gone (board.ts), and prunes
+ * expired `lap_posts` and aged `steward_incidents` off the request hot paths. Nothing to do without D1.
  */
 const INCIDENT_RETENTION_MS = 60 * 86_400_000;
 
@@ -471,6 +473,17 @@ export async function handleScheduled(env: Env, nowMs = Date.now()): Promise<voi
     await summarizeUsage(env.BOARD_DB, nowMs);
   } catch (err) {
     console.error("usage summaries", err);
+  }
+  try {
+    await awardChampionship(env.BOARD_DB, nowMs);
+  } catch (err) {
+    // (no such table: a database without the badges; CHECK: one without migration 0030)
+    if (!/no such table|CHECK constraint/i.test(String(err))) console.error("championship medals", err);
+  }
+  try {
+    await pruneQualifying({ db: env.BOARD_DB, ghosts: env.GHOSTS }, nowMs);
+  } catch (err) {
+    if (!/no such table/i.test(String(err))) console.error("qualifying prune", err);
   }
   try {
     await pruneLapPosts(env.BOARD_DB, nowMs);
@@ -530,16 +543,17 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   if (path === "/api/races/waiting" && request.method === "GET") {
     if (!config.races || !env.RACES) return json({ ok: false, error: "Scheduled races are off" }, 404, origin);
     const nowMs = Date.now();
-    const slot = nextRaceSlot(nowMs, config.raceSlotS);
-    const cacheKey = `https://stats-cache.internal/api/races/waiting?s=${config.raceSlotS}&i=${slot.index}`;
+    const slotS = config.raceSlotS;
+    const series = raceSeriesOn(env, nowMs);
+    const cacheKey =
+      series
+        ? `https://stats-cache.internal/api/races/waiting?series=${nextStarts(nowMs).join(",")}`
+        : `https://stats-cache.internal/api/races/waiting?s=${slotS}&i=${nextRaceSlot(nowMs, slotS).index}`;
     const res = await cachedSharedJson(
       cacheKey,
       SHARED_ANSWER_S.raceWaiting,
       origin,
-      async () => {
-        const waiting = await raceWaiting(env.RACES!, config.raceSlotS, url, Date.now());
-        return { ok: true, ...waiting };
-      },
+      async () => ({ ok: true, ...(series ? await seriesWaiting(env.RACES!, env.BOARD_DB, url, Date.now()) : await raceWaiting(env.RACES!, slotS, url, Date.now())) }),
       inject.statsCache,
     );
     const body = (await res.json()) as Record<string, unknown>;
@@ -558,13 +572,45 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
     if (url.searchParams.get("v") !== String(PROTOCOL_VERSION) || url.searchParams.get("sched") !== String(RACE_SCHEDULE_VERSION)) {
       return env.RACES.get(env.RACES.idFromName("race-update")).fetch(new Request(url, request));
     }
-    // The slot comes from this clock, never the caller's: the next race, or one under way to get back into
+    // The slot comes from this clock, never the caller's: the next race, or one under way to get back into. Race A, B
+    // and C are entered by number up to ENTER_AHEAD_MS ahead (`next`: the first of them to start)
     const nowMs = Date.now();
-    const slot = race[1] === "next" ? nextRaceSlot(nowMs, config.raceSlotS) : raceSlot(Number(race[1]), config.raceSlotS);
-    if (slot.startsMs > nowMs + config.raceSlotS * 1000 + 60_000 || slot.startsMs < nowMs - 3 * 3_600_000) {
+    const series = raceSeriesOn(env, nowMs);
+    const slotS = series ? SERIES_TICK_S : config.raceSlotS;
+    const aheadMs = series ? ENTER_AHEAD_MS : slotS * 1000 + 60_000;
+    const index = race[1] !== "next" ? Number(race[1]) : series ? Math.min(...nextStarts(nowMs)) : nextRaceSlot(nowMs, slotS).index;
+    const slot = raceSlot(index, slotS);
+    if (slot.startsMs > nowMs + aheadMs || slot.startsMs < nowMs - 3 * 3_600_000 || (series && seriesOfSlot(index) === null)) {
       return json({ ok: false, error: "No such race" }, 404, origin);
     }
-    return routeRaceSocket(env.RACES, request, config.raceSlotS, slot.index);
+    return routeRaceSocket(env.RACES, request, slotS, slot.index);
+  }
+
+  // The week's championship over Race A, B and C (championship.ts), and how a time trial's laps are spread (races.ts):
+  // both on the lap boards' database
+  if (path === "/api/championship" && request.method === "GET") {
+    if (!config.races || !env.BOARD_DB) return json({ ok: false, error: "The championship is off" }, 404, origin);
+    if (await overLimit(env.BADGES_LIMIT, request)) return json({ ok: false, error: "Too many requests, try again shortly" }, 429, origin);
+    const db = env.BOARD_DB;
+    const nameKey = driverNameKey((url.searchParams.get("name") ?? "").slice(0, 64));
+    const cacheKey = `https://stats-cache.internal/api/championship?week=${encodeURIComponent((url.searchParams.get("week") ?? "").slice(0, 16))}&name=${encodeURIComponent(nameKey)}`;
+    try {
+      return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.championship, origin, () => championship(db, url, Date.now()), inject.statsCache, 0);
+    } catch (err) {
+      console.error("championship", err);
+      return json({ ok: false, error: "The championship could not be read" }, 500, origin);
+    }
+  }
+  if (path === "/api/trials/spread" && request.method === "GET") {
+    if (!config.board || !env.BOARD_DB) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
+    const db = env.BOARD_DB;
+    const cacheKey = `https://stats-cache.internal/api/trials/spread?event=${encodeURIComponent((url.searchParams.get("event") ?? "").slice(0, 32))}`;
+    try {
+      return await cachedSharedAnswer(cacheKey, SHARED_ANSWER_S.trialSpread, origin, () => trialSpread(db, url, Date.now()), inject.statsCache);
+    } catch (err) {
+      console.error("trial spread", err);
+      return json({ ok: false, error: "The laps could not be read" }, 500, origin);
+    }
   }
 
   // The open races' results (results.ts), on the lap boards' database
@@ -874,7 +920,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   }
 
   if (path === "/api/drivers/rename" && request.method === "POST") {
-    const deps = config.board ? boardDeps(env, challengeProblem) : null;
+    const deps = config.board ? boardDeps(env, eventProblem) : null;
     if (!deps) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
     // A flood is turned away here, before the hourly count on the database (board.ts) is written to
     if (await overLimit(env.BOARD_LIMIT, request)) return json({ ok: false, error: "Too many changes, try again later" }, 429, origin);
@@ -888,7 +934,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
   }
 
   if (path === "/api/drivers/lookup" && request.method === "POST") {
-    const deps = config.board ? boardDeps(env, challengeProblem) : null;
+    const deps = config.board ? boardDeps(env, eventProblem) : null;
     if (!deps) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
     if (await overLimit(env.BOARD_LIMIT, request)) return json({ ok: false, error: "Too many requests, try again later" }, 429, origin);
     try {
@@ -902,7 +948,7 @@ export async function handleApi(request: Request, env: Env, url: URL, inject: Ap
 
   if (path === "/api/laps" || path.startsWith("/api/laps/")) {
     // A weekly challenge's board takes this week's laps driven to its rules (src/lib/net/weekly-challenge.ts)
-    const deps = config.board ? boardDeps(env, challengeProblem) : null;
+    const deps = config.board ? boardDeps(env, eventProblem) : null;
     if (!deps) return json({ ok: false, error: "The lap boards are off" }, 404, origin);
     try {
       if (path === "/api/laps" && request.method === "POST") {

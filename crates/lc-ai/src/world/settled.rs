@@ -132,11 +132,12 @@ impl SettledCar {
         let (weather, tyres) = (i.weather, i.tyres);
         let mut config = i.config.clone();
         let mut tables = i.tables;
-        // V4's own wheelbase, rear suspension, mass, grip and brake torque for a measured car, before the garage and the
+        // V4's own wheelbase, suspension points, mass, grip and brake torque for a measured car, before the garage and the
         // car are built on the config
         if i.model == PhysicsModel::V4 && let Some(id) = i.car_id.as_deref() {
             crate::v4_calibration::apply_wheelbase(id, &mut config);
-            crate::v4_calibration::apply_rear_hardpoints(id, &mut config);
+            crate::v4_calibration::apply_track_widths(id, &mut config);
+            crate::v4_calibration::apply_hardpoints(id, &mut config);
             crate::v4_calibration::apply_mass(id, &mut config);
             crate::v4_calibration::apply_grip_and_brakes(id, &mut config);
             // Its own static toe where its registration gives none, under the garage's changes to it
@@ -184,6 +185,7 @@ impl SettledCar {
                 v.set_v4_cure(compound, Some(cure));
             }
             v.set_v4_ride_offset_m(crate::v4_calibration::ride_offset_m(id).unwrap_or_default());
+            v.set_v4_camber_trim_deg(crate::v4_calibration::camber_trim_deg(id).unwrap_or_default());
             v.set_v4_solid_rear_axle(crate::v4_calibration::solid_rear_axle(id).map(|a| a.spring_base));
             v.set_v4_underside(crate::v4_underside::underside(id));
             v.set_v4_tyre_mass_kg(crate::v4_calibration::tyre_mass_kg(id));
@@ -192,6 +194,12 @@ impl SettledCar {
             v.set_v4_dirty_air(crate::v4_calibration::dirty_air(id));
             if crate::v4_calibration::inerters_banned(id) {
                 v.ban_v4_inerters();
+            }
+            v.v4_engine_size_l = crate::v4_calibration::engine_size_l(id);
+            v.v4_upshift_clutch_nm = crate::v4_calibration::upshift_clutch_nm(id);
+            v.v4_upshift_clutch_s = crate::v4_calibration::upshift_clutch_s(id);
+            if let Some(s) = crate::v4_calibration::upshift_ramp_s(id) {
+                v.v4_upshift_ramp_s = s;
             }
             if let Some([ramps, preload]) = crate::v4_calibration::diff_share(id) {
                 v.set_v4_diff_share(ramps, preload);

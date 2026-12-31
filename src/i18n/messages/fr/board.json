@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "PISTE",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {MT} other {MT×#}}",
     "flClassCompact": "{count, plural, =1 {MT·{class}} other {MT·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Légende des badges",
       "weekly": "{medals, select, gold {Hebdo 1re} silver {Hebdo 2e} bronze {Hebdo 3e} goldSilver {Hebdo 1re–2e} silverBronze {Hebdo 2e–3e} goldBronze {Hebdo 1re, 3e} other {Hebdo 1re–3e}}",
+      "cupGold": "Championnat hebdo 1re",
+      "cupSilver": "Championnat hebdo 2e",
+      "cupBronze": "Championnat hebdo 3e",
       "trackRecord": "Tour le plus rapide",
       "og": "Physique V1",
       "bulb": "Idée de jeu",
       "creator": "A créé le jeu",
+      "circuitCreator": "A créé un circuit du jeu",
       "goat": "Pilote le plus décoré",
       "stig": "P1 du Middle Gear Lap Board",
       "supporter": "Soutient le jeu"
@@ -177,12 +183,13 @@
     "report": "Signaler le tour",
     "reportLabel": "Signaler le tour de {name} sur {circuit} ({car})",
     "colReport": "Signaler",
+    "finished": "{percent} % des courses terminées ({finishes} sur {starts})",
     "safety": "Note de sécurité {grade} · {rating} sur 100, sur {count, plural, one {# course} other {# courses}}",
     "safetyTitle": "Augmente avec une conduite propre, surtout près d’autres voitures ; baisse en cas de contact ou de décision de la direction de course"
   },
   "kinds": {
     "lapTimes": "Tous les tours enregistrés sur ce circuit, avec n’importe quelle voiture et n’importe quels réglages. Votre meilleur tour reste au classement.",
-    "timeTrials": "Un circuit et une voiture imposés, avec les mêmes règles pour tous : un nouveau chaque semaine, plus le classement Middle Gear qui reste. Les plus rapides de la semaine reçoivent des médailles.",
+    "timeTrials": "Le même circuit, la même voiture et les mêmes règles pour tous. Nouveaux contre-la-montre chaque lundi ; le Middle Gear Lap Board ne ferme jamais. Les 3 premiers de la semaine gagnent des médailles.",
     "hallOfFame": "Les détenteurs du meilleur tour de chaque classement fréquenté, et les médailles de chaque semaine de Contre-la-montre terminée."
   },
   "career": {

@@ -48,6 +48,9 @@
     "testVibrationHint": "讓所有已連線的控制器短暫震動一下",
     "test": "測試"
   },
+  "vibrationKinds": {
+    "title": "震動內容"
+  },
   "padButtons": {
     "title": "按鍵",
     "descriptionStick": "右搖桿上推油門、下推煞車，左搖桿轉向",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} 已用於{pedal, select, throttle {油門} brake {煞車} other {離合器}}，請按其他按鈕，或將踏板移至左搖桿",
     "capturing": "請按下控制器按鈕。按 Esc 取消；{seconds} s 後自動停止",
     "moveOrPress": "推動搖桿或按下按鈕",
-    "pressForPedal": "請推動搖桿或按下按鈕，指派給{pedal}",
+    "pressForPedal": "請推動或轉動搖桿，或按下按鈕，指派給{pedal}",
     "pedalAria": "{pedal}：{source}。變更",
-    "capturingPedal": "請推動搖桿或按下控制器按鈕。按 Esc 取消；{seconds} s 後自動停止",
+    "capturingPedal": "請推動搖桿、畫圈轉動搖桿以使用任意方向，或按下按鈕。按 Esc 取消；{seconds} s 後自動停止",
     "refusedSteerLeft": "左搖桿已用於轉向，請使用右搖桿或按鈕",
     "refusedSteerRight": "右搖桿已用於轉向，請使用左搖桿或按鈕",
     "refusedPedal": "該輸入已用於{pedal, select, throttle {油門} other {煞車}}，請選擇其他輸入",
+    "anyDirection": "{pedal, select, throttle {油門} brake {煞車} other {離合器}}：任意方向",
+    "anyDirectionHint": "向任意方向推動搖桿，推得越遠踏板踩得越深",
+    "pedalMoved": "{pedal, select, throttle {油門} brake {煞車} other {離合器}}已移到{source}：一個搖桿不能控制兩個踏板",
+    "clutchTakenOff": "離合器已取消指派：一個搖桿不能控制兩個踏板",
     "hint": "點選任一欄位再按下想綁定的按鈕。同時按下升檔與降檔可切入空檔。",
     "buttonMap": "按鍵配置圖",
     "hideMap": "隱藏配置圖",
@@ -129,7 +136,8 @@
     "mfdValue": "MFD 數值",
     "notUsed": "未使用",
     "axisPedal": "{pedal, select, throttle {油門} brake {煞車} other {離合器}}{direction, select, up {向上} down {向下} left {向左} other {向右}}",
-    "axisPedals": "{first, select, throttle {油門} brake {煞車} other {離合器}}{firstDirection, select, up {向上} down {向下} left {向左} other {向右}}，{second, select, throttle {油門} brake {煞車} other {離合器}}{secondDirection, select, up {向上} down {向下} left {向左} other {向右}}"
+    "axisPedals": "{first, select, throttle {油門} brake {煞車} other {離合器}}{firstDirection, select, up {向上} down {向下} left {向左} other {向右}}，{second, select, throttle {油門} brake {煞車} other {離合器}}{secondDirection, select, up {向上} down {向下} left {向左} other {向右}}",
+    "anyDirectionPedal": "{pedal, select, throttle {油門} brake {煞車} other {離合器}}，任意方向"
   },
   "keyBindings": {
     "title": "按鍵綁定",
@@ -186,6 +194,8 @@
     "triggerStiffness": "扳機阻力強度",
     "brakeThresholdWall": "煞車臨界阻力點",
     "brakeThresholdWallHint": "在煞車行程約 70% 處加入明顯的阻力段，協助無 ABS 時控制煞車力道",
+    "gearEffects": "換檔、斷油與限速器",
+    "gearEffectsHint": "可在扳機與 HD 觸覺回饋中感受到",
     "rumbleStrength": "震動強度",
     "hapticStrength": "觸覺回饋強度",
     "engineVibration": "引擎震動",

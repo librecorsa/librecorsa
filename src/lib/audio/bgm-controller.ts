@@ -23,8 +23,9 @@
  * - A pause from outside (headphones pulled out, a call, the OS) holds the music until the player's next press, or until
  *   the call that interrupted it ends. A file that fails to load is fetched again from where it was; a missing one, or
  *   one that keeps failing, is left out until a reload.
- * - The OS's media controls (lock screen, media keys, headphone buttons) show the track and its composer; their Pause and
- *   Play switch the music off and on as the title screen's button does, and Next skips.
+ * - The OS's media controls (lock screen, media keys, headphone buttons) show the track and its composer, and Next skips.
+ *   Their Pause holds the music for this visit and changes no saved setting, so it follows the player to no other visit
+ *   or device; their Play, or the music switched on in the game, ends it.
  * Volume, mute and each pool's level come from the saved settings; a pool at zero plays nothing at all.
  */
 import { withBasePath } from "@/lib/base-path";
@@ -275,17 +276,17 @@ export class AudioBGMController {
   private pressListening = false;
   /** The context was interrupted (a call, Siri, another app's audio on iOS): its end plays the music on */
   private interrupted = false;
-  /** What the OS's Play and Pause do: switch the music on and off (set by the session; null pauses it here) */
-  private remote: ((on: boolean) => void) | null = null;
-  /** Paused from the OS's controls with no session to tell: the music holds until their Play */
-  private remoteOff = false;
+  /** What the OS's Play does to the player's own music switch (set by the session): on again if it was off */
+  private switchOn: (() => void) | null = null;
+  /** Paused from the OS's controls: the music holds until their Play or the game's own switch ({@link playOn}) */
+  pausedByOs = false;
   /**
    * Each parameter's last scheduled move, to know its value mid-fade without reading AudioParam.value back (browsers
    * differ on what it returns during automation)
    */
   private readonly moves = new WeakMap<AudioParam, { from: number; to: number; t0: number; s: number; shape: "lin" | "eq" | "exp" }>();
 
-  private readonly listeners = new Set<(now: NowPlaying | null) => void>();
+  private readonly listeners = new Set<(now: NowPlaying | null, pausedByOs: boolean) => void>();
   /** The track playing (null while the music is held or has nothing to play) */
   current: NowPlaying | null = null;
   /** Each track as last announced: picked up again, it is the same announcement (the toast does not show it twice) */
@@ -305,8 +306,8 @@ export class AudioBGMController {
     this.openerPlayed = saved?.opener ?? false;
   }
 
-  /** Calls `listener` with each track started; returns the unsubscribe */
-  subscribe(listener: (now: NowPlaying | null) => void): () => void {
+  /** Calls `listener` with each track started, and as an outside pause begins and ends; returns the unsubscribe */
+  subscribe(listener: (now: NowPlaying | null, pausedByOs: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -382,20 +383,34 @@ export class AudioBGMController {
   }
 
   /**
-   * What the OS's Play and Pause do (lock screen, media keys, headphone buttons): the session switches the music on and
-   * off with them, as the title screen's button does. Returns the unset, which leaves a newer session's alone.
+   * What the OS's Play (lock screen, media keys, headphone buttons) does where the player had switched the music off in
+   * the game: the session switches it on, as the title screen's button does. Their Pause is never told: it holds the
+   * music here, for this visit. Returns the unset, which leaves a newer session's alone.
    */
-  setRemote(remote: (on: boolean) => void): () => void {
-    this.remote = remote;
+  setRemote(switchOn: () => void): () => void {
+    this.switchOn = switchOn;
     return () => {
-      if (this.remote === remote) this.remote = null;
+      if (this.switchOn === switchOn) this.switchOn = null;
     };
+  }
+
+  /** Ends an outside pause (the OS's Play, or the game's music switch); true when there was one */
+  playOn(): boolean {
+    if (!this.pausedByOs) return false;
+    this.pausedByOs = false;
+    this.reconcile();
+    this.tell();
+    return true;
   }
 
   private onTrack(now: NowPlaying | null): void {
     this.current = now;
     this.showInOs(now);
-    for (const listener of this.listeners) listener(now);
+    this.tell();
+  }
+
+  private tell(): void {
+    for (const listener of this.listeners) listener(this.current, this.pausedByOs);
   }
 
   private mediaSession(): MediaSession | null {
@@ -406,7 +421,7 @@ export class AudioBGMController {
     }
   }
 
-  /** The OS's media controls: Play and Pause switch the music on and off, Next skips */
+  /** The OS's media controls: Pause holds the music, Play brings it back, Next skips */
   private takeOsControls(): void {
     const ms = this.mediaSession();
     if (!ms) return;
@@ -424,15 +439,17 @@ export class AudioBGMController {
   }
 
   private fromOs(on: boolean): void {
-    if (on) this.unlock();
-    if (this.remote) {
-      this.remote(on);
+    if (on) {
+      this.unlock();
+      this.playOn();
+      this.switchOn?.();
       return;
     }
-    // No session to switch the saved setting: the music holds here until the OS's Play
-    if (this.remoteOff === !on) return;
-    this.remoteOff = !on;
+    // Nothing plays (a race without music, or the music switched off): there is nothing to hold
+    if (this.pausedByOs || !this.playing) return;
+    this.pausedByOs = true;
     this.reconcile();
+    this.tell();
   }
 
   /** The track the OS's media controls show (they keep the last one while the music holds, so Play can bring it back) */
@@ -605,13 +622,15 @@ export class AudioBGMController {
   setLevels(levels: MusicLevels): void {
     const deck = this.decks[this.active];
     const was = deck?.pool ? this.levelOf(deck.pool) : null;
+    // Music the player turns on in the game (its switch, or a slider up from zero) also ends an outside pause
+    const turnedOn = SHUFFLED.some((pool) => this.settingOf(pool) === 0 && this.settingOf(pool, levels) > 0);
     this.levels = levels;
     if (this.master) this.ramp(this.master.gain, this.masterLevel(), 0.05);
     // Only a new level moves the deck: every press sets the same levels again, and a fade-in under way carries on
     if (deck && !deck.leaving && deck.pool && deck.pool === this.playing && this.levelOf(deck.pool) !== was) {
       this.ramp(deck.gain.gain, this.levelOf(deck.pool), 0.1);
     }
-    this.reconcile();
+    if (!turnedOn || !this.playOn()) this.reconcile();
   }
 
   /** The tracks the player switched off (Settings > Audio): the one playing moves on if it is among them */
@@ -779,9 +798,14 @@ export class AudioBGMController {
   }
 
   private levelOf(pool: MusicPool): number {
+    return this.pausedByOs ? 0 : this.settingOf(pool);
+  }
+
+  /** The pool's level as the player set it, whatever the OS's controls say */
+  private settingOf(pool: MusicPool, levels = this.levels): number {
     // The pre-race show has no slider of its own: the cars are silent under it, so it sits at the menus' level
-    const level = pool === "show" ? this.levels.menu : this.levels[pool];
-    return this.levels.musicMuted || this.remoteOff ? 0 : Math.min(1, Math.max(0, level));
+    const level = pool === "show" ? levels.menu : levels[pool];
+    return levels.musicMuted ? 0 : Math.min(1, Math.max(0, level));
   }
 
   private playable(id: string): boolean {

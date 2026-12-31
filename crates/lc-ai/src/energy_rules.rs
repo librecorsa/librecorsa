@@ -155,6 +155,11 @@ pub struct EnergyRules {
     overtake_held: bool,
     /// An AI car's Boost on a straight's exit.
     pub boost_latched: bool,
+    /// The Automatic Overtake is firing, as of the last [`Self::apply`]. For the HUD: nothing in the step reads it.
+    pub auto_now: bool,
+    /// The car's motor is asked for extra, as of the last [`Self::apply`]: the Boost or Overtake under the 2026 rules,
+    /// else its push. For the HUD: nothing in the step reads it.
+    pub motor_push: bool,
     /// An AI car told what to do with its battery saves a low one ([`LOW_STORE`]).
     saving: bool,
     /// The performance mode the button or the intent holds the car in, and its own, for after.
@@ -204,6 +209,8 @@ impl EnergyRules {
             buttons: EnergyButtons { overtake: false, manual_override: false },
             overtake_held: false,
             boost_latched: false,
+            auto_now: false,
+            motor_push: false,
             saving: false,
             held_mode: None,
             own_mode: None,
@@ -358,8 +365,10 @@ impl EnergyRules {
     /// what the page asks (`F12026CarSim`'s frame).
     fn push(&mut self, v: &mut VehiclePhysics, ai: AiDriver, intent: Option<ErsIntent>, soc: f64) {
         let held = ai.is_none() && self.buttons.manual_override;
+        (self.auto_now, self.motor_push) = (false, false);
         if let Some(ed) = v.config.electric_drive.as_ref() {
             v.electric_drive_button = held && ed.accounting.as_ref().is_some_and(|a| a.button_override == Some(true));
+            self.motor_push = v.electric_drive_button;
             return;
         }
         if v.config.ers.ers_max_deploy <= 0.0 {
@@ -375,6 +384,7 @@ impl EnergyRules {
                 Some(_) => steps.get(steps.len().saturating_sub(1) / 2),
             };
             v.motor_deploy_kw = step.copied().or(v.motor_deploy_kw);
+            self.motor_push = attack;
             return;
         }
         let mode = if attack || (held && (v.ers_energy_j > 0.0 || v.mgu_h_power_w > 0.0)) {
@@ -384,6 +394,7 @@ impl EnergyRules {
         } else {
             None
         };
+        self.motor_push = mode == Some(PerformanceModeName::Psh);
         self.hold_mode(v, mode);
     }
 
@@ -452,6 +463,8 @@ impl EnergyRules {
         v.ers_boost = (manual || ai_boost || self.boost_latched) && v.ers_can_boost();
         v.ers_overtake = straight && !low_grip && (!racing || self.in_use || ai_overtake || auto);
         v.ers_overtake_share = if auto { AUTO_OVERTAKE_SHARE } else { 1.0 };
+        self.auto_now = auto;
+        self.motor_push = v.ers_boost || (racing && (self.in_use || ai_overtake || auto));
     }
 }
 

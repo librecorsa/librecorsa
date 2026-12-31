@@ -103,6 +103,8 @@ fn category(e: &TrackCodecError) -> &'static str {
         E::SplitOutOfOrder { .. } => "splitorder",
         E::UnsplitWithK { .. } => "unsplitk",
         E::CellStartCount { .. } => "cscount",
+        // Only arrays handed over on their own have it (collider_parts.rs), never a blob
+        E::PartLength { .. } => "partlength",
     }
 }
 

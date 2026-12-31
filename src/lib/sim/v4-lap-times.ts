@@ -20,3 +20,27 @@ const LAPS: Partial<Record<string, Partial<Record<string, number>>>> = table;
 
 /** The table's lap, or null where the plan's or the calendar's figure stands */
 export const v4LapS = (trackId: string | undefined, vehicle: string): number | null => LAPS[trackId ?? ""]?.[vehicle] ?? null;
+
+const ratios = new Map<string, number>();
+
+/**
+ * `vehicle`'s lap over `other`'s on a circuit (0.98: 2 % quicker), for the grid of a race with several cars in it: from
+ * both laps here, else the middle one of the circuits that have both; 1 where none does
+ */
+export function v4LapRatio(trackId: string | undefined, vehicle: string, other: string): number {
+  if (vehicle === other) return 1;
+  const own = v4LapS(trackId, vehicle);
+  const others = v4LapS(trackId, other);
+  if (own && others) return own / others;
+  const key = `${vehicle}|${other}`;
+  let ratio = ratios.get(key);
+  if (ratio === undefined) {
+    const all = Object.values(LAPS)
+      .flatMap((laps) => (laps?.[vehicle] && laps[other] ? [laps[vehicle] / laps[other]] : []))
+      .sort((a, b) => a - b);
+    const mid = all.length >> 1;
+    ratio = !all.length ? 1 : all.length % 2 ? all[mid] : (all[mid - 1] + all[mid]) / 2;
+    ratios.set(key, ratio);
+  }
+  return ratio;
+}

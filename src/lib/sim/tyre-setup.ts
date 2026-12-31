@@ -6,6 +6,7 @@
 import type { TyreSetup, VehicleModelId, WheelPressures } from "@/types/f1";
 import { VEHICLE_MODELS, type TyreSetupRanges } from "@/lib/cars/vehicle-models";
 import { wheelPressuresOf } from "./car-setup";
+import { savedColdPressures } from "./v4-cold-pressure";
 
 interface SliderLimits {
   min: number;
@@ -140,25 +141,31 @@ export function clampTyreSetup(vehicle: VehicleModelId, setup: TyreSetup): TyreS
   };
 }
 
-/** The tyre setup saved from an earlier session, inside today's ranges; null when none is saved or it is unusable */
-export function loadTyreSetup(vehicle: VehicleModelId): TyreSetup | null {
+/**
+ * The tyre setup saved from an earlier session, inside today's ranges; null when none is saved or it is unusable. `onV4`:
+ * V4 drives, whose own cold pressures stand in for a config's saved before it had them (`savedColdPressures`)
+ */
+export function loadTyreSetup(vehicle: VehicleModelId, onV4 = false): TyreSetup | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS[vehicle]);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as { coldPressurePsi?: unknown; camberDeg?: unknown } | null;
+    const saved = JSON.parse(raw) as { coldPressurePsi?: unknown; camberDeg?: unknown; v4Psi?: unknown } | null;
     const limits = TYRE_SETUP_LIMITS[vehicle];
-    const coldPressurePsi = readPressures(saved?.coldPressurePsi, limits);
+    const psi = readPressures(saved?.coldPressurePsi, limits);
     const camberDeg = readCamber(saved?.camberDeg, limits);
-    return coldPressurePsi && camberDeg ? { coldPressurePsi, camberDeg } : null;
+    if (!psi || !camberDeg) return null;
+    const config = VEHICLE_MODELS[vehicle].simProfile?.config;
+    return { coldPressurePsi: onV4 && saved?.v4Psi !== true && config ? savedColdPressures(vehicle, psi, config) : psi, camberDeg };
   } catch {
     // Storage unavailable or corrupt JSON: the car's defaults apply
     return null;
   }
 }
 
+/** Saves a tyre setup the player made on V4: `v4Psi` marks its pressures as set from V4's own */
 export function saveTyreSetup(vehicle: VehicleModelId, setup: TyreSetup): void {
   try {
-    localStorage.setItem(STORAGE_KEYS[vehicle], JSON.stringify(setup));
+    localStorage.setItem(STORAGE_KEYS[vehicle], JSON.stringify({ ...setup, v4Psi: true }));
   } catch {
     // Storage unavailable: the setup still applies for this session
   }

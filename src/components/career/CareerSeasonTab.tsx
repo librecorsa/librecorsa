@@ -878,6 +878,7 @@ const StandingsView: React.FC<SeasonProps> = ({ run, season, series, playerName,
   const format = useFormatter();
   const rows = useMemo(() => seasonStandings(season), [season]);
   const status = promotionStatus(season, series, rows);
+  const cars = useMemo(() => (season.cars ? { ...season.cars, me: season.settings.car } : undefined), [season]);
   const stats = useMemo(() => playerSeasonStats(season.rounds, season.race.gridSize), [season]);
   const dash = tx("unranked");
   const tenth = (n: number | null) => (n === null ? dash : format.number(n, { maximumFractionDigits: 1 }));
@@ -885,7 +886,7 @@ const StandingsView: React.FC<SeasonProps> = ({ run, season, series, playerName,
   return (
     <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Card>
-        <StandingsTable rows={rows} promotion={status.cut} rivals={run.rivals} playerName={playerName} playerCode={playerCode} showPodiums />
+        <StandingsTable rows={rows} promotion={status.cut} rivals={run.rivals} playerName={playerName} playerCode={playerCode} showPodiums cars={cars} />
       </Card>
       <Card title={tx("yourSeasonTitle")} bodyClassName="grid grid-cols-2 gap-2.5">
         <StatTile label={tx("statAvgStart")} value={stats.avgStart === null ? dash : `P${tenth(stats.avgStart)}`} />

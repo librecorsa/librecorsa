@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BuiltTrackData } from '../../../src/lib/track-data';
 import { validateLapRecording } from '../../../src/lib/sim/lap-recorder';
+import type { LapRecording } from '../../../src/lib/sim/lap-types';
 import { alignGhostToTrack } from '../../../src/lib/sim/ghost-align';
 import { LAP_SAMPLE_STRIDE } from '../../../src/lib/sim/lap-types';
 import { REALISM_REF, type RefLine } from './references';
@@ -38,6 +39,8 @@ export interface GhostLine extends RefLine {
   t: Float64Array;
   /** Brake pedal at each grid point (0..1) */
   brake: Float64Array;
+  /** Throttle at each grid point (0..1) */
+  throttle: Float64Array;
   /** Share of the grid points where the car's centre was more than `OUT_M` past the road edge */
   offRoadShare: number;
   /** Furthest the car's centre went past the road edge (m) */
@@ -84,8 +87,7 @@ export function loadGhostLines(
     if (!existsSync(file)) continue;
     const rec = validateLapRecording(JSON.parse(readFileSync(file, 'utf8')));
     if (!rec) continue;
-    const { recording, aligned } = alignGhostToTrack(rec, track);
-    const g = ghostOnGrid(track, recording.data, recording.lapTimeMs / 1000, opts.n, opts.ds);
+    const g = recordingOnGrid(track, rec, opts.n, opts.ds);
     const line: GhostLine = {
       source: `ghost ${row.vehicle} ${(row.lapTimeMs / 1000).toFixed(3)} s (${row.assists ?? '?'}, p${row.physics})`,
       id: row.id,
@@ -93,7 +95,6 @@ export function loadGhostLines(
       physics: row.physics,
       assists: row.assists,
       lapS: row.lapTimeMs / 1000,
-      aligned,
       ...g,
     };
     if (line.coverage < 0.95) continue;
@@ -103,21 +104,27 @@ export function loadGhostLines(
   return out.sort((a, b) => a.lapS - b.lapS);
 }
 
+/** A lap as the board serves it on the AI grid, moved onto this version of the circuit first where it was driven on another */
+export function recordingOnGrid(track: BuiltTrackData, rec: LapRecording, n: number, ds: number) {
+  const { recording, aligned } = alignGhostToTrack(rec, track);
+  return { ...ghostOnGrid(track, recording.data, recording.lapTimeMs / 1000, n, ds), aligned };
+}
+
 /** A recording's samples projected onto the track and resampled onto the grid (linear, wrap-aware) */
 function ghostOnGrid(track: BuiltTrackData, data: number[], lapS: number, N: number, ds: number) {
   const L = track.totalLengthM;
   const count = Math.floor(data.length / LAP_SAMPLE_STRIDE);
-  const pts: { s: number; n: number; v: number; t: number; b: number }[] = [];
+  const pts: { s: number; n: number; v: number; t: number; b: number; th: number }[] = [];
   let hint = data[1] ?? 0;
   for (let i = 0; i < count; i++) {
     const o = i * LAP_SAMPLE_STRIDE;
     const p = track.projectWorldToTrack(data[o + 2], data[o + 4], hint);
     hint = p.s;
-    pts.push({ s: wrap(p.s, L), n: p.lateralOffset, v: data[o + 9] / 3.6, t: data[o], b: data[o + 11] });
+    pts.push({ s: wrap(p.s, L), n: p.lateralOffset, v: data[o + 9] / 3.6, t: data[o], b: data[o + 11], th: data[o + 10] });
   }
   pts.sort((a, b) => a.s - b.s);
   const n = new Float64Array(N).fill(NaN), v = new Float64Array(N).fill(NaN), t = new Float64Array(N).fill(NaN);
-  const brake = new Float64Array(N).fill(NaN);
+  const brake = new Float64Array(N).fill(NaN), throttle = new Float64Array(N).fill(NaN);
   const out = new Uint8Array(N);
   let covered = 0, outCount = 0, worstOut = 0;
   if (pts.length >= 2) {
@@ -134,6 +141,7 @@ function ghostOnGrid(track: BuiltTrackData, data: number[], lapS: number, N: num
       n[i] = lo.n + (hi.n - lo.n) * f;
       v[i] = lo.v + (hi.v - lo.v) * f;
       brake[i] = lo.b + (hi.b - lo.b) * f;
+      throttle[i] = lo.th + (hi.th - lo.th) * f;
       // Across the start line the clock restarts: carry it over a lap
       const tHi = hi.t < lo.t ? hi.t + lapS : hi.t;
       t[i] = wrap(lo.t + (tHi - lo.t) * f, lapS);
@@ -146,7 +154,7 @@ function ghostOnGrid(track: BuiltTrackData, data: number[], lapS: number, N: num
       }
     }
   }
-  return { ds, n, v, t, brake, out, coverage: covered / N, offRoadShare: outCount / N, worstOutM: worstOut };
+  return { ds, n, v, t, brake, throttle, out, coverage: covered / N, offRoadShare: outCount / N, worstOutM: worstOut };
 }
 
 /** Time the lap took from grid point `i0` to `i1` (s), through the start line if need be; NaN where not covered */

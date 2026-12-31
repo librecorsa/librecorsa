@@ -54,10 +54,10 @@ function autopilotWith(me: [number, number, number], other: [number, number, num
   return { capMs: player.aiSpeedCapMs ?? Infinity, biasM: mine.biasM };
 }
 
-// Turn 3: the line runs down the outside and crosses to the apex (~1,316 m)
-const S = 1262;
+// Turn 3: the line runs down the outside and crosses to the apex (~1,328 m)
+const S = 1282;
 const outside = lineAt(S);
-console.log(`line at ${S} m: ${f1(outside)} m, at ${S + 28} m: ${f1(lineAt(S + 28))} m, apex ${f1(lineAt(1316))} m`);
+console.log(`line at ${S} m: ${f1(outside)} m, at ${S + 28} m: ${f1(lineAt(S + 28))} m, apex ${f1(lineAt(1328))} m`);
 
 const clear = autopilotWith([S, outside, 28], null);
 check('a clear road: no cap', clear.capMs === Infinity, `cap ${f1(clear.capMs)}`);
@@ -70,7 +70,7 @@ check('a car its line closes onto, out of its lane now: followed', ahead.capMs <
 // A car at the apex on the far side of the road from it (the line at the apex, the car 11.8 m across): not in its
 // path, nothing that slows it. (Any car near the line here crosses the road with it toward the apex: one 5.5 m to
 // either side of its line 28 m ahead is predicted into the autopilot's path, as the next check says)
-const APEX = 1316;
+const APEX = 1328;
 const toApex = lineAt(APEX) < lineAt(S + 28) ? -1 : 1;
 const away = autopilotWith([S, outside, 28], [APEX, lineAt(APEX) - toApex * 11.8, 12]);
 check('…and one well off its path is left alone', away.capMs > 28, `cap ${f1(away.capMs)} m/s (the autopilot at 28)`);
@@ -80,7 +80,7 @@ const atApex = autopilotWith([S, outside, 28], [S + 28, lineAt(S + 28) + toApex 
 check('…and one already on the inside the line runs to is followed', atApex.capMs < 28, `cap ${f1(atApex.capMs)}`);
 
 // Beside it on the inside and a little ahead, at its speed, as the line turns in across that car: room, or a lift
-const besideS = 1292;
+const besideS = 1302;
 const inside = lineAt(besideS) + (lineAt(besideS) > lineAt(S) ? 1 : -1) * 2.6;
 const side = autopilotWith([besideS, lineAt(besideS), 16], [besideS + 2, inside, 16]);
 const gaveRoom = Math.abs(side.biasM) > 0.2 && Math.sign(side.biasM) === Math.sign(lineAt(besideS) - inside);

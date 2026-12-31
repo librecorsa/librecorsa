@@ -2629,6 +2629,8 @@ export class WindscreenWaterPass extends Pass {
       for (const p of this.sideProxies) p.mesh.visible = false;
       return;
     }
+    // The blade is black rubber: by night it is a shape against the lit road, not a grey bar
+    this.bladeColor.setRGB(0.012, 0.012, 0.013).multiplyScalar(0.12 + 0.88 * THREE.MathUtils.smoothstep(f.light, 0, 0.35));
     // A floor for the drops' gathered light where the view above them is dark (the cabin roof)
     this.sky.setRGB(0.55, 0.6, 0.68).multiplyScalar(0.05 + 0.3 * THREE.MathUtils.clamp(f.light, 0, 1));
     // Coming into the view in the rain: the glass is already as wet as it would be by now

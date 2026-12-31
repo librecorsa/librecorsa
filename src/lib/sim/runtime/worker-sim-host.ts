@@ -4,9 +4,11 @@
  */
 import { commandTransfer, type SimCommand, type SimEvent } from "./sim-protocol";
 import type { SimTransport } from "./sim-host";
-import { createSharedSimMemory, wakeWorker } from "./sim-shared";
+import type { FfbWorkerLink } from "@/lib/input/wheel-ffb";
+import { canShareMemory, createSharedSimMemory, SHARED_WAKE, wakeWorker } from "./sim-shared";
 
 export interface WorkerTransport extends SimTransport {
+  readonly failed: string | null;
   /** Time for a message to reach the worker and its answer to come back (ms); rejects when the worker fails to start */
   ping(): Promise<number>;
 }
@@ -25,6 +27,21 @@ const DISPOSE_STOP_WAIT_MS = 250;
 export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTransport {
   // The bundler finds the worker's code by this exact `new Worker(new URL(...))` form and emits it as its own chunk
   const worker = new Worker(new URL("./sim-worker.ts", import.meta.url), { type: "module", name: "librecorsa-sim" });
+  return workerTransport(worker, true, opts.startTimeoutMs);
+}
+
+export interface FfbWorkerHost extends FfbWorkerLink {
+  readonly failed: string | null;
+  dispose(): void;
+}
+
+/** Same startup, failure and stop acknowledgement as the simulation, with only a timer wake counter. */
+export function startFfbWorker(): FfbWorkerHost {
+  const worker = new Worker(new URL("./ffb-worker.ts", import.meta.url), { type: "module", name: "librecorsa-ffb" });
+  return workerTransport(worker, false);
+}
+
+function workerTransport(worker: Worker, simulation: boolean, timeoutMs = SIM_WORKER_START_TIMEOUT_MS): WorkerTransport {
   const listeners = new Set<(event: SimEvent) => void>();
   let failed: string | null = null;
   /** dispose() was called: nothing more is sent but the wheel stop */
@@ -64,25 +81,36 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
     waiting.clear();
     deliver({ type: "error", message });
   };
-  worker.onerror = (e) => fail(e.message || "The simulation worker failed");
-  const timeoutMs = opts.startTimeoutMs ?? SIM_WORKER_START_TIMEOUT_MS;
-  startTimer = setTimeout(() => fail(`The simulation worker did not start within ${timeoutMs / 1000} s`), timeoutMs);
+  const label = simulation ? "simulation" : "wheel";
+  worker.onerror = (e) => fail(e.message || `The ${label} worker failed`);
+  worker.onmessageerror = () => fail("Unreadable worker message");
+  startTimer = setTimeout(() => fail(`The ${label} worker did not start within ${timeoutMs / 1000} s`), timeoutMs);
   // Before any other message, so the worker has it from its first frame
-  let sharedMemory = createSharedSimMemory();
-  if (sharedMemory) {
+  let sharedMemory = simulation ? createSharedSimMemory() : null;
+  let shared = sharedMemory?.words ?? null;
+  if (!simulation && canShareMemory()) {
+    shared = new Int32Array(new SharedArrayBuffer((SHARED_WAKE + 1) * Int32Array.BYTES_PER_ELEMENT));
+  }
+  if (shared) {
     try {
-      worker.postMessage({ type: "shared", words: sharedMemory.words, zeroCopy: true } satisfies SimCommand);
+      worker.postMessage({ type: "shared", words: shared, zeroCopy: simulation } satisfies SimCommand);
     } catch (error) {
       // Isolated, and still the memory could not be shared: messages alone, as on the website
       console.warn("[sim] no shared memory with the worker:", error);
       sharedMemory = null;
+      shared = null;
     }
   }
-  const shared = sharedMemory?.words ?? null;
-  if (shared) console.info("[sim] the worker shares memory with the page (zero-copy SAB)");
+  if (sharedMemory) console.info("[sim] the worker shares memory with the page (zero-copy SAB)");
   // Answered as soon as the worker has loaded, whatever the game sends it first (id 0: no one waits on it)
-  worker.postMessage({ type: "ping", id: 0 } satisfies SimCommand);
-  if (shared) wakeWorker(shared);
+  try {
+    worker.postMessage({ type: "ping", id: 0 } satisfies SimCommand);
+    if (shared) wakeWorker(shared);
+  } catch (error) {
+    clearTimeout(startTimer);
+    worker.terminate();
+    throw error;
+  }
   return {
     shared,
     sharedMemory,
@@ -126,10 +154,7 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
       // A second call while the first waits for the wheel stop leaves the ending to it
       if (closed) return;
       closed = true;
-      if (failed !== null) {
-        worker.terminate();
-        return;
-      }
+      if (failed !== null) return;
       // A wheel driven from the worker keeps its last force unless the worker stops it: terminating at once would
       // drop the stop unrun (a terminated worker runs none of its queued messages). The worker answers the ping
       // after both commands, so it ends on that answer, or after DISPOSE_STOP_WAIT_MS if none comes
@@ -148,7 +173,7 @@ export function startSimWorker(opts: { startTimeoutMs?: number } = {}): WorkerTr
         worker.onmessage = (e: MessageEvent<SimEvent>) => {
           if (e.data.type === "pong" && e.data.id === id) end();
         };
-        worker.onerror = end;
+        worker.onerror = worker.onmessageerror = end;
         worker.postMessage({ type: "ping", id } satisfies SimCommand);
         if (shared) wakeWorker(shared);
       } catch {

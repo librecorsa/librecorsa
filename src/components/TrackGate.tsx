@@ -62,7 +62,7 @@ import { inDesktopApp } from "@/components/account/format";
 import { isStoreBuild } from "@/lib/store-mode";
 import { takeDesktopRecovery } from "@/lib/desktop/desktop-recovery";
 import { startDesktopWindowReporter } from "@/lib/desktop/desktop-window";
-import { mobileClassGpu } from "@/lib/vr/headset";
+import { isStandaloneHeadset, mobileClassGpu } from "@/lib/vr/headset";
 import { loadPlayerSettings, savePlayerSettings } from "@/lib/settings/player-settings";
 import { renderQuality } from "@/lib/render/graphics-preset";
 import { askForControllerInput, assessBrowser, readBrowserEnv, type BrowserFeature, type BrowserSupport } from "@/lib/browser-support";
@@ -289,8 +289,8 @@ export const TrackGate: React.FC = () => {
     const profiler = perfRequested() ? await loadProfiler() : null;
     const { tracks, start } = await loadBootModules();
     if (req !== requestRef.current) return;
-    // A free-roam map on a phone, tablet or headset is not started (free-roam.ts freeRoamFits): the page would run out of memory
-    const tooBig = tracks.isFreeRoamMap(id) && mobileClassGpu();
+    // A free-roam map on a standalone headset is not started (free-roam.ts freeRoamFits): the page would run out of memory
+    const tooBig = tracks.isFreeRoamMap(id) && isStandaloneHeadset();
     try {
       if (tooBig) throw new Error(`${id} needs more memory than this device's browser has`);
       const info = await tracks.activateTrack(id, opts);

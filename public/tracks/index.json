@@ -1147,6 +1147,77 @@
     "quality": "sim"
   },
   {
+    "id": "yas_marina_gp",
+    "name": "Yas Marina Circuit",
+    "layout": "Grand Prix (2021)",
+    "country": "United Arab Emirates",
+    "city": "Abu Dhabi",
+    "lengthM": 5280.8,
+    "turns": 16,
+    "direction": "anticlockwise",
+    "dataUrl": "/tracks/yas_marina_gp/track_data.json",
+    "credit": {
+      "title": "Yas Marina Circuit",
+      "author": "AdityaJainDXB",
+      "url": null,
+      "short": null,
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "note": "Layout and buildings © OpenStreetMap contributors (ODbL). Heights: Copernicus DEM GLO-30, DLR e.V. 2010-2014 and Airbus Defence and Space GmbH 2014-2018, provided under Copernicus by the EU and ESA. Control line position checked against OpenF1 lap data."
+    },
+    "type": "permanent",
+    "quality": "sim",
+    "community": "AdityaJain",
+    "defaultTimeOfDay": "golden_hour"
+  },
+  {
+    "id": "madring",
+    "name": "Madring",
+    "layout": "Grand Prix (2026)",
+    "country": "Spain",
+    "city": "Madrid",
+    "lengthM": 5403.98,
+    "turns": 22,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/madring/track_data.json",
+    "credit": {
+      "title": "Madring",
+      "author": "AdityaJainDXB",
+      "url": null,
+      "short": null,
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "note": "Unofficial. Layout and buildings: OpenStreetMap contributors, ODbL. Ground heights and aerial photo: MDT05 and PNOA, CC BY 4.0 scne.es. Contains modified Copernicus Sentinel data 2026. The lap's line, its heights, the sector lines and the pit speed limit were worked out from OpenF1 data (openf1.org, CC BY-NC-SA 4.0)."
+    },
+    "type": "street",
+    "quality": "sim",
+    "community": "AdityaJain",
+    "defaultTimeOfDay": "golden_hour"
+  },
+  {
+    "id": "mugello",
+    "name": "Mugello",
+    "layout": "Grand Prix",
+    "country": "Italy",
+    "city": "Scarperia e San Piero",
+    "lengthM": 5247.59,
+    "turns": 15,
+    "direction": "clockwise",
+    "dataUrl": "/tracks/mugello/track_data.json",
+    "credit": {
+      "title": "Mugello",
+      "author": "AHZA (Pasquale Grieco)",
+      "authorUrl": "https://github.com/ahza-code",
+      "url": null,
+      "short": null,
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "The pit lane's lines and boards and the timing lines were measured on the aerial photo of Regione Toscana (Geoscopio WMS). Fonte dei dati: Regione Toscana."
+    },
+    "quality": "sim",
+    "community": "A H Z A"
+  },
+  {
     "id": "bathurst",
     "name": "Mount Panorama",
     "layout": "Full Circuit",

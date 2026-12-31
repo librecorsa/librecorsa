@@ -178,6 +178,12 @@
     "again": "Tekan lagi untuk konfirmasi",
     "spoken": "Tahan untuk konfirmasi, atau tekan dua kali."
   },
+  "mute": {
+    "muted": "Suara mati",
+    "undo": "Suara mati, {key} untuk menyalakan",
+    "soundOn": "Suara nyala",
+    "turnOn": "Nyalakan suara"
+  },
   "holiday": {
     "holidays": "Selamat berlibur",
     "christmas": "Selamat Natal",

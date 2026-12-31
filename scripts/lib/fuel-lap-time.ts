@@ -1,14 +1,17 @@
 /**
  * Fuel load and lap time (verify-fuel-lap-time*.ts): a flying lap of RISE Motordrome on the autopilot, light, on the
  * default load and full, on Casual (the load and its mass kept, nothing burnt). More fuel is a slower lap, by a
- * believable amount per 10 kg. Three laps a car take most of the time, so the cars are split into groups of about equal
+ * believable amount per 10 kg. The modern and road cars drive the full lap (`rwanda_official`), the classics the short
+ * one. Three laps a car take most of the time, so the cars are split into groups of about equal
  * driving time, one suite each, which the verify runner runs side by side.
  */
+import { readFileSync } from "node:fs";
+import { getActiveTrackData, setActiveTrack } from "../../src/lib/track-data";
 import { FUEL_LOAD } from "../../src/lib/sim/car-setup";
 import { SIM_REALISM_FLAGS } from "../../src/lib/sim/sim-realism";
 import type { SimulatorCar } from "../../src/lib/sim/simulator-car";
 import type { VehicleModelId } from "../../src/types/f1";
-import { DT, track, withSetup } from "./setup-cars";
+import { DT, track, withSetup, type TestTrack } from "./setup-cars";
 
 export type FuelLapGroup = "modern" | "classic" | "road";
 
@@ -52,10 +55,16 @@ export const FUEL_LAP_GROUP: Record<VehicleModelId, FuelLapGroup> = {
   cat04: "road",
 };
 
+/**
+ * Cars of the modern and road groups that stay on the short lap. Measured 2026-12-30: the Liana and the KA100 need more
+ * than the 240 s limit for a full lap.
+ */
+const SHORT_LAP: readonly VehicleModelId[] = ["liana", "ka100"];
+
 type Massy = SimulatorCar & { setSimRealism?: (f: (typeof SIM_REALISM_FLAGS)["full"]) => void };
 
-const lapS = (v: VehicleModelId, fuelKg: number) => {
-  const car = withSetup(v, { fuelDeltaKg: fuelKg - FUEL_LOAD[v].defaultKg }, track);
+const lapS = (v: VehicleModelId, fuelKg: number, lap: TestTrack) => {
+  const car = withSetup(v, { fuelDeltaKg: fuelKg - FUEL_LOAD[v].defaultKg }, lap);
   (car as Massy).setSimRealism?.(SIM_REALISM_FLAGS.casual);
   car.resetToStartGrid(true);
   car.aiAutopilot = true;
@@ -76,11 +85,24 @@ export function runFuelLapChecks(group: FuelLapGroup): void {
     console.log(`  ok  ${name}${detail ? `  (${detail})` : ""}`);
   };
   console.log(`Fuel load: lap time (${group} cars)`);
-  for (const v of (Object.keys(FUEL_LAP_GROUP) as VehicleModelId[]).filter((id) => FUEL_LAP_GROUP[id] === group)) {
+  // The short lap's new link (RISE 0.5) has fewer and lighter stops, and on it the fuel's cost got lost in the
+  // autopilot's scatter. Measured 2026-12-30: BMW M6 GT3 138.83 / 138.75 / 139.25 s and Diablo 0.0499 s per 10 kg on
+  // the short lap; 158.75 / 158.88 / 159.47 s and 0.062 on the full one
+  const onFull = group !== "classic";
+  const full = () => {
+    setActiveTrack("rwanda_official", JSON.parse(readFileSync("public/tracks/rwanda_official/track_data.json", "utf8")));
+    return getActiveTrackData();
+  };
+  // Short-lap cars first: `track` is the short lap, which is active until `full` switches
+  const cars = (Object.keys(FUEL_LAP_GROUP) as VehicleModelId[]).filter((id) => FUEL_LAP_GROUP[id] === group);
+  const isShort = (v: VehicleModelId) => !onFull || SHORT_LAP.includes(v);
+  let fullLap: TestTrack | null = null;
+  for (const v of [...cars.filter(isShort), ...cars.filter((id) => !isShort(id))]) {
+    const lap = isShort(v) ? track : (fullLap ??= full());
     const f = FUEL_LOAD[v];
-    const light = lapS(v, f.minKg);
-    const base = lapS(v, f.defaultKg);
-    const heavy = lapS(v, f.maxKg);
+    const light = lapS(v, f.minKg, lap);
+    const base = lapS(v, f.defaultKg, lap);
+    const heavy = lapS(v, f.maxKg, lap);
     const per10 = ((heavy - light) / (f.maxKg - f.minKg)) * 10;
     check(
       `${v}: more fuel, slower lap`,

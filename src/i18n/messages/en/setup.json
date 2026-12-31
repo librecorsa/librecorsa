@@ -48,6 +48,9 @@
     "testVibrationHint": "Sends a short pulse to every connected controller",
     "test": "Test"
   },
+  "vibrationKinds": {
+    "title": "What vibrates"
+  },
   "padButtons": {
     "title": "Buttons",
     "descriptionStick": "Right stick for throttle and brake, left stick to steer",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} is assigned to {pedal, select, throttle {throttle} brake {brake} other {clutch}}. Press another button, or move pedals to the left stick.",
     "capturing": "Press a controller button (Esc to cancel, times out in {seconds} s)",
     "moveOrPress": "Push a stick or press",
-    "pressForPedal": "Push a stick or press a button for {pedal}",
+    "pressForPedal": "Push or swirl a stick, or press a button for {pedal}",
     "pedalAria": "{pedal}: {source}. Change",
-    "capturingPedal": "Push a stick or press a button (Esc to cancel, times out in {seconds} s)",
+    "capturingPedal": "Push a stick, swirl it in a circle for any direction, or press a button (Esc to cancel, times out in {seconds} s)",
     "refusedSteerLeft": "Left stick is mapped to steering. Use the right stick or a button.",
     "refusedSteerRight": "Right stick is mapped to steering. Use the left stick or a button.",
     "refusedPedal": "That input is assigned to {pedal, select, throttle {throttle} other {brake}}. Choose another input.",
+    "anyDirection": "{pedal, select, throttle {Throttle} brake {Brake} other {Clutch}}: any direction",
+    "anyDirectionHint": "Push the stick any way; the further you push, the more pedal",
+    "pedalMoved": "{pedal, select, throttle {Throttle} brake {Brake} other {Clutch}} moved to {source}: one stick can't work two pedals",
+    "clutchTakenOff": "Clutch unbound: one stick can't work two pedals",
     "hint": "Select a slot, then press a button. Pressing Gear up and Gear down together selects neutral.",
     "buttonMap": "Button map",
     "hideMap": "Hide map",
@@ -129,7 +136,8 @@
     "mfdValue": "MFD value",
     "notUsed": "Not used",
     "axisPedal": "{pedal, select, throttle {Throttle} brake {Brake} other {Clutch}} {direction, select, up {up} down {down} left {left} other {right}}",
-    "axisPedals": "{first, select, throttle {Throttle} brake {Brake} other {Clutch}} {firstDirection, select, up {up} down {down} left {left} other {right}}, {second, select, throttle {throttle} brake {brake} other {clutch}} {secondDirection, select, up {up} down {down} left {left} other {right}}"
+    "axisPedals": "{first, select, throttle {Throttle} brake {Brake} other {Clutch}} {firstDirection, select, up {up} down {down} left {left} other {right}}, {second, select, throttle {throttle} brake {brake} other {clutch}} {secondDirection, select, up {up} down {down} left {left} other {right}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Throttle} brake {Brake} other {Clutch}}, any direction"
   },
   "keyBindings": {
     "title": "Key bindings",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Trigger stiffness",
     "brakeThresholdWall": "Brake threshold wall",
     "brakeThresholdWallHint": "Adds a firm resistance step near 70% travel to help modulate braking without ABS",
+    "gearEffects": "Gear changes and limiters",
+    "gearEffectsHint": "Felt in the triggers and the HD haptics",
     "rumbleStrength": "Rumble strength",
     "hapticStrength": "Haptic strength",
     "engineVibration": "Engine vibration",

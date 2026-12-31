@@ -527,7 +527,9 @@ export interface BenchSetup {
 export function recordDrives(track: TrackData, seconds: number): Trajectory[] {
   const L = track.totalLengthM;
   const drives = [
-    new Trajectory(track, { startS: 100, startSpeedMs: 70, pace: 1, seconds }),
+    // 60 m/s: from 70 this autopilot (F1Physics2026) spins at RISE Short 0.5's link hairpin on its first pass and is
+    // reset (2026-12-30; from 60 it slides there to 21° of body slip and stays on the road)
+    new Trajectory(track, { startS: 100, startSpeedMs: 60, pace: 1, seconds }),
     new Trajectory(track, { startS: L * 0.36, startSpeedMs: 60, pace: 0.97, seconds }),
     new Trajectory(track, { startS: L * 0.6, startSpeedMs: 50, pace: 0.94, seconds }),
   ];

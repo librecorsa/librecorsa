@@ -17,6 +17,11 @@ import * as THREE from "three";
  * objects on a default Raycaster's layers count (not the sun's shadow-only proxies), so the answers match
  * `Raycaster.intersectObjects(meshes, false)` (scripts/verify/verify-tv-occlusion.ts). The build is a generator: it yields
  * every few thousand triangles so it can be spread over idle time.
+ *
+ * The copy is 37 bytes a triangle, 61 with holes in its texture: 200 MB on Las Vegas, beside the circuit itself.
+ * `inPlace` leaves the triangles in their meshes and reads the few a sight line meets from there, in world space
+ * rounded as the copy would be, for the same answers: slower per ray, for a caller with few of them (the TV cameras; the
+ * probe grid's bake has millions).
  */
 
 const CELL_M = 20;
@@ -120,6 +125,61 @@ function sourcesOf(meshes: readonly THREE.Object3D[], accept?: (m: THREE.Materia
   return out;
 }
 
+/** A plain mesh's triangles left where they are (`inPlace`): items `first` to `end` - 1 */
+interface Place {
+  first: number;
+  end: number;
+  source: Source;
+  /** Which texture with holes it wears (-1: none) */
+  cut: number;
+  /**
+   * Its positions and corner numbers, read straight from their arrays: through three's getters, on a compressed
+   * circuit's 16-bit positions, Safari hadn't got through Las Vegas's sight lines after two minutes
+   */
+  data: ArrayLike<number>;
+  stride: number;
+  offset: number;
+  /** What a normalized position is divided by (0: read as it is) */
+  scale: number;
+  index: ArrayLike<number> | null;
+  matrix: readonly number[];
+}
+
+function placeAt(source: Source, first: number, end: number, cut: number): Place {
+  const { pos, index, matrix } = source;
+  const inter = (pos as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (pos as THREE.InterleavedBufferAttribute) : null;
+  const data = inter ? inter.data.array : (pos as THREE.BufferAttribute).array;
+  return {
+    first, end, source, cut, data,
+    stride: inter ? inter.data.stride : pos.itemSize,
+    offset: inter ? inter.offset : 0,
+    scale: pos.normalized && !(data instanceof Float32Array) ? THREE.MathUtils.normalize(1, data as Parameters<typeof THREE.MathUtils.normalize>[1]) : 0,
+    index: index ? index.array : null,
+    matrix: matrix.toArray(),
+  };
+}
+
+/** Takes vertex `vi` of a mesh read in place into `out`: in world space, as the copy's 32-bit floats would have it */
+function vertexAt(place: Place, vi: number, out: THREE.Vector3): void {
+  const { data, scale, matrix: e } = place;
+  const at = vi * place.stride + place.offset;
+  let x = data[at];
+  let y = data[at + 1];
+  let z = data[at + 2];
+  if (scale > 0) {
+    x = Math.max(x / scale, -1);
+    y = Math.max(y / scale, -1);
+    z = Math.max(z / scale, -1);
+  }
+  const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+  out.x = Math.fround((e[0] * x + e[4] * y + e[8] * z + e[12]) * w);
+  out.y = Math.fround((e[1] * x + e[5] * y + e[9] * z + e[13]) * w);
+  out.z = Math.fround((e[2] * x + e[6] * y + e[10] * z + e[14]) * w);
+}
+
+/** Slack on an in-place mesh's world box, for its corners' rounding (m) */
+const PLACE_PAD_M = 0.01;
+
 const triCount = (s: Source) => Math.floor((s.end - s.start) / 3);
 
 /**
@@ -148,6 +208,10 @@ export function underGround(occluder: SegmentOccluder, p: THREE.Vector3): boolea
 }
 
 export class SegmentOccluder {
+  /** The plain meshes, when their triangles aren't copied; then `tris`, `sides`, `uvs` and `cutOf` stay empty */
+  private places: Place[] | null = null;
+  private place: Place | null = null;
+  private readonly placeUvs = new Float32Array(6);
   /** World-space triangles of the plain meshes (9 floats each) and their faces' side */
   private tris = new Float32Array(0);
   private sides = new Uint8Array(0);
@@ -193,7 +257,9 @@ export class SegmentOccluder {
   throughHole = false;
   private holed: Holed = "holes";
 
-  /** Memory the index holds, in bytes */
+  constructor(private readonly inPlace = false) {}
+
+  /** Memory the index holds, in bytes (the meshes' own, read in place, not counted) */
   get byteLength(): number {
     return [
       this.tris, this.sides, this.shapeTris, this.shapeStart, this.shapeCount, this.shapeSide,
@@ -229,14 +295,16 @@ export class SegmentOccluder {
     let instances = 0;
     for (const s of instanced) instances += s.instances!.length;
 
-    const tris = new Float32Array(count * 9);
-    const sides = new Uint8Array(count);
+    const copied = this.inPlace ? 0 : count;
+    const copiedHoled = this.inPlace ? 0 : count - solidCount;
+    const tris = new Float32Array(copied * 9);
+    const sides = new Uint8Array(copied);
     const shapeTris = new Float32Array(shapeTriTotal * 9);
     const shapeStart = new Uint32Array(shapes.length);
     const shapeCount = new Uint32Array(shapes.length);
     const shapeSide = new Uint8Array(shapes.length);
-    const uvs = new Float32Array((count - solidCount) * 6);
-    const cutOf = new Uint16Array(count - solidCount);
+    const uvs = new Float32Array(copiedHoled * 6);
+    const cutOf = new Uint16Array(copiedHoled);
     const shapeUvs = new Float32Array(shapes.reduce((n, s) => (s.cut ? n + triCount(s) : n), 0) * 6);
     const shapeCut = new Int16Array(shapes.length).fill(-1);
     const shapeUvStart = new Uint32Array(shapes.length);
@@ -291,10 +359,24 @@ export class SegmentOccluder {
       return t;
     }
 
-    // World-space copy of every plain triangle
+    // World-space copy of every plain triangle; or where each mesh's are, and its box
+    const places: Place[] = [];
+    const placeBox = new THREE.Box3();
     let t = 0;
     for (const s of plain) {
       const first = t;
+      if (this.inPlace) {
+        t += triCount(s);
+        if (t === first) continue;
+        places.push(placeAt(s, first, t, s.cut ? cuts.indexOf(s.cut) : -1));
+        placeBox.setFromBufferAttribute(s.pos as THREE.BufferAttribute).applyMatrix4(s.matrix).expandByScalar(PLACE_PAD_M);
+        minX = Math.min(minX, placeBox.min.x);
+        maxX = Math.max(maxX, placeBox.max.x);
+        minZ = Math.min(minZ, placeBox.min.z);
+        maxZ = Math.max(maxZ, placeBox.max.z);
+        yield;
+        continue;
+      }
       t = yield* copy(s, tris, t, s.matrix);
       sides.fill(s.side, first, t);
       if (!s.cut) continue;
@@ -352,9 +434,18 @@ export class SegmentOccluder {
     const nz = Math.max(1, Math.ceil((maxZ - minZ) / CELL_M) + 1);
     // Cell ranges of each item's bounding box (XZ): counted, then filed (compressed rows)
     const cellStart = new Uint32Array(nx * nz + 1);
+    this.places = this.inPlace ? places : null;
+    this.place = places[0] ?? null;
     const span = (item: number, visit: (cell: number) => void) => {
       let x0: number, x1: number, z0: number, z1: number;
-      if (item < count) {
+      if (item < count && this.inPlace) {
+        const { a, b, c } = this;
+        this.corners(item);
+        x0 = Math.min(a.x, b.x, c.x);
+        x1 = Math.max(a.x, b.x, c.x);
+        z0 = Math.min(a.z, b.z, c.z);
+        z1 = Math.max(a.z, b.z, c.z);
+      } else if (item < count) {
         const o = item * 9;
         x0 = Math.min(tris[o], tris[o + 3], tris[o + 6]);
         x1 = Math.max(tris[o], tris[o + 3], tris[o + 6]);
@@ -395,6 +486,58 @@ export class SegmentOccluder {
       cuts, solidCount, uvs, cutOf, shapeUvs, shapeCut, shapeUvStart,
       triCount: count, stamp: new Uint32Array(items), cellStart, cellItems, minX, minZ, nx, nz,
     });
+  }
+
+  /** Takes plain triangle `i`'s corners in world space into a, b and c, and gives its faces' side */
+  private corners(i: number): number {
+    const { a, b, c } = this;
+    if (this.places === null) {
+      const { tris } = this;
+      const o = i * 9;
+      a.set(tris[o], tris[o + 1], tris[o + 2]);
+      b.set(tris[o + 3], tris[o + 4], tris[o + 5]);
+      c.set(tris[o + 6], tris[o + 7], tris[o + 8]);
+      return this.sides[i];
+    }
+    const place = this.placeOf(i);
+    const { index, source } = place;
+    const from = source.start + (i - place.first) * 3;
+    vertexAt(place, index ? index[from] : from, a);
+    vertexAt(place, index ? index[from + 1] : from + 1, b);
+    vertexAt(place, index ? index[from + 2] : from + 2, c);
+    return source.side;
+  }
+
+  /** The mesh plain triangle `i` is in: the last one asked for, as a rule (a cell's are filed in order) */
+  private placeOf(i: number): Place {
+    const last = this.place!;
+    if (i >= last.first && i < last.end) return last;
+    const places = this.places!;
+    let lo = 0;
+    let hi = places.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (places[mid].first <= i) lo = mid;
+      else hi = mid - 1;
+    }
+    return (this.place = places[lo]);
+  }
+
+  /** Whether plain triangle `i`, with holes in its texture, has one at `hit` (its corners in a, b and c) */
+  private plainHole(i: number): boolean {
+    if (this.places === null) {
+      const h = i - this.solidCount;
+      return this.isHole(this.cuts[this.cutOf[h]], this.uvs, h * 6);
+    }
+    const place = this.placeOf(i);
+    const { index, start, uv } = place.source;
+    for (let k = 0; k < 3; k++) {
+      const at = start + (i - place.first) * 3 + k;
+      const vi = index ? index.getX(at) : at;
+      this.placeUvs[k * 2] = uv!.getX(vi);
+      this.placeUvs[k * 2 + 1] = uv!.getY(vi);
+    }
+    return this.isHole(this.cuts[place.cut], this.placeUvs, 0);
   }
 
   /**
@@ -439,7 +582,7 @@ export class SegmentOccluder {
   }
 
   private cellHits(cell: number, q: number, far: number): boolean {
-    const { tris, sides, stamp, cellItems, triCount } = this;
+    const { stamp, cellItems, triCount } = this;
     for (let k = this.cellStart[cell], e = this.cellStart[cell + 1]; k < e; k++) {
       const i = cellItems[k];
       if (stamp[i] === q) continue;
@@ -450,12 +593,9 @@ export class SegmentOccluder {
       }
       const h = i - this.solidCount;
       if (h >= 0 && this.holed === "solid") continue;
-      const o = i * 9;
-      this.a.set(tris[o], tris[o + 1], tris[o + 2]);
-      this.b.set(tris[o + 3], tris[o + 4], tris[o + 5]);
-      this.c.set(tris[o + 6], tris[o + 7], tris[o + 8]);
-      if (!this.triangleHit(this.ray, sides[i]) || this.hit.distanceTo(this.ray.origin) > far) continue;
-      if (h < 0 || !this.isHole(this.cuts[this.cutOf[h]], this.uvs, h * 6)) return true;
+      const side = this.corners(i);
+      if (!this.triangleHit(this.ray, side) || this.hit.distanceTo(this.ray.origin) > far) continue;
+      if (h < 0 || !this.plainHole(i)) return true;
     }
     return false;
   }
@@ -556,7 +696,7 @@ export class SegmentOccluder {
   private readonly faceNormal = new THREE.Vector3();
 
   private cellNearest(cell: number, q: number, far: number): void {
-    const { tris, stamp, cellItems, triCount } = this;
+    const { stamp, cellItems, triCount } = this;
     for (let k = this.cellStart[cell], e = this.cellStart[cell + 1]; k < e; k++) {
       const i = cellItems[k];
       if (stamp[i] === q) continue;
@@ -567,13 +707,10 @@ export class SegmentOccluder {
       }
       const h = i - this.solidCount;
       if (h >= 0 && this.holed === "solid") continue;
-      const o = i * 9;
-      this.a.set(tris[o], tris[o + 1], tris[o + 2]);
-      this.b.set(tris[o + 3], tris[o + 4], tris[o + 5]);
-      this.c.set(tris[o + 6], tris[o + 7], tris[o + 8]);
+      const side = this.corners(i);
       if (this.ray.intersectTriangle(this.a, this.b, this.c, false, this.hit) === null) continue;
       const d = this.hit.distanceTo(this.ray.origin);
-      if (d < this.best && d <= far) this.takeHit(d, this.ray.direction, null, this.sides[i]);
+      if (d < this.best && d <= far) this.takeHit(d, this.ray.direction, null, side);
     }
   }
 

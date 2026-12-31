@@ -6,17 +6,18 @@
  * a 13-inch and an 11-inch tablet get the full 150 % with every driving button an F1 car shows; the distance and
  * height run as far as they can and no further; and the three settings are saved, clamped and kept on the device.
  * The Phone HUD's track map (off by default) sits between the dash and the clock or gives way, and its dots move with
- * no render. The pit and car sheet the tyre panel opens keeps off every control and panel, and in headless Chromium
- * (where there is one): a second finger opens it and chooses while a thumb stays down on a pedal, and it shuts.
+ * no render. The pit and car sheet the tyre panel opens keeps off every control and panel, the notices it moves never
+ * land on a control, and there is none under the start lights. In headless Chromium (where there is one): a second
+ * finger opens it and chooses while a thumb stays down on a pedal, it shuts, and the pit call fits the notice column.
  *
  *   node scripts/verify/run-verify.mjs touch-layout
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { phoneHudLayout } from '../../src/lib/settings/phone-hud';
-import { TOUCH_MFD_SIZE, noticesBesideSheet, placeTouchMfd } from '../../src/lib/input/touch-mfd';
+import { NOTICE_BAND, NOTICE_MIN, noticesBesideSheet, openTouchMfd, touchMfdOffered } from '../../src/lib/input/touch-mfd';
 import {
   TOUCH_CHROME,
   TOUCH_NOTE_MIN,
@@ -966,6 +967,9 @@ const SIDEWAYS = [
   const issues: string[] = [];
   let placed = 0;
   let none = 0;
+  const calls: string[] = [];
+  let lower = 0;
+  let covered = 0;
   for (const screen of SCREENS) {
     for (const layout of ['sliders', 'wheel', 'buttons'] as const) {
       for (const tilt of [false, true]) {
@@ -976,17 +980,29 @@ const SIDEWAYS = [
               const input = inputOf(c);
               const frame = { w: screen.width - (screen.safe?.left ?? 0) - (screen.safe?.right ?? 0), h: screen.height - (screen.safe?.top ?? 0) - (screen.safe?.bottom ?? 0) };
               const controls = [TOUCH_CHROME, ...fitTouchLayout(input).items.map((it) => it.box)];
-              const [position, tyres, dash, clock] = phoneHudKeepOuts(screen.width, screen.height, screen.safe ?? NO_SAFE, hudScale);
-              const box = placeTouchMfd(frame, tyres, [position, dash, clock, ...controls]);
+              const [position, tyres, dash, clock, line] = phoneHudKeepOuts(screen.width, screen.height, screen.safe ?? NO_SAFE, hudScale);
               const at = `${screen.name} ${layout}${tilt ? ' tilt' : ''} hud ${hudScale} controls ${size}/${inset}/${lift}`;
-              if (!box) {
+              const opened = openTouchMfd(frame, tyres, [position, dash, clock, ...controls], line);
+              if (!opened) {
                 none++;
                 if (size === 1 && inset === 0) issues.push(`${at}: nowhere to go`);
                 continue;
               }
               placed++;
+              const { box, notices } = opened;
               const on = [tyres, position, dash, clock, ...controls].filter((o) => overlaps(box, o));
               if (on.length || box.x < 0 || box.y < 0 || box.x + box.w > frame.w || box.y + box.h > frame.h) issues.push(`${at}: ${round(box)} on ${on.map(round).join(' ')}`);
+              // Where race control's line goes while the sheet is open there
+              // Moved notices at the default settings have room for the whole pit call, not the line alone
+              const roomy = notices.width < line.w && hudScale === 1 && size === 1 && inset === 0;
+              const call: Box = { x: notices.x - notices.width / 2, y: notices.top, w: notices.width, h: roomy ? Math.max(line.h, NOTICE_BAND) : line.h };
+              if (notices.top > line.y) lower++;
+              const hit = controls.filter((o) => overlaps(call, o));
+              if (hit.length || call.x < -0.5 || call.x + call.w > frame.w + 0.5 || call.y + call.h > frame.h) calls.push(`${at}: notices ${round(call)} on ${hit.map(round).join(' ')}`);
+              if (overlaps(call, box)) {
+                covered++;
+                if (size === 1 && inset === 0) calls.push(`${at}: notices ${round(call)} under the sheet ${round(box)}`);
+              }
             }
           }
         }
@@ -994,12 +1010,19 @@ const SIDEWAYS = [
     }
   }
   check(`sheet: over no control, panel or the tyres (${placed} placements, ${none} with no room), always room at the default controls`, issues.length === 0 && placed > 400, issues.slice(0, 3).join(' | '));
-  const sheet: Box = { x: 156, y: 64, ...TOUCH_MFD_SIZE };
-  const beside = noticesBesideSheet({ x: 375, width: 402, top: 76 }, sheet);
-  check('sheet: the notices it would cover move beside it', beside.x - beside.width / 2 >= sheet.x + sheet.w && beside.x + beside.width / 2 <= 576 && beside.top === 76 && beside.width >= 200, `${beside.x} ${beside.width}`);
-  check('sheet: notices clear of it stay', noticesBesideSheet({ x: 457, width: 328, top: 76 }, { x: 153, y: 112, w: 136, h: 196 }).width === 328);
-  const under = noticesBesideSheet({ x: 300, width: 300, top: 76 }, { x: 250, y: 64, w: 136, h: 196 });
-  check('sheet: with too little width beside it, the notices go under it', under.top >= 64 + 196 && under.width === 300);
+  check(`sheet: the notices are never moved onto a control, and at the default controls never under it (${lower} go under, ${covered} are covered)`, calls.length === 0, `${calls.length}: ${calls.slice(0, 3).join(' | ')}`);
+  // A sheet across the middle of the notice line: beside it, under it where neither side is wide enough
+  const sheet: Box = { x: 156, y: 64, w: 136, h: 196 };
+  const beside = noticesBesideSheet({ x: 375, width: 402, top: 76 }, sheet, [], 750)!;
+  check('sheet: the notices it would cover move beside it', beside.x - beside.width / 2 >= sheet.x + sheet.w && beside.top === 76 && beside.width >= 200, `${beside.x} ${beside.width}`);
+  check('sheet: notices clear of it stay', noticesBesideSheet({ x: 457, width: 328, top: 76 }, { x: 153, y: 112, w: 136, h: 196 }, [], 750)?.x === 457);
+  const under = noticesBesideSheet({ x: 200, width: 300, top: 76 }, { x: 130, y: 64, w: 136, h: 196 }, [], 400)!;
+  check('sheet: with too little width either side, the notices go under it', under.top >= 64 + 196 && under.width === 300, `${under.top} ${under.width}`);
+  const now = { phone: true, touch: true, live: true, hidden: false, watching: false, lights: false, choices: true };
+  check(
+    'sheet: a touch player driving has it, none under the start lights (the tyre panel is no button then)',
+    touchMfdOffered(now) && !touchMfdOffered({ ...now, lights: true }) && !touchMfdOffered({ ...now, touch: false }) && !touchMfdOffered({ ...now, live: false }) && !touchMfdOffered({ ...now, choices: false }),
+  );
 }
 
 /** Chromium for the checks that need a real page: Playwright's own, else a system one */
@@ -1029,6 +1052,7 @@ async function sheetInABrowser(exe: string): Promise<void> {
         import { I18nProvider } from "@/i18n/I18nProvider";
         import { TouchMfdSheet, useTouchMfd } from "@/components/hud/TouchMfd";
         import { usePress } from "@/components/hud/press";
+        const line = { width: 402, top: 76, height: 44 };
         window.__asked = [];
         window.__pedal = [];
         const note = (e) => window.__pedal.push(e.type);
@@ -1040,7 +1064,7 @@ async function sheetInABrowser(exe: string): Promise<void> {
           const frame = React.useRef(null);
           const [t, setT] = React.useState(start);
           const [offered, setOffered] = React.useState(true);
-          const mfd = useTouchMfd(frame, offered);
+          const mfd = useTouchMfd(frame, offered, line);
           window.__offer = setOffered;
           const tyrePress = usePress(mfd.toggle);
           const ask = (part, patch) => {
@@ -1149,10 +1173,90 @@ async function sheetInABrowser(exe: string): Promise<void> {
     await page.waitForTimeout(30);
     check('sheet: 6 s after the last touch it shuts by itself', stays && !(await open()));
     await tap('[data-tyre-tap]');
-    await page.evaluate(() => (window as unknown as { __offer: (v: boolean) => void }).__offer(false));
+    const offer = (v: boolean) => page.evaluate((to) => (window as unknown as { __offer: (v: boolean) => void }).__offer(to), v);
+    await offer(false);
     await page.waitForTimeout(30);
-    check('sheet: it goes when the drive does (paused, a replay)', !(await open()));
+    check('sheet: it goes when it is no longer offered (the start lights, a pause, a replay)', !(await open()));
+    await tap('[data-tyre-tap]');
+    await offer(true);
+    await page.waitForTimeout(30);
+    check('sheet: a tap while it is not offered opens none, then or later', !(await open()));
     check('sheet: no page errors', errors.length === 0, errors.join(' | '));
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Every phase of the pit call, in the narrowest notice column a phone gives it, in the longest languages */
+async function pitCallInABrowser(exe: string): Promise<void> {
+  const root = join(__dirname, '../..');
+  const { build } = await import('esbuild');
+  const { chromium } = await import('playwright-core');
+  const { default: postcss } = await import('postcss');
+  const { default: tailwind } = await import('@tailwindcss/postcss');
+  const globals = join(root, 'src/app/globals.css');
+  const styles = await postcss([tailwind({ base: root })]).process(readFileSync(globals, 'utf8'), { from: globals });
+  /** The narrowest columns: 258 px beside the tyre panel at 844x390, and the least one beside an open sheet */
+  const columns = [258, NOTICE_MIN];
+  const bundle = await build({
+    stdin: {
+      contents: `
+        import React from "react";
+        import { createRoot } from "react-dom/client";
+        import { I18nProvider } from "@/i18n/I18nProvider";
+        import { PitStopOverlay } from "@/components/hud/PitStopOverlay";
+        const pit = { limitKmh: 80, overLimit: false, limiterOn: true, boxIndex: 11, toBoxM: 120, entryM: 250, entrySide: "right",
+          serviceTotalS: 12.4, serviceLeftS: 3.1, repairS: 2, stopsRequired: 2, stopsMade: 0, damage: 0.2,
+          strategy: { nextCompound: "intermediate", boxRequested: true, repairDamage: true } };
+        const calls = [["approach"], ["approach", { entryM: null, entrySide: null }], ["lane"], ["lane", { toBoxM: -5 }], ["box"], ["servicing"], ["released"], ["track", { limiterOn: false }]];
+        createRoot(document.getElementById("root")).render(
+          <I18nProvider>
+            {[${columns}].flatMap((width) => calls.map(([phase, over], i) => (
+              <div key={width + "-" + i} data-width={width} className="call flex flex-col items-center" style={{ width }}>
+                <PitStopOverlay compact telemetry={{ speedKmh: 79, race: { phase: "racing", lap: 9, totalLaps: 10 }, pit: { ...pit, ...over, phase } }} />
+              </div>
+            )))}
+          </I18nProvider>,
+        );
+      `,
+      resolveDir: root,
+      loader: 'tsx',
+    },
+    bundle: true,
+    format: 'iife',
+    jsx: 'automatic',
+    write: false,
+    outfile: 'call.js',
+    tsconfig: join(root, 'tsconfig.json'),
+    define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}' },
+    logLevel: 'error',
+  });
+  const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+  try {
+    for (const locale of ['en-US', 'de-DE', 'es-ES', 'fr-FR', 'ja-JP']) {
+      const page = await (await browser.newContext({ viewport: { width: 750, height: 800 }, locale })).newPage();
+      await page.setContent('<!doctype html><meta charset="utf-8"><body style="margin:0"><div id="root" style="padding:20px 200px"></div>');
+      await page.addStyleTag({ content: styles.css });
+      await page.addScriptTag({ content: bundle.outputFiles.find((f) => f.path.endsWith('.js'))!.text });
+      await page.waitForSelector('.call [role]');
+      await page.waitForTimeout(300);
+      const out = await page.$$eval('.call', (all) =>
+        all.flatMap((col, i) => {
+          const edge = col.getBoundingClientRect();
+          return [...col.querySelectorAll('*')]
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 1 && (r.left < edge.left - 0.5 || r.right > edge.right + 0.5);
+            })
+            .map((el) => `${(col as HTMLElement).dataset.width}/${i}: ${el.textContent?.slice(0, 30)} ${Math.round(el.getBoundingClientRect().width)}`);
+        }),
+      );
+      check(`pit call: every phase fits a ${columns.join(' and a ')} px column (${locale})`, out.length === 0, out.slice(0, 3).join(' | '));
+      // The first two calls are the approach, with the lane's side and without: what shows while the sheet can be open
+      const deep = await page.$$eval(`.call[data-width="${NOTICE_MIN}"]`, (all) => all.slice(0, 2).map((col) => Math.round(col.getBoundingClientRect().height)));
+      check(`pit call: the approach beside an open sheet stays inside the band kept for it (${locale})`, deep.length === 2 && deep.every((h) => h <= NOTICE_BAND), `${deep.join(' and ')} px of ${NOTICE_BAND}`);
+      await page.context().close();
+    }
   } finally {
     await browser.close();
   }
@@ -1198,8 +1302,10 @@ async function mapDrawn(): Promise<void> {
 void (async () => {
   await mapDrawn();
   const exe = headlessChrome();
-  if (exe) await sheetInABrowser(exe);
-  else console.log('SKIP  sheet: no Chromium here');
+  if (exe) {
+    await sheetInABrowser(exe);
+    await pitCallInABrowser(exe);
+  } else console.log('SKIP  sheet and pit call: no Chromium here');
   if (failures.length) {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);

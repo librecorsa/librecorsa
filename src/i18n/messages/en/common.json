@@ -178,6 +178,12 @@
     "again": "Press again to confirm",
     "spoken": "Hold to confirm, or press twice."
   },
+  "mute": {
+    "muted": "Muted",
+    "undo": "Muted, {key} to undo",
+    "soundOn": "Sound on",
+    "turnOn": "Turn sound on"
+  },
   "holiday": {
     "holidays": "Happy holidays",
     "christmas": "Merry Christmas",

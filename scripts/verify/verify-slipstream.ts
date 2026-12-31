@@ -13,7 +13,7 @@
  * - The tow fades with the gap to the side, and with nothing ahead there is none.
  * - A car alone, with or without its best-lap ghost ahead, is handed clean air every frame (drag and downforce × 1)
  *   and runs on exactly its own drag; a damaged car alone feels its damage's drag as it always did.
- * - Every path: an AI race on the page and in the simulation worker, practice with the car in the worker, another
+ * - Every path: an AI race on the page, practice with the car in the worker, another
  *   player online, and a room's AI cars on the host and on a guest.
  */
 import * as THREE from 'three';
@@ -26,7 +26,6 @@ import { NO_DAMAGE_EFFECTS } from '../../src/lib/sim/car-damage';
 import type { InterpolatedPeerState } from '../../src/lib/sim/multiplayer-sync';
 import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
 import { SIM_TICK_S } from '../../src/lib/sim/runtime/sim-protocol';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { peerWakeEmitters, TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { getActiveTrackData, setActiveTrack, type BuiltTrackData, type RawTrackJson } from '../../src/lib/track-data';
@@ -248,59 +247,6 @@ if (missingFiles.length) {
     check('the player 15 m straight behind an AI car gets its tow', m <= NEEDED_15, `drag ×${f(m)} (≤ ${f(NEEDED_15)})`);
     const aiMult = ai.telemetry.aeroWakeDragMult ?? 1;
     check('and the AI car ahead none', aiMult === 1, `×${aiMult}`);
-  }
-
-  section('An AI race in the simulation worker, the player\'s car in it (the worker\'s road: race.env.update(dt, field.sims()))');
-  {
-    const loop = loopbackTransport();
-    const host = createSimHost(loop.transport, loop.wallNowMs);
-    const car = host.adopt(gameCar(), GT3, root);
-    host.endFrame(true);
-    const link = host.raceLink();
-    const race = link ? new WorkerAiField(link, new TrackEnvironment(track), car, 3, 80, () => car.groundQuery ?? null) : null;
-    check('the worker has the car ready for a race', race !== null);
-    if (race) {
-      race.seed = 4242;
-      race.playerGrid = 'back';
-      race.startRace(true);
-      car.aiAutopilot = true;
-      const field = loop.runtime.raceField;
-      const sim = loop.runtime.simulatedCar as SimulatorCar | null;
-      check('the worker runs the field round its own car', field !== null && sim !== null && field.sims().includes(sim));
-      let racingTicks = 0;
-      let lowest = 1;
-      let lowestSeen = 1;
-      for (let tick = 0; tick < 60 / SIM_TICK_S && racingTicks < 12 / SIM_TICK_S; tick++) {
-        car.step(SIM_TICK_S, {});
-        loop.advance(SIM_TICK_S);
-        host.endFrame(true);
-        race.update();
-        if (race.phase !== 'racing') continue;
-        racingTicks++;
-        lowest = Math.min(lowest, sim?.telemetry.aeroWakeDragMult ?? 1);
-        lowestSeen = Math.min(lowestSeen, car.telemetry.aeroWakeDragMult ?? 1);
-      }
-      check(
-        'from the back of the grid the player\'s car gets the tow of the cars ahead',
-        lowest < 0.9,
-        `lowest drag ×${f(lowest)} in the first 12 s, ${(sim!.vxMs * 3.6).toFixed(0)} km/h by then`
-      );
-      check('and the page sees it in the telemetry the worker sends', lowestSeen < 0.9 && Math.abs(lowestSeen - lowest) < 0.05, `×${f(lowestSeen)}`);
-      // Straight behind an AI car at speed in the worker: the same tow as on the page
-      const ai = field!.aiSlots()[0].sim;
-      const lat = track.getSampleAtDistance(straightS).racingLineOffset ?? 0;
-      ai.teleportToDistance(straightS + 15, SPEED_MS, lat);
-      sim!.teleportToDistance(straightS, SPEED_MS, lat);
-      for (let tick = 0; tick < 4; tick++) {
-        car.step(SIM_TICK_S, {});
-        loop.advance(SIM_TICK_S);
-        host.endFrame(true);
-        race.update();
-      }
-      const m = sim!.telemetry.aeroWakeDragMult ?? 1;
-      check('the player 15 m straight behind an AI car in the worker gets its tow', m <= NEEDED_15, `drag ×${f(m)}`);
-      race.dispose();
-    }
   }
 
   section('Practice with the car in the worker, another player online ahead (trackEnv.update(dt, [standIn], remoteWake))');

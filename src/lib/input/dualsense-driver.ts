@@ -3,6 +3,7 @@ import type { DualSenseSettings } from "@/lib/settings/player-settings";
 import { DualSenseFeedback } from "@/lib/sim/dualsense-feedback";
 import { dualSenseAudioHaptics } from "./dualsense-audio-haptics";
 import { dualSenseBtHaptics } from "./dualsense-bt-haptics";
+import type { VibrationKinds } from "./vibration-kinds";
 import { dualSenseHid } from "./webhid-dualsense";
 
 /** How often a wanted but stopped HD haptics synth is tried again without a prompt (ms) */
@@ -17,6 +18,10 @@ export interface DualSenseDriveOptions {
   brakePeaks?: readonly [number, number];
   /** The warning's strength where it starts, on such a car (`TriggerCueOptions.brakeWarnFrom`) */
   brakeWarnFrom?: number;
+  /** The kinds of cue the player wants (without them: all) */
+  kinds?: VibrationKinds;
+  /** ABS and traction control pulse in the grips while the triggers have no effects */
+  aidsInGrips?: boolean;
   /** False with stick pedals: the triggers shift gears and stay free */
   triggerPedals?: boolean;
   driverColor: string;

@@ -229,6 +229,11 @@ interface ActiveSampleNode {
   gain: GainNode;
 }
 
+/** The one try to start a context suspended from outside waits this long (s), for the new output to be there */
+const RETRY_WAIT_S = 1;
+/** A context that stops again within this of that try (s of its own clock) gets no other: the next press tries it */
+const RETRY_REST_S = 10;
+
 /**
  * What plays the engine, one at a time: the car's sound bank; the bundled WAV loops (the synthesised sub-harmonic,
  * turbo and axle voices under them); those synthesised voices alone (no bank, no loops); or nothing while the car's
@@ -315,6 +320,13 @@ export class CarAudioEngine {
   private isMuted = false;
   private isPaused = false;
 
+  /** The context has been running since it last stopped */
+  private wasRunning = false;
+  /** The context was suspended from outside: the time left until the one try to start it again (null: none is due) */
+  private retryInS: number | null = null;
+  /** When that try was last made, on the context's clock (null: a press has asked since) */
+  private retriedAtS: number | null = null;
+
   /** The audio graph is built: true exactly while there is a context (init() assigns it last, dispose() clears it) */
   public get isInitialized(): boolean {
     return this.ctx !== null;
@@ -358,20 +370,57 @@ export class CarAudioEngine {
     }
     this.ctx = ctx;
     this.edgesStale = true;
+    this.wasRunning = ctx.state === 'running';
+    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', this.onContextState);
     // A context can start suspended (the autoplay rules): resumed at once, while the press that made it still counts
     this.resumeContext();
     void this.loadEngineSounds(ctx);
   }
 
-  /** Resumes a suspended context; a refusal (no user gesture yet) leaves it for the next press */
+  /**
+   * Starts a context that stands still: suspended (the autoplay rules, an error of the output device) or interrupted (a
+   * call, another app's sound). A refusal (no user gesture yet) leaves it for the next press
+   */
   private resumeContext(): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'suspended') return;
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
     try {
       void Promise.resolve(ctx.resume()).catch(() => {});
     } catch {
       // Ignore: the next press tries again
     }
+  }
+
+  /**
+   * The game never suspends this context (a pause closes the mix's gate), so one that has run and is suspended was
+   * stopped from outside: its output device failed, and nothing brings it back. It gets one try by itself (`retry`). An
+   * interrupted one doesn't: the browser ends that itself, and a try would take the sound from the call or the other
+   * app that has it
+   */
+  private readonly onContextState = (): void => {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (ctx.state === 'running') {
+      this.wasRunning = true;
+      this.retryInS = null;
+      return;
+    }
+    if (ctx.state !== 'suspended' || !this.wasRunning) return;
+    this.wasRunning = false;
+    if (this.retriedAtS === null || ctx.currentTime - this.retriedAtS > RETRY_REST_S) this.retryInS = RETRY_WAIT_S;
+  };
+
+  /**
+   * The try, on a frame that would be heard: no frame runs in a hidden tab, and a menu, a pause or a replay standing
+   * still leaves it for when the sound is wanted again
+   */
+  private retry(dtSeconds: number): void {
+    if (this.retryInS === null || this.ctx?.state !== 'suspended') return;
+    this.retryInS -= dtSeconds;
+    if (this.retryInS > 0) return;
+    this.retryInS = null;
+    this.retriedAtS = this.ctx.currentTime;
+    this.resumeContext();
   }
 
   /** Builds the voices and buses on `ctx` (init() only takes the context once this has finished) */
@@ -864,10 +913,12 @@ export class CarAudioEngine {
     }
   }
 
+  /** The player's press: starts the sound, and a context standing still gets its own try back */
   public resume(): void {
     if (!this.isInitialized) {
       this.init();
     }
+    if (this.ctx?.state !== 'running') this.retriedAtS = null;
     this.resumeContext();
   }
 
@@ -1038,6 +1089,7 @@ export class CarAudioEngine {
       this.edgesStale = true;
       // A context that is not running has its audio clock standing still, so the rig cannot see this gap itself
       if (!running) this.contactAcoustics?.reset();
+      if (!running && !this.isMuted && !this.isPaused) this.retry(dtSeconds ?? 1 / 60);
       return;
     }
     // A physics blow-up must neither throw from an AudioParam inside the frame loop nor stick in the smoothed state
@@ -1431,6 +1483,10 @@ export class CarAudioEngine {
     this.teardownGraph();
     const ctx = this.ctx;
     this.ctx = null;
+    this.wasRunning = false;
+    this.retryInS = null;
+    this.retriedAtS = null;
+    ctx?.removeEventListener?.('statechange', this.onContextState);
     this.engineVoice = 'loading';
     if (ctx) {
       try {

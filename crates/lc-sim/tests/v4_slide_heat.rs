@@ -1,6 +1,7 @@
-//! V4 reads the compound's sliding-heat settings as V3 does: `pressureHeat.slipGain` (more sliding heat in a tyre
-//! under its optimum pressure, less over it) and `slipHeatAtPeak` (heat at the peak force × the slip speed, so more
-//! below the limit). The same steady corner on flat ground, each setting on and off, the tread's heat compared.
+//! What a sliding tyre's tread takes. V4 reads `pressureHeat.slipGain` as V3 does (more sliding heat in a tyre under
+//! its optimum pressure, less over it), heats by the friction work of the force the tyre makes whatever
+//! `slipHeatAtPeak` says (V3 heats by the peak force × the slip speed with it), and has no second skin node. The same
+//! steady corner on flat ground, each setting on and off, the tread's heat compared.
 
 use lc_sim::PhysicsModel;
 use lc_sim::config::CarPhysicsConfig;
@@ -18,10 +19,14 @@ fn corner(cfg: CarPhysicsConfig, psi_share: f64) -> f64 {
 
 /// [`corner`], and the front-left tyre's pressure against its optimum at the end.
 fn corner_at(cfg: CarPhysicsConfig, psi_share: f64) -> (f64, f64) {
+    corner_on(PhysicsModel::V4, cfg, psi_share)
+}
+
+fn corner_on(model: PhysicsModel, cfg: CarPhysicsConfig, psi_share: f64) -> (f64, f64) {
     let g = FlatGroundQuery::new(0.0);
     let env = VehicleEnv::ground(&g);
     let mut o = VehiclePhysicsOptions::new(cfg);
-    o.model = PhysicsModel::V4;
+    o.model = model;
     let mut c = VehiclePhysics::new(o);
     c.reset(0.0, 0.0, 0.0, 30.0, false, &g, None);
     for i in 0..4 {
@@ -60,14 +65,35 @@ fn the_slip_gain_heats_an_under_inflated_tyre_more() {
 }
 
 #[test]
-fn heat_at_the_peak_force_is_more_below_the_limit() {
+fn v4_heats_by_the_force_made_where_v3_may_heat_by_the_peak_force() {
     let base = CarPhysicsConfig::amg_gt3();
     assert!(base.tyre_compounds.values().all(|t| t.thermal_data.slip_heat_at_peak != Some(true)));
     let mut peak = base.clone();
     for t in peak.tyre_compounds.values_mut() {
         t.thermal_data.slip_heat_at_peak = Some(true);
     }
-    let (made, at_peak) = (corner(base, 1.0), corner(peak, 1.0));
-    println!("GT3 front-left tread after the corner: {made:.2} °C on the force made, {at_peak:.2} °C on the peak force");
-    assert!(at_peak > made + 0.05, "heat at the peak force warms a tyre below its limit more");
+    assert_eq!(corner(base.clone(), 1.0).to_bits(), corner(peak.clone(), 1.0).to_bits());
+    let (made, at_peak) = (corner_on(PhysicsModel::V3, base, 1.0).0, corner_on(PhysicsModel::V3, peak, 1.0).0);
+    println!("V3 GT3 front-left tread after the corner: {made:.2} °C on the force made, {at_peak:.2} °C on the peak force");
+    assert!(at_peak > made + 0.05, "V3 heats a tyre below its limit more on the peak force");
+}
+
+#[test]
+fn a_sliding_v4_tyre_has_no_second_skin_node() {
+    let g = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&g);
+    let mut o = VehiclePhysicsOptions::new(CarPhysicsConfig::amg_gt3());
+    o.model = PhysicsModel::V4;
+    let mut c = VehiclePhysics::new(o);
+    c.reset(0.0, 0.0, 0.0, 40.0, false, &g, None);
+    let mut most = 0.0_f64;
+    for _ in 0..1500 {
+        c.step(DT, &VehicleInputs { brake: 1.0, ..Default::default() }, &env);
+        for w in &c.wheels {
+            most = most.max(w.combined_slip);
+            assert_eq!((w.band_flash_c, w.flash_temp_c), ([0.0; 3], 0.0));
+        }
+    }
+    // Far past the slip the node takes heat from
+    assert!(most > 1.6, "{most}");
 }

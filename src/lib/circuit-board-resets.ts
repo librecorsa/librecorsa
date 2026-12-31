@@ -24,4 +24,15 @@ export interface CircuitBoardReset {
 }
 
 /** Restarts by circuit id, oldest first. Every circuit is at 0 for the Physics V4 reset */
-export const CIRCUIT_BOARD_RESETS: Readonly<Record<string, readonly CircuitBoardReset[]>> = {};
+export const CIRCUIT_BOARD_RESETS: Readonly<Record<string, readonly CircuitBoardReset[]>> = {
+  rwanda_official_short: [
+    {
+      physics: 10,
+      oldBoard: "Old layout",
+      oldBoardMessage: "game.board.oldLayout",
+      why:
+        "29 Dec 2026: RISE Motordrome 0.5 gives the short lap a new link road from the Bowl to the upper road, with a " +
+        "wider hairpin; the AI laps it 0.5 to 2.1 s quicker. The Grand Prix lap keeps its boards",
+    },
+  ],
+};

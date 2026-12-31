@@ -3,9 +3,10 @@
 //!
 //! A locked wheel (`κ < −0.25`, its rim speed low against the road's) slides
 //! the same stretch of tread over the road. The bins under the patch lose
-//! radius in proportion to the sliding work there, `μ · F_z · v_slide · dt`,
-//! spread by the patch's parabolic pressure and capped smoothly at
-//! [`FLAT_SPOT_MAX_DROP_M`]: each joule removes less as a bin nears the cap.
+//! radius in proportion to the patch's actual sliding friction work over `dt`
+//! (scaled by the session's `wear_scale`), spread by the patch's parabolic
+//! pressure and capped smoothly at [`FLAT_SPOT_MAX_DROP_M`]: each joule
+//! removes less as a bin nears the cap.
 //!
 //! Rolling on, the profile is read through the patch: its pressure-weighted
 //! mean over the half-length `a` is the radius the road sees, its change with
@@ -23,9 +24,10 @@ use crate::js;
 pub const FLAT_BINS: usize = 64;
 /// One bin's arc (rad).
 pub const FLAT_BIN_RAD: f64 = 2.0 * PI / FLAT_BINS as f64;
-/// Radius lost per joule of sliding work landing on one bin, far from the cap (m/J) [est]: a 0.8 s lock from
-/// 50 m/s on a GT3 front takes about a millimetre off.
-pub const FLAT_ABRASION_M_PER_J: f64 = 1.4e-8;
+/// Radius lost per joule of actual patch sliding work landing on one bin, far from the cap (m/J) [est]:
+/// calibrated against actual sliding friction power (past the peak) so a 0.8 s lock from 50 m/s on a GT3 front
+/// takes about a millimetre off.
+pub const FLAT_ABRASION_M_PER_J: f64 = 2.0e-8;
 /// Slip ratio under which a braked wheel counts as locked.
 pub const FLAT_LOCK_SLIP: f64 = -0.25;
 /// Rim speed under this share of the road speed scrubs the tread.
@@ -119,11 +121,30 @@ impl FlatSpotV4 {
     }
 
     /// Scrubs the bins under the patch over `dt` if the wheel is locked: `kappa` its slip ratio, `omega · r` its rim
-    /// speed against the road's `vx`, `mu` and `fz` the patch's grip and load, `a` its half-length (m).
+    /// speed against the road's `vx` (with `r` the unloaded grown radius matching [`Self::sample`]), `patch_power_w` the
+    /// contact patch's actual sliding friction power (W), `a` its half-length (m), and `wear_scale` the session's
+    /// tyre-wear multiplier (0 disables flat-spotting).
     #[allow(clippy::too_many_arguments)]
-    pub fn abrade(&mut self, rotation_rad: f64, omega: f64, r: f64, vx: f64, kappa: f64, fz: f64, mu: f64, a: f64, dt: f64) {
+    pub fn abrade(
+        &mut self,
+        rotation_rad: f64,
+        omega: f64,
+        r: f64,
+        vx: f64,
+        kappa: f64,
+        patch_power_w: f64,
+        a: f64,
+        wear_scale: f64,
+        dt: f64,
+    ) {
         let v = vx.abs();
-        if !positive(fz) || !positive(FLAT_LOCK_SLIP - kappa) || !positive(v - FLAT_MIN_SPEED_MS) || !positive(dt) || !positive(r) {
+        if !positive(patch_power_w)
+            || !positive(wear_scale)
+            || !positive(FLAT_LOCK_SLIP - kappa)
+            || !positive(v - FLAT_MIN_SPEED_MS)
+            || !positive(dt)
+            || !positive(r)
+        {
             return;
         }
         let rim = (omega * r).abs();
@@ -131,8 +152,7 @@ impl FlatSpotV4 {
         if !positive(lock) {
             return;
         }
-        let v_slide = (vx - omega * r).abs();
-        let work_j = js::max(0.0, mu) * fz * v_slide * dt * js::min(1.0, lock);
+        let work_j = patch_power_w * dt * js::min(1.0, lock) * wear_scale;
         let pos = bin_position(rotation_rad);
         let half_bins = (a / r) / FLAT_BIN_RAD;
         let mut weights = [0.0f64; 40];
@@ -220,28 +240,68 @@ mod tests {
     fn a_lock_scrubs_the_bins_under_the_patch_and_caps_smoothly() {
         let mut f = FlatSpotV4::default();
         let rot = 1.0;
+        let power_w = 1.5 * 5000.0 * 40.0;
         for _ in 0..1600 {
-            f.abrade(rot, 0.0, 0.33, 40.0, -1.0, 5000.0, 1.5, 0.08, 0.0005);
+            f.abrade(rot, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, 1.0, 0.0005);
         }
         assert!(f.max_drop_m > 4e-4 && f.max_drop_m < FLAT_SPOT_MAX_DROP_M, "{}", f.max_drop_m);
         let want = bin_position(rot);
         let got = f.peak_phase_rad() / FLAT_BIN_RAD;
         assert!((got - want).abs() < 1.0, "{got} {want}");
         for _ in 0..200_000 {
-            f.abrade(rot, 0.0, 0.33, 40.0, -1.0, 5000.0, 1.5, 0.08, 0.0005);
+            f.abrade(rot, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, 1.0, 0.0005);
         }
         assert!(f.max_drop_m <= FLAT_SPOT_MAX_DROP_M && f.max_drop_m > 0.9 * FLAT_SPOT_MAX_DROP_M);
         // A rolling wheel scrubs nothing
         let mut g = FlatSpotV4::default();
-        g.abrade(rot, 40.0 / 0.33, 0.33, 40.0, -0.05, 5000.0, 1.5, 0.08, 0.0005);
+        g.abrade(rot, 40.0 / 0.33, 0.33, 40.0, -0.05, power_w, 0.08, 1.0, 0.0005);
+        assert_eq!(g, FlatSpotV4::default());
+    }
+
+    #[test]
+    fn wear_scale_and_lock_detection_gate_abrasion() {
+        let rot = 1.0;
+        let power_w = 1.05 * 5000.0 * 40.0;
+        // Zero, negative, and NaN wear scales disable flat-spotting completely
+        for scale in [0.0, -0.5, f64::NAN] {
+            let mut f = FlatSpotV4::default();
+            for _ in 0..400 {
+                f.abrade(rot, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, scale, 0.0005);
+            }
+            assert_eq!(f, FlatSpotV4::default(), "wear_scale {scale} should produce zero abrasion");
+        }
+        // Partial wear scale (0.5) scales abrasion work proportionally far from the cap
+        let (mut half, mut full) = (FlatSpotV4::default(), FlatSpotV4::default());
+        for _ in 0..40 {
+            half.abrade(rot, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, 0.5, 0.0005);
+            full.abrade(rot, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, 1.0, 0.0005);
+        }
+        let ratio = half.max_drop_m / full.max_drop_m;
+        assert!((0.49..=0.52).contains(&ratio), "half/full wear scale ratio {ratio}");
+
+        // Scaling patch power scales abrasion identically
+        let mut lower_power = FlatSpotV4::default();
+        for _ in 0..40 {
+            lower_power.abrade(rot, 0.0, 0.33, 40.0, -1.0, 0.5 * power_w, 0.08, 1.0, 0.0005);
+        }
+        assert!((lower_power.max_drop_m - half.max_drop_m).abs() < 1e-15);
+
+        // Lock detection preserved: high kappa, high rim speed, low road speed, or zero power scrub nothing
+        let mut g = FlatSpotV4::default();
+        g.abrade(rot, 0.0, 0.33, 40.0, -0.20, power_w, 0.08, 1.0, 0.0005);
+        g.abrade(rot, 0.40 * 40.0 / 0.33, 0.33, 40.0, -0.50, power_w, 0.08, 1.0, 0.0005);
+        g.abrade(rot, 0.0, 0.33, 0.5, -1.0, power_w, 0.08, 1.0, 0.0005);
+        g.abrade(rot, 0.0, 0.33, 40.0, -1.0, 0.0, 0.08, 1.0, 0.0005);
+        g.abrade(rot, 0.0, 0.33, 40.0, -1.0, f64::NAN, 0.08, 1.0, 0.0005);
         assert_eq!(g, FlatSpotV4::default());
     }
 
     #[test]
     fn the_patch_reads_the_flat_once_a_turn() {
         let mut f = FlatSpotV4::default();
+        let power_w = 1.5 * 5000.0 * 40.0;
         for _ in 0..1600 {
-            f.abrade(2.0, 0.0, 0.33, 40.0, -1.0, 5000.0, 1.5, 0.08, 0.0005);
+            f.abrade(2.0, 0.0, 0.33, 40.0, -1.0, power_w, 0.08, 1.0, 0.0005);
         }
         let at = f.sample(2.0, 100.0, 0.33, 0.08);
         let away = f.sample(2.0 + PI, 100.0, 0.33, 0.08);

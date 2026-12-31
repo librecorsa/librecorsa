@@ -52,7 +52,7 @@ let revision = 0;
 async function drive(vehicle: VehicleModelId, c: Circuit): Promise<{ rec: LapRecording; valid: boolean; startOk: boolean; topKmh: number; offS: number; wallS: number; offAtM: number | null; wallAtM: number | null } | null> {
   const p2p = c.track.pointToPoint;
   const { car: ts, start } = startOf(c, vehicle, !p2p);
-  const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1' });
+  const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1', asPlayer: true });
   const sectors = sectorStartsOf(c.track.samples);
   const clock = new V4LapClock({ lapLengthM: c.track.totalLengthM, sectorStartsM: sectors, ...(p2p ? { pointToPoint: { finishS: p2p.finishS, startBoxM: runStartBoxM(c.track) } } : {}) });
   const recorder = new LapRecorder({ trackLengthM: c.track.totalLengthM, turns: [], trackId: c.id, vehicle, driverName: 'Measure', driverCode: 'MSR' });

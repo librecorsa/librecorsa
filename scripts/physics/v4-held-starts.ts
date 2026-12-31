@@ -54,7 +54,7 @@ async function check(c: Circuit, vehicle: VehicleModelId): Promise<Start> {
   }
   car.free();
 
-  car = await V4Car.create(vehicle, c, start, { driver: DRIVER, line });
+  car = await V4Car.create(vehicle, c, start, { driver: DRIVER, line, asPlayer: true });
   let wall = false;
   let allFour = false;
   for (let t = 0; t < 5; t += BATCH * STEP_S) {
@@ -70,7 +70,7 @@ async function check(c: Circuit, vehicle: VehicleModelId): Promise<Start> {
 async function paceAt(c: Circuit, vehicle: VehicleModelId, at: Start): Promise<number | null> {
   const { start } = startOf(c, vehicle, true);
   // Put down slowly, so the first corner is one it can take
-  const car = await V4Car.create(vehicle, c, { ...start, speedMs: start.speedMs * 0.5 }, { driver: DRIVER, line: at.line });
+  const car = await V4Car.create(vehicle, c, { ...start, speedMs: start.speedMs * 0.5 }, { driver: DRIVER, line: at.line, asPlayer: true });
   const L = c.track.totalLengthM;
   let prev = at.s;
   let gone = 0;

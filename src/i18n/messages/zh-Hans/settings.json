@@ -25,7 +25,8 @@
         "keyboard": "键盘",
         "controller": "控制器",
         "wheel": "方向盘",
-        "touch": "触控"
+        "touch": "触控",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "力反馈"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "需要将踏板设于扳机键",
+    "vibration": "需要开启「震动反馈」",
     "touchScreen": "需要触控屏幕",
     "mouseSteer": "需要开启「鼠标转向」",
     "mousePedals": "需要开启「鼠标踏板」",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "震动反馈"
     },
+    "vibrationKinds": {
+      "brakes": "ABS 与车轮锁死",
+      "traction": "TC 与车轮空转",
+      "slides": "弯中滑动",
+      "ground": "路肩、草地与颠簸",
+      "hits": "碰撞与落地"
+    },
+    "aidsInGrips": {
+      "label": "握把传达 ABS 与 TC",
+      "hint": "适用于扳机不会震动的控制器"
+    },
     "steeringRate": {
       "label": "转向速度"
     },
@@ -427,6 +440,11 @@
         "high": "高"
       }
     },
+    "touchVibrate": {
+      "label": "手机震动",
+      "hint": "手机自身设置中的震动也需要开启",
+      "off": "此浏览器无法让设备震动"
+    },
     "tiltSteer": {
       "label": "倾斜转向"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "转速灯"
+    },
+    "hidFfbOnPage": {
+      "label": "兼容模式",
+      "hint": "浏览器力反馈按 12 月 8 日之前的方式运行。方向盘没有力或表现异常时可以试试"
     },
     "quality": {
       "label": "画质",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "执行设置精灵",
     "runSetup": "开始设置",
     "touch": "触控",
+    "vibration": "震动",
     "tilt": {
       "title": "倾斜转向",
       "resetWhat": "倾斜转向",
@@ -1343,6 +1366,28 @@
       "title": "驾驶辅助",
       "resetWhat": "驾驶辅助"
     }
+  },
+  "phoneLink": {
+    "description": "使用 Hyeonwoo Im 开发的免费 Windows 应用 SteerLink，将手机变成无线方向盘。",
+    "get": "获取 SteerLink",
+    "getHint": "安装在这台电脑上，再按照其步骤配对手机。",
+    "open": "打开网站",
+    "controls": "操作",
+    "layout": "SteerLink 操作",
+    "layoutHint": "左摇杆转向，扳机为踏板，肩键换档。会替换当前的控制器布局。",
+    "layoutReady": "转向、踏板与换档均符合 SteerLink。",
+    "applied": "已应用",
+    "apply": "应用",
+    "undo": "撤销",
+    "gearboxHint": "关闭时，用手机换档。",
+    "shiftCues": "换档灯与提示音",
+    "telemetryHint": "将实时遥测发送到 SteerLink，让手机以灯光和声音提示换档时机。",
+    "portHint": "遥测当前发送到端口 {port}，SteerLink 使用 {steerLinkPort}。",
+    "usePort": "使用 {port}",
+    "relayReady": "驾驶时会发送遥测。",
+    "relayTaken": "另一个 LibreCorsa 标签页正在发送遥测。请关闭该标签页，再重新加载此页面。",
+    "relayOff": "没有 bridge",
+    "relayOffLine": "遥测需要在这台电脑上运行 bridge。LibreCorsa <link>桌面应用</link>已内置。"
   },
   "display": {
     "layout": {

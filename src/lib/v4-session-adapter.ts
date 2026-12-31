@@ -56,6 +56,7 @@ import type { WebHidFfb } from "./input/webhid-ffb";
 import type { TrackFluxCoords, TrackFluxLine, V4AsphaltFlux } from "./render/webgpu";
 import type { TrackFluxFactory } from "./render/v4-session-hook";
 import type { SpawnPose } from "./sim/transport/v4-transport";
+import { type PlaceRoad, V4PlaceDoor } from "./v4-place-door";
 import { pctScale, type ChassisSetup } from "./sim/car-setup";
 import type { TrackColliderBuffers, TrackWallBuffers } from "./sim/f12026-car/TrackColliderQuery";
 import { type CarPhysicsConfig, F12026_CAR_CONFIG } from "./sim/f12026-car/F12026CarConfig";
@@ -93,8 +94,8 @@ import { EURO_NASCAR_CONFIG } from "./sim/stock/EuroNascarConfig";
 import { DIABLO_SE30_JOTA_CONFIG } from "./sim/road/DiabloSe30JotaConfig";
 import { LEGENDS_CAR_CONFIG } from "./sim/stock/LegendsCarConfig";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
-import { type AcquiredSlot, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG } from "./sim/transport/abi";
-import { MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
+import { type AcquiredSlot, FieldFrame, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG, type SimSharedBufferView } from "./sim/transport/abi";
+import { HAND_BACK_CALL, MAX_COMMAND_DT_S, MAX_STEPS_PER_CALL } from "./sim/transport/wasm-sim-worker";
 import { WorkerCarry } from "./v4-worker-carry";
 import type { CarSimProfile } from "./sim/f12026-car/F12026CarSim";
 import { carConfigToJson, isBuiltinVehicleCode, vehicleCodeOf } from "./sim/transport/vehicle-codes";
@@ -163,6 +164,15 @@ const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
 /** A car's physics as the TS sim runs it */
 export function v4CarConfig(vehicle: VehicleModelId): CarPhysicsConfig | undefined {
   return CAR_CONFIGS[vehicle];
+}
+
+/**
+ * The mass V4 laid over a car's config (kg without fuel; `v4_coverage_json`'s `calibration.massKg`), null where it laid
+ * none (the car runs its config's) or the readout does not say
+ */
+export function v4AppliedMassKg(coverage: Record<string, unknown> | null): number | null {
+  const kg = (coverage?.calibration as { massKg?: unknown } | undefined)?.massKg;
+  return typeof kg === "number" && Number.isFinite(kg) && kg > 0 ? kg : null;
 }
 
 /** The config JSON `registerCarConfigJson` takes for a car (carConfigToJson of the config the TS sim runs) */
@@ -252,6 +262,8 @@ export interface V4PlayOptions {
   webgpuKit?: () => V4WebGPUKit | null;
   /** The circuit's samples, for the flux's lap coordinates on the road; its length starts the sim's track evolution */
   trackLine?: () => TrackFluxLine | null;
+  /** The circuit's road, where a car whose place is not a number goes (v4-place-door.ts) */
+  road?: () => PlaceRoad | null;
   /**
    * The telemetry the V4 HUD's snapshot starts from (read once, when V4 starts): the TS car's, so every field a layout
    * reads is there; the fields the sim's HudFrame carries are V4's from the first frame on
@@ -277,11 +289,13 @@ export interface V4PlayOptions {
   /** The road's temperature the track evolution starts from (°C; default `DEFAULT_BASE_TRACK_TEMP_C`) */
   baseTrackTempC?: () => number | null;
   /**
-   * The circuit as V4's AI track (`aiTrackJson`, v4-field-link.ts) for a car whose rules go by its place on the lap
-   * (flaps, a lap's energy): V4 has no other place for it, so without this no DRS or Straight Mode zone ever opens and
-   * a lap's energy is never reset. Null: a car with no such rules
+   * The circuit as V4's AI track (`aiTrackJson`, v4-field-link.ts): the car's place on the lap. V4 has no other place for
+   * it, so without this every tyre has the grip of an even road, no DRS or Straight Mode zone ever opens and a lap's
+   * energy is never reset. Null: none
    */
   lapTrack?: () => string | null;
+  /** The racing line of the car set up (`fieldLine`, v4-field-link.ts), where the road's rubber lies for it; null: none */
+  playerLine?: () => Float64Array | null;
   /**
    * What the session has told the game's car (v4-session-inputs.ts), read each frame and sent to the sim when it
    * changes: the TS car's `v4SessionState`, the circuit it was built with (`v4CircuitRules`, once per circuit) and the
@@ -329,8 +343,11 @@ export const PRESS_HOLD_MS = 50;
  * stall (display-lead.ts's cap)
  */
 export const POSE_LEAD_MAX_S = 0.05;
-/** Commands remembered for it: more than a stalled worker is ever behind before the lead is capped anyway */
-const SENT_RING = 16;
+/**
+ * Commands remembered for it: a pose is behind by up to the worker's running command and the one waiting, 100 ms of
+ * sim each, some 33 frames of a 165 Hz screen
+ */
+const SENT_RING = 64;
 /** Most the page waits for the HUD of a pose it read between the worker's two publishes (ms) */
 const POSE_HUD_SKEW_MS = 0.25;
 
@@ -406,6 +423,8 @@ export class V4PlaySession {
   private spawnedVehicle: VehicleModelId | null = null;
   /** The converted car's own physics car 0 was spawned on */
   private spawnedOwn: CarSimProfile | null = null;
+  /** The car whose racing line V4 has been given */
+  private lineOf: VehicleModelId | null = null;
   private spawnedChassis: ChassisSetup | null = null;
   private registered = new Set<number>();
   /** V4 has measured what its driver may plan the spawned car's own physics on */
@@ -423,6 +442,9 @@ export class V4PlaySession {
   /** No pose drawn: a spawn is on its way, or the sim has published none since (`pose_seq` at the spawn's ack) */
   private poseHidden = false;
   private poseBarrier: number | null = null;
+  /** Where car 0 last was in V4, and the door its places go through (v4-place-door.ts) */
+  private readonly goodPlace = { x: Number.NaN, y: Number.NaN, z: Number.NaN };
+  private door: V4PlaceDoor | null = null;
   /**
    * The last commands sent, by their frame time (`wall_ms`, which the WASM worker stamps on the HUD frame it publishes
    * after running one): the sim time sent up to and including each, and the time the worker carries under a 500 Hz step
@@ -438,6 +460,9 @@ export class V4PlaySession {
   private readonly workerCarry = new WorkerCarry();
   /** How far `drawnPose()` last carried the pose forward (s) */
   private leadS = 0;
+  /** The publish and the sim's clock of the last pose placed by the field frames (`takePoseLag`) */
+  private poseAtSeq = 0;
+  private poseAtS = 0;
   /** The sim's clock at the pose `drawnPose()` last read (s); NaN when the HUD's stamp was another command's */
   private poseS = NaN;
   /** The last pose drawn is the one the frame's own command made */
@@ -460,14 +485,27 @@ export class V4PlaySession {
   private readonly camProxy: V4CameraCar;
   /** The drawn car's tyres and telemetry from V4's pose */
   private readonly visual = new V4VisualBridge();
-  /** Car 0's spawns, so a tyre size read for an earlier one is not taken (`tyre_radii_m`) */
-  private tyreSpawn = 0;
+  /** Car 0's spawns, so a tyre size or a mass read for an earlier one is not taken */
+  private carSpawn = 0;
+  /** The mass V4 laid over car 0's config (`v4AppliedMassKg`), null where it runs the config's or has not said yet */
+  private spawnedMassKg: number | null = null;
+  /** The spawn whose mass has been asked for */
+  private massAsked = 0;
   /** The car the effects read (`fxCar()`), and whether this frame's `drawnVisuals()` gave it wheels */
   private readonly fxProxy = new V4FxCar();
   private fxReady = false;
   private drawnTel: V4VisualBase["telemetry"] | null = null;
   /** What `drawnVisuals` hands the bridge: the TS car's corners and telemetry, the driven wheels of the car V4 runs */
-  private readonly visualBase: { telemetry: V4VisualBase["telemetry"]; tyreVisuals?: V4VisualBase["tyreVisuals"]; maxSteerAngleRad: number; drivenWheels: readonly [number, number]; pageLapClock?: boolean } = {
+  private readonly visualBase: {
+    telemetry: V4VisualBase["telemetry"];
+    tyreVisuals?: V4VisualBase["tyreVisuals"];
+    maxSteerAngleRad: number;
+    drivenWheels: readonly [number, number];
+    dryMassKg?: number;
+    pageLapClock?: boolean;
+    rules2026?: boolean;
+    lowGrip?: boolean;
+  } = {
     telemetry: null as unknown as V4VisualBase["telemetry"],
     tyreVisuals: undefined,
     maxSteerAngleRad: 0,
@@ -520,6 +558,35 @@ export class V4PlaySession {
   simTimeS(): number {
     const raw = this.drive.sabHud?.raw;
     return this.ready && raw ? raw.simTimeS : NaN;
+  }
+
+  /** Car 0 is spawned as it was last put down: no spawn on its way (a lead-in's driver is asked for then) */
+  get spawnSettled(): boolean {
+    return this.ready && this.configuring === null && !this.respawnWanted;
+  }
+
+  /** Car 0's spawns so far */
+  get spawns(): number {
+    return this.stats.spawns;
+  }
+
+  /** The sim's fixed steps run so far, as it last published them; NaN while unknown */
+  simSteps(): number {
+    return Math.round(this.simTimeS() / FIXED_DT_S);
+  }
+
+  /**
+   * The sim takes its AI driver off car 0 after exactly `steps` more (a lead-in's run-up, lead-in-drive.ts): resolves
+   * with the step it counts from. A sim without the call leaves that to the page, and counts from where it is now
+   */
+  async handBackAfter(steps: number): Promise<number> {
+    try {
+      const r = await this.drive.fieldCall(HAND_BACK_CALL, [steps]);
+      if (r.applied && typeof r.result === "number") return r.result;
+    } catch (err) {
+      if (!this.disposed) this.log.warn("[sim] V4: the run-up's steps are counted on the page:", err);
+    }
+    return this.simSteps();
   }
 
   /**
@@ -766,6 +833,22 @@ export class V4PlaySession {
     this.visual.resetWallContact();
   }
 
+  /**
+   * The page's car was put somewhere else in a race (a tow to the pits, the autopilot's rescue): car 0 goes there at a
+   * standstill as it is (`place_car`), with its fuel, its tyres and their wear, and its damage repaired (a flat with it).
+   * A `respawn()` puts a new car down, on a new set and with the race's starting load again. Not drawn until it is there
+   */
+  putBack(): void {
+    const { position, quaternion } = this.opts.car();
+    this.poseHidden = true;
+    this.moveCar({ x: position.x, y: position.y, z: position.z, yawRad: yawOfQuaternion(quaternion), speedMs: 0 }, () => {
+      const view = this.drive.transport?.view;
+      this.poseBarrier = view ? view.load("pose_seq") : null;
+      if (!this.respawnWanted) this.poseHidden = false;
+    });
+    this.servicePit({ newSet: false, repair: true });
+  }
+
   /** V4's count of the times it put car 0 back after a fall through the ground (`lost_recoveries`); NaN without a sim */
   lostRecoveries(): number {
     return this.drive.sabHud?.raw?.lostRecoveries ?? NaN;
@@ -773,9 +856,10 @@ export class V4PlaySession {
 
   /**
    * Car 0 moved to a pose as it is (`place_car`): its tyres, fuel and damage stay, where a `respawn()` puts a new car
-   * down. A sim without the call, or one that refuses it, gets the respawn
+   * down. A sim without the call, or one that refuses it, gets the respawn. `moved`: told once the sim has it there
    */
-  moveCar(at: SpawnPose): void {
+  moveCar(asked: SpawnPose, moved?: () => void): void {
+    const at = this.placeForV4(asked);
     const spawns = this.stats.spawns;
     const instead = () => {
       if (!this.disposed && spawns === this.stats.spawns) this.respawn();
@@ -784,12 +868,23 @@ export class V4PlaySession {
     this.drive.fieldCall("place_car", [0, at.x, at.y, at.z, at.yawRad, at.speedMs]).then(
       (r) => {
         if (!r.applied) instead();
+        else if (!this.disposed && spawns === this.stats.spawns) moved?.();
       },
       (err: unknown) => {
         if (!this.disposed) this.log.warn("[sim] V4: the car could not be moved:", err);
         instead();
       }
     );
+  }
+
+  /** `at` as V4 is given it: never a place that is not a number */
+  private placeForV4(at: SpawnPose): SpawnPose {
+    this.door ??= new V4PlaceDoor(this.log);
+    const to = this.door.through(at, this.goodPlace, this.opts.road?.() ?? null);
+    this.goodPlace.x = to.x;
+    this.goodPlace.y = to.y;
+    this.goodPlace.z = to.z;
+    return to;
   }
 
   /** The page drives the player's car (false in a replay or while watching another): V4's HUD only while it does */
@@ -941,7 +1036,7 @@ export class V4PlaySession {
   /**
    * `leadS`: the sim time sent but not yet in the newest pose (s), the commands sent after the one it ran (this
    * frame's, when the page draws before the worker has stepped it) and what the worker carried under a step after that
-   * one. WASM only (the sidecar does not stamp its frames); 0 when the pose's command is not among the last sent.
+   * one. WASM only (the sidecar does not stamp its frames); 0 when the HUD's command is not among the last sent.
    * (Stored, not returned: a double handed back from here is a heap number each frame)
    */
   private takePoseLag(): void {
@@ -950,9 +1045,9 @@ export class V4PlaySession {
     const backend = this.drive.backend;
     const bridge = this.drive.coordinator?.bridge;
     if (!view || !bridge || (backend !== "wasm-mt" && backend !== "wasm-st") || !view.acquire("hud", this.hudTaken)) return;
-    // The worker publishes the pose, then the HUD with its stamp, once a command each, so the two sequences move together.
-    // A pose read between the two is the next command's: the HUD it goes with is a moment off (a few kilobytes'
-    // copy), waited for; past that the pose is taken as the command's after the stamp's
+    // The worker publishes the pose, then the HUD with its stamp, once each, so the two sequences move together. A pose
+    // read between the two is the next publish's: the HUD it goes with is a moment off (a few kilobytes' copy), waited
+    // for; past that the pose is placed by its own field frame
     let ahead = (bridge.poseSeq - this.hudTaken.seq) | 0;
     if (ahead > 0) {
       const until = performance.now() + POSE_HUD_SKEW_MS;
@@ -963,26 +1058,53 @@ export class V4PlaySession {
       }
     }
     if (this.hudF64 === null || this.hudF64.buffer !== view.buffer) this.hudF64 = new Float64Array(view.buffer);
-    if (ahead === 0) this.poseS = this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.sim_time_s.offset) >> 3];
-    const at = (view.hudOffset(this.hudTaken.slot) + HudFrame.f.wall_ms.offset) >> 3;
+    const hud = view.hudOffset(this.hudTaken.slot);
+    const hudS = this.hudF64[(hud + HudFrame.f.sim_time_s.offset) >> 3];
+    // A negated stamp: the worker is part way through that command (it publishes a long one in pieces)
+    const stamp = this.hudF64[(hud + HudFrame.f.wall_ms.offset) >> 3];
+    const part = stamp < 0;
+    const wallMs = part ? -stamp : stamp;
+    if (ahead === 0) this.poseS = hudS;
     const n = Math.min(this.sentCount, SENT_RING);
     for (let j = 1; j <= n; j++) {
       const k = (this.sentCount - j) % SENT_RING;
-      if (this.sentWallMs[k] === this.hudF64[at]) {
-        // (a pose ahead of the stamp is a later command's, one behind it an earlier one's; outside the ring, not placed)
-        const jj = j - ahead;
-        if (jj < 1 || jj > n) return;
-        const kk = (this.sentCount - jj) % SENT_RING;
-        this.poseOwn = jj === 1 && this.sentWallMs[kk] === this.sentThisFrameMs;
-        // The worker's carry after the pose's command: measured from the sim time it published with it when the HUD is
-        // that command's, else the page's count of it moved by what the two last differed by (v4-worker-carry.ts)
-        const w = this.workerCarry;
-        const counted = this.sentCarryAfterS[kk];
-        if (ahead !== 0 || !w.measure(this.sentUpToS[kk], this.hudF64[(view.hudOffset(this.hudTaken.slot) + HudFrame.f.sim_time_s.offset) >> 3], counted)) w.fromCount(counted);
-        const carry = w.carryS;
-        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[kk] + carry, POSE_LEAD_MAX_S);
+      if (this.sentWallMs[k] !== wallMs) continue;
+      // The worker's carry after the HUD's command: measured from the sim time it published with it, once it is done
+      const w = this.workerCarry;
+      const counted = this.sentCarryAfterS[k];
+      if (part || !w.measure(this.sentUpToS[k], hudS, counted)) w.fromCount(counted);
+      if (ahead === 0 && !part) {
+        this.poseOwn = j === 1 && wallMs === this.sentThisFrameMs;
+        this.leadS = Math.min(this.sentTotalS - this.sentUpToS[k] + w.carryS, POSE_LEAD_MAX_S);
         return;
       }
+      // A pose from the middle of a command, or from another publish than the HUD's: placed by the sim's clock at it
+      if (ahead !== 0) this.findPoseTime(view, bridge.poseSeq);
+      if ((ahead === 0 || this.poseAtSeq === bridge.poseSeq) && w.lag(this.sentTotalS, ahead === 0 ? hudS : this.poseAtS)) {
+        this.poseOwn = w.lagS < FIXED_DT_S && this.sentWallMs[(this.sentCount - 1) % SENT_RING] === this.sentThisFrameMs;
+        this.leadS = Math.min(Math.max(w.lagS, 0), POSE_LEAD_MAX_S);
+        return;
+      }
+      // No field frame for the pose yet (or nothing measured): counted by commands. A pose ahead of a finished
+      // command's stamp is the next one's, one behind it an earlier one's; outside the ring, not placed
+      const jj = part ? j : j - ahead;
+      if (jj < 1 || jj > n) return;
+      const kk = (this.sentCount - jj) % SENT_RING;
+      this.poseOwn = !part && jj === 1 && this.sentWallMs[kk] === this.sentThisFrameMs;
+      w.fromCount(this.sentCarryAfterS[kk]);
+      this.leadS = Math.min(this.sentTotalS - this.sentUpToS[kk] + w.carryS, POSE_LEAD_MAX_S);
+      return;
+    }
+  }
+
+  /** The sim's clock at the pose publish `poseSeq`, from the field frame that went with it, into `poseAtS` */
+  private findPoseTime(view: SimSharedBufferView, poseSeq: number): void {
+    for (let slot = 0; slot < 3; slot++) {
+      const at = view.fieldOffset(slot);
+      if (view.view.getUint32(at + FieldFrame.f.pose_seq.offset, true) !== poseSeq >>> 0) continue;
+      this.poseAtS = view.view.getUint32(at + FieldFrame.f.step_lo.offset, true) * FIXED_DT_S;
+      this.poseAtSeq = poseSeq;
+      return;
     }
   }
 
@@ -1005,6 +1127,9 @@ export class V4PlaySession {
     if (!p || !p.valid || (p.flags & POSE_FLAG.PLAYER) === 0) return false;
     const x = p.quat[0], y = p.quat[1], z = p.quat[2], w = p.quat[3];
     if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + x + y + z + w)) return false;
+    this.goodPlace.x = p.pos[0];
+    this.goodPlace.y = p.pos[1];
+    this.goodPlace.z = p.pos[2];
     const v = p.vel;
     if (v !== undefined && Number.isFinite(v[0] + v[1] + v[2] + p.yawRate)) this.takePoseLag();
     const lead = this.leadS;
@@ -1084,6 +1209,12 @@ export class V4PlaySession {
   /** Car 0's pose in the pose frames is the car as last placed (no spawn on its way, none waiting to be read) */
   get carPoseLive(): boolean {
     return this.ready && !this.poseHidden && this.poseBarrier === null;
+  }
+
+  /** The pose the page's own car follows (v4-session-car.ts): car 0's as last placed, null until that is in the frames */
+  get followPose(): CarPoseSlot | null {
+    const p = this.carPoseLive ? this.drive.coordinator?.bridge.poses[0] : undefined;
+    return p?.valid ? p : null;
   }
 
   /**
@@ -1191,11 +1322,27 @@ export class V4PlaySession {
   }
 
   /**
+   * The mass V4 runs car 0 at, asked once a spawn when the car is first drawn (a measured car's own over its config's,
+   * for the vertical g and the braking guide); not waited for, and a sim that doesn't say keeps the config's
+   */
+  private askMass(): void {
+    const spawn = this.carSpawn;
+    if (this.massAsked === spawn) return;
+    this.massAsked = spawn;
+    void Promise.resolve()
+      .then(() => this.drive.v4Coverage(0))
+      .then((c) => {
+        if (spawn === this.carSpawn) this.spawnedMassKg = v4AppliedMassKg(c);
+      })
+      .catch(() => {});
+  }
+
+  /**
    * What the rig draws of car 0 at the pose `drawnPose()` gave this frame (`pos` / `quat`): its tyres on V4's hubs and
    * its telemetry (v4-visual-bridge.ts), or null when the TS car gives no corner mounting points (the rig then seats
    * the wheels on the road as before). Call only after `drawnPose()` gave true
    */
-  drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number): V4VisualBridge | null {
+  drawnVisuals(pos: Vec3Like, quat: QuatLike, base: V4VisualBase, ground: GroundQuery | null, dtS: number, lowGrip?: boolean): V4VisualBridge | null {
     const p = this.pose;
     this.drawnTel = null;
     this.fxReady = false;
@@ -1204,9 +1351,14 @@ export class V4PlaySession {
     vb.telemetry = base.telemetry;
     vb.tyreVisuals = base.tyreVisuals;
     vb.maxSteerAngleRad = base.maxSteerAngleRad;
-    vb.drivenWheels = this.spawnedConfig?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    const config = this.spawnedConfig;
+    vb.drivenWheels = config?.drivenAxle === "front" ? DRIVEN_FRONT : DRIVEN_REAR;
+    this.askMass();
+    vb.dryMassKg = this.spawnedMassKg ?? config?.chassis.totalMassKg;
     // With the page's lap clock, the sectors are that clock's too (never the sim's beside the page's lap time)
     vb.pageLapClock = this.drive.sabHud?.hasLapClock === true;
+    vb.rules2026 = config ? config.ers.regulations === "f1-2026" : undefined;
+    vb.lowGrip = lowGrip;
     const tyres = this.visual.update(p, pos, quat, vb, ground, dtS, this.hudReadings(), this.drive.sabHud?.raw ?? null);
     this.drawnTel = this.visual.telemetry;
     if (this.drawnTel) this.hudTold?.setBrakeSlip(worstBrakingSlip(this.drawnTel, V4_BRAKE_PEAKS));
@@ -1376,6 +1528,18 @@ export class V4PlaySession {
     }
   }
 
+  /** The car's racing line for V4 (`playerLine`), once for each car */
+  private sendPlayerLine(vehicle: VehicleModelId): void {
+    if (vehicle === this.lineOf) return;
+    this.lineOf = vehicle;
+    try {
+      const line = this.opts.playerLine?.() ?? null;
+      if (line !== null) this.drive.setPlayerLine(line);
+    } catch (err) {
+      this.log.warn("[sim] V4: the car's racing line was not taken; the road's rubber lies along its middle:", err);
+    }
+  }
+
   /** The car's place on the lap for V4 (`lapTrack`), once; a sim that won't take it drives the car without */
   private async sendLapTrack(): Promise<void> {
     // (the world keeps one for the cars after; one a field sent has its lines after it, which a second would forget)
@@ -1413,6 +1577,7 @@ export class V4PlaySession {
     const newCar = vehicle !== this.spawnedVehicle || own !== this.spawnedOwn;
     const config = own?.config ?? CAR_CONFIGS[vehicle];
     // Before the spawn, and before any field's lines go in (`load_ai_track_json` forgets them)
+    this.sendPlayerLine(vehicle);
     await this.sendLapTrack();
     if (newCar || this.visual.driveline === null) {
       this.visual.turbo = config?.engine.turbo ? new V4Turbo(config) : null;
@@ -1430,16 +1595,17 @@ export class V4PlaySession {
       const now = this.opts.car();
       this.respawnWanted = false;
       this.visual.tyreR0 = null;
-      await drive.spawnCar(0, code, { x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 });
+      if (newCar) this.spawnedMassKg = null;
+      await drive.spawnCar(0, code, this.placeForV4({ x: now.position.x, y: now.position.y, z: now.position.z, yawRad: yawOfQuaternion(now.quaternion), speedMs: Number.isFinite(now.speedMs) ? now.speedMs : 0 }));
       this.stats.spawns++;
       // Its tyres' size as V4 runs them, for the drawn wheels (not waited for; a sim without the call keeps the TS car's,
       // and a transport without field calls throws as it is asked, so the ask goes in the promise chain too)
-      const tyreSpawn = ++this.tyreSpawn;
+      const carSpawn = ++this.carSpawn;
       void Promise.resolve()
         .then(() => drive.fieldCall("tyre_radii_m", [0]))
         .then((r) => {
           const rr = r.applied ? r.result : null;
-          if (tyreSpawn === this.tyreSpawn && rr instanceof Float64Array && rr.length >= 2 && rr[0] > 0.05 && rr[1] > 0.05) this.visual.tyreR0 = [rr[0], rr[1]];
+          if (carSpawn === this.carSpawn && rr instanceof Float64Array && rr.length >= 2 && rr[0] > 0.05 && rr[1] > 0.05) this.visual.tyreR0 = [rr[0], rr[1]];
         })
         .catch(() => {});
       this.sessionSync.spawned();

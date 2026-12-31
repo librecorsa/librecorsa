@@ -17,8 +17,9 @@ export type StartLaunch = 'manual' | 'rolling' | 'assisted';
 
 /**
  * The launch a multiplayer start asks for, as the session decides it at the lights (drive-session's mpManualStart): a
- * rolling start is rolling; otherwise an automatic gearbox is always held, and the room's Launch setting wins over the
- * player's own (a scheduled race has none, so the player's own decides).
+ * rolling start is rolling; otherwise an automatic gearbox is always held, and so are the touch controls, which have
+ * nothing to hold as the clutch; then the room's Launch setting wins over the player's own (a scheduled race has none,
+ * so the player's own decides).
  */
 export function startLaunch(start: {
   startType?: 'standing' | 'rolling';
@@ -27,9 +28,11 @@ export function startLaunch(start: {
   /** The player's own Launch setting */
   ownLaunch: RaceStartMode;
   autoGearbox: boolean;
+  /** The on-screen controls drive */
+  touch?: boolean;
 }): StartLaunch {
   if (start.startType === 'rolling') return 'rolling';
-  if (start.autoGearbox) return 'assisted';
+  if (start.autoGearbox || start.touch) return 'assisted';
   return (start.manualStart ?? start.ownLaunch === 'manual') ? 'manual' : 'assisted';
 }
 

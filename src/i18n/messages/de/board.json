@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "STRECKE",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {SR} other {SR×#}}",
     "flClassCompact": "{count, plural, =1 {SR·{class}} other {SR·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Abzeichen-Legende",
       "weekly": "{medals, select, gold {Woche 1.} silver {Woche 2.} bronze {Woche 3.} goldSilver {Woche 1.–2.} silverBronze {Woche 2.–3.} goldBronze {Woche 1., 3.} other {Woche 1.–3.}}",
+      "cupGold": "Wochenmeisterschaft 1.",
+      "cupSilver": "Wochenmeisterschaft 2.",
+      "cupBronze": "Wochenmeisterschaft 3.",
       "trackRecord": "Schnellste Runde",
       "og": "Physik V1",
       "bulb": "Spielidee",
       "creator": "Hat das Spiel entwickelt",
+      "circuitCreator": "Hat eine Strecke im Spiel gebaut",
       "goat": "Fahrer mit den meisten Medaillen",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "Unterstützt das Spiel"
@@ -177,12 +183,13 @@
     "report": "Runde melden",
     "reportLabel": "Runde von {name} auf {circuit} ({car}) melden",
     "colReport": "Melden",
+    "finished": "{percent} % der Rennen beendet ({finishes} von {starts})",
     "safety": "Sicherheitswertung {grade} · {rating} von 100, aus {count, plural, one {# Rennen} other {# Rennen}}",
     "safetyTitle": "Steigt durch sauberes Fahren, vor allem dicht an anderen Autos; sinkt bei Kontakt und Entscheidungen der Rennleitung"
   },
   "kinds": {
     "lapTimes": "Jede auf dieser Strecke eingetragene Runde, in jedem Auto und mit jedem Setup. Deine schnellste bleibt in der Bestenliste.",
-    "timeTrials": "Strecke und Auto vorgegeben, dieselben Regeln für alle: jede Woche ein neues Zeitfahren, dazu die bleibende Middle-Gear-Bestenliste. Die Schnellsten der Woche bekommen Medaillen.",
+    "timeTrials": "Dieselbe Strecke, dasselbe Auto und dieselben Regeln für alle. Jeden Montag neue Zeitfahren; das Middle Gear Lap Board schließt nie. Die 3 Schnellsten der Woche gewinnen Medaillen.",
     "hallOfFame": "Wer auf jeder viel befahrenen Bestenliste die schnellste Runde hält, und die Medaillen aus jeder abgeschlossenen Zeitfahren-Woche."
   },
   "career": {

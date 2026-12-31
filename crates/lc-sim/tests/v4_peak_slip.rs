@@ -1,7 +1,7 @@
 //! The peak slip a V4 wheel publishes is where its tyre's force is highest: the ABS, the TC, the steering limit and the
-//! AI drivers aim at shares of it. A tyre whose curve has a fullness `f` peaks at `(1 + f) / (1 + 3f)` of the slip its
-//! data calls the peak; aimed at the data's, a braked wheel sat past its best and the car stopped longer than its tyres
-//! allow. V3 publishes the data's peak, as the TS car does, and must keep it.
+//! AI drivers aim at shares of it. And it is where the tyre's data puts its peak: a curve fullness `f` would move the
+//! force's peak to `(1 + f) / (1 + 3f)` of that slip, so V4 reads none. V3 keeps the TS car's: its curve as the data
+//! gives it, and the data's peak published.
 
 use lc_math::det64;
 use lc_sim::PhysicsModel;
@@ -50,28 +50,32 @@ fn force(b: &BrushTyre, tan_peak: f64, kappa: f64, tan_alpha: f64) -> f64 {
 }
 
 #[test]
-fn a_v4_wheels_published_peaks_are_where_its_force_is_highest() {
+fn a_v4_wheels_published_peaks_are_its_datas_and_where_its_force_is_highest() {
+    let without = rolling(PhysicsModel::V4, 0.0);
     for fullness in [0.0, 0.17, 0.2, 0.28] {
         let c = rolling(PhysicsModel::V4, fullness);
         for i in 0..4 {
             let w = &c.wheels[i];
             let (b, tan_peak) = data_peak(&c, i);
-            assert!((b.fullness - fullness).abs() < 1e-12, "the car runs the tyre asked for");
+            assert_eq!(b.fullness, 0.0, "V4 reads no fullness");
+            // The same car to the bit, whatever fullness its data states
+            let same = &without.wheels[i];
+            assert_eq!((w.fx.to_bits(), w.fy.to_bits(), w.mz.to_bits()), (same.fx.to_bits(), same.fy.to_bits(), same.mz.to_bits()));
+            let published = det64::tan(w.peak_slip_angle_rad);
+            assert!((published / tan_peak - 1.0).abs() < 2e-3, "wheel {i}: tan {published} for the data's {tan_peak}");
             let nominal = |v: f64| (0.8..1.25).contains(&(v / w.peak_brake_slip_ratio));
             assert!(nominal(w.nominal_peak_brake_slip), "wheel {i}: nominal {} against {}", w.nominal_peak_brake_slip, w.peak_brake_slip_ratio);
             for (what, at) in [
                 ("braking", &(|q: f64| force(&b, tan_peak, -q * w.peak_brake_slip_ratio, 0.0)) as &dyn Fn(f64) -> f64),
                 ("driving", &|q| force(&b, tan_peak, q * w.peak_drive_slip_ratio, 0.0)),
-                ("cornering", &|q| force(&b, tan_peak, 0.0, q * det64::tan(w.peak_slip_angle_rad))),
+                ("cornering", &|q| force(&b, tan_peak, 0.0, q * published)),
             ] {
                 // The most force within a tenth either side, against the published slip's
                 let best = (0..=200).map(|k| at(0.9 + 0.001 * f64::from(k))).fold(0.0, f64::max);
                 println!("fullness {fullness} wheel {i} {what}: {:.1} N of {best:.1} N at its published peak", at(1.0));
                 assert!(at(1.0) > 0.9999 * best, "fullness {fullness}, wheel {i}, {what}: {:.1} N at the published peak, {best:.1} N near it", at(1.0));
             }
-            // How far over its peak the wheel is, for whoever aims at it
-            let share = w.combined_slip / w.slip_of_peak;
-            assert!(share.is_nan() || (share - b.force_peak_share()).abs() < 1e-12, "wheel {i}: {share}");
+            assert_eq!(w.slip_of_peak, w.combined_slip);
         }
     }
 }
@@ -83,6 +87,7 @@ fn a_v3_wheel_keeps_the_ts_cars_peaks() {
         for i in 0..4 {
             let w = &c.wheels[i];
             let (b, tan_peak) = data_peak(&c, i);
+            assert!((b.fullness - fullness).abs() < 1e-12, "V3 keeps the curve its data gives");
             let px = tan_peak / b.long_stiffness_mult;
             assert!((w.peak_brake_slip_ratio - px / (1.0 + px)).abs() < 2e-3 * px, "wheel {i}: {} for a peak at {px}", w.peak_brake_slip_ratio);
             assert_eq!(w.slip_of_peak, w.combined_slip);

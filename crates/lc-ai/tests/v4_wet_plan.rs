@@ -60,6 +60,7 @@ fn grid(cars: usize, water_mm: f64, compound: Option<&str>) -> (SimWorld, AiTrac
         let s = 20.0 + 60.0 * i as f64;
         let (x, y, z) = track.world_pos(s, 0.0);
         w.spawn_car(i, VEHICLE_CODE_AMG_GT3, x, y, z, track.heading_rad(s), 20.0).unwrap();
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 0, r#"{"skill": 1.0}"#).unwrap();
     }
     w.start_race(1, 1);
@@ -174,6 +175,7 @@ fn a_road_tyres_tread_is_no_rain_tyre() {
         w.register_car_config_json(CODE, &format!(r#"{{"config": {json}, "carId": "{id}"}}"#)).unwrap();
         let (x, y, z) = track.world_pos(20.0, 0.0);
         w.spawn_car(0, CODE, x, y, z, track.heading_rad(20.0), 20.0).unwrap();
+        w.set_field_car(0, true).unwrap();
         w.enable_ai_driver_on_line(0, 0, r#"{"skill": 1.0}"#).unwrap();
         w.start_race(1, 1);
         let tread = w.cars()[0].vehicle.tyre(0).data.wet_traits.as_ref().and_then(|t| t.tread_depth_mm);
@@ -261,6 +263,7 @@ fn two_classes() -> (SimWorld, AiTrack) {
         let (x, y, z) = track.world_pos(20.0 + 40.0 * i as f64, 0.0);
         let code = if i % 2 == 0 { VEHICLE_CODE_AMG_GT3 } else { VEHICLE_CODE_LC26 };
         w.spawn_car(i, code, x, y, z, track.heading_rad(20.0), 30.0).unwrap();
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 0, r#"{"skill": 0.95}"#).unwrap();
     }
     w.start_race(1, 1);

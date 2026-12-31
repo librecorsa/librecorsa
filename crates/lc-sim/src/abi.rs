@@ -572,8 +572,11 @@ abi_struct! {
         marble_pickup: [f32; 4] = 624,
         /// m.
         susp_travel_m: [f32; 4] = 640,
+        /// The grip the braking guide allows for on this car's tyres (1: a nominal tyre; on a wet road with the wet
+        /// rubber's temperature term). Read by the page's guide alone; 0: not sent.
+        guide_grip: f32 = 656,
         /// Padding.
-        _pad_corners: [u8; 48] = 656,
+        _pad_corners: [u8; 44] = 660,
         /// Nearby cars.
         radar: [RadarEntry; 20] = 704,
         /// Last sim step cost, µs.
@@ -622,8 +625,28 @@ abi_struct! {
         track_limit_flags: u32 = 1176,
         /// m: max inboard tread distance past the track edge per wheel (FL, FR, RL, RR) since the last publish.
         wheel_off_edge_m: [f32; 4] = 1180,
+        /// kW: the drivetrain's power out of the gearbox, engine and motor together (`driveshaft_power_w`).
+        total_power_kw: f32 = 1196,
+        /// J: what is left of the lap's deployment on a car whose lap is capped, as far as the store holds it; −1 on a
+        /// car with no cap (under the 2026 rules the lap has none: the whole store is left).
+        ers_deploy_left_j: f32 = 1200,
+        /// J: what this lap may still recharge under the 2026 rules.
+        ers_recharge_left_j: f32 = 1204,
+        /// J: that recharge limit; 0 where the car has none, and no reading of what is left.
+        ers_recharge_limit_j: f32 = 1208,
+        /// °C: each brake disc's core, FL, FR, RL, RR.
+        brake_core_temp_c: [f32; 4] = 1212,
+        /// Each pad's friction as a share of its best (`mu_factor`), FL, FR, RL, RR.
+        brake_pad_mu: [f32; 4] = 1228,
+        /// 0 new .. 1 worn out, `[corner][inner, mid, outer]` as `tyre_surface_temp_c`: each tread band's wear
+        /// (`tyre_wear` is the three's mean).
+        tyre_band_wear: [[f32; 3]; 4] = 1244,
+        /// 0..1: each tyre's physical kerb hit level (`read_kerb_hits`), FL, FR, RL, RR.
+        wheel_kerb_hit: [f32; 4] = 1292,
+        /// Hz: each side's physical kerb hit rate (`read_kerb_hits`), [left, right].
+        kerb_hit_hz: [f32; 2] = 1308,
         /// Reserved.
-        _reserved: [u8; 340] = 1196,
+        _reserved: [u8; 220] = 1316,
     }
 }
 
@@ -1033,6 +1056,12 @@ pub mod hud_flag {
     pub const ENGINE_STALLED: u32 = 1 << 13;
     /// The car has a battery (hybrid or electric drive): the hybrid rows have something to show.
     pub const HAS_BATTERY: u32 = 1 << 14;
+    /// The 2026 rules' Boost is on.
+    pub const ERS_BOOST: u32 = 1 << 15;
+    /// The Automatic Overtake is firing (`overtake_state` says only whether the driver's press is in use).
+    pub const OVERTAKE_AUTO: u32 = 1 << 16;
+    /// The car's motor is asked for extra: the Boost or Overtake under the 2026 rules, else its push.
+    pub const MOTOR_PUSH: u32 = 1 << 17;
 }
 
 /// [`HudFrame::damage_flags`].
@@ -1325,7 +1354,7 @@ mod tests {
 
     /// Pinned so any layout change is a deliberate, reviewed edit (an [`ABI_VERSION`] bump unless it only takes
     /// reserved bytes; see there). NEON-ARCH cross-checks this hash against the TS mirror.
-    const PINNED_LAYOUT_SHA256: &str = "34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966";
+    const PINNED_LAYOUT_SHA256: &str = "7b72a6e351866c478a19e8eaff1e65b1ed5eeca63a186667140f8f130e9a7e16";
 
     #[test]
     fn layout_fingerprint() {

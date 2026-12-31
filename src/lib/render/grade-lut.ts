@@ -85,6 +85,8 @@ export interface GradeConditions {
   rain: number;
   /** The circuit (layout) id */
   trackId: string;
+  /** 0..1: the night has no moon (golden-hour-environment.ts DARK_NIGHT): the looks' blue shadows are the moonlight's */
+  moonless?: number;
 }
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : Number.isFinite(x) ? x : 0);
@@ -97,6 +99,8 @@ const smooth = (a: number, b: number, x: number) => {
 export function gradeWeights(c: GradeConditions): Partial<Record<LookId, number>> {
   const night = clamp01(c.night);
   const rain = clamp01(c.rain);
+  // Black stays black without a moon: with the whole look, a rainy night's sky and cabin were lifted to navy
+  const moonlit = 1 - 0.8 * night * clamp01(c.moonless ?? 0);
   const w: Partial<Record<LookId, number>> = {};
   w.rain = smooth(0.05, 0.6, rain);
   // the cloud's grey only where it isn't raining already (the rain look has it)
@@ -104,7 +108,8 @@ export function gradeWeights(c: GradeConditions): Partial<Record<LookId, number>
   // the low sun's warmth: from just under the horizon to about 12 degrees up, fading as the night or the cloud comes
   const el = Number.isFinite(c.elevationDeg) ? c.elevationDeg : 45;
   w.dusk = smooth(-5, 1, el) * (1 - smooth(5, 14, el)) * (1 - night) * (1 - 0.7 * Math.max(w.overcast, w.rain));
-  w.night = night;
+  w.night = night * moonlit;
+  w.rain *= moonlit;
   const id = c.trackId.toLowerCase();
   const circuit = CIRCUIT_LOOKS.find((l) => id.startsWith(l.prefix));
   if (circuit?.day) w[circuit.day] = (w[circuit.day] ?? 0) + (1 - night) * (1 - 0.5 * w.rain);

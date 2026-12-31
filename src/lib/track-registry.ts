@@ -6,7 +6,7 @@
  */
 import trackIndex from "../../public/tracks/index.json";
 import { text as tx } from "@/lib/text";
-import { withBasePath } from "@/lib/base-path";
+import { fetchTrackData } from "@/lib/model-builds";
 import { trackListed } from "@/lib/hosted-content";
 import { DEFAULT_TRACK_ID, setActiveTrack, type RawTrackJson } from "@/lib/track-data";
 import { TIME_OF_DAY_PRESETS, type TimeOfDayId } from "@/lib/sim/weather";
@@ -82,6 +82,12 @@ export const CIRCUIT_QUALITY_META: Record<CircuitQuality, CircuitQualityMeta> = 
   },
 };
 
+/** What a circuit marked `community` is called and what that means, beside its grade (the badge is CommunityBadge) */
+export const CIRCUIT_COMMUNITY_META = {
+  get filterLabel() { return tx("game.circuitCommunity.filter"); },
+  get description() { return tx("game.circuitCommunity.detail"); },
+};
+
 /** The mod package a circuit or car comes from (src/lib/mods) */
 export interface ModOrigin {
   /** `author.name` */
@@ -110,6 +116,12 @@ export interface TrackInfo {
   type?: CircuitType;
   /** Where its model comes from (index.json) */
   quality: CircuitQuality;
+  /**
+   * The driver name of the player who built it for LibreCorsa and sent it in (a pull request), which its cards say
+   * beside the grade.
+   * Not for a circuit released for another sim and ported here: its modder is credited, with no badge.
+   */
+  community?: string;
   /**
    * The time of day a session starts at here until the player picks one: "night" for a circuit raced under lights.
    * Read through `trackDefaultTimeOfDay`, which checks it.
@@ -215,6 +227,10 @@ export const circuitType = (t: TrackInfo): CircuitType =>
 export const LIBRECORSA_MODDER = "LibreCorsa";
 export const circuitModder = (t: Pick<TrackInfo, "credit">): string => t.credit?.author ?? LIBRECORSA_MODDER;
 
+/** The driver name of the player who built a venue for LibreCorsa (`community`), or null for any other venue */
+export const communityMakerOf = (v: { layouts: readonly Pick<TrackInfo, "community">[] }): string | null => v.layouts.find((l) => l.community)?.community ?? null;
+export const isCommunityVenue = (v: { layouts: readonly Pick<TrackInfo, "community">[] }): boolean => communityMakerOf(v) !== null;
+
 /** One venue in the circuit browser: its layouts (Daytona's oval and road course) share a card */
 export interface CircuitVenue {
   /** The first layout's id */
@@ -290,17 +306,21 @@ export const groupVenues = (tracks: readonly TrackInfo[]): CircuitVenue[] =>
     return venues;
   }, []);
 
+const BY_NAME = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+/** `groupVenues` from A to Z, as every circuit list shows them; a venue's layouts keep their order (the first is its main one) */
+const venuesByName = (tracks: readonly TrackInfo[]): CircuitVenue[] => groupVenues(tracks).sort((a, b) => BY_NAME.compare(a.name, b.name));
+
 /** Open roads to drive about on rather than a circuit to lap */
 export const isFreeRoam = (t: Pick<TrackInfo, "type">): boolean => t.type === "freeroam";
 
-/** The listed circuits grouped by venue, without the free-roam maps (refilled in place by `registerModTracks`) */
-export const CIRCUIT_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS.filter((t) => !isFreeRoam(t)));
+/** The listed circuits grouped by venue, from A to Z, without the free-roam maps (refilled in place by `registerModTracks`) */
+export const CIRCUIT_VENUES: readonly CircuitVenue[] = venuesByName(LISTED_TRACKS.filter((t) => !isFreeRoam(t)));
 
 /** The listed free-roam maps, for the title menu's Free roam entry (refilled likewise) */
-export const FREE_ROAM_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS.filter(isFreeRoam));
+export const FREE_ROAM_VENUES: readonly CircuitVenue[] = venuesByName(LISTED_TRACKS.filter(isFreeRoam));
 
 /** What a private room can be on: every listed circuit and free-roam map (refilled likewise) */
-export const ROOM_VENUES: readonly CircuitVenue[] = groupVenues(LISTED_TRACKS);
+export const ROOM_VENUES: readonly CircuitVenue[] = venuesByName(LISTED_TRACKS);
 
 /** The game's own circuits, before any mod package added its own */
 const BUILT_IN_TRACKS: readonly TrackInfo[] = [...TRACKS];
@@ -316,9 +336,9 @@ export function registerModTracks(modTracks: readonly TrackInfo[]): void {
   const added = modTracks.filter((t) => t.mod && !builtIn.has(t.id));
   refill(TRACKS, [...BUILT_IN_TRACKS, ...added]);
   refill(LISTED_TRACKS as TrackInfo[], listedTracks(TRACKS, LINKED_TRACK_ID));
-  refill(CIRCUIT_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS.filter((t) => !isFreeRoam(t))));
-  refill(FREE_ROAM_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS.filter(isFreeRoam)));
-  refill(ROOM_VENUES as CircuitVenue[], groupVenues(LISTED_TRACKS));
+  refill(CIRCUIT_VENUES as CircuitVenue[], venuesByName(LISTED_TRACKS.filter((t) => !isFreeRoam(t))));
+  refill(FREE_ROAM_VENUES as CircuitVenue[], venuesByName(LISTED_TRACKS.filter(isFreeRoam)));
+  refill(ROOM_VENUES as CircuitVenue[], venuesByName(LISTED_TRACKS));
 }
 
 function refill<T>(target: T[], items: readonly T[]): void {
@@ -411,7 +431,7 @@ export async function activateTrack(id: string, opts?: { remember?: boolean }): 
   const gen = ++activateGen;
   const info = getTrackInfo(id);
   if (!info.dataUrl) throw new Error(`Circuit "${id}" has no track data`);
-  const res = await fetch(withBasePath(info.dataUrl));
+  const res = await fetchTrackData(info.dataUrl);
   if (!res.ok) throw new Error(`Track data ${info.dataUrl}: HTTP ${res.status}`);
   const json = (await res.json()) as RawTrackJson;
   if (gen !== activateGen) throw new Error(`Circuit "${id}" was superseded by a later choice`);

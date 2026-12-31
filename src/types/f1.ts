@@ -305,6 +305,8 @@ export interface RaceStandingEntry {
   gapToLeaderS: number;
   /** Player name (multiplayer) */
   name?: string;
+  /** An AI car's car (its `CarId`), where the race gave it one: two cars may share a `vehicle` */
+  carId?: string;
   /** Has taken the chequered flag */
   finished?: boolean;
   /** Time to the car directly ahead in the running order (s); absent for the leader */
@@ -564,8 +566,11 @@ export type StartClutchControl = { pad: number } | { key: string } | { name: str
  * car-recovery.ts): why, and the ways out the HUD's prompt offers (RecoveryPrompt.tsx)
  */
 export interface RecoveryTelemetry {
-  /** Why the car stands: its damage is terminal, an empty tank, a stalled engine, stuck, or stopped off the road */
-  cause: "damage" | "fuel" | "stalled" | "stuck" | "off_road";
+  /**
+   * Why the car stands: its damage is terminal, an empty tank, a stalled engine, stuck, or stopped off the road; "box":
+   * nothing is wrong, it was towed to its box in a race and a stop can be asked for there (`PitTelemetry.askStop`)
+   */
+  cause: "damage" | "fuel" | "stalled" | "stuck" | "off_road" | "box";
   /** `damage`: what broke */
   reason?: "collision" | "wall_impact" | "suspension";
   /**
@@ -583,6 +588,8 @@ export interface RecoveryTelemetry {
    * got (0..1; absent: a press does it)
    */
   road?: { control?: StartClutchControl; hold?: number };
+  /** "box": the stop, asked for with the tow's control held (or the prompt's own button) */
+  stop?: { control?: StartClutchControl; hold: number };
   /** The tow is under way: the seconds left of it, of how many; `pit`: the car stands in its pit box meanwhile */
   towing?: { leftS: number; totalS: number; pit: boolean };
 }
@@ -943,6 +950,8 @@ export interface PitTelemetry {
   strategy: PitStrategyState;
   /** The compounds the crew has for this car, softest first (a super soft only where the car's data has one); absent: the usual five */
   compounds?: readonly TireCompound[];
+  /** Towed to the box in a race and standing in it, no stop asked yet: one can be, and the HUD offers it */
+  askStop?: boolean;
   stopsMade: number;
   /** Stops this race requires (0: none) */
   stopsRequired: number;

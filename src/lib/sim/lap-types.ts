@@ -8,6 +8,7 @@ import type { WheelFx } from "./tyre-slide-fx";
 import { lc26OnRigidBody } from "@/lib/cars/lc26-engine";
 import { SIM_REALISM_LEVELS, type SimRealism } from "./sim-realism";
 import { USAGE_EXTRAS } from "@/lib/net/usage-modes";
+import { CAR_BOARD_RESETS, type CarBoardReset } from "@/lib/car-board-resets";
 import { CIRCUIT_BOARD_RESETS, type CircuitBoardReset } from "@/lib/circuit-board-resets";
 import { text } from "@/lib/text";
 
@@ -84,8 +85,9 @@ export function lapPhysicsVersion(vehicle: VehicleModelId | undefined, trackId: 
  * The physics revision of a car, whatever the circuit (multiplayer compares it: players on other physics can't race
  * together). The LC26 on the rigid-body engine it ships on (`lc26-engine.ts`) is another car to drive than on its older
  * engine, so its laps have a revision of their own; the older engine's laps (no page drives it any more)
- * stay under `PHYSICS_VERSION`, an older board of that car. Raise the offset by ten when that car alone changes: the
- * other cars keep their boards. A version and its offset stay under CIRCUIT_REVISION_STEP.
+ * stay under `PHYSICS_VERSION`, an older board of that car. A car that alone changes restarts in
+ * src/lib/car-board-resets.ts (the two offsets here are from before that list): the other cars keep their boards. A
+ * version and a car's additions stay under CIRCUIT_REVISION_STEP.
  */
 const LC26_RIGID_BODY_OFFSET = 530;
 /**
@@ -96,6 +98,24 @@ const LC26_RIGID_BODY_OFFSET = 530;
 const LC_LMDH_OFFSET = 10;
 export function carPhysicsVersion(vehicle?: VehicleModelId): number {
   return revisionIn(PHYSICS_VERSION, LC26_RIGID_BODY_OFFSET, LC_LMDH_OFFSET, vehicle);
+}
+
+/** Each restart of a car's boards (src/lib/car-board-resets.ts) adds this much to that car's lap revision */
+export const CAR_REVISION_STEP = 10;
+
+/** A car's restarts: the list's own entry only, as for circuits */
+function carResetsOf(vehicle: string | undefined): readonly CarBoardReset[] {
+  return vehicle !== undefined && Object.prototype.hasOwnProperty.call(CAR_BOARD_RESETS, vehicle) ? CAR_BOARD_RESETS[vehicle as VehicleModelId]! : [];
+}
+
+/** How many times a car's boards have started again up to physics version `physics` (the one driven now by default) */
+export function carRevision(vehicle: VehicleModelId | undefined, physics: number = PHYSICS_VERSION): number {
+  return carResetsOf(vehicle).filter((r) => r.physics <= physics).length;
+}
+
+/** The most restarts any car has had up to physics version `physics`: what a revision may carry for them */
+export function mostCarRevisions(physics: number): number {
+  return Math.max(0, ...Object.keys(CAR_BOARD_RESETS).map((v) => carRevision(v as VehicleModelId, physics)));
 }
 
 /**
@@ -117,14 +137,16 @@ export function circuitRevision(trackId: string, physics: number = PHYSICS_VERSI
 }
 
 /**
- * A car's revision under a physics version: the version itself, and for the LC26 and the LC-LMDH, plus their offsets.
+ * A car's revision under a physics version: the version itself, plus CAR_REVISION_STEP for each of the car's own
+ * restarts up to it, and for the LC26 and the LC-LMDH, plus their offsets.
  * The LC26's older engine (`?lc26engine=classic`) only tells laps apart before V4: V4 drives the one LC26 whichever a
  * browser has chosen
  */
 function revisionIn(physics: number, lc26Offset: number, lmdhOffset: number, vehicle?: VehicleModelId): number {
+  const own = physics + CAR_REVISION_STEP * carRevision(vehicle, physics);
   // (the engine choice is read first: reading it is also what keeps an address's choice)
-  if (vehicle === "lc26" && (lc26OnRigidBody() || physics >= V4_FIRST_PHYSICS)) return physics + lc26Offset;
-  return vehicle === "lc-lmdh" ? physics + lmdhOffset : physics;
+  if (vehicle === "lc26" && (lc26OnRigidBody() || physics >= V4_FIRST_PHYSICS)) return own + lc26Offset;
+  return vehicle === "lc-lmdh" ? own + lmdhOffset : own;
 }
 
 /**
@@ -181,7 +203,12 @@ export interface BoardChoice {
   physics: number;
   circuit: number;
   base: number;
-  /** "Physics V2 (New)", "Physics V1", "Physics V2 · Old kerbs" */
+  /**
+   * Only on a board a car's restart closed: how many restarts that car had when laps went on it. Absent on a board
+   * with each car's newest revision under the version
+   */
+  car?: number;
+  /** "Physics V2 (New)", "Physics V1", "Physics V2 · Old kerbs", "Physics V4 · Before the new tyres" */
   label: string;
   /** The board laps on this circuit go on now */
   current: boolean;
@@ -190,18 +217,23 @@ export interface BoardChoice {
 /**
  * The boards a circuit's laps have been ranked on, newest first: each named physics version, and under one, each board
  * the circuit had before its boards started again (src/lib/circuit-board-resets.ts). Without a restart, one board per
- * version.
+ * version. With a `vehicle` (or several), also the boards that car's own restarts closed
+ * (src/lib/car-board-resets.ts), each after the circuit's board it was on.
  */
-export function boardChoices(trackId: string): BoardChoice[] {
+export function boardChoices(trackId: string, vehicle?: VehicleModelId | readonly VehicleModelId[]): BoardChoice[] {
   const resets = resetsOf(trackId);
+  const cars = vehicle === undefined ? [] : typeof vehicle === "string" ? [vehicle] : vehicle;
   const versions = [...PHYSICS_VERSIONS].reverse();
   const out: BoardChoice[] = [];
   versions.forEach((v, i) => {
+    const before = versions[i + 1]?.physics ?? 0;
     const top = circuitRevision(trackId, v.physics);
-    const bottom = circuitRevision(trackId, versions[i + 1]?.physics ?? 0);
+    const bottom = circuitRevision(trackId, before);
+    const closed = boardsCarsClosed(cars, v.physics, before);
     for (let k = top; k >= bottom; k--) {
       const newest = k === top;
-      out.push({
+      const version = text("game.board.physics", { version: v.name });
+      const choice: BoardChoice = {
         id: newest ? String(v.physics) : `${v.physics}-${k}`,
         physics: v.physics,
         circuit: k,
@@ -209,22 +241,48 @@ export function boardChoices(trackId: string): BoardChoice[] {
         label: newest
           ? physicsVersionLabel(v.physics)
           : resets[k]?.oldBoard
-            ? `${text("game.board.physics", { version: v.name })} · ${oldBoardWords(resets[k])}`
+            ? `${version} · ${oldBoardWords(resets[k])}`
             : text("game.board.physicsOlderLaps", { version: v.name }),
         current: newest && v.physics === PHYSICS_VERSION,
-      });
+      };
+      out.push(choice);
+      for (const [car, reset] of closed) {
+        out.push({ ...choice, id: `${choice.id}-car${car}`, car, label: `${newest ? version : choice.label} · ${oldBoardWords(reset)}`, current: false });
+      }
     }
   });
   return out;
 }
 
-/** What the picker calls a board a circuit's restart closed, in the player's language where it has the words */
-const oldBoardWords = (r: CircuitBoardReset): string => (r.oldBoardMessage ? text(r.oldBoardMessage) : r.oldBoard);
+/**
+ * The boards these cars' restarts closed under physics version `physics` (the one before it being `before`), newest
+ * first: the restarts each board's laps were driven after, and the restart that closed it
+ */
+function boardsCarsClosed(cars: readonly VehicleModelId[], physics: number, before: number): [number, CarBoardReset][] {
+  const out = new Map<number, CarBoardReset>();
+  for (const v of cars) {
+    for (let n = carRevision(v, physics) - 1; n >= carRevision(v, before); n--) if (!out.has(n)) out.set(n, carResetsOf(v)[n]);
+  }
+  return [...out].sort((a, b) => b[0] - a[0]);
+}
 
-/** The board picked as `id` on this circuit: one it doesn't have falls back to its version's newest, then the current one */
-export function boardChoiceOf(trackId: string, id: string | null | undefined): BoardChoice {
-  const all = boardChoices(trackId);
-  return all.find((c) => c.id === id) ?? all.find((c) => c.id === id?.split("-")[0]) ?? all.find((c) => c.current) ?? all[0];
+/** What the picker calls a board a restart closed, in the player's language where it has the words */
+const oldBoardWords = (r: CircuitBoardReset | CarBoardReset): string => (r.oldBoardMessage ? text(r.oldBoardMessage) : r.oldBoard);
+
+/**
+ * The board picked as `id` on this circuit (with `vehicle`'s closed boards, as `boardChoices`): one it doesn't have
+ * falls back to the circuit board it was on, then its version's newest, then the current one
+ */
+export function boardChoiceOf(trackId: string, id: string | null | undefined, vehicle?: VehicleModelId | readonly VehicleModelId[]): BoardChoice {
+  const all = boardChoices(trackId, vehicle);
+  const circuitId = id?.replace(/-car\d+$/, "");
+  return (
+    all.find((c) => c.id === id) ??
+    all.find((c) => c.id === circuitId) ??
+    all.find((c) => c.id === id?.split("-")[0]) ??
+    all.find((c) => c.current) ??
+    all[0]
+  );
 }
 
 /** The base revision of the board laps on this circuit go on now */
@@ -238,16 +296,24 @@ export function revisionOnBoard(base: number, vehicle?: VehicleModelId): number 
   return boardPhysicsVersion(physics, vehicle) + (base - physics);
 }
 
+/** A car's revision on a board of the picker: an earlier one than `revisionOnBoard` on a board its restart closed */
+export function revisionOnChoice(choice: Pick<BoardChoice, "physics" | "base" | "car">, vehicle?: VehicleModelId): number {
+  const newest = revisionOnBoard(choice.base, vehicle);
+  return choice.car === undefined ? newest : newest - CAR_REVISION_STEP * Math.max(0, carRevision(vehicle, choice.physics) - choice.car);
+}
+
 /**
  * The board (`BoardChoice.id`) a lap of this revision on this circuit was ranked on, the LC26's on either engine; null
  * for one older than every board the picker names (an LC-LMDH lap from before its own offset was raised)
  */
 export function boardChoiceOfLap(trackId: string, vehicle: VehicleModelId, revision: number): string | null {
-  const on = boardChoices(trackId).find((c) =>
-    vehicle === "lc-lmdh"
-      ? revision === c.base + lmdhOffsetIn(c.physics)
-      : revision === c.base || (vehicle === "lc26" && revision === c.base + lc26OffsetIn(c.physics)),
-  );
+  const on = boardChoices(trackId, vehicle).find((c) => {
+    // Without the LC26's or the LC-LMDH's offset
+    const own = c.base + CAR_REVISION_STEP * (c.car ?? carRevision(vehicle, c.physics));
+    return vehicle === "lc-lmdh"
+      ? revision === own + lmdhOffsetIn(c.physics)
+      : revision === own || (vehicle === "lc26" && revision === own + lc26OffsetIn(c.physics));
+  });
   return on?.id ?? null;
 }
 
@@ -257,18 +323,18 @@ export function boardChoiceOfLap(trackId: string, vehicle: VehicleModelId, revis
  * hidden legacy LC26 engine never double-counts records on the same circuit.
  */
 export function shippingLapPhysicsVersion(vehicle: VehicleModelId, trackId: string): number {
-  const base = currentBoardBase(trackId);
-  return vehicle === "lc26" ? base + LC26_RIGID_BODY_OFFSET : vehicle === "lc-lmdh" ? base + LC_LMDH_OFFSET : base;
+  const own = currentBoardBase(trackId) + CAR_REVISION_STEP * carRevision(vehicle);
+  return vehicle === "lc26" ? own + LC26_RIGID_BODY_OFFSET : vehicle === "lc-lmdh" ? own + LC_LMDH_OFFSET : own;
 }
 
 /**
  * True when a lap of this revision on this circuit may go on a board now: the current physics version and the
- * circuit's current revision only, the LC26's on either engine, the LC-LMDH's on its own offset
+ * circuit's and the car's current revision only, the LC26's on either engine, the LC-LMDH's on its own offset
  */
 export function isCurrentLapPhysics(vehicle: VehicleModelId, revision: number, trackId: string): boolean {
-  const base = currentBoardBase(trackId);
-  if (vehicle === "lc-lmdh") return revision === base + LC_LMDH_OFFSET;
-  return revision === base || (vehicle === "lc26" && revision === base + LC26_RIGID_BODY_OFFSET);
+  const own = currentBoardBase(trackId) + CAR_REVISION_STEP * carRevision(vehicle);
+  if (vehicle === "lc-lmdh") return revision === own + LC_LMDH_OFFSET;
+  return revision === own || (vehicle === "lc26" && revision === own + LC26_RIGID_BODY_OFFSET);
 }
 
 /** A lap of the physics its car and circuit are on now: not one of an earlier version, nor one that names none */

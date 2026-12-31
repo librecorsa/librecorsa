@@ -37,7 +37,7 @@ pub mod surfaces;
 pub mod walls;
 
 pub use asphalt_thermal::{AsphaltCell, AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
-pub use codec::TrackCodecError;
+pub use codec::{ColliderParts, TrackCodecError};
 pub use collider::{ColliderLayer, TrackColliderQuery};
 pub use contact_patch::{ContactPatch, query_contact_patch};
 pub use enveloping::{EnvelopedContact, EnvelopingPatch3x5};

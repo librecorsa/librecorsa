@@ -57,6 +57,7 @@ fn full_ai_braking_on_a_straight_holds_its_line() {
     let line: Vec<f64> = (0..track.n).flat_map(|i| [f64::from(u32::try_from(i).unwrap()) * track.ds, 0.0]).collect();
     w.load_ai_line(1, &line).unwrap();
     w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 200.0, track.heading_rad(200.0), 60.0).unwrap();
+    w.set_field_car(0, true).unwrap();
     w.enable_ai_driver_on_line(0, 1, r#"{"skill": 1.0, "gripScale": 1.0}"#).unwrap();
     w.start_race(1, 1);
     let mut targets = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };

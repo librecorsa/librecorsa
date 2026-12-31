@@ -48,7 +48,7 @@ The road surface is tracked across 64 sectors per lap:
 - **Rain wash-off and drying line:** Heavy rain rinses rubber back down toward `35%`. As rain eases, cars clear water from the racing line first, forming a visibly darker, higher-grip dry ribbon before the rest of the track drains.
 - **Wet groove inversion ("the wet line"):** Above `0.18` wetness, polished rubber on the dry racing line seals the asphalt pores and becomes *slicker* than unrubbered tarmac beside it, rewarding wider wet-line entries and exits.
 
-## 2026 F1 active aero and hybrid rules
+## 2026 F1-style active aero and hybrid rules
 
 Open-wheel cars follow era-appropriate overtaking rules by model year:
 
@@ -169,6 +169,7 @@ Before starting a season (on round 1's circuit) or before any upcoming round, yo
 ### Points, persistent rivals, and promotion
 
 - **Championship points:** Top-10 F1 scale (`25, 18, 15, 12, 10, 8, 6, 4, 2, 1`; DNFs and disqualifications score `0`). Ties break by wins, then podiums, then best single race finish.
+- **Mixed grids:** In a series with several cars (GT3, GTE, GT1, hypercars, Can-Am, stock cars), the rivals are spread over the series' cars as the season starts, as many in each as fit, and keep them all season. Each car laps at its own pace, in qualifying and in the race. A season that started before this came stays in one car to its end. On a phone or tablet a race has two car models at most.
 - **Persistent rivals:** Starting a career generates **48 fictional AI drivers**, each with their own pace rating, aggression, consistency, race number, and three-letter code (never clashing with yours). When you earn promotion, up to **3 top-finishing rivals** move up with you.
 - **Promotion, retries, and career end:** Promotion places scale proportionally if you reduce grid size. Finishing inside the cutoff unlocks the next tier; earning promotion in the final series (**Grand Prix** or **Can-Am Legends**) completes the career. Missing promotion starts another attempt in the same series (up to **3 attempts** total); missing three times in one series ends the career.
 

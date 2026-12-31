@@ -1,6 +1,6 @@
 # LibreCorsa
 
-> Free, open-source (AGPLv3) 500 Hz browser racing simulator at https://librecorsa.org/ with zero ads, no paywalls, WebGL2/WebGPU rendering, force-feedback wheel support, AI races, time trials, online leaderboards, and scheduled 15-minute online races.
+> Free, open-source (AGPLv3) 500 Hz browser racing simulator at https://librecorsa.org/ with zero ads, no paywalls, WebGL2/WebGPU rendering, force-feedback wheel support, AI races, time trials, online leaderboards, and online races every 15 minutes.
 
 LibreCorsa runs directly in modern browsers on desktop and mobile with no installation required, plus optional desktop (Windows, macOS, Linux) and Android apps for offline play and local mods. The engine code is open source under AGPLv3 on GitHub (`https://github.com/librecorsa/librecorsa`); cars and circuits created by community modders are credited in-game and in `CREDITS.md` and may carry separate non-commercial or all-rights-reserved licenses.
 
@@ -28,7 +28,7 @@ LibreCorsa runs directly in modern browsers on desktop and mobile with no instal
 - [Controls Guide](https://librecorsa.org/guides/controls): Keyboard, gamepad (including DualSense), touch/tilt, clutch, gearbox, and assist presets.
 - [Force-Feedback Wheels Guide](https://librecorsa.org/guides/force-feedback-wheels): WebHID force feedback setup, Windows bridge, compatibility, and wheel safety tips.
 - [Performance & FPS Guide](https://librecorsa.org/guides/performance-fps): Hardware acceleration, quality presets, Automatic quality, mobile FPS caps, and offline desktop app tips.
-- [2026 F1 Rules Guide](https://librecorsa.org/guides/2026-f1-rules): Active aero (X-mode / Z-mode), hybrid ERS deployment/regeneration, wet tyres, and dynamic track evolution on the LC26 Prototype.
+- [2026 F1-Style Rules Guide](https://librecorsa.org/guides/2026-f1-rules): Active aero (X-mode / Z-mode), hybrid ERS deployment/regeneration, wet tyres, and dynamic track evolution on the LC26 Prototype.
 - [Download](https://librecorsa.org/download): Official desktop (Windows, macOS, Linux) and Android apps.
 - [Stats](https://librecorsa.org/stats): Public aggregate driving, leaderboard, and online race statistics.
 - [Is LibreCorsa Safe?](https://librecorsa.org/safe): Which domain is official, and what to do if a page shows pop-ups.

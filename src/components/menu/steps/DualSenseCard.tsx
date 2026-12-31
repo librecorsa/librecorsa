@@ -66,6 +66,13 @@ function useDualSenseRows() {
       ...ds("brakeThresholdWall"),
     });
 
+    const gearEffects = toggle({
+      id: "dualSenseGearEffects",
+      label: tx("gearEffects"),
+      hint: tx("gearEffectsHint"),
+      ...ds("gearEffects"),
+    });
+
     const rumbleStrength = slider({
       id: "dualSenseRumble",
       label: tx("rumbleStrength"),
@@ -125,7 +132,7 @@ function useDualSenseRows() {
       ...ds("ledBrightness"),
     });
 
-    return { adaptiveTriggers, triggerFeel, brakeThresholdWall, rumbleStrength, hapticStrength, engineHaptics, lightbar, revLeds, ledBrightness };
+    return { adaptiveTriggers, triggerFeel, brakeThresholdWall, gearEffects, rumbleStrength, hapticStrength, engineHaptics, lightbar, revLeds, ledBrightness };
   }, [tx]);
 }
 
@@ -183,7 +190,7 @@ export function testDualSenseRumble(settings: DualSenseSettings) {
 export function DualSenseCard() {
   const { settings } = useSettingsEnv();
   const tx = useTranslations("setup.dualSense");
-  const { adaptiveTriggers, triggerFeel, brakeThresholdWall, rumbleStrength, hapticStrength, engineHaptics, lightbar, revLeds, ledBrightness } =
+  const { adaptiveTriggers, triggerFeel, brakeThresholdWall, gearEffects, rumbleStrength, hapticStrength, engineHaptics, lightbar, revLeds, ledBrightness } =
     useDualSenseRows();
   const d = settings.dualSense;
   /** The triggers firm up and buzz: switched on, and the pedals are on them */
@@ -263,6 +270,8 @@ export function DualSenseCard() {
     ...(triggerFeedback ? [triggerFeel, brakeThresholdWall] : []),
     hdHaptics,
     ...(hd ? [hapticStrength, engineHaptics] : [rumbleStrength]),
+    // (the triggers and the HD haptics alone play them)
+    ...(triggerFeedback || hd ? [gearEffects] : []),
     lightbar,
     revLeds,
     ...(anyLights ? [ledBrightness] : []),

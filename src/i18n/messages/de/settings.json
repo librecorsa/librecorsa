@@ -25,7 +25,8 @@
         "keyboard": "Tastatur",
         "controller": "Controller",
         "wheel": "Lenkrad",
-        "touch": "Touch"
+        "touch": "Touch",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "Force Feedback"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "Benötigt Trigger-Pedale",
+    "vibration": "Benötigt Vibration",
     "touchScreen": "Benötigt einen Touchscreen",
     "mouseSteer": "Benötigt Mauslenkung",
     "mousePedals": "Benötigt Mauspedale",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "Vibration"
     },
+    "vibrationKinds": {
+      "brakes": "ABS und Blockieren",
+      "traction": "TC und Wheelspin",
+      "slides": "Rutschen in Kurven",
+      "ground": "Kerbs, Gras und Bodenwellen",
+      "hits": "Stöße und Landungen"
+    },
+    "aidsInGrips": {
+      "label": "ABS und TC in den Griffen",
+      "hint": "Für Controller, deren Trigger nicht vibrieren"
+    },
     "steeringRate": {
       "label": "Lenkgeschwindigkeit"
     },
@@ -427,6 +440,11 @@
         "high": "Hoch"
       }
     },
+    "touchVibrate": {
+      "label": "Handy vibrieren lassen",
+      "hint": "Die Vibration muss auch in den Einstellungen des Handys an sein",
+      "off": "Dieser Browser kann das Gerät nicht vibrieren lassen"
+    },
     "tiltSteer": {
       "label": "Neigen zum Lenken"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "Drehzahllichter"
+    },
+    "hidFfbOnPage": {
+      "label": "Kompatibilitätsmodus",
+      "hint": "Force Feedback über den Browser läuft wie vor dem 8. Dezember. Probiere es, wenn dein Lenkrad schlaff wird oder spinnt"
     },
     "quality": {
       "label": "Qualität",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "Setup-Assistent starten",
     "runSetup": "Setup starten",
     "touch": "Touch",
+    "vibration": "Vibration",
     "tilt": {
       "title": "Neigungslenkung",
       "resetWhat": "die Neigungslenkung",
@@ -1343,6 +1366,28 @@
       "title": "Fahrhilfe",
       "resetWhat": "die Fahrhilfe"
     }
+  },
+  "phoneLink": {
+    "description": "Nutze dein Smartphone als kabelloses Lenkrad mit SteerLink, einer kostenlosen Windows-App von Hyeonwoo Im.",
+    "get": "SteerLink holen",
+    "getHint": "Installiere es auf diesem PC und folge den Schritten zum Koppeln deines Smartphones.",
+    "open": "Website öffnen",
+    "controls": "Steuerung",
+    "layout": "SteerLink-Steuerung",
+    "layoutHint": "Linker Stick lenkt, Trigger sind die Pedale, Bumper schalten. Ersetzt deine Controller-Belegung.",
+    "layoutReady": "Lenkung, Pedale und Gänge passen zu SteerLink.",
+    "applied": "Übernommen",
+    "apply": "Übernehmen",
+    "undo": "Rückgängig",
+    "gearboxHint": "Ist es aus, schaltest du am Smartphone.",
+    "shiftCues": "Schaltlichter und Schaltton",
+    "telemetryHint": "Sendet Live-Telemetrie an SteerLink, damit dein Smartphone den Schaltpunkt anzeigt und hörbar macht.",
+    "portHint": "Die Telemetrie geht an Port {port}. SteerLink lauscht auf {steerLinkPort}.",
+    "usePort": "{port} verwenden",
+    "relayReady": "Die Telemetrie wird gesendet, während du fährst.",
+    "relayTaken": "Ein anderer LibreCorsa-Tab sendet Telemetrie. Schließe ihn und lade diese Seite neu.",
+    "relayOff": "Keine Bridge",
+    "relayOffLine": "Für die Telemetrie muss auf diesem PC eine Bridge laufen. Die LibreCorsa-<link>Desktop-App</link> enthält eine."
   },
   "display": {
     "layout": {

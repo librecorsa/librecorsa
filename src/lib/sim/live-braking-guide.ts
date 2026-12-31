@@ -238,6 +238,7 @@ export class LiveBrakingGuide {
     if (!live || live.speedMs.length !== n) {
       live = this.live = {
         line: base.line,
+        path: base.path,
         speedMs: new Float64Array(n),
         brakeEnvelopeMs: new Float64Array(n),
         brakingZone: new Float32Array(n),
@@ -253,6 +254,7 @@ export class LiveBrakingGuide {
     if (fresh || (moved && this.sinceSolveS >= GUIDE_RESOLVE_MIN_S)) {
       this.base = base;
       live.line = base.line;
+      live.path = base.path;
       live.car = car;
       live.segLenM = base.segLenM;
       live.slopeSin = base.slopeSin;

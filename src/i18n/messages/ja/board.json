@@ -106,7 +106,9 @@
       "bronze": "銅",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "コース",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "バッジ凡例",
       "weekly": "{medals, select, gold {週間1位} silver {週間2位} bronze {週間3位} goldSilver {週間1〜2位} silverBronze {週間2〜3位} goldBronze {週間1・3位} other {週間1〜3位}}",
+      "cupGold": "週間チャンピオンシップ1位",
+      "cupSilver": "週間チャンピオンシップ2位",
+      "cupBronze": "週間チャンピオンシップ3位",
       "trackRecord": "ファステストラップ",
       "og": "物理 V1",
       "bulb": "アイデア貢献",
       "creator": "LibreCorsa制作者",
+      "circuitCreator": "ゲーム内のコースを制作",
       "goat": "最多獲得ドライバー",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "LibreCorsaサポーター"
@@ -177,12 +183,13 @@
     "report": "ラップを通報",
     "reportLabel": "{name}の{circuit}（{car}）でのラップを通報",
     "colReport": "通報",
+    "finished": "完走率 {percent}%（{starts}戦中{finishes}戦）",
     "safety": "セーフティレーティング {grade} · {rating}/100（{count, plural, other {#レース}}）",
     "safetyTitle": "クリーンな走行（特にサイドバイサイド）で上昇し、接触やペナルティで低下します"
   },
   "kinds": {
     "lapTimes": "すべてのマシンとセッティングで記録されたラップが対象です。自己最速ラップがボードに残ります。",
-    "timeTrials": "全員同一のサーキット・マシン・ルールで競います。毎週開催されるイベントに加え、常設のMiddle Gearボードもあります。週間上位者にはメダルが授与されます。",
+    "timeTrials": "全員が同じサーキット、マシン、ルールで走ります。毎週月曜に新しいタイムトライアルが始まり、Middle Gear Lap Boardは常設です。週間トップ3にはメダルが贈られます。",
     "hallOfFame": "激戦ボードのファステストラップ記録保持者と、過去のタイムトライアル週間メダル獲得者を掲載しています。"
   },
   "career": {

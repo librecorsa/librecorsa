@@ -100,13 +100,13 @@ export const LC_LMDH_SIM_PROFILE: CarSimProfile = {
   // the engine gives way to it under the shaft limit, ≈ 7 % a lap there at 40 kW, as the class's power rules have it.
   // Engine maps 1 to 3 all make the shaft limit, so they burn alike; 4 and 5 trade power for fuel
   fuelFromEngineWork: { brakeThermalEfficiency: 0.37, lowerHeatingValueMJPerKg: 43.5, idleKgS: 0.0007 },
-  // Levels index the electronics tables from the most intrusive (12). The dry baseline is 4 / 7 / 10 (slip, cut, slip
+  // Levels index the electronics tables from the most intrusive (12). The dry baseline is 4 / 7 / 5 (slip, cut, slip
   // angle): the car's 8 % (`LC_LMDH_ELECTRONICS`) falls between TC 4's 8.3 % and TC 5's 7.7 %, and the lighter keeps it
   // on a dry race level. Pro starts on it too: the cars race on their traction control (Art. 9.3). ABS on TC + ABS (3)
   // and Full (6, abs-levels.ts), none on Pro: the class has none (Art. 11.5.1)
   assistDials: {
-    pro: { tcLevel: 4, tc2Level: 7, absLevel: 0, tcSlipAngleLevel: 10 },
-    semi_pro: { tcLevel: 4, tc2Level: 7, absLevel: 3, tcSlipAngleLevel: 10 },
+    pro: { tcLevel: 4, tc2Level: 7, absLevel: 0, tcSlipAngleLevel: 5 },
+    semi_pro: { tcLevel: 4, tc2Level: 7, absLevel: 3, tcSlipAngleLevel: 5 },
     assisted: { tcLevel: 10, tc2Level: 9, absLevel: 6, tcSlipAngleLevel: 12 },
   },
   autopilotTc: { semi_pro: 10, assisted: 12 },

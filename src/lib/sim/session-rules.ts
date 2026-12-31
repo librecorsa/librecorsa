@@ -62,14 +62,14 @@ export const SCHEDULED_RACE_GRIP: SurfaceGripPresetId = "natural";
 /**
  * A scheduled race's conditions at `timeOfDay` (`scheduledRaceTimeOfDay`): the clock stood still, a dry track on the
  * default grip with the rubber building up as usual (1x), and the same weather seed for everyone, so every player
- * drives the same sky and road whatever their own settings say
+ * drives the same sky and road whatever their own settings say. `timeScale`: Race C's clock, which runs from there
  */
-export function scheduledRaceConditions(timeOfDay: TimeOfDayId): Partial<SessionConditions> {
+export function scheduledRaceConditions(timeOfDay: TimeOfDayId, timeScale = 0): Partial<SessionConditions> {
   return {
     weather: "clear" satisfies WeatherPresetId,
     weatherNodes: undefined,
     timeOfDay,
-    timeScale: 0,
+    timeScale,
     seed: DEFAULT_SESSION_CONDITIONS.seed,
     surfacePreset: SCHEDULED_RACE_GRIP,
     surfaceTimeScale: 1,
@@ -188,14 +188,14 @@ export function sameOverlay(a: RulesOverlay | null | undefined, b: RulesOverlay 
  * default grip at its time of day (midday, a night race's night)
  */
 export function scheduledRaceOverlay(
-  rules: { assists: AssistPreset; realism: SimRealism; timeOfDay?: TimeOfDayId },
+  rules: { assists: AssistPreset; realism: SimRealism; timeOfDay?: TimeOfDayId; timeScale?: number },
   source: "online" | "weekly" = "online"
 ): RulesOverlay {
   return {
     source,
     assistPreset: rules.assists,
     realism: rules.realism,
-    conditions: scheduledRaceConditions(rules.timeOfDay ?? SCHEDULED_RACE_TIME_OF_DAY),
+    conditions: scheduledRaceConditions(rules.timeOfDay ?? SCHEDULED_RACE_TIME_OF_DAY, rules.timeScale),
     timeOfDayChosen: true,
   };
 }
@@ -226,9 +226,11 @@ export function careerOverlay(c: { weather: WeatherPresetId; timeOfDay: TimeOfDa
  */
 export function scheduledEntryOverlay(
   prev: RulesOverlay | null,
-  state: { entered: boolean; inMpRace: boolean; inAiRace: boolean },
+  state: { entered: boolean; inMpRace: boolean; inAiRace: boolean; inTimeTrial?: boolean },
   raceRules: () => RulesOverlay
 ): RulesOverlay | null {
+  // Qualifying for it (a time trial with rules of its own) until the grid forms
+  if (state.inTimeTrial && !state.inMpRace && prev?.source === "trial") return prev;
   if (state.entered && !state.inAiRace) {
     const next = raceRules();
     return sameOverlay(prev, next) ? prev : next;

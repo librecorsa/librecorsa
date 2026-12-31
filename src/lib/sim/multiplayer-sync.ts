@@ -86,6 +86,7 @@ import {
   type RoomSessionInfo,
   type VehicleRule,
 } from '@/lib/net/wire';
+import type { CarId } from '@/lib/cars/car-registry';
 import { roomAiRoster } from '@/lib/sim/room-ai-roster';
 import { getOrCreateDriverKey } from '@/lib/net/driver-key';
 import { carPhysicsVersion } from '@/lib/sim/lap-types';
@@ -135,6 +136,8 @@ export interface InterpolatedPeerState {
   customLivery?: CustomLiveryColors;
   /** Car model to render (undefined: the AMR / F1Physics2026 car, as the AI field drives) */
   vehicle?: VehicleModelId;
+  /** An AI race's car: the very car to draw and hear, where two share a `vehicle`. Never on the wire: absent, the model's own car */
+  carId?: CarId;
   /** Sender's circuit, when it reports one */
   trackId?: string;
   position: THREE.Vector3;
@@ -493,9 +496,16 @@ const RACE_REFUSALS = {
   bad: 'game.connection.raceBad',
   update: 'game.connection.raceUpdate',
   banned: 'game.connection.raceBanned',
+  noTime: 'game.connection.raceNoTime',
 } as const;
-const raceRefusal = (code: string): string =>
+export const raceRefusal = (code: string): string =>
   tx(Object.prototype.hasOwnProperty.call(RACE_REFUSALS, code) ? RACE_REFUSALS[code as keyof typeof RACE_REFUSALS] : RACE_REFUSALS.bad);
+/** The secret a car's place in a race is held with: whoever has it gets back into that car */
+export function newRaceToken(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 /** A guest refused for its version is disconnected this long after being told (ms), so the refusal reaches it first */
 const REFUSED_CLOSE_MS = 1500;
 /** A lap (s) for a timed room race's lap estimate: a typical circuit's; only a build's stints read it (race-length.ts) */
@@ -3568,21 +3578,34 @@ export class MultiplayerSyncManager {
     this.onRaceStatusChange?.({ ...this.raceStatus });
   }
 
+  /** The race server's address for a socket to `which` race, with what it asks of a game (its versions, its features) */
+  public raceServerUrl(which: 'next' | number, token: string): string | null {
+    // (`timed=1`, `pits=1`: this build runs timed races, with its pit crew, so Race C takes it)
+    return onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`);
+  }
+
   /**
-   * Enters the next scheduled race: leaves any room, and follows the race server as a guest follows a host. Its lobby
-   * names the circuit and car, its start comes shortly before the lights, and the cars' state goes through it.
+   * What a place held in a race ahead says of its driver (race-bookings.ts): this player, in the race's car whatever
+   * they drive meanwhile
    */
-  public joinScheduledRace(): void {
+  public raceHello(race: Pick<ScheduledRaceInfo, 'vehicle' | 'trackId'>): ControlMessage {
+    return { ...this.helloMessage(), vehicle: race.vehicle, trackId: race.trackId } as ControlMessage;
+  }
+
+  /**
+   * Enters a scheduled race: leaves any room, and follows the race server as a guest follows a host. Its lobby names the
+   * circuit and car, its start comes shortly before the lights, and the cars' state goes through it. `place`: the race
+   * by number, with the secret of the place already held in it (race-bookings.ts); without one, the next race
+   */
+  public joinScheduledRace(place?: { index: number; token?: string }): void {
     if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
     this.closeSignaling();
     this.becomeGuest();
-    const bytes = new Uint8Array(18);
-    crypto.getRandomValues(bytes);
-    this.raceToken = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    this.raceToken = place?.token ?? newRaceToken();
     this.raceIndex = null;
     this.emitStatus({ mode: 'race_server', roomCode: '', state: 'signaling', statusText: tx('game.connection.joiningRace'), left: undefined });
     this.emitRaceStatus({ state: 'joining', startsMs: null, text: '' });
-    this.openRaceServer('next', 0);
+    this.openRaceServer(place?.index ?? 'next', 0);
   }
 
   /** Leaves the scheduled race (or its lobby); a race under way ends here */
@@ -3603,6 +3626,8 @@ export class MultiplayerSyncManager {
     this.clearRaceWelcomeTimer();
     this.serverInbox.clear();
     const ws = this.raceWs;
+    // Out of a race under way on purpose: the server records that apart from a lost connection
+    if (ws?.readyState === WebSocket.OPEN && this.activeRace) this.sendControl({ type: 'leave', reason: 'quit' });
     this.raceWs = null;
     this.raceIndex = null;
     this.scheduledRace = null;
@@ -3656,10 +3681,7 @@ export class MultiplayerSyncManager {
         lost();
         return;
       }
-      const url = config.races
-        ? // (`timed=1`, `pits=1`: this build runs timed races, with its pit crew, so the hourly long race takes it)
-          onlineSocketUrl(`/races/${which}?peer=${encodeURIComponent(this.localPeerId)}&token=${token}&v=${PROTOCOL_VERSION}&sched=${RACE_SCHEDULE_VERSION}&timed=1&pits=1&sim=${this.simVersion()}`)
-        : null;
+      const url = config.races ? this.raceServerUrl(which, token) : null;
       if (!url) {
         fail(tx('game.connection.racesOff'));
         return;

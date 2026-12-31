@@ -1,6 +1,8 @@
 /**
- * How a controller steers under V4. Every player has `f`; the others are trials, opt-in by address only (`?padsteer=a`
- * to `e`), each a change to "today's" steering, the one V4 had before `f`. `a` and `b` change only how quickly V4's stick
+ * How a controller steers under V4. By default (`null`), the driver-aids JSON leaves `pad_free_wheel` unset so V4 runs
+ * progressive recovery with a 0.95 target and 900 deg/s rim cap. Use `?padsteer=pure` to disable recovery for a
+ * comparison. Variants `a` to `g` are opt-in trials by address only (`?padsteer=a` to `g`), each a change to that default
+ * (or to `f` itself for `g`). `a` and `b` change only how quickly V4's stick
  * smoother (lc-ai `driver_aids.rs` `SmoothTowards`, scaled by `steering_rate_mult`) follows the stick, through the two
  * numbers of the controller's resolved settings that set it: `steering_rate` and `rate_increase_with_speed`. Both scale the
  * player's own pad tuning rather than replace it, so the steering-rate and speed-sensitivity sliders keep working. Under
@@ -27,20 +29,23 @@
  * - `f`: in a slide the stick is a hand on a real wheel (`pad_free_wheel` 1, off when absent). Let go, the front wheels
  *   turn to where their axle travels, as caster turns a wheel nobody holds: today's self-steer turns them only part of
  *   the way, where the front tyres grip best and push the nose further round, and a slide a free wheel straightens
- *   grows into a spin. Held full into the turn, they reach full lock, where today's grip limit closes to straight ahead
- *   (a donut). In a turn the car still holds it is today's steering. In the cars of `V4_PAD_REAR_LIMIT_CARS` alone, the
- *   stick there asks for no more of the front tyres than the rears can follow: from 0.8 of the rears' peak slip to 1.5
- *   the fronts go from their best slip to none, and it is the rears that say when the car slides, so a car the plain free
- *   wheel swings or spins under a held stick comes to rest at its limit.
+ *   grows into a spin. The two self-steer sliders count there too: how far (whole from 50 % up) and at most how many
+ *   degrees. Held full into the turn below some 60 km/h, they reach full lock, where today's grip limit closes to
+ *   straight ahead (a donut); any faster the limit stays, or the wheels would jump to full lock as the rears step out.
+ *   In a turn the car still holds it is today's steering, but the stick asks for no more of the front tyres than the
+ *   rears can follow: from 0.8 of the rears' peak slip to 1.5 the fronts go from their best slip to none, and it is the
+ *   rears that say when the car slides, so a car the plain free wheel swings or spins under a held stick comes to rest at
+ *   its limit. A slide the throttle or the brakes start is left to the driver.
+ * - `g`: identical to `f` (`pad_free_wheel` 1, yaw guard and rear-limit protections intact) except an explicit opt-in
+ *   trial controller front peak-slip target of 0.95 (`pad_target_slip` 0.95, absent for every other variant so `f`
+ *   keeps its 0.94 target).
  *
- * A test build can have another of them on for everybody: `NEXT_PUBLIC_V4_PAD_STEER` names it (`f` too), and only there
+ * A test build can have one of them on for everybody: `NEXT_PUBLIC_V4_PAD_STEER` names it (`f` too), and only there
  * `?padsteer=today` turns it off, to drive the two against each other. The game's own builds leave it unset.
  *
  * Worker-safe: no DOM, no three.js.
  */
-import type { VehicleModelId } from "@/types/f1";
-
-export type V4PadSteerVariant = "a" | "b" | "c" | "d" | "e" | "f";
+export type V4PadSteerVariant = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "pure";
 
 /** The speed (km/h) at which variant `a` steers as quickly as today */
 export const V4_PAD_STEER_A_SAME_KMH = 300;
@@ -58,42 +63,12 @@ export const V4_PAD_RETURN_FIELD = "pad_return_ratio";
 /** The return ratio under `e` (`c` and `d` leave it out: 1) */
 export const V4_PAD_RETURN_RATIO_E = 1.5;
 
-/** The pad setting V4 reads the free wheel from (0..1), 1 under `f` */
+/** The pad setting V4 reads the free wheel from (0..1), 1 under `f` and `g` */
 export const V4_PAD_FREE_WHEEL_FIELD = "pad_free_wheel";
-
-/** The car setting (the driver-aids JSON's `car`) V4 reads the rear limit from; V4 takes a JSON without it as true */
-export const V4_PAD_REAR_LIMIT_FIELD = "pad_rear_limit";
-
-/**
- * The cars whose rear tyres limit a stick held into a turn (`f`). Every other car, a GT3 or GTE above all, steers without
- * it: it takes away slide the driver asked for.
- *
- * A car is here because without it a stick held still swings or spins the car: the hold and the bounds of
- * crates/lc-ai/tests/v4_pad_rear_limit.rs (180 km/h with 0.8 and full stick, 220 with full; the slide angle within 1°,
- * the front wheels within 1.5°, the sideways force within a tenth), at the standard setup, on the pad as a player has it,
- * and because with it the car swings less. Beside each: how far the slide angle still goes up and down (degrees) at the
- * worst of the three, without -> with it.
- *
- * The LC26 comes to rest without it, and swings only with 20 of its rear wing's 25 clicks down taken; with it, a driver
- * who floors the throttle with the traction control off is caught at 7°, where the car should spin.
- *
- * A car on physics of its own (a mod's) always has it, as V4 gives a car it is told nothing of: nobody has measured it.
- * Of nine converted and hand-made ones an old F1 car swung 16° and a hatchback 16° without, 0.6° and 2.4° with it, and
- * the seven others, which hold a turn without, go as they did.
- */
-export const V4_PAD_REAR_LIMIT_CARS: ReadonlySet<VehicleModelId> = new Set<VehicleModelId>([
-  "lamborghini-diablo-se30-jota", // spins at 220 km/h -> 1.0
-  "liana", // 10.1 -> 2.7
-  "fr35-2014", // 9.5 -> 0.2
-  "nissan-r33-jgtc", // 4.2 -> 0.8
-  "cat04", // 4.0 -> 2.2, slowing from 180 km/h to the 114 it can hold
-  "mclaren-mp4-13", // 3.4 -> 1.4; 6.1 -> 0.4 at 120 km/h
-  "zonda-c12r", // 2.3 -> 1.0, and its front wheels 5.1 -> 1.1 at 180 km/h
-  "legends-car", // 1.9 -> 0.2
-  "porsche-934-rsr", // 1.9 -> 1.7; its sideways force 14 -> 11 % at 180 km/h
-  "chaparral-2d", // 1.7 -> 0.7
-  "chaparral-2d-67", // 1.6 -> 0.7; 4.0 -> 0.6 at 80 km/h
-]);
+/** The pad setting V4 reads an explicit trial front peak-slip target from (absent: use the normal target mapping) */
+export const V4_PAD_TARGET_SLIP_FIELD = "pad_target_slip";
+/** Trial controller front peak-slip target under `g` */
+export const V4_PAD_TARGET_SLIP_G = 0.95;
 
 /** The fields `c`, `d` and `e` add to the pad's settings, and nothing else */
 export function padSteadyFields(variant: "c" | "d" | "e"): Record<string, number> {
@@ -104,17 +79,17 @@ export function padSteadyFields(variant: "c" | "d" | "e"): Record<string, number
 
 function asVariant(v: string | null | undefined): V4PadSteerVariant | null {
   const q = v?.trim().toLowerCase();
-  return q === "a" || q === "b" || q === "c" || q === "d" || q === "e" || q === "f" ? q : null;
+  return q === "a" || q === "b" || q === "c" || q === "d" || q === "e" || q === "f" || q === "g" || q === "pure" ? q : null;
 }
 
-/** What every player drives with */
-export const V4_PAD_STEER_DEFAULT: V4PadSteerVariant = "f";
+/** Default V4 pad steering: `null` (progressive recovery) */
+export const V4_PAD_STEER_DEFAULT: V4PadSteerVariant | null = null;
 /** The variant a test build drives with when its address names none; null in the game's own builds */
 const TEST_BUILD_VARIANT = asVariant(process.env.NEXT_PUBLIC_V4_PAD_STEER);
 
 /**
- * `?padsteer=a` to `f` (any case); anything else, or none: the test build's own, or [`V4_PAD_STEER_DEFAULT`] in the
- * game's. `?padsteer=today`: null (the steering before `f`), in a test build only
+ * `?padsteer=a` to `g` (any case); anything else, or none: the test build's own, or [`V4_PAD_STEER_DEFAULT`] (`null`)
+ * in the game's. `?padsteer=today`: null (shipping default), in a test build only
  */
 export function v4PadSteerVariant(search: string | URLSearchParams | null | undefined, testBuild: V4PadSteerVariant | null = TEST_BUILD_VARIANT): V4PadSteerVariant | null {
   const q = (typeof search === "string" ? new URLSearchParams(search) : search)?.get("padsteer");
@@ -147,10 +122,12 @@ export interface PadRateJson {
  * wheel, for a car whose road-wheel lock is `lockDeg`. A copy: every other field as it was
  */
 export function padSteerController<T extends PadRateJson>(controller: T, variant: V4PadSteerVariant, lockDeg: number): T {
+  if (variant === "pure") return { ...controller, pad_pure: true };
   if (variant === "c" || variant === "d" || variant === "e") return { ...controller, ...padSteadyFields(variant) };
   if (variant === "f") return { ...controller, [V4_PAD_FREE_WHEEL_FIELD]: 1 };
+  if (variant === "g") return { ...controller, [V4_PAD_FREE_WHEEL_FIELD]: 1, [V4_PAD_TARGET_SLIP_FIELD]: V4_PAD_TARGET_SLIP_G };
   if (variant === "b") return { ...controller, steering_rate: controller.steering_rate * V4_PAD_STEER_B_SCALE };
-  if (!(lockDeg > 0)) return controller;
+  if (variant !== "a" || !(lockDeg > 0)) return controller;
   const same = Math.min(speedLockDeg(V4_PAD_STEER_A_SAME_KMH / 3.6), lockDeg);
   return {
     ...controller,

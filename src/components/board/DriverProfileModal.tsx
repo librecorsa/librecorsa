@@ -211,6 +211,9 @@ export const DriverProfileBody: React.FC<DriverProfileBodyProps> = ({
               </Well>
             </div>
           )}
+          {record.finishes !== undefined && record.starts > 0 ? (
+            <p className="lc-hint m-0">{tx("finished", { percent: Math.round((record.finishes / record.starts) * 100), finishes: formatCount(record.finishes), starts: formatCount(record.starts) })}</p>
+          ) : null}
           {record.safety ? (
             <p className="lc-hint m-0" title={tx("safetyTitle")}>
               {tx("safety", { grade: safetyGrade(record.safety.sr), rating: record.safety.sr.toFixed(1), count: record.safety.races })}

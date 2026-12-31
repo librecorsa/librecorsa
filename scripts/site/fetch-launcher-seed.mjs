@@ -27,8 +27,11 @@ const listAt = argv.indexOf("--list");
 const LIST = listAt >= 0 ? path.resolve(argv[listAt + 1] ?? "") : path.join(ROOT, "scripts/site/dev-content.json");
 const positional = argv.filter((_, i) => listAt < 0 || (i !== listAt && i !== listAt + 1));
 const OUT = path.resolve(positional[0] ?? path.join(ROOT, "out"));
-/** The models a first offline start needs: without them the export is no use offline */
-const ESSENTIAL = ["tracks/rwanda_official/rwanda_official.glb", "cars/f12026/model/f12026.glb"];
+/**
+ * The models a first offline start needs: without them the export is no use offline. RISE's has its build in its name
+ * once it was rebuilt (src/lib/model-builds.ts): the list has the name the game asks for
+ */
+const essential = (listed) => [listed.find((f) => /^tracks\/rwanda_official\/rwanda_official(\.[0-9a-f]{8})?\.glb$/.test(f)) ?? "tracks/rwanda_official/rwanda_official.glb", "cars/f12026/model/f12026.glb"];
 const PARALLEL = 6;
 const TRIES = 3;
 
@@ -38,7 +41,7 @@ if (!existsSync(path.join(OUT, "index.html"))) {
 }
 
 if (!existsSync(LIST)) {
-  const missing = ESSENTIAL.filter((rel) => !existsSync(path.join(OUT, rel)));
+  const missing = essential([]).filter((rel) => !existsSync(path.join(OUT, rel)));
   if (missing.length) {
     console.error(`No ${path.relative(ROOT, LIST)}, and the export lacks ${missing.join(", ")}: nothing to drive offline`);
     process.exit(1);
@@ -117,7 +120,7 @@ await Promise.all(
     }
   })
 );
-const missing = ESSENTIAL.filter((rel) => !existsSync(path.join(OUT, rel)));
+const missing = essential(files).filter((rel) => !existsSync(path.join(OUT, rel)));
 console.log(`${files.length - failed.length} file(s), ${(bytes / 1048576).toFixed(1)} MB, ${models} sealed model(s)${keys.length ? " that open with this build's key" : ""}`);
 if (failed.length || missing.length) {
   if (failed.length) console.error(`${failed.length} file(s) failed:\n  ${failed.join("\n  ")}`);

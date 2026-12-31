@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "PISTA",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {GV} other {GV×#}}",
     "flClassCompact": "{count, plural, =1 {GV·{class}} other {GV·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Legenda dei badge",
       "weekly": "{medals, select, gold {Settimanale 1°} silver {Settimanale 2°} bronze {Settimanale 3°} goldSilver {Settimanale 1°–2°} silverBronze {Settimanale 2°–3°} goldBronze {Settimanale 1°, 3°} other {Settimanale 1°–3°}}",
+      "cupGold": "Campionato settimanale 1°",
+      "cupSilver": "Campionato settimanale 2°",
+      "cupBronze": "Campionato settimanale 3°",
       "trackRecord": "Giro più veloce",
       "og": "Fisica V1",
       "bulb": "Idea per il gioco",
       "creator": "Ha creato il gioco",
+      "circuitCreator": "Ha creato un circuito del gioco",
       "goat": "Pilota più decorato",
       "stig": "P1 del Middle Gear Lap Board",
       "supporter": "Sostiene il gioco"
@@ -177,12 +183,13 @@
     "report": "Segnala giro",
     "reportLabel": "Segnala il giro di {name} a {circuit} ({car})",
     "colReport": "Segnala",
+    "finished": "Ha finito il {percent}% delle gare ({finishes} su {starts})",
     "safety": "Valutazione di sicurezza {grade} · {rating} su 100, da {count, plural, one {# gara} other {# gare}}",
     "safetyTitle": "Sale con una guida pulita, soprattutto vicino ad altre auto; scende con i contatti e le decisioni della direzione gara"
   },
   "kinds": {
     "lapTimes": "Ogni giro registrato su questo circuito, con qualsiasi auto e qualsiasi setup. Il tuo più veloce resta in classifica.",
-    "timeTrials": "Un circuito e un’auto prestabiliti, con le stesse regole per tutti: una nuova prova ogni settimana, più la classifica Middle Gear che resta. I più veloci della settimana ricevono medaglie.",
+    "timeTrials": "Stesso circuito, stessa auto e stesse regole per tutti. Nuove prove a tempo ogni lunedì; il Middle Gear Lap Board non chiude mai. I primi 3 della settimana vincono le medaglie.",
     "hallOfFame": "Chi detiene il giro più veloce in ogni classifica frequentata, e le medaglie di ogni settimana di Prove a tempo conclusa."
   },
   "career": {

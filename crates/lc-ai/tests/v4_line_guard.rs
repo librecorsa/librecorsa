@@ -50,6 +50,7 @@ fn lap(pace: f64) -> (f64, f64, f64) {
     w.load_ai_line(1, &s_n).unwrap();
     let (x, _, z) = track.world_pos(0.0, 0.0);
     w.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, 0.0, z, track.heading_rad(0.0), 25.0).unwrap();
+    w.set_field_car(0, true).unwrap();
     w.enable_ai_driver_on_line(0, 1, &format!(r#"{{"skill": {pace}, "gripScale": {PLAN_GRIP}}}"#)).unwrap();
     w.start_race(1, 1);
     let mut sab = vec![0u8; SAB_TOTAL_BYTES];
@@ -122,6 +123,7 @@ fn a_car_that_slides_at_its_limit_is_planned_under_it_on_v4_only() {
         w.register_car_config_json(70, &format!(r#"{{"config": {cfg}, "carId": "{id}"}}"#)).unwrap();
         let (x, _, z) = track.world_pos(0.0, 0.0);
         w.spawn_car(0, 70, x, 0.0, z, track.heading_rad(0.0), 25.0).unwrap();
+        w.set_field_car(0, true).unwrap();
         w.enable_ai_driver_on_line(0, 0, r#"{"gripScale": 0.95}"#).unwrap();
         assert_eq!(w.ai_plan_limits(0).unwrap().0, 0.95 * share, "{id} on {model:?}");
     }

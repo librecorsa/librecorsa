@@ -6,8 +6,9 @@
  *  1. The field's race control, asked as drive-session.ts asks it (about the session's car): earned 3 m behind a car,
  *     not more than a second behind one
  *  2. On the real st build, a race of two LC26s: the lamp the page draws is V4's `overtake_state` on every frame,
- *     whatever the TS car says. 3 m behind at the Detection Line it lights from the Activation Line, more than a second
- *     behind it stays off, and a press shows it in use
+ *     whatever the TS car says, and in use while its `OVERTAKE_AUTO` bit is set, which the lamp then calls automatic.
+ *     3 m behind at the Detection Line it lights from the Activation Line, more than a second behind it stays off, and a
+ *     press shows it in use
  *
  * (1 skipped without RISE Motordrome's data, 2 without the st build)
  *
@@ -22,7 +23,7 @@ import { createVehicleSim } from "../../src/lib/cars/vehicle-models";
 import { aiDriversFor } from "../../src/lib/sim/ai-opponents";
 import type { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { TrackEnvironment } from "../../src/lib/sim/track-environment";
-import { HUD_OVERTAKE_STATE, HudFrame, INPUT_FLAG, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES } from "../../src/lib/sim/transport/abi";
+import { HUD_FLAG, HUD_OVERTAKE_STATE, HudFrame, INPUT_FLAG, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES } from "../../src/lib/sim/transport/abi";
 import { applySessionInput, type V4SessionInput, type WasmSessionWorld } from "../../src/lib/sim/transport/session-inputs";
 import { VEHICLE_CODE_LC26 } from "../../src/lib/sim/transport/vehicle-codes";
 import type { WasmSimWorldLike } from "../../src/lib/sim/transport/wasm-loader";
@@ -194,7 +195,7 @@ async function lampChecks(): Promise<void> {
       wheelSlipNorm: new Float32Array(4), vel: new Float32Array(3),
     } as unknown as V4PoseLike;
     let seq = 0;
-    const seen = { state: 0 as number, lamp: false, inUse: false, lit: false, disagreed: "" };
+    const seen = { state: 0 as number, lamp: false, inUse: false, lit: false, disagreed: "", autoFrames: 0, pressedOnly: 0 };
     /** The page's frames: 8 steps at full throttle, then the lamp as drawn against V4's state */
     const drive = (frames: number, flags = 0): void => {
       for (let k = 0; k < frames; k++) {
@@ -216,7 +217,11 @@ async function lampChecks(): Promise<void> {
         seen.lamp = t.overtakeAvailable === true;
         seen.inUse = t.overtakeInUse === true;
         seen.lit ||= seen.lamp;
-        if (seen.lamp !== v4Has || seen.inUse !== (state === HUD_OVERTAKE_STATE.IN_USE)) seen.disagreed ||= `frame ${seq}: state ${state}, lamp ${seen.lamp}, in use ${seen.inUse}`;
+        const auto = (dv.getUint32(SAB_HUD_OFFSET + HudFrame.f.flag_bits.offset, true) & HUD_FLAG.OVERTAKE_AUTO) !== 0;
+        if (auto) seen.autoFrames++;
+        else if (state === HUD_OVERTAKE_STATE.IN_USE) seen.pressedOnly++;
+        if (seen.lamp !== v4Has || seen.inUse !== (state === HUD_OVERTAKE_STATE.IN_USE || auto) || t.overtakeAuto !== auto)
+          seen.disagreed ||= `frame ${seq}: state ${state}, automatic ${auto}, lamp ${seen.lamp}, in use ${seen.inUse}, called automatic ${t.overtakeAuto}`;
       }
     };
     return { seen, drive };
@@ -231,6 +236,7 @@ async function lampChecks(): Promise<void> {
   close.drive(5);
   check("2. ... a press: in use", close.seen.state === HUD_OVERTAKE_STATE.IN_USE && close.seen.inUse, `state ${close.seen.state}, in use ${close.seen.inUse}`);
   check("2. ... the lamp V4's on every frame", close.seen.disagreed === "", close.seen.disagreed);
+  check("2. ... over frames with the Automatic Overtake firing, and with a press and without it", close.seen.autoFrames > 0 && close.seen.pressedOnly > 0, `${close.seen.autoFrames} and ${close.seen.pressedOnly} frames`);
 
   const far = race(200);
   far.drive(150);

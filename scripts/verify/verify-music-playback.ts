@@ -2,7 +2,8 @@
  * Checks the music player's recovery and the OS's media controls (src/lib/audio/bgm-controller.ts) on a stand-in audio
  * graph: a pause from outside (headphones out, a call) holds the music until the next press or the call's end, while
  * the player's own pauses and a file's end do not; a network error fetches the file again from where it was, a missing
- * file or one failing again and again is skipped; the lock screen shows the track, and its Play, Pause and Next work;
+ * file or one failing again and again is skipped; the lock screen shows the track, and its Play, Pause and Next work, a
+ * Pause holding the music for this visit with nothing saved;
  * the shuffle carries on across visits, an opener plays only on a device's first visit, and a track loaded beforehand
  * but never played goes back to its shuffle; a phone plays the light copies, and the MP3s where they are missing.
  * Run: npx tsx scripts/verify/verify-music-playback.ts
@@ -495,30 +496,76 @@ async function main(): Promise<void> {
     advance(1500);
     await settle();
     check('Next skips', c.current?.id !== t.id && mediaSession.metadata?.title === musicTrack(c.current!.id)!.title);
-    const calls: boolean[] = [];
-    const unset = c.setRemote((on) => calls.push(on));
+    /** What the session is told, as arguments (it saves the player's music switch) */
+    const told: unknown[][] = [];
+    const heard: string[] = [];
+    const unset = c.setRemote((...args: unknown[]) => void told.push(args));
+    const unhear = c.subscribe((now, pausedByOs) => heard.push(`${now ? 'track' : 'none'} ${pausedByOs}`));
+    const later = async () => {
+      await settle();
+      advance(1500);
+      await settle();
+    };
+    const id = c.current!.id;
+    const el = activeEl(c, FakeAudio.made);
+    el.currentTime = 42;
     mediaSession.handlers.get('pause')!();
+    await later();
+    check('Pause (headphones, a media key) holds the music', c.current === null && el.paused && mediaSession.playbackState === 'paused');
+    check('…and is told to no session: nothing is saved', told.length === 0, JSON.stringify(told));
+    check('…but the page hears it, to show the music off', c.pausedByOs && heard.at(-1) === 'none true', heard.join());
+    // Every press in the game unlocks and sets the same levels again
+    c.unlock();
+    c.setLevels({ ...levels });
+    await press();
+    await later();
+    check('a press in the game leaves it held', c.current === null && el.paused);
+    c.setCue(cue('race'));
+    await later();
+    check('…so does the next race', c.current === null);
+    c.setCue(cue('menu'));
+    await later();
+    check('…and the way back to the menus', c.current === null);
     mediaSession.handlers.get('play')!();
-    check('Pause and Play go to the session (the music switch)', calls.join() === 'false,true');
+    await later();
+    check('Play brings it back where it was', c.current?.id === id && el.currentTime === 42 && !el.paused);
+    check('…and the session switches on music that was off', told.length === 1 && heard.at(-1) === 'track false', heard.join());
+
+    mediaSession.handlers.get('pause')!();
+    await later();
+    check('the title\'s button plays it on', c.playOn() && c.current?.id === id);
+    await later();
+    check('…once: then it is the plain switch again', !c.playOn() && !c.pausedByOs && !el.paused);
+
+    mediaSession.handlers.get('pause')!();
+    await later();
+    c.setLevels({ ...levels, musicMuted: true });
+    await later();
+    check('switched off in the game meanwhile: off', c.current === null);
+    c.setLevels({ ...levels });
+    await later();
+    check('switched on again in the settings: the music plays', c.current?.id === id && !c.pausedByOs);
+
+    c.setLevels({ ...levels, race: 0 });
+    c.setCue(cue('race'));
+    await later();
+    mediaSession.handlers.get('pause')!();
+    c.setCue(cue('menu'));
+    await later();
+    check('a Pause in a race without music holds nothing', c.current !== null && !c.pausedByOs);
+    c.setLevels({ ...levels, musicMuted: true });
+    await later();
+    mediaSession.handlers.get('pause')!();
+    c.setLevels({ ...levels });
+    await later();
+    check('…nor one with the music switched off', c.current !== null && !c.pausedByOs);
+
+    unhear();
+    const calls: string[] = [];
+    c.setRemote(() => void calls.push('new'));
     unset();
-    mediaSession.handlers.get('pause')!();
-    await settle();
-    advance(1500);
-    await settle();
-    check('with no session: Pause holds the music here', c.current === null && mediaSession.playbackState === 'paused');
     mediaSession.handlers.get('play')!();
-    await settle();
-    advance(1500);
-    await settle();
-    check('…and Play brings it back', c.current !== null);
-    const other = () => {};
-    const unsetOld = c.setRemote(() => {});
-    c.setRemote(other);
-    unsetOld();
-    calls.length = 0;
-    c.setRemote((on) => calls.push(on));
-    mediaSession.handlers.get('pause')!();
-    check('an old session\'s unset leaves the newer one', calls.join() === 'false');
+    check('an old session\'s unset leaves the newer one', calls.join() === 'new');
   }
 
   console.log('The shuffle across visits');

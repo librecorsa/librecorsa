@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { bumpStaticShadows } from "@/lib/render/static-shadow-epoch";
 import type { BuiltTrackData } from "@/lib/track-data";
 import { withBasePath } from "@/lib/base-path";
@@ -10,7 +11,7 @@ import {
   type RacingLineMask,
 } from "@/lib/render/asphalt-sheen";
 import type { RunoffStyle, TrackSamplePoint } from "@/types/f1";
-import { createGltfLoader, loadBytesQuietly } from "@/lib/render/gltf-loader";
+import { createGltfLoader, letGoOfModelFile, loadBytesQuietly } from "@/lib/render/gltf-loader";
 import { acquireKtx2Loader, ktx2HiresWanted, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
 import { modelBuildUrl } from "@/lib/model-builds";
@@ -26,6 +27,7 @@ import { applyTracksideWetness } from "@/lib/render/trackside-wet";
 import { isCircuitWater, registerCircuitWater, resetCircuitWater } from "@/lib/render/circuit-water";
 import { trackColliders } from "@/lib/sim/track-colliders";
 import { fitVisualRoad, inheritedTag } from "@/lib/render/fit-visual-road";
+import { applyRoadBake, loadRoadBake } from "@/lib/render/road-bake";
 import { fillRoadSeams, type SeamFillOptions } from "@/lib/render/seam-fill";
 import { noteLoadStep } from "@/lib/render/load-profiler";
 import type { GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
@@ -37,6 +39,7 @@ import { attachDriftingObjects, type DriftingObjects } from "@/lib/render/drifti
 import { loadVenueLayout } from "@/lib/render/venue-model";
 import { tieredAnisotropy } from "@/lib/render/texture-anisotropy";
 import { disposeTree } from "@/lib/render/dispose-tree";
+import { roadBakeUrl } from "@/lib/road-bakes";
 import { venueModelFiles, type VenueModelFiles, type VenuePair } from "@/lib/venue-models";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { isXboxBrowser } from "@/lib/browser-support";
@@ -107,6 +110,8 @@ const DECAL_NODES: Record<string, number> = {
   Track_Kerbs_Visual: -1,
   // RISE Motordrome's kerb blocks lie 5 mm over the hump the cars drive on (scripts/tracks/rwanda-official/bl_kerbs.py)
   Track_Kerb_Blocks: -2,
+  // ... and at a distance flat strips stand in for the blocks
+  Track_Kerb_Far: -2,
   Track_Runoff_Paint: -1,
 };
 /**
@@ -158,6 +163,7 @@ export const SHADOW_RECEIVE_ONLY = new Set([
   "Track_Kerbs",
   "Track_Kerbs_Visual",
   "Track_Kerb_Blocks",
+  "Track_Kerb_Far",
 ]);
 
 /**
@@ -275,6 +281,8 @@ function colliderDebugMaterial(name: string): THREE.MeshBasicMaterial | null {
   return mat;
 }
 
+/** How long a circuit that is otherwise in waits for its prepared road before doing the work itself (ms) */
+const ROAD_WAIT_MS = 3_000;
 /** Bumped by every loadTrackGlb call; only the latest call's result is used */
 let trackLoadGen = 0;
 class SupersededLoad extends Error {}
@@ -332,7 +340,9 @@ function loadTrackGlb(
    * else (the track's task, parsing, a venue's pair, the scenery) waits for this to settle, as the deferred load waited
    * to start
    */
-  parseGate?: Promise<void>
+  parseGate?: Promise<void>,
+  /** The circuit's id, by which its road may be prepared ahead of time (road-bakes.ts) */
+  trackId?: string
 ): void {
   const cutMaterialNames = new Set(cutMaterials);
   const roadMaterialNames = new Set(roadMaterials);
@@ -385,6 +395,9 @@ function loadTrackGlb(
   // The gate also opens when the circuit is disposed before it would have (so the KTX2 loader is let go): each wait on
   // it starts nothing for a load that is no longer current
   const sceneryLoad = parseGate ? parseGate.then(() => (current() ? loadScenery() : [])) : loadScenery();
+  const roadUrl = roadBakeUrl(trackId);
+  const loadRoad = () => (roadUrl && current() ? loadRoadBake(roadUrl) : null);
+  const roadLoad = parseGate ? parseGate.then(loadRoad) : Promise.resolve(loadRoad());
 
   // `?colliders=1`: draw the physics surfaces (by type) and barriers over the scan, to check them against it
   const showColliders = new URLSearchParams(window.location.search).get("colliders") === "1";
@@ -393,11 +406,15 @@ function loadTrackGlb(
   const onProgress = bytesOf(0);
   // Circuit scans are meshopt-compressed (scripts/tracks/compress-track-glb.mjs)
   const ownUrl = url;
+  const sceneOf = (gltf: GLTF) => {
+    letGoOfModelFile(gltf);
+    return gltf.scene;
+  };
   const loadGlb = (file: string) => {
     if (!parseGate) {
       return createGltfLoader()
         .loadAsync(withBasePath(file), onProgress)
-        .then((gltf) => gltf.scene);
+        .then(sceneOf);
     }
     // Early: the file now at low priority; parsed (main-thread work) once the gate opens. The loader is made then too,
     // so it takes the KTX2 loader as a load made at that point would
@@ -408,7 +425,7 @@ function loadTrackGlb(
         if (!current()) throw new SupersededLoad();
         return createGltfLoader().parseAsync(data, THREE.LoaderUtils.extractUrlBase(full));
       })
-      .then((gltf) => gltf.scene);
+      .then(sceneOf);
   };
   // A model rebuilt since the track data went up (model-builds.ts); the track data's own if it can't load
   const rebuiltUrl = modelBuildUrl(url);
@@ -481,7 +498,19 @@ function loadTrackGlb(
         disposeTree(root);
         throw new SupersededLoad();
       }
-      if (colliders.conformSurfaces && colliders.ground) {
+      let roadReady = false;
+      if (colliders.conformSurfaces && colliders.ground && roadUrl) {
+        // A road prepared ahead of time (road-bakes.ts), unless it is still on its way: the work below takes no longer
+        const road = await Promise.race([roadLoad, new Promise<null>((resolve) => setTimeout(resolve, ROAD_WAIT_MS, null))]);
+        if (!current()) {
+          disposeTree(root);
+          throw new SupersededLoad();
+        }
+        noteLoadStep("circuit: prepared road put in place");
+        roadReady = road !== null && applyRoadBake(root, road, trackId ?? "");
+        if (road && !roadReady) console.warn("Prepared road %s is for another model, preparing it here", roadUrl);
+      }
+      if (colliders.conformSurfaces && colliders.ground && !roadReady) {
         if (!isTrackModelsBaked(root, "roadFitted")) {
           noteLoadStep("circuit: road fitted to the ground (not baked)");
           fitVisualRoad(root, colliders.ground, roadMaterials);
@@ -647,7 +676,8 @@ function loadTrackGlb(
             mat.polygonOffsetUnits = mat.userData.depthOffset;
           }
         }
-        if (offset !== undefined) obj.renderOrder = 1;
+        // Decals write no depth: the service roads' lines are drawn after the roads they lie on
+        if (offset !== undefined) obj.renderOrder = topName === "Ground_Road_Lines" ? 2 : 1;
         // Cables built as geometry: kept about a pixel wide, faded to their coverage (wire-aa.ts)
         if (!isDecal) applyWireAa(obj);
         // The harbour, ponds and pools: Ultra draws them as moving water (circuit-water.ts; WebGPU only)
@@ -1829,7 +1859,8 @@ export function buildCircuitScene(
       track.noShadowMaterials ?? [],
       track.doubledPaint ?? [],
       () => circuitDisposed,
-      parseGate
+      parseGate,
+      track.id
     );
   let modelBytesStarted = false;
   const startModelBytes = () => {

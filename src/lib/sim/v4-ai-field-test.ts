@@ -19,6 +19,7 @@ import { AiOpponentField, aiDriversFor } from "./ai-opponents";
 import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { TrackEnvironment } from "./track-environment";
 import { leadInLaps, raceFuelLapsPossible, type RaceFuelState } from "./race-fuel";
+import { aiLineOffsetM } from "./speed-profile";
 import { V4AiField, snapshotSlotFor, snapshotTiers, type V4FieldLinkLike } from "./v4-ai-field";
 import { V4_FUEL_TABLE_MARGIN, v4TableFuelLap } from "./v4-race-fuel";
 import { V4FieldCar, V4FieldPlayerCar, type V4FieldPort } from "./v4-field-car";
@@ -464,7 +465,9 @@ function raceFuel(): void {
   }
   {
     // One lap over the tank: no fuel use, and the grid says so, with the car and how far its tank goes
-    const lead = leadInLaps(1e-9 + track.totalLengthM - 150, track.totalLengthM);
+    // (the run to the line from where the cars stand, as the field counts it)
+    const spots = (fuelRig(1).field as unknown as { cars: { sim: { sMeters: number } }[] }).cars;
+    const lead = leadInLaps(spots[0].sim.sMeters, track.totalLengthM);
     const most = raceFuelLapsPossible(AMG_LAP, lead);
     const r = fuelRig(most + 1);
     r.field.startRace(true);
@@ -943,6 +946,100 @@ function raceFuel(): void {
   Object.assign(mine, { front: 1, overall: 1, terminal: true });
   field.update(1 / 60);
   check("20. past the flag the result stands", !me().retired && me().damage.pristine, `${me().retired}`);
+}
+
+// 21. The player's tyre after a stop: the crew fits it on the session's car, and the field's row for the player (what
+// the tower and the broadcast graphics read) says it too
+{
+  const r = rig(3, 140);
+  const { field, base } = r;
+  field.startRace(true);
+  for (let i = 0; i < 8 * 60; i++) field.update(1 / 60);
+  const row = () => field.status().standings?.find((e) => e.isPlayer);
+  for (const fitted of ["hard", "medium"] as const) {
+    const before = row()?.compound;
+    base.tireCompound = fitted;
+    field.update(1 / 60);
+    check(`21. the player's row has the tyre the crew fitted (${fitted})`, row()?.compound === fitted, `${before} → row ${row()?.compound}`);
+  }
+}
+
+// 22. A dry car retires (the only way out it has): not finished, out of fuel, and the race is over
+{
+  const r = rig(3, 140);
+  const { field } = r;
+  field.startRace(true);
+  for (let i = 0; i < 8 * 60; i++) field.update(1 / 60);
+  const me = () => field.status().results?.find((e) => e.isPlayer);
+  field.retirePlayer?.("fuel");
+  field.update(1 / 60);
+  check("22. the player retired: the race is over", field.status().phase === "finished", field.status().phase);
+  check("22. ... with them not finished, out of fuel", me()?.dnf === true && me()?.dnfReason === "fuel", `dnf ${me()?.dnf}, ${me()?.dnfReason}`);
+}
+
+// 23. A stopped car with no room beside it for a barrier: a car behind it waits, one level with it goes on at a walk
+// (both stood there for good, and the field behind them), and a car ahead of it is free
+{
+  type StoppedInside = {
+    phase: string;
+    raceTimeS: number;
+    rollingFormation: boolean;
+    environment: { weatherPaceScale(car: unknown): number };
+    cars: { isPlayer: boolean; launched: boolean; clock: { distM: number; startDistM: number }; startLaneM: number | null; sim: { teleportToDistance(s: number, v?: number, lat?: number): void; aiSpeedCapMs?: number }; ai: { aiSpeedCapMs: number } | null }[];
+    planTraffic(dt: number): void;
+  };
+  const S = 400;
+  const half = track.getSampleAtDistance(S).width / 2;
+  /** The speed an AI car `ds` m from a stopped one and `dLat` m to its right is held to, the road left of the two taken by a barrier */
+  const heldTo = (ds: number, dLat: number, barrier: boolean) => {
+    const { field, link, player } = rig(2);
+    field.startRace(false);
+    const f = field as unknown as StoppedInside;
+    f.phase = "racing";
+    f.raceTimeS = 60;
+    f.rollingFormation = false;
+    f.environment.weatherPaceScale = () => 1;
+    for (const c of f.cars) {
+      c.startLaneM = null;
+      c.launched = true;
+      // (well under way: off the grid every car is slow, and none is a hazard)
+      c.clock.startDistM = c.clock.distM - 1000;
+    }
+    // (this car's side 0.1 m from the right edge: no room to pass there, and the rest of the road is the barrier's)
+    const at = half - 1.1 - dLat;
+    if (barrier) link.roadCutAt = () => ({ left: half + at - 1.4, right: 0 });
+    const [me, stopped] = f.cars.filter((c) => !c.isPlayer);
+    player.teleportToDistance((S + track.totalLengthM / 2) % track.totalLengthM, 30, 0);
+    stopped.sim.teleportToDistance(S, 0, at);
+    me.sim.teleportToDistance(S + ds, 0, at + dLat);
+    f.planTraffic(1 / 60);
+    return me.ai!.aiSpeedCapMs;
+  };
+  const [behind, beside, ahead] = [heldTo(-6, 0, true), heldTo(-3, 2.2, true), heldTo(2, 2.2, true)];
+  check("23. behind it with no room to pass: it stops", behind === 0, `${behind}`);
+  check("23. beside it, or level and ahead: on at a walk", beside > 0 && beside <= 3 && ahead > 0 && ahead <= 3, `${beside} ${ahead}`);
+  const [openBehind, openBeside] = [heldTo(-7, 0, false), heldTo(-3, 2.2, false)];
+  check("23. no barrier: round it from behind, and on from beside it", openBehind > 0 && openBeside > 0, `${openBehind} ${openBeside}`);
+}
+
+// 22. V4's drivers on a line of the quickest players': the racecraft reads each car's place against that one from the
+// frame the link has it, and its plans are made on it
+{
+  const { field, link } = rig(2);
+  const f = field as unknown as { lineM(sample: ReturnType<typeof track.getSampleAtDistance>, line: "gt3"): number; driveLineFor(line: "gt3"): { n: Float64Array }; cars: { ai: { aiPlan: unknown } | null; heldPlan: unknown }[] };
+  const plans = () => f.cars.filter((c) => c.ai).map((c) => c.ai!.aiPlan ?? c.heldPlan);
+  const at = track.getSampleAtDistance(700);
+  const own = f.lineM(at, "gt3");
+  field.startRace(false);
+  field.update(1 / 60);
+  check("22. the circuit's own without one", own === aiLineOffsetM(at, "gt3") && f.lineM(at, "gt3") === own);
+  const before = plans();
+  (link as { playersPath?: { offsetM(at: { s: number }): number } }).playersPath = { offsetM: ({ s }) => s / 1000 };
+  field.update(1 / 60);
+  const n = f.driveLineFor("gt3").n;
+  check("22. then the players'", f.lineM(at, "gt3") === at.s / 1000 && Math.abs(n[Math.round(n.length / 2)] - track.totalLengthM / 2000) < 0.01, `${f.lineM(at, "gt3")} ${n[Math.round(n.length / 2)]}`);
+  for (let i = 0; i < 120; i++) field.update(1 / 60);
+  check("22. each car's plan made again on it", before.length === 2 && plans().every((plan) => plan !== null && !before.includes(plan)), JSON.stringify([before, plans()].map((l) => l.map((plan) => plan !== null))));
 }
 
 raceFuel();

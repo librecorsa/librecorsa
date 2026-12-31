@@ -31,7 +31,7 @@ const SHAFT_MAX_M = 24;
  * How bright a shaft is in heavy rain at night, per unit of the beam's strength (its SpotLight intensity / 300): a
  * faint haze in the falling rain, well under the lit road beneath it (it read as a solid see-through cone at 0.04)
  */
-const SHAFT_GAIN = 0.012;
+const SHAFT_GAIN = 0.016;
 const MAX_CONES = CONE_CARS.high * 2;
 
 /** 0..1: how much a beam shows in the air, from the rain and the daylight (0..1, the sky's brightness) */
@@ -48,6 +48,7 @@ varying float vStrength;
 varying float vFacing;
 varying float vHeight;
 varying float vNear;
+varying vec2 vAcross;
 #include <fog_pars_vertex>
 void main() {
   vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
@@ -55,6 +56,7 @@ void main() {
   vec3 toCam = cameraPosition - world.xyz;
   float dist = length(toCam);
   vAlong = position.z;
+  vAcross = position.xz;
   vStrength = aCone.x;
   vFacing = abs(dot(n, toCam / max(dist, 1e-4)));
   vHeight = world.y - aCone.y;
@@ -72,13 +74,16 @@ varying float vStrength;
 varying float vFacing;
 varying float vHeight;
 varying float vNear;
+varying vec2 vAcross;
 #include <fog_pars_fragment>
 // (faded by the fog below, not tinted by it: Very Low's fog leaves this shader alone, straight-post.ts)
 #define LC_OWN_FOG
 void main() {
-  // Bright near the lamp (but not a point at it), fading out along the beam; soft at the cone's silhouette
+  // Bright near the lamp (but not a point at it), fading out along the beam; soft at the cone's silhouette, and to its
+  // sides: seen from above, behind the car, the flat shaft's edges drew a sharp V on the road
   float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 3.0);
-  float body = pow(vFacing, 1.4);
+  float across = vAcross.x / max(vAcross.y, 1e-3);
+  float body = pow(vFacing, 1.4) * pow(max(1.0 - across * across, 0.0), 1.5);
   float a = vStrength * along * body * vNear * smoothstep(0.0, 0.5, vHeight);
   if (a < 0.002) discard;
   // Added light: the fog takes it away with distance rather than tinting it

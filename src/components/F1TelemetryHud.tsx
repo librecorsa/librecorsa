@@ -41,6 +41,7 @@ import { PauseMenu } from "./hud/PauseMenu";
 import { HudEditor } from "./hud/HudEditor";
 import { CameraToast } from "./hud/CameraToast";
 import { DriveModeToast } from "./hud/DriveModeToast";
+import { MuteToast } from "./hud/MuteToast";
 import { F12026ChannelsPanel } from "./hud/F12026ChannelsPanel";
 import { MultiPageMfd } from "./hud/MultiPageMfd";
 import { useLapDeltaTracker } from "./hud/useLapDelta";
@@ -91,7 +92,7 @@ import { ReplayLayer, type ReplayLayerProps } from "./hud/ReplayLayer";
 import type { ReplayCarView } from "@/lib/sim/replay-view";
 import { TouchControls, type TouchCarState, type TouchControlsProps } from "./hud/TouchControls";
 import { TouchMfdSheet, useTouchMfd } from "./hud/TouchMfd";
-import { noticesBesideSheet } from "@/lib/input/touch-mfd";
+import { touchMfdOffered } from "@/lib/input/touch-mfd";
 import { getTrackInfo } from "@/lib/track-registry";
 import { useInputMode } from "./menu/input-mode";
 import { ACTIVE_TRACK_ID } from "@/lib/track-data";
@@ -140,6 +141,7 @@ import { DEFAULT_HUD_PRESET, ownsNotices, PHONE_HUD_ATTR, showsPhoneHud } from "
 import { BoardWidget, useLargeScreen } from "./hud/BoardWidget";
 import { PodiumOverlay } from "./hud/PodiumOverlay";
 import { PodiumBoard } from "./hud/PodiumBoard";
+import type { RaceSeriesId } from "@/lib/net/race-series";
 import type { NextRaceProps } from "./hud/RaceResults";
 import type { SupportCardOffer } from "@/components/support/SupportCard";
 import type { PodiumUi } from "@/lib/render/podium-shot";
@@ -252,6 +254,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
   onChangeAiSkill?: (skill: number) => void;
   /** AI race setup and its setter (pause menu) */
   raceSetup?: import("@/lib/sim/race-setup").RaceSetup;
+  /** The qualifying (min) the pause menu's Start race drives first; 0: the race starts at once */
+  qualifyingFirst?: number;
   /** The setup the player's own AI race on track started with (the pause menu's Apply & restart race) */
   appliedRaceSetup?: import("@/lib/sim/race-setup").RaceSetup | null;
   /** The start Restart race gives when the race on track has its own (the weekly race's); absent: the race setup's */
@@ -360,6 +364,8 @@ interface F1TelemetryHudProps extends MultiplayerPanelProps {
     podiumTimeS?: () => number;
     history: readonly RaceRecord[];
     nextRace?: NextRaceProps;
+    /** Race A, B or C: its finishers take championship points */
+    series?: RaceSeriesId;
     /** An online race: report another driver */
     report?: ReportProps;
     /** An online race: its results as a file for a league (results-export.ts) */
@@ -805,12 +811,12 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
   const menuShown = coarsePointer && !touch && !editMode;
   const phoneLayout = usePhoneHudLayout(hudRootRef, phone, scale, touch, menuShown);
   // A touch player has no MFD: the Phone HUD's tyre panel opens a small pit and car sheet, while driving
-  const sheetOffered = phone && touch && hudMode === "live" && !hudHidden && !props.watch &&
-    Boolean((telemetry.pit && props.onChangePitStrategy) || (telemetry.liveTuner && props.onChangeLiveTuner));
-  const touchMfd = useTouchMfd(hudRootRef, sheetOffered);
-  const noticePlace = phoneLayout && touchMfd.box
-    ? noticesBesideSheet({ x: touchMfd.frameW / 2, width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop }, touchMfd.box)
-    : null;
+  const sheetOffered = touchMfdOffered({
+    phone, touch, live: hudMode === "live", hidden: hudHidden, watching: Boolean(props.watch), lights: lightsPhase,
+    choices: Boolean((telemetry.pit && props.onChangePitStrategy) || (telemetry.liveTuner && props.onChangeLiveTuner)),
+  });
+  const touchMfd = useTouchMfd(hudRootRef, sheetOffered, phoneLayout ? { width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop, height: phoneLayout.noticeHeight } : null);
+  const noticePlace = touchMfd.notices;
   // A style's own top-centre group (under the virtual mirror when that is up): the notices start below it
   const topClearance = phone
     ? 0
@@ -1115,7 +1121,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
           ? live((t) => {
               const p = t.pit;
               return p && p.phase !== "track" ? null : [p?.phase, p?.limiterOn, p?.limiterOn && p.overLimit, p?.limitKmh, p?.stopsMade, p?.stopsRequired];
-            }, (t) => (t.pit ? <PitStopOverlay telemetry={t} limiterKey={props.keyNames?.pitLimiter} /> : null))
+            }, (t) => (t.pit ? <PitStopOverlay telemetry={t} compact={phone} limiterKey={touch ? undefined : props.keyNames?.pitLimiter} /> : null))
           : null}
         {/* The player's tyre call when the road asks for another tyre (playtest 4 Dec 2026, #5) */}
         {!lightsPhase
@@ -1439,6 +1445,7 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
             trackLimitStrikes={telemetry.trackLimits?.totalStrikes ?? 0}
             history={props.raceEnd?.history}
             nextRace={props.raceEnd?.nextRace}
+            series={props.raceEnd?.series}
             report={props.raceEnd?.report}
             exportResults={props.raceEnd?.exportResults}
             support={props.raceEnd?.support}
@@ -1477,6 +1484,11 @@ export const F1TelemetryHud: React.FC<F1TelemetryHudProps> = (props) => {
       cameraMode={cameraMode}
       active={!paused && !props.seatPanel && !podiumUp && !showUp}
       freeCameraKey={props.keyNames?.freeCamera}
+    />
+    <MuteToast
+      muted={props.isMuted}
+      active={!paused && !props.seatPanel && !podiumUp && !showUp}
+      muteKey={props.keyNames?.mute}
     />
     <DriveModeToast
       modes={telemetry.liveTuner?.driveModes}

@@ -142,7 +142,9 @@ const mode = (performance_mode_name: PerformanceModeName): PerformanceModeData =
  * Seven speeds on a 5.7 final drive [spec drivetrain.ini GEARS]: at the 19 000 rpm limiter ≈ 135 / 164 / 199 / 230 / 257
  * / 284 / 317 km/h on the tyres' 0.33 m radius (a little more as they grow with speed). The setup's other ratios
  * (first.rto … final.rto) are not offered. An up-shift is 20 ms between gears with the spark cut for 25 ms [spec
- * CHANGE_UP_TIME, AUTO_CUTOFF_TIME]
+ * CHANGE_UP_TIME, AUTO_CUTOFF_TIME]. On V4 the clutch also slips at 400 Nm until the engine meets the new gear
+ * (`upshift_clutch_nm`, crates/lc-ai/src/v4_calibration.rs); how long is our estimate. The drive comes back over 20 ms
+ * after the cut (`upshift_ramp_s`)
  */
 const GEARBOX = {
   ratios: [3.073, 2.536, 2.084, 1.799, 1.611, 1.461, 1.31],

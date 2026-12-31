@@ -247,7 +247,20 @@ function writeFrame(v: HudFrameView, i: number): void {
     v.set(F.slip_angle_rad, 0.06 * Math.cos(s + c), c);
     v.set(F.normal_load_n, 4000 + 1000 * c, c);
     v.set(F.susp_travel_m, 0.02 + 0.001 * c, c);
+    v.set(F.brake_core_temp_c, 280 + 200 * Math.abs(Math.sin(s * 0.4 + c)), c);
+    v.set(F.brake_pad_mu, 0.95 + 0.04 * Math.sin(s + c), c);
+    for (let st = 0; st < 3; st++) v.set(F.tyre_band_wear, 0.01 * c + 0.02 * st + s * 0.0005, c * 3 + st);
+    v.set(F.wheel_kerb_hit, Math.min(1, 0.1 * c + 0.3 * Math.abs(Math.sin(s * 2 + c))), c);
   }
+  v.set(F.kerb_hit_hz, 24 + 8 * Math.abs(Math.sin(s)), 0);
+  v.set(F.kerb_hit_hz, 18 + 6 * Math.abs(Math.cos(s)), 1);
+  v.set(F.downforce_n, 1800 + 400 * Math.sin(s), 0);
+  v.set(F.downforce_n, 2400 + 500 * Math.sin(s), 1);
+  v.set(F.total_power_kw, 420 + 300 * Math.sin(s * 1.1));
+  // (a car under the 2026 rules: a recharge limit, no cap on the lap's deployment)
+  v.set(F.ers_deploy_left_j, -1);
+  v.set(F.ers_recharge_limit_j, 8_500_000);
+  v.set(F.ers_recharge_left_j, 4_000_000 + 1_000_000 * Math.sin(s));
   v.set(F.sim_step_us, 140);
   v.set(F.physics_version, 9);
   v.set(F.backend_mode, BACKEND_MODE.WASM_MT);
@@ -321,10 +334,24 @@ function mismatches(rt: SabHudRuntime, v: HudFrameView): string[] {
     eq(`wheelSlipAnglesDeg[${c}]`, t.wheelSlipAnglesDeg[c], g(F.slip_angle_rad, c) * (180 / Math.PI));
     eq(`wheelLoadsN[${c}]`, t.wheelLoadsN[c], g(F.normal_load_n, c));
     eq(`suspensionTravelMm[${c}]`, t.suspensionTravelMm[c], g(F.susp_travel_m, c) * 1000);
+    eq(`brakeCoreTempsC[${c}]`, t.brakeCoreTempsC?.[c], Math.round(g(F.brake_core_temp_c, c)));
+    eq(`brakePadMuFactor[${c}]`, t.brakePadMuFactor?.[c], Math.round(g(F.brake_pad_mu, c) * 1000) / 1000);
+    for (let k = 0; k < 3; k++) eq(`tireBandWearPct[${c}][${k}]`, t.tireBandWearPct?.[c][k], Math.round(g(F.tyre_band_wear, c * 3 + (left ? 2 - k : k)) * 100));
+    eq(`wheelKerbHit[${c}]`, t.wheelKerbHit?.[c], g(F.wheel_kerb_hit, c));
+    eq(`raw.wheelKerbHit[${c}]`, r.wheelKerbHit[c], g(F.wheel_kerb_hit, c));
     for (let k = 0; k < 3; k++) eq(`raw.tyreSurfaceTempC[${c * 3 + k}]`, r.tyreSurfaceTempC[c * 3 + k], s[k]);
     eq(`raw.brakeDiscTempC[${c}]`, r.brakeDiscTempC[c], g(F.brake_disc_temp_c, c));
     eq(`raw.tyrePressureKpa[${c}]`, r.tyrePressureKpa[c], g(F.tyre_pressure_kpa, c));
   }
+  for (let side = 0; side < 2; side++) {
+    eq(`kerbHitHz[${side}]`, t.kerbHitHz?.[side], g(F.kerb_hit_hz, side));
+    eq(`raw.kerbHitHz[${side}]`, r.kerbHitHz[side], g(F.kerb_hit_hz, side));
+  }
+  eq("frontDownforceN", t.frontDownforceN, g(F.downforce_n, 0));
+  eq("raw.downforceFrontN", r.downforceFrontN, g(F.downforce_n, 0));
+  eq("totalPowerKw", t.totalPowerKw, g(F.total_power_kw));
+  eq("ersRechargeLimitJ", t.ersRechargeLimitJ, g(F.ers_recharge_limit_j) > 0 ? Math.round(g(F.ers_recharge_limit_j)) : undefined);
+  eq("ersRechargeLeftJ", t.ersRechargeLeftJ, g(F.ers_recharge_limit_j) > 0 ? Math.round(g(F.ers_recharge_left_j)) : undefined);
   eq("raw.tickSeq", r.tickSeq, g(F.tick_seq));
   eq("raw.redlineRpm", r.redlineRpm, g(F.redline_rpm));
   eq("raw.shiftRpm", r.shiftRpm, g(F.shift_rpm));
@@ -830,6 +857,32 @@ function main(): void {
     rt.setSessionSource(null);
   });
 
+  run("the lap's deploy energy left is the store V4 publishes, on a car under the 2026 rules", () => {
+    const buf = new ArrayBuffer(HudFrame.size);
+    const base = baseTelemetry();
+    const rt = new SabHudRuntime(buf, base, { scheduler: null });
+    const fv = new HudFrameView(buf, 0);
+    // (`lowGrip` is there exactly on a car under those rules: F12026CarSim `updateSessionTelemetry`)
+    const under = { ...base, lowGrip: false } as CarTelemetry;
+    rt.setSessionSource(() => under);
+    const seen = new Set<number>();
+    let same = true;
+    for (let i = 0; i < 120; i++) {
+      writeFrame(fv, i);
+      rt.poll();
+      const left = rt.getSnapshot().ersDeployLeftJ;
+      same &&= left === Math.round(fv.get(F.ers_energy_j));
+      seen.add(left ?? -1);
+    }
+    check("it is the frame's store (J)", same);
+    check("and it moves with it", seen.size > 100, `${seen.size}`);
+    check("React's copy has it too", rt.commit().ersDeployLeftJ === rt.getSnapshot().ersDeployLeftJ);
+    rt.setSessionSource(() => ({ ...base, lowGrip: undefined }) as CarTelemetry);
+    writeFrame(fv, 200);
+    rt.poll();
+    check("none on a car outside those rules", rt.getSnapshot().ersDeployLeftJ === undefined);
+  });
+
   run("no field a HUD layout reads is still the telemetry the HUD started from", () => {
     const names = hudNames();
     const read = FIELDS.telemetry.filter((k) => names.has(k));
@@ -887,7 +940,55 @@ function main(): void {
     const notices = (t: CarTelemetry) => JSON.stringify([t.f12026!.drsDetection, t.f12026!.straightModeAhead, t.f12026!.overtakeDetection]);
     check("the verdicts at a detection point or ahead of a straight are the driven car's, judged where it is", notices(m) === notices(telemetryOf(4)) && notices(m) !== notices(telemetryOf(3)), notices(m));
     check("the boost is the driven car's", m.turboBoostBar === telemetryOf(4).turboBoostBar, String(m.turboBoostBar));
-    check("no reading of the engine's power and the discs' cores", Number.isNaN(m.totalPowerKw) && m.brakeCoreTempsC === undefined);
+    check("the drivetrain's power and the discs' cores are the frame's", Number.isFinite(m.totalPowerKw) && m.brakeCoreTempsC !== undefined);
+  });
+
+  run("the lap's energy left is the frame's: a capped lap's deployment, a limited lap's recharge, none otherwise", () => {
+    const buf = new ArrayBuffer(HudFrame.size);
+    const rt = new SabHudRuntime(buf, baseTelemetry(), { scheduler: null });
+    const fv = new HudFrameView(buf, 0);
+    const shown = (i: number, deploy: number, limit: number, left: number) => {
+      writeFrame(fv, i);
+      fv.set(F.ers_deploy_left_j, deploy);
+      fv.set(F.ers_recharge_limit_j, limit);
+      fv.set(F.ers_recharge_left_j, left);
+      rt.poll();
+      const m = rt.getSnapshot();
+      return `${m.ersDeployLeftJ} ${m.ersRechargeLeftJ} ${m.ersRechargeLimitJ}`;
+    };
+    check("a capped lap: what is left of it, no recharge limit", shown(1, 1_760_000.25, 0, 0) === "1760000 undefined undefined");
+    check("none of it left is a reading", shown(2, 0, 0, 0) === "0 undefined undefined");
+    check("no cap, a recharge limit: none of the deployment, the recharge left and limit", shown(3, -1, 8_500_000, 3_400_000) === "undefined 3400000 8500000");
+    check("a car with neither", shown(4, -1, 0, 0) === "undefined undefined undefined");
+  });
+
+  run("pre-poll neutrality and sanitization for frontDownforceN, wheelKerbHit and kerbHitHz", () => {
+    const buf = new ArrayBuffer(HudFrame.size);
+    const seed = { ...baseTelemetry(), frontDownforceN: 3456, wheelKerbHit: [0.9, 0.9, 0.9, 0.9], kerbHitHz: [42, 42] } as CarTelemetry;
+    const rt = new SabHudRuntime(buf, seed, { scheduler: null });
+    const before = rt.getSnapshot();
+    check("before first poll: neutral (no starting telemetry leakage)", Number.isNaN(before.frontDownforceN) && before.wheelKerbHit === undefined && before.kerbHitHz === undefined);
+    const fv = new HudFrameView(buf, 0);
+    writeFrame(fv, 1);
+    fv.set(F.downforce_n, NaN, 0);
+    fv.set(F.wheel_kerb_hit, -0.5, 0);
+    fv.set(F.wheel_kerb_hit, 2.5, 1);
+    fv.set(F.wheel_kerb_hit, NaN, 2);
+    fv.set(F.wheel_kerb_hit, 0.5, 3);
+    fv.set(F.kerb_hit_hz, -10, 0);
+    fv.set(F.kerb_hit_hz, NaN, 1);
+    rt.poll();
+    const after = rt.getSnapshot();
+    check(
+      "non-finite / out-of-range values are sanitized",
+      Number.isNaN(after.frontDownforceN) &&
+        after.wheelKerbHit?.[0] === 0 &&
+        after.wheelKerbHit?.[1] === 1 &&
+        after.wheelKerbHit?.[2] === 0 &&
+        after.wheelKerbHit?.[3] === 0.5 &&
+        after.kerbHitHz?.[0] === 0 &&
+        after.kerbHitHz?.[1] === 0
+    );
   });
 
   run("no DOM, no three.js in the runtime or the canvas layer", () => {

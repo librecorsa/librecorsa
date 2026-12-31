@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "PISTA",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {VR} other {VR×#}}",
     "flClassCompact": "{count, plural, =1 {VR·{class}} other {VR·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Legenda dos emblemas",
       "weekly": "{medals, select, gold {Semanal 1º} silver {Semanal 2º} bronze {Semanal 3º} goldSilver {Semanal 1º–2º} silverBronze {Semanal 2º–3º} goldBronze {Semanal 1º, 3º} other {Semanal 1º–3º}}",
+      "cupGold": "Campeonato semanal 1º",
+      "cupSilver": "Campeonato semanal 2º",
+      "cupBronze": "Campeonato semanal 3º",
       "trackRecord": "Volta mais rápida",
       "og": "Física V1",
       "bulb": "Ideia para o jogo",
       "creator": "Criou o jogo",
+      "circuitCreator": "Criou um circuito do jogo",
       "goat": "Piloto mais condecorado",
       "stig": "P1 no Middle Gear Lap Board",
       "supporter": "Apoia o jogo"
@@ -177,12 +183,13 @@
     "report": "Denunciar volta",
     "reportLabel": "Denunciar a volta de {name} em {circuit} ({car})",
     "colReport": "Denunciar",
+    "finished": "Terminou {percent}% das corridas ({finishes} de {starts})",
     "safety": "Avaliação de segurança {grade} · {rating} de 100, em {count, plural, one {# corrida} other {# corridas}}",
     "safetyTitle": "Sobe ao correr limpo, sobretudo perto de outros carros; cai com contatos e decisões da direção de prova"
   },
   "kinds": {
     "lapTimes": "Todas as voltas registradas neste circuito, com qualquer carro e qualquer setup. Sua volta mais rápida fica no ranking.",
-    "timeTrials": "Um circuito e um carro definidos, com as mesmas regras para todos: um novo a cada semana, mais o ranking Middle Gear, que continua. Os mais rápidos da semana ganham medalhas.",
+    "timeTrials": "O mesmo circuito, carro e regras para todos. Novos contra o relógio toda segunda; o Middle Gear Lap Board nunca fecha. Os 3 primeiros da semana ganham medalhas.",
     "hallOfFame": "Quem tem a volta mais rápida em cada ranking movimentado, e as medalhas de cada semana encerrada de Contra o relógio."
   },
   "career": {

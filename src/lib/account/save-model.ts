@@ -358,17 +358,17 @@ const fieldHash = (field: string, value: unknown) => hashValue(accountShare(fiel
  */
 export const LATER_ACCOUNT_MEMBERS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   audio: { spotter: false, spotterVoice: "jim", spotterRadio: true },
-  race: { pitStops: 0, length: "laps", minutes: 15, fuelUse: false },
+  race: { pitStops: 0, length: "laps", minutes: 15, fuelUse: false, aiCars: "same" },
   profile: { anonymousUsage: true },
 };
 
 /**
  * The releases a field's later members came in, oldest first, where they came in more than one (a field not named here
  * got all of its later members at once). The race's pit stops went live in November and the 6 Dec 2026 release
- * hashed the field with them; its length, minutes and Fuel use came after
+ * hashed the field with them; its length, minutes and Fuel use came after, and the AI's cars after 25 December
  */
 export const LATER_MEMBER_RELEASES: Readonly<Record<string, readonly (readonly string[])[]>> = {
-  race: [["pitStops"], ["length", "minutes", "fuelUse"]],
+  race: [["pitStops"], ["length", "minutes", "fuelUse"], ["aiCars"]],
 };
 
 /**

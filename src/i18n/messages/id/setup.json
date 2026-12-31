@@ -48,6 +48,9 @@
     "testVibrationHint": "Getaran singkat di setiap kontroler yang terhubung",
     "test": "Uji"
   },
+  "vibrationKinds": {
+    "title": "Yang bergetar"
+  },
   "padButtons": {
     "title": "Tombol",
     "descriptionStick": "Stik kanan atas untuk gas, bawah untuk rem, stik kiri untuk belok",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} adalah {pedal, select, throttle {gas} brake {rem} other {kopling}}. Tekan tombol lain, atau pindahkan pedal ke stik kiri",
     "capturing": "Tekan tombol kontroler. Esc untuk batal; berhenti setelah {seconds} s",
     "moveOrPress": "Dorong stik atau tekan",
-    "pressForPedal": "Dorong stik atau tekan tombol untuk {pedal}",
+    "pressForPedal": "Dorong atau putar stik, atau tekan tombol untuk {pedal}",
     "pedalAria": "{pedal}: {source}. Ubah",
-    "capturingPedal": "Dorong stik atau tekan tombol kontroler. Esc untuk batal; berhenti setelah {seconds} s",
+    "capturingPedal": "Dorong stik, putar melingkar untuk semua arah, atau tekan tombol. Esc untuk batal; berhenti setelah {seconds} s",
     "refusedSteerLeft": "Stik kiri dipakai untuk belok. Gunakan stik kanan atau tombol",
     "refusedSteerRight": "Stik kanan dipakai untuk belok. Gunakan stik kiri atau tombol",
     "refusedPedal": "Input itu adalah {pedal, select, throttle {gas} other {rem}}. Pilih input lain",
+    "anyDirection": "{pedal, select, throttle {Gas} brake {Rem} other {Kopling}}: ke arah mana saja",
+    "anyDirectionHint": "Dorong stik ke arah mana saja; makin jauh didorong, makin dalam pedalnya",
+    "pedalMoved": "{pedal, select, throttle {Gas} brake {Rem} other {Kopling}} pindah ke {source}: satu stik tidak bisa untuk dua pedal",
+    "clutchTakenOff": "Kopling dilepas: satu stik tidak bisa untuk dua pedal",
     "hint": "Pilih slot, lalu tekan tombol yang diinginkan. Naik gigi dan turun gigi bersamaan memilih netral.",
     "buttonMap": "Peta tombol",
     "hideMap": "Sembunyikan peta",
@@ -129,7 +136,8 @@
     "mfdValue": "Nilai MFD",
     "notUsed": "Tidak dipakai",
     "axisPedal": "{pedal, select, throttle {Gas} brake {Rem} other {Kopling}} {direction, select, up {atas} down {bawah} left {kiri} other {kanan}}",
-    "axisPedals": "{first, select, throttle {Gas} brake {Rem} other {Kopling}} {firstDirection, select, up {atas} down {bawah} left {kiri} other {kanan}}, {second, select, throttle {gas} brake {rem} other {kopling}} {secondDirection, select, up {atas} down {bawah} left {kiri} other {kanan}}"
+    "axisPedals": "{first, select, throttle {Gas} brake {Rem} other {Kopling}} {firstDirection, select, up {atas} down {bawah} left {kiri} other {kanan}}, {second, select, throttle {gas} brake {rem} other {kopling}} {secondDirection, select, up {atas} down {bawah} left {kiri} other {kanan}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Gas} brake {Rem} other {Kopling}}, ke arah mana saja"
   },
   "keyBindings": {
     "title": "Penetapan tombol",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Kekakuan pemicu",
     "brakeThresholdWall": "Ambang pengereman",
     "brakeThresholdWallHint": "Menambahkan hambatan tegas di sekitar 70% gerak rem untuk membantu modulasi tanpa ABS",
+    "gearEffects": "Perpindahan gigi dan limiter",
+    "gearEffectsHint": "Terasa di pemicu dan haptik HD",
     "rumbleStrength": "Kekuatan getaran",
     "hapticStrength": "Kekuatan haptik",
     "engineVibration": "Getaran mesin",

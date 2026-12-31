@@ -140,14 +140,15 @@ export const LOW_BEAM_GAIN = 2.6;
  */
 export const BEAM_IRRADIANCE_MAX = 2.4;
 /**
- * WebGL's limit on what one headlamp adds to a surface that stands up in its beam (the merged lamp of Low and Medium
- * stands for two, so takes twice this; the sun at noon gives about 6). The beams fall off with distance slower than
+ * WebGL's limit on what one headlamp adds to a surface that stands up in its beam: half of Ultra's, whose one lamp
+ * stands for the pair (the merged lamp of Low and Medium does too, so it takes twice this; the sun at noon gives about
+ * 6). It was 8, and at night the guard rails were a flat white band all the way round an unlit circuit. The beams fall off with distance slower than
  * real ones (HEADLIGHT_BEAM_DECAY), which the road needs, so a barrier square on 30 m ahead took about a hundred from
  * the pair and burned out to a flat white strip. A standing surface's light `e` eases towards the limit,
  * e / (1 + e / limit): it never passes it, and is halved where the lamp alone would give just that much. The ground
  * keeps all of its light, and so does anything as level as it (a car's roof and rear deck too)
  */
-export const BEAM_STANDING_MAX = 8;
+export const BEAM_STANDING_MAX = BEAM_IRRADIANCE_MAX / 2;
 /** How far a surface leans from level ground before a beam's limit holds it in full (its normal's height) */
 export const LEVEL_NORMAL_Y = [0.6, 0.9] as const;
 /** The same of the face itself: one this level is ground, whatever its normals say (painted lines have odd ones) */
@@ -1100,8 +1101,14 @@ export function getFlareTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-/** The beam's cone against the profile's, and its soft edge: broad usable core with smooth outer falloff */
-export const BEAM_ANGLE = 0.95;
+/**
+ * The beam's cone against the profile's, and its soft edge. A headlight has no round edge to its sides: the low beam's
+ * own shape (headlight-profile.ts) spreads and fades them, so the cone is well outside it. At 0.95 the cone cut that
+ * spread off, and with nothing else lit at night the road ended in a box of light left and right
+ */
+export const BEAM_ANGLE = 1.35;
+/** ...and no cone wider than this (rad): Ultra's shadow map is drawn over it */
+const BEAM_ANGLE_MAX = 1.1;
 export const BEAM_PENUMBRA = 0.72;
 /** Where the low beam's middle meets the road, and the high beam's aim (m ahead of the lamps) */
 export const LOW_BEAM_AIM_M = 90;
@@ -1336,7 +1343,7 @@ export class CarHeadlights {
           p.color,
           0,
           p.distanceM,
-          p.angleRad * BEAM_ANGLE,
+          Math.min(BEAM_ANGLE_MAX, p.angleRad * BEAM_ANGLE),
           Math.max(p.penumbra, BEAM_PENUMBRA),
           HEADLIGHT_BEAM_DECAY
         );
@@ -1359,7 +1366,7 @@ export class CarHeadlights {
         color: p.color,
         intensity: 0,
         distance: p.distanceM,
-        angle: Math.min(Math.PI * 0.46, p.angleRad * 1.18 * BEAM_ANGLE),
+        angle: Math.min(BEAM_ANGLE_MAX, p.angleRad * 1.18 * BEAM_ANGLE),
         penumbra: Math.max(p.penumbra, BEAM_PENUMBRA),
         decay: HEADLIGHT_BEAM_DECAY,
       };
@@ -1555,7 +1562,7 @@ export class CarHeadlights {
         const spot = this.spots[i];
         spot.color.setHex(p.color);
         spot.distance = p.distanceM * (high ? HIGH_BEAM_REACH : 1);
-        spot.angle = p.angleRad * BEAM_ANGLE;
+        spot.angle = Math.min(BEAM_ANGLE_MAX, p.angleRad * BEAM_ANGLE);
         spot.penumbra = Math.max(p.penumbra, BEAM_PENUMBRA);
         spot.position.set(x, y + HEADLIGHT_SPOT_HEIGHT_LIFT_M, z);
         this.lowAims[i].set(x + side * p.aimSpreadM, LOW_BEAM_AIM_Y_M, z + LOW_BEAM_AIM_M);
@@ -1566,7 +1573,7 @@ export class CarHeadlights {
       const spot = this.spots[0];
       spot.color.setHex(p.color);
       spot.distance = p.distanceM * (high ? HIGH_BEAM_REACH : 1);
-      spot.angle = Math.min(Math.PI * 0.46, p.angleRad * 1.18 * BEAM_ANGLE);
+      spot.angle = Math.min(BEAM_ANGLE_MAX, p.angleRad * 1.18 * BEAM_ANGLE);
       spot.penumbra = Math.max(p.penumbra, BEAM_PENUMBRA);
       spot.position.set(0, p.heightM + HEADLIGHT_SPOT_HEIGHT_LIFT_M, p.frontZM);
       this.lowAims[0].set(0, LOW_BEAM_AIM_Y_M, p.frontZM + LOW_BEAM_AIM_M);

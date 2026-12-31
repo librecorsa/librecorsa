@@ -5,15 +5,17 @@
  *
  * It speaks the game's own multiplayer messages (src/lib/net/wire.ts), as a room's host does over WebRTC, so the game
  * follows it with the code that follows a host:
- *   client -> server  { ctl: hello | identify | ping | pong | finish, from }   and car state packets (binary, state-codec.ts)
+ *   client -> server  { ctl: hello | identify | ping | pong | finish | leave, from }   and car state packets (binary, state-codec.ts)
  *   server -> client  { t: "welcome", now, startsMs, index }, then { ctl: lobby | start | pong | result, from: "race_server" },
  *                     the other cars' state packets, every SERVER_RELAY_INTERVAL_MS in one bundle per car (state-relay.ts),
  *                     and their pings and pongs (each car measures its delay to each other)
  *                     { t: "closed" | "full" | "started" | "taken" | "bad" | "update" } when it won't take the socket,
  *                     { t: "banned" } when the car's name, driver key or player account is barred (driver_bans)
+ *                     { t: "noTime" } after its hello, when the race is only for drivers with a qualifying time (Race C)
+ *                     and its name has none
  *                     ("update": the game is another version than this server's, PROTOCOL_VERSION, which it says in `v`,
  *                     or it races on another physics revision (its socket's `sim`, v4-realism.ts `roomSimRevision`),
- *                     or a timed race, the hourly long race, has a game whose socket doesn't say `timed=1` and
+ *                     or a timed race, Race C, has a game whose socket doesn't say `timed=1` and
  *                     `pits=1`: one that knows timed races, and has its crew in them)
  * Only the server ever sends a lobby, a start or a result. A socket speaks for one car: the id it connected with.
  *
@@ -50,20 +52,29 @@
  * it always did. The welcome and the lobby say which split a car is in and how many it seats (`split`, `seats`): a
  * game that reads neither still races in its split.
  *
- * Which circuit and car the race is on is this server's word (race-rotation.ts): worked out once, when the race is
+ * Race A, B and C (src/lib/net/race-series.ts): the race's number says which of the three it is. The grid is drawn from
+ * the race's own qualifying board (its `combo`; Race A, on a new pair every start, from the pair's open board), Race C's required pit stop is judged by race control in every
+ * STEWARD_MODE, and when a car left the race and why (it quit, its connection was lost, race control took it out, or it
+ * was still running when the result closed) is stored with the result, beside the championship points of the finishers.
+ *
+ * Which circuit and car the race is on is this server's word (series-rotation.ts): worked out once, when the race is
  * first asked for, and kept with it, so the welcome, the lobby, a look at the next race and the grid all say the same.
  * A race kept by a server from before that (no pair stored: the 20-minute slots) takes nobody and closes at its alarm.
  */
 import { RACE_COUNTDOWN_MS, RACE_JOIN_CUTOFF_MS, RACE_SCHEDULE_VERSION, raceSlot } from "../../src/lib/net/race-schedule";
 import { isRaceMinutes } from "../../src/lib/sim/race-length";
 import { ghostsOpeningLap } from "../../src/lib/sim/mp-contact";
-import { DRIVER_PACE, scheduledRace, type ScheduledRace } from "../../src/lib/net/race-rotation";
+import { DRIVER_PACE, type ScheduledRace } from "../../src/lib/net/race-rotation";
+import { raceOf } from "../../src/lib/net/series-rotation";
+import { RACE_A_SPECIAL_TIMES } from "../../src/lib/net/race-a-deal";
+import { isQualifyingId, isRaceSeriesId, RACE_SERIES } from "../../src/lib/net/race-series";
 import { lapPhysicsVersion } from "../../src/lib/sim/lap-types";
 import { roomSimRevision } from "../../src/lib/sim/v4-realism";
 import { addFinish, finishProblem, newResultBook, resultCloseMs, resultDue, resultMessage, setStewardTally, type FinishMessage, type ResultBook } from "../../src/lib/net/official-result";
 import { raceSeatsOn, MAX_CARS } from "../../src/lib/net/grid-slots";
 import { SERVER_RELAY_INTERVAL_MS, StateRelay } from "../../src/lib/net/state-relay";
 import { RaceSteward, type StewardConfig, type StewardIncident, type StewardSnapshot } from "../../src/lib/net/steward/race-steward";
+import { MAX_PIT_STOPS, MISSED_STOP_S } from "../../src/lib/net/steward/mandatory-stops";
 import type { StewardCall, StewardCallKind } from "../../src/lib/net/wire";
 import { nextSafetyStanding, safetyExit, safetyGhostReason, SR_START, type GhostSwitches, type SafetyStanding } from "../../src/lib/net/safety-rating";
 import { accountsOfKeys } from "./name-proof";
@@ -86,7 +97,7 @@ import {
 import { foldVehicleModelId, isVehicleModelId, type VehicleModelId } from "../../src/types/f1";
 import { nameProblem } from "../../src/lib/net/name-filter";
 import { driverNameKey, sha256Hex } from "./board";
-import { storeRaceResult, type RaceEntrant } from "./results";
+import { storeRaceResult, type LeftReason, type RaceEntrant } from "./results";
 import { workers, type D1Database, type D1PreparedStatement, type DurableObjectState, type Env, type ServerSocket } from "./types";
 
 export const RACE_SERVER_ID = "race_server";
@@ -112,7 +123,7 @@ const INCIDENT_WRITE_MS = 2_000;
 const BINDING_CALLS: ReadonlySet<StewardCallKind> = new Set<StewardCallKind>(["time_penalty", "dq", "pits", "removed", "ghost"]);
 /**
  * The room closes this long after the lights: a lap is never more than a few minutes, plus time to read the results. A
- * timed race (the hourly long race): its time, the leader's last lap and a lapped car's after it, and the results
+ * timed race (Race C): its time, the leader's last lap and a lapped car's after it, and the results
  */
 const roomLifeMs = (race: Pick<RaceStartInfo, "laps" | "raceMinutes">) =>
   (isRaceMinutes(race.raceMinutes) ? race.raceMinutes + 20 : race.laps * 4 + 10) * 60_000;
@@ -160,18 +171,10 @@ const slotSecondsOf = (slot: { index: number; startsMs: number }): number => Mat
 /**
  * What the game is told of the race's pair: the welcome's `race`, and a look at the next race's. `fixedSetup` only when
  * the race runs the car's own setup, so a race on the drivers' own setups reads as before; a game older than the rule
- * ignores it and still races (on its own setup: nothing here checks a car's setup)
+ * ignores it and still races (on its own setup: nothing here checks a car's setup). `series`, `combo` (its qualifying
+ * board), `pitStops`, `timeScale` and `timeOfDay` for Race A, B and C
  */
-export function publicPair(pair: ScheduledRace): {
-  trackId: string;
-  vehicle: VehicleModelId;
-  car?: string;
-  laps: number;
-  raceMinutes?: number;
-  weekly: boolean;
-  week: string;
-  fixedSetup?: true;
-} {
+export function publicPair(pair: ScheduledRace): Omit<ScheduledRace, "index" | "startsMs" | "lapS"> {
   return {
     trackId: pair.trackId,
     vehicle: pair.vehicle,
@@ -182,6 +185,11 @@ export function publicPair(pair: ScheduledRace): {
     weekly: pair.weekly,
     week: pair.week,
     ...(pair.fixedSetup === true ? { fixedSetup: true as const } : {}),
+    ...(pair.series !== undefined ? { series: pair.series } : {}),
+    ...(pair.combo !== undefined ? { combo: pair.combo } : {}),
+    ...(pair.pitStops !== undefined ? { pitStops: pair.pitStops } : {}),
+    ...(pair.timeScale !== undefined ? { timeScale: pair.timeScale } : {}),
+    ...(pair.timeOfDay !== undefined ? { timeOfDay: pair.timeOfDay } : {}),
   };
 }
 
@@ -190,6 +198,14 @@ interface GridName {
   name: string;
   code: string;
   color?: string;
+  /** Its time on the race's qualifying board when the grid was made (ms) */
+  quali?: number;
+}
+
+/** A car that left the race before its flag: it said so, or its connection went. Race time (s) */
+interface Leave {
+  why: "quit" | "lost";
+  atS: number;
 }
 
 interface Meta {
@@ -230,7 +246,12 @@ function pairFromHeader(raw: string | null, index: number): ScheduledRace | unde
       typeof p.week === "string" &&
       (p.car === undefined || typeof p.car === "string") &&
       (p.raceMinutes === undefined || isRaceMinutes(p.raceMinutes)) &&
-      (p.fixedSetup === undefined || p.fixedSetup === true)
+      (p.fixedSetup === undefined || p.fixedSetup === true) &&
+      (p.series === undefined || isRaceSeriesId(p.series)) &&
+      (p.combo === undefined || (typeof p.combo === "string" && isQualifyingId(p.combo))) &&
+      (p.pitStops === undefined || (Number.isInteger(p.pitStops) && p.pitStops >= 1 && p.pitStops <= MAX_PIT_STOPS)) &&
+      (p.timeScale === undefined || (typeof p.timeScale === "number" && Number.isFinite(p.timeScale) && p.timeScale > 0)) &&
+      (p.timeOfDay === undefined || RACE_A_SPECIAL_TIMES.includes(p.timeOfDay))
     ) {
       return p as ScheduledRace;
     }
@@ -278,6 +299,8 @@ export class RaceServer {
   private keys: Record<string, string> | undefined;
   private names: Record<string, GridName> | undefined;
   private tokens: Record<string, string> | undefined;
+  /** The cars that left the race before their flag (also in storage) */
+  private leaves: Record<string, Leave> | undefined;
   /** Last steward snapshot JSON written to storage: skips unchanged advisory writes */
   private lastStewardJson: string | null = null;
   /** Each car's latest race distance (m), to order the cars still out; in memory only (lost: the grid orders them) */
@@ -359,7 +382,7 @@ export class RaceServer {
       this.meta = {
         index: slot.index,
         startsMs: slot.startsMs,
-        pair: slot.pair ?? scheduledRace(slot.index, slotSecondsOf(slot)),
+        pair: slot.pair ?? raceOf(slot.index, slotSecondsOf(slot)),
         ...((slot.split ?? 1) > 1 ? { split: slot.split } : {}),
       };
       await this.state.storage.put("meta", this.meta);
@@ -399,6 +422,30 @@ export class RaceServer {
     return this.tokens;
   }
 
+  private async getLeaves(): Promise<Record<string, Leave>> {
+    this.leaves ??= (await this.state.storage.get<Record<string, Leave>>("leaves")) ?? {};
+    return this.leaves;
+  }
+
+  /** The car left the race before its flag. One that said it quits stays that way when its socket closes after it */
+  private async noteLeave(peer: string, why: Leave["why"], nowMs: number): Promise<void> {
+    const race = await this.getRace();
+    const book = await this.getBook();
+    if (!race || !book || book.final || book.reports[peer] || !race.grid.includes(peer)) return;
+    const leaves = await this.getLeaves();
+    if (leaves[peer] && (why === "lost" || leaves[peer].why === "quit")) return;
+    leaves[peer] = { why, atS: Math.max(0, Math.round((nowMs - lightsOutMs(race)) / 100) / 10) };
+    await this.state.storage.put("leaves", leaves);
+  }
+
+  /** The car is back in the race: it hasn't left after all */
+  private async forgetLeave(peer: string): Promise<void> {
+    const leaves = await this.getLeaves();
+    if (!leaves[peer]) return;
+    delete leaves[peer];
+    await this.state.storage.put("leaves", leaves);
+  }
+
   /** Last time this socket was heard from (ms): either an application message or an edge auto-response ping */
   private lastHeard(ws: ServerSocket): number | undefined {
     const msgMs = this.heard.get(ws);
@@ -425,7 +472,7 @@ export class RaceServer {
    * Takes a new socket into the race, or tells it why not (the game closes it then). `proto`: the game's
    * PROTOCOL_VERSION. `place.spill`: a full split (or a spilled one that doesn't know a car back in a race under way)
    * takes no socket and answers "next", for the Worker to ask the next split. `timed`: the game knows timed races (its
-   * socket says `timed=1`); `pits`: it has its pit crew in them (`pits=1`). A timed race (the hourly long race) tells a
+   * socket says `timed=1`); `pits`: it has its pit crew in them (`pits=1`). A timed race (Race C) tells a
    * game without both to reload, as another version. `sim`: the game's physics revision (its socket's `sim`; an older
    * game says none): only the server's own V4 revision races
    */
@@ -456,8 +503,8 @@ export class RaceServer {
     const stored = await this.getMeta();
     if (stored && !stored.pair) return refuse("update");
     const requestedVehicle = asRequestedVehicle(requestedVehicleRaw);
-    const slotPair = stored?.pair ?? slot.pair ?? scheduledRace(slot.index, slotSecondsOf(slot));
-    // A build from before timed races would race the long race to its lap estimate, and one from before its pit stops
+    const slotPair = stored?.pair ?? slot.pair ?? raceOf(slot.index, slotSecondsOf(slot));
+    // A build from before timed races would race it to its lap estimate, and one from before its pit stops
     // without the crew the others have: told to reload, on the way in and back into one under way alike. The races
     // over laps still take it
     if (slotPair.raceMinutes !== undefined && (!timed || !pits)) return refuse("update");
@@ -505,7 +552,10 @@ export class RaceServer {
       if (known) previous = { ...(previous ?? {}), name: known.name, code: known.code, color: known.color, vehicle: race.vehicle, trackId: race.trackId };
     }
     for (const old of same) close(old, 4001, "replaced");
-    if (race) (await this.getSteward())?.back(peer);
+    if (race) {
+      (await this.getSteward())?.back(peer);
+      await this.forgetLeave(peer);
+    }
 
     this.state.acceptWebSocket(ws, ["car"]);
     ws.serializeAttachment({ ...(previous ?? {}), peer, token, joinedMs } satisfies Entrant);
@@ -699,6 +749,12 @@ export class RaceServer {
             close(ws, 4000, "banned");
             break;
           }
+          // Race C is for drivers with a time on its qualifying board (a car back in the race under way is on its grid)
+          if (meta?.pair?.series && RACE_SERIES[meta.pair.series].needsTime && who.name !== name && !(await this.getRace()) && (await this.lacksTime(meta.pair, name))) {
+            send(ws, JSON.stringify({ t: "noTime" }));
+            close(ws, 4000, "noTime");
+            break;
+          }
           const code = normalizeDriverCode(msg.code, name, who.peer);
           const resolvedVehicle = msg.vehicle ?? rule?.vehicle;
           ws.serializeAttachment({ ...who, name, code, color: msg.color, vehicle: resolvedVehicle, trackId: msg.trackId, vehicleMismatch: false } satisfies Entrant);
@@ -721,6 +777,9 @@ export class RaceServer {
           break;
         case "finish":
           await this.takeFinish(ws, who.peer, msg, nowMs);
+          break;
+        case "leave":
+          await this.noteLeave(who.peer, "quit", nowMs);
           break;
         case "contact": {
           const race = await this.getRace();
@@ -852,6 +911,21 @@ export class RaceServer {
     }
   }
 
+  /** The name has no time on the race's qualifying board; false when that can't be looked up */
+  private async lacksTime(pair: ScheduledRace, name: string): Promise<boolean> {
+    const db: D1Database | undefined = this.env.BOARD_DB;
+    if (!db || pair.combo === undefined) return false;
+    try {
+      const row = await db
+        .prepare("SELECT 1 AS x FROM laps WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = ? AND name_key = ? LIMIT 1")
+        .bind(pair.trackId, pair.vehicle, lapPhysicsVersion(pair.vehicle, pair.trackId), pair.combo, driverNameKey(name))
+        .first();
+      return row === null;
+    } catch {
+      return false;
+    }
+  }
+
   /** Race control's mode (STEWARD_MODE): null when it is off. Its blue flags apply in either mode (BLUE_FLAGS) */
   private stewardConfig(): StewardConfig | null {
     const mode = this.env.STEWARD_MODE ?? "log";
@@ -863,15 +937,18 @@ export class RaceServer {
   private async getSteward(): Promise<RaceSteward | null> {
     if (this.steward !== undefined) return this.steward;
     const race = await this.getRace();
-    const config = this.stewardConfig();
     if (!race) return null;
+    const pair = (await this.getMeta())?.pair;
+    // Required pit stops are part of the race, not of race control's calls: judged with race control off too
+    const pitStops = pair?.pitStops ? { required: pair.pitStops, missedS: (pair.series && RACE_SERIES[pair.series].missedStopS) || MISSED_STOP_S } : undefined;
+    const config = this.stewardConfig() ?? (pitStops ? { enforce: false, judgeContact: false, autoModeration: false } : null);
     if (!config) return (this.steward = null);
     // (an open race's `protected` rule ghosts the opening lap: race control drops contact reports from it, and all of
     // them under Ghost mode, which no open race runs today)
     const steward = new RaceSteward(
       race.id,
       race.grid,
-      { ...config, ghostOpeningLap: ghostsOpeningLap(race.collisions), ghostAll: race.collisions === "off" },
+      { ...config, ghostOpeningLap: ghostsOpeningLap(race.collisions), ghostAll: race.collisions === "off", ...(pitStops ? { pitStops } : {}) },
       lightsOutMs(race),
     );
     const saved = await this.state.storage.get<StewardSnapshot>("steward");
@@ -897,7 +974,8 @@ export class RaceServer {
       // the calls go out now, and the state every STEWARD_SAVE_MS (only when changed) without holding the car states back.
       // An eviction loses at most that much of them, and the restored numbering skips past calls the cars heard meanwhile
       this.sendCalls(steward);
-      if (nowMs - this.stewardSavedMs >= STEWARD_SAVE_MS) {
+      // (a required pit stop is saved at once: forgotten, it would cost its car a minute at the flag)
+      if (steward.takeStopMade() || nowMs - this.stewardSavedMs >= STEWARD_SAVE_MS) {
         this.stewardSavedMs = nowMs;
         const snap = steward.snapshot();
         const encoded = JSON.stringify(snap);
@@ -1056,7 +1134,7 @@ export class RaceServer {
     const db: D1Database | undefined = this.env.BOARD_DB;
     const steward = await this.getSteward();
     const raceId = await this.storedRaceId();
-    if (!db || !steward || !raceId) return;
+    if (!db || !steward || !raceId || !this.stewardConfig()) return;
     const keys = await this.getKeys();
     const peers = book.grid.filter((p) => keys[p] !== undefined);
     if (peers.length === 0) return;
@@ -1174,10 +1252,31 @@ export class RaceServer {
     if (!db || !meta || !race) return;
     const names = await this.getNames();
     const keys = await this.getKeys();
+    const leaves = await this.getLeaves();
     const entrants: Record<string, RaceEntrant> = {};
-    for (const peer of race.grid) entrants[peer] = { name: names[peer]?.name ?? "Driver", code: names[peer]?.code ?? "DRV", keyHash: keys[peer] };
+    for (const peer of race.grid) {
+      const left: LeftReason = steward?.isOut(peer) ? "removed" : (leaves[peer]?.why ?? "running");
+      entrants[peer] = {
+        name: names[peer]?.name ?? "Driver",
+        code: names[peer]?.code ?? "DRV",
+        keyHash: keys[peer],
+        left,
+        ...(leaves[peer] ? { leftS: leaves[peer].atS } : {}),
+        ...(names[peer]?.quali !== undefined ? { qualiMs: names[peer].quali } : {}),
+      };
+    }
     if (!meta.pair) return;
-    const stored = { id: storedSplitRaceId(meta.startsMs, meta.index, meta.split ?? 1), week: meta.pair.week, kind: "open" as const, trackId: race.trackId, vehicle: race.vehicle ?? meta.pair.vehicle, laps: race.laps, finishedMs: nowMs };
+    const stored = {
+      id: storedSplitRaceId(meta.startsMs, meta.index, meta.split ?? 1),
+      week: meta.pair.week,
+      kind: "open" as const,
+      trackId: race.trackId,
+      vehicle: race.vehicle ?? meta.pair.vehicle,
+      laps: race.laps,
+      finishedMs: nowMs,
+      ...(meta.pair.series !== undefined ? { series: meta.pair.series } : {}),
+      ...(meta.pair.combo !== undefined ? { combo: meta.pair.combo } : {}),
+    };
     try {
       await storeRaceResult(db, stored, rows, entrants, this.env.GHOSTS);
     } catch (err) {
@@ -1211,7 +1310,10 @@ export class RaceServer {
     // Unless this was the old socket of a car that is already back on a new one
     const who = entrantOf(ws);
     if (who && !this.sockets(ws).some((s) => entrantOf(s)?.peer === who.peer)) {
-      if (await this.getRace()) (await this.getSteward())?.left(who.peer, this.now());
+      if (await this.getRace()) {
+        (await this.getSteward())?.left(who.peer, this.now());
+        await this.noteLeave(who.peer, "lost", this.now());
+      }
       await this.broadcastLobby(ws);
     }
   }
@@ -1261,6 +1363,7 @@ export class RaceServer {
     this.keys = undefined;
     this.names = undefined;
     this.tokens = undefined;
+    this.leaves = undefined;
     this.steward = undefined;
     this.lastStewardJson = null;
     this.heldCalls = [];
@@ -1288,7 +1391,7 @@ export class RaceServer {
     const entrants = present.map(entrantOf).filter((e): e is Entrant => e !== null).slice(0, this.seats(meta));
     if (entrants.length === 0) return this.shut();
 
-    const times = await this.boardTimes(pair.trackId, pair.vehicle, entrants);
+    const times = await this.boardTimes(pair, entrants);
     entrants.sort(gridOrder(times));
     // The start the car's class has (rolling for the GT3s and the prototypes): a rolling one goes at the first light,
     // so it has no hold, as a room's
@@ -1305,6 +1408,9 @@ export class RaceServer {
       grid: entrants.map((e) => e.peer),
       vehicle: pair.vehicle,
       startType,
+      // Race C: the required stop with a room's classic rules around it, which are the ones an open race runs anyway
+      ...(pair.pitStops !== undefined ? { rules: { preset: "classic" as const, trackLimits: "auto" as const, pitStops: pair.pitStops } } : {}),
+      ...(pair.timeScale !== undefined ? { timeScale: pair.timeScale } : {}),
     };
     // The ghosts (safety-rating.ts, each behind its switch): a driver on the safety ghost, a new driver on probation (a
     // driver whose key never came counts as new). A lone entrant races nobody
@@ -1339,7 +1445,12 @@ export class RaceServer {
     this.names = Object.fromEntries(
       entrants.map((e): [string, GridName] => [
         e.peer,
-        { name: e.name ?? "Driver", code: gridCodes.get(e.peer) ?? normalizeDriverCode(e.code, e.name, e.peer), color: e.color },
+        {
+          name: e.name ?? "Driver",
+          code: gridCodes.get(e.peer) ?? normalizeDriverCode(e.code, e.name, e.peer),
+          color: e.color,
+          ...(pair.combo !== undefined && times.has(e.peer) ? { quali: times.get(e.peer) } : {}),
+        },
       ]),
     );
     this.book = newResultBook(race);
@@ -1357,10 +1468,11 @@ export class RaceServer {
   }
 
   /**
-   * Each entrant's best lap on the race's circuit and car (by name), from the open board of the car's current physics
-   * (a weekly challenge lap is on it too), for the grid: one query for the race, at the grid; none without the boards
+   * Each entrant's best lap on the race's circuit and car (by name) under the car's current physics, for the grid: from
+   * the race's own qualifying board, or the open board for a race without one. One query for the race, at the grid; none
+   * without the boards
    */
-  private async boardTimes(trackId: string, vehicle: VehicleModelId, entrants: Entrant[]): Promise<Map<string, number>> {
+  private async boardTimes(pair: ScheduledRace, entrants: Entrant[]): Promise<Map<string, number>> {
     const out = new Map<string, number>();
     const db: D1Database | undefined = this.env.BOARD_DB;
     if (!db || entrants.length === 0) return out;
@@ -1369,9 +1481,9 @@ export class RaceServer {
     try {
       const rows = await db
         .prepare(
-          `SELECT name_key, MIN(lap_time_ms) AS best FROM laps WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = '' AND name_key IN (${keys.map(() => "?").join(", ")}) GROUP BY name_key`,
+          `SELECT name_key, MIN(lap_time_ms) AS best FROM laps WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = ? AND name_key IN (${keys.map(() => "?").join(", ")}) GROUP BY name_key`,
         )
-        .bind(trackId, vehicle, lapPhysicsVersion(vehicle, trackId), ...keys)
+        .bind(pair.trackId, pair.vehicle, lapPhysicsVersion(pair.vehicle, pair.trackId), pair.combo ?? "", ...keys)
         .all<{ name_key: string; best: number }>();
       const best = new Map(rows.results.map((r) => [r.name_key, r.best]));
       for (const e of entrants) {

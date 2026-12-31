@@ -43,6 +43,7 @@ import type {
   WheelPressures,
 } from '@/types/f1';
 import { axlePressures, pressureAt, type VehicleModelId } from '@/types/f1';
+import { newCarChannels, newCarTelemetry } from '../car-telemetry';
 import {
   BASE_ALTITUDE_M,
   type BuiltTrackData,
@@ -73,6 +74,7 @@ import { tyreGaugePressureAtTemperature } from '../tyre-pressure';
 import { FULL_REALISM, type SimRealismFlags } from '../sim-realism';
 import { RACE_FUEL_PACE, raceStartFuel, railFuelThrottle, railFuelTrim, type RaceFuelLap, type RaceFuelLoad } from '../race-fuel';
 import {
+  cornerRunUpPoint,
   FLYING_SLOT_SPACING_M,
   flyingStartPoint,
   hotLapStartPoint,
@@ -117,7 +119,7 @@ import {
 } from './brake-hydraulics';
 import { createGroundHit, type GroundHit, type GroundQuery, PIT_MARGIN_SOURCE, type TrackSurfaceKind, type WallQuery } from './TrackColliderQuery';
 import { trackColliders } from '../track-colliders';
-import { AI_LITE_LEVERS, defaultColdPressurePsi, type FollowedPose, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
+import { AI_LITE_LEVERS, type FollowedPose, MIN_ROLLING_RADIUS_M, type VehicleEvent, type VehicleInputs, VehiclePhysics } from './VehiclePhysics';
 import type { ContactBox } from '../contact-box';
 import { contactBoxOfBody } from './body-outline';
 import { KERB_PROFILE_L, kerbProfileM, surfaceRippleM } from '../track-surfaces';
@@ -1571,7 +1573,7 @@ const BOOST_S = 8;
 /** A KERS's AI holds its push button where the next braking is farther than this (m), as the game's AI does */
 const AI_KERS_CLEAR_M = 100;
 const BOOST_COOLDOWN_S = 4;
-const AMBIENT_C = 27;
+export const AMBIENT_C = 27;
 /** Autopilot line holding: lateral acceleration (m/s²) per m off its line and per m/s drifting off it, and its cap */
 const AP_LINE_KP = 2.25;
 const AP_LINE_KD = 2.1;
@@ -1777,6 +1779,124 @@ export class TrackSampleGroundQuery implements GroundQuery {
     out.source = 'track-samples';
     return true;
   }
+}
+
+/** Where a car is put: world x / z, heading (rad) and speed (m/s), with the lap distance it is put there for */
+export interface CarSpot {
+  readonly s: number;
+  readonly x: number;
+  readonly z: number;
+  readonly yawRad: number;
+  readonly speedMs: number;
+}
+
+/** What a car's starting spot goes by: its circuit and colliders, its profile and line, and its size */
+export interface SpotCar {
+  readonly track: BuiltTrackData;
+  readonly profile: CarSimProfile;
+  readonly vehicleId: VehicleModelId;
+  readonly line: RacingLineId;
+  readonly collider: GroundQuery | null;
+  readonly walls: WallQuery | null;
+  footprint(): StartFootprint;
+}
+
+/** At track distance `s`, `lateral` m right of the centreline, heading along the track */
+export function distanceSpot(track: BuiltTrackData, s: number, lateral: number, speedMs: number): CarSpot {
+  const sample = track.getSampleAtDistance(s);
+  const b = sample.binormal;
+  const bl = Math.hypot(b.x, b.z) || 1;
+  const x = sample.position.x + (b.x / bl) * lateral;
+  const z = sample.position.z + (b.z / bl) * lateral;
+  return { s, x, z, yawRad: Math.atan2(sample.tangent.x, sample.tangent.z), speedMs };
+}
+
+/**
+ * Where `car` starts: the grid slot `gridSlot` (0 = pole) of a standing start; else a race's rolling start (every car of
+ * the `fieldSize` at one speed), or a hot lap's flying start, further slots queued behind, alternating sides
+ */
+export function startSpot(car: SpotCar, flyingStart: boolean, gridSlot: number, fieldSize: number | undefined): CarSpot {
+  const { track, profile } = car;
+  const L = track.totalLengthM;
+  if (!flyingStart) {
+    const grid = track.spawnGrid;
+    const slot = grid[Math.min(gridSlot, grid.length - 1)];
+    if (slot) return { s: slot.s, x: slot.position[0], z: slot.position[2], yawRad: slot.yawRad, speedMs: 0 };
+    return distanceSpot(track, L - 12 - gridSlot * 8, 0, 0);
+  }
+  // A race's rolling start from the final straight (`flyingStartPoint`), every car at the field's one speed; a hot
+  // lap before the last corners (`hotLapStartPoint`) at no more than this car carries there itself, so the speed it
+  // crosses the line at is earned through them. Either on this car's line, and no faster than 90 % of the speed its
+  // autopilot plans there
+  const rolling = fieldSize !== undefined;
+  const hot = hotLapStartPoint(track);
+  const s = rolling
+    ? rollingStartSlots(track, flyingStartPoint(track), gridSlot + 1)[gridSlot]
+    : wrap(hot.s - gridSlot * FLYING_SLOT_SPACING_M, L);
+  const stagger = gridSlot === 0 ? 0 : gridSlot % 2 === 1 ? -2.6 : 2.6;
+  // A rolling start is capped at the car's top speed, a hot lap at 75 m/s
+  const maxStartMs = rolling ? Math.min(75, profile.speedProfile?.vMaxMs ?? 75) : 75;
+  const road = startRoad(car, s, stagger, maxStartMs);
+  if (rolling) {
+    const start = flyingStartPoint(track);
+    const cornerExit =
+      start.cornerS === null
+        ? 0
+        : Math.min(maxStartMs, 0.9 * Math.min(road.ownAt(start.cornerS), track.getSampleAtDistance(start.cornerS).optimalSpeedKmh / 3.6));
+    // A race's rolling start puts each slot on its line along the road, unchecked: its queue runs back into the
+    // last corner, where pointing a car at its line ahead turned one 19° across the road (Le Mans 1982's fourth slot)
+    return distanceSpot(track, s, road.lineAt(s), rollingStartSpeedMs(track, start, fieldSize, road.spotSpeed, cornerExit));
+  }
+  const capMs = Math.min(road.spotSpeed(s), hot.maxSpeedMs ?? Infinity, V4_START_SPEEDS[track.id ?? '']?.[car.vehicleId ?? ''] ?? Infinity);
+  return rollingSpot(car, road, s, capMs);
+}
+
+/** Corner practice's spot: on the calm road before turn `turnNumber` (`cornerRunUpPoint`), rolling as a hot lap starts */
+export function turnSpot(car: SpotCar, turnNumber: number): CarSpot {
+  const start = cornerRunUpPoint(car.track, turnNumber);
+  const road = startRoad(car, start.s, 0, 75);
+  return rollingSpot(car, road, start.s, Math.min(road.spotSpeed(start.s), start.maxSpeedMs ?? Infinity));
+}
+
+/** The road at a rolling spot `s` for `car`: how far across it may stand, its line and the speeds it can be put down at */
+interface StartRoad {
+  readonly lo: number;
+  readonly hi: number;
+  /** The car's line at `at`, `stagger` m to its side, kept on the road (m right of the centreline) */
+  lineAt(at: number): number;
+  /** The speed the car's autopilot plans at `at` (m/s) */
+  ownAt(at: number): number;
+  /** The most the car is put down at there (m/s) */
+  spotSpeed(at: number): number;
+}
+
+function startRoad(car: SpotCar, s: number, stagger: number, maxStartMs: number): StartRoad {
+  const { track, profile, line } = car;
+  const L = track.totalLengthM;
+  const edges = () => (car.collider ? autopilotEdges(track, car.collider) : null);
+  const rangeAt = (at: number) => autopilotLateralRange(track, track.getSampleAtDistance(at), at, edges(), profile);
+  const lineAt = (at: number) => {
+    const [lo, hi] = rangeAt(at);
+    return clamp(aiLineOffsetM(track.getSampleAtDistance(at), line) + stagger, Math.min(0, lo), Math.max(0, hi));
+  };
+  const [lo, hi] = rangeAt(s);
+  const prof = autopilotProfile(track, profile, edges());
+  const ownAt = (at: number) => prof[Math.floor(wrap(at, L) / (L / prof.length)) % prof.length];
+  const spotSpeed = (at: number) => {
+    const sample = track.getSampleAtDistance(at);
+    return Math.min(maxStartMs, 0.9 * Math.min(ownAt(at), (sample.brakeLimitKmh ?? sample.optimalSpeedKmh) / 3.6));
+  };
+  return { lo, hi, lineAt, ownAt, spotSpeed };
+}
+
+/** Rolling at `s` on the car's own line, at no more than its own pace there and `capMs` */
+function rollingSpot(car: SpotCar, road: StartRoad, s: number, capMs: number): CarSpot {
+  const { track } = car;
+  const speed = hotLapStartSpeedMs(track, car.vehicleId, car.line, s, capMs);
+  // Put down at speed with no yaw rate: pointed so that, hands-off, its tyres stay on the asphalt and clear of the
+  // barriers for its first second at full throttle (`startPose`)
+  const pose = startPose(track, car.collider, s, road.lineAt(s), road.lineAt, road.lo, road.hi, car.footprint(), startHandsOffRunM(speed), car.walls);
+  return { s, x: pose.x, z: pose.z, yawRad: pose.yawRad, speedMs: speed };
 }
 
 interface AdapterWheel extends SimulatorWheel {
@@ -2076,38 +2196,7 @@ export class F12026CarSim implements SimulatorCar {
   };
   private wingTrimDeg = { front: 0, rear: 0 };
   private chassis: ChassisSetup = { ...DEFAULT_CHASSIS_SETUP };
-  private readonly channels: F12026Channels = {
-    WHEEL_SR_LF: 0,
-    WHEEL_SR_RF: 0,
-    WHEEL_SR_LR: 0,
-    WHEEL_SR_RR: 0,
-    BUMPSTOPUP_TRAVEL_LF: 0,
-    BUMPSTOPUP_TRAVEL_RF: 0,
-    BUMPSTOPUP_TRAVEL_LR: 0,
-    BUMPSTOPUP_TRAVEL_RR: 0,
-    AERO_HEIGHT: 0,
-    AERO_BALANCE: 0,
-    LSD_LOCKING_TORQUE: 0,
-    CHANGED_DRS_OPEN: false,
-    drsOpenEvents: 0,
-    drsZone: false,
-    drsAvailable: false,
-    drsQueued: false,
-    drsDetection: null,
-    straightModeAhead: null,
-    overtakeDetection: null,
-    circleFraction: [0, 0, 0, 0],
-    performanceMode: 'RAC',
-    carId: 'f12026-car',
-    hasErs: true,
-    hasDrs: true,
-    tcActive: false,
-    absActive: false,
-    wallContact: false,
-    wallContactS: 0,
-    wallImpact: null,
-    wallHardHits: 0,
-  };
+  private readonly channels: F12026Channels = newCarChannels();
   private aero: AeroSetupPreset = 'balanced';
   private compound: TireCompound = 'soft';
   /** AI cars fit the tyre the weather calls for (set on cars made by `createAiPeerCar`) */
@@ -2357,7 +2446,7 @@ export class F12026CarSim implements SimulatorCar {
     });
     this.wheels = [mkWheel(), mkWheel(), mkWheel(), mkWheel()];
     this.applyAssistPresetLevels(this._assistPreset);
-    this.telemetry = this.createTelemetry();
+    this.telemetry = newCarTelemetry(this.config.engine.idleRpm, this.vehicle.totalMassKg);
     this.telemetry.f12026 = this.channels;
     this.channels.carId = profile.model ?? profile.id;
     this.channels.hasErs = profile.hasErs;
@@ -2599,7 +2688,7 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** The vehicle model whose setup limits, wing steps and fuel this car takes */
-  private get setupCar(): VehicleModelId {
+  public get setupCar(): VehicleModelId {
     const id = this.vehicleId;
     return id === 'lc26' ||
       id === 'lc25' ||
@@ -2825,23 +2914,24 @@ export class F12026CarSim implements SimulatorCar {
     if (this.config.electricDrive?.accounting) this.vehicle.ersEnergyJ = this.config.ers.ERS_MAX_CHARGE;
   }
 
-  private defaultColdPsiForCompound(): number {
-    return defaultColdPressurePsi(this.compoundData);
+  /** What the compound on now comes at, front and rear, whatever it is set to */
+  private ownColdPressures(): WheelPressures {
+    return axlePressures(this.vehicle.ownColdPressurePsi(0), this.vehicle.ownColdPressurePsi(1));
   }
 
   set tireCompound(compound: TireCompound) {
-    const prevDefault = this.defaultColdPsiForCompound();
+    const prevDefault = this.ownColdPressures();
     const deltas = { ...this.coldPsi };
-    for (const k of ["fl", "fr", "rl", "rr"] as const) deltas[k] -= prevDefault;
+    for (const k of ["fl", "fr", "rl", "rr"] as const) deltas[k] -= prevDefault[k];
     // A compound the car has no slot for (another car's super soft) is its soft
     this.compound = this.config.compoundSlots[compound] ? compound : 'soft';
     this.vehicle.setCompound(compoundForSlot(this.config.compoundSlots, this.compound));
     this.refreshBrakingGuide(this.lastGuideWaterMm, true);
-    const nextDefault = this.defaultColdPsiForCompound();
+    const nextDefault = this.ownColdPressures();
     const pr = this.profile;
     for (const k of ["fl", "fr", "rl", "rr"] as const) {
       // Clamped as the setup sheet states it (as setTyreSetup does), kept at the tyres' own reference temperature
-      const sheet = clamp(this.setupPsi(nextDefault + deltas[k], true), pr.coldPsiRange[0], pr.coldPsiRange[1]);
+      const sheet = clamp(this.setupPsi(nextDefault[k] + deltas[k], true), pr.coldPsiRange[0], pr.coldPsiRange[1]);
       this.coldPsi[k] = pr.setupPressureRefC === undefined ? Math.round(sheet * 10) / 10 : this.setupPsi(sheet, false);
     }
     this.applyColdPressures();
@@ -2871,6 +2961,15 @@ export class F12026CarSim implements SimulatorCar {
     this.config.brakes.front_bias = frontShare;
     this.vehicle.ebbUser = 0;
     this.telemetry.liveTuner = this.getLiveTunerState();
+  }
+
+  /** V4 drives the car, whose slicks come at these cold pressures; a pressure the player has set stays */
+  public useV4ColdPressures(psi: readonly [number, number] | undefined): void {
+    if (!psi) return;
+    this.vehicle.setSlickColdPressures(psi[0], psi[1]);
+    const next = this.ownColdPressures();
+    for (const k of ["fl", "fr", "rl", "rr"] as const) if (this.ownPsi[k]) this.coldPsi[k] = next[k];
+    this.applyColdPressures();
   }
 
   public getLiveTunerState(): LiveTunerState {
@@ -3280,72 +3379,11 @@ export class F12026CarSim implements SimulatorCar {
     this.raceFuelLoad = null;
     this.fillFuel();
     const L = this.track.totalLengthM;
-    if (flyingStart) {
-      // A race's rolling start from the final straight (`flyingStartPoint`), every car at the field's one speed; a hot
-      // lap before the last corners (`hotLapStartPoint`) at no more than this car carries there itself, so the speed it
-      // crosses the line at is earned through them. Either on this car's line, and no faster than 90 % of the speed its
-      // autopilot plans there
-      const rolling = fieldSize !== undefined;
-      const hot = hotLapStartPoint(this.track);
-      const s = rolling
-        ? rollingStartSlots(this.track, flyingStartPoint(this.track), gridSlot + 1)[gridSlot]
-        : wrap(hot.s - gridSlot * FLYING_SLOT_SPACING_M, L);
-      const stagger = gridSlot === 0 ? 0 : gridSlot % 2 === 1 ? -2.6 : 2.6;
-      const rangeAt = (at: number) =>
-        autopilotLateralRange(this.track, this.track.getSampleAtDistance(at), at, this.autopilotEdges(), this.profile);
-      const lineAt = (at: number) => {
-        const [lo, hi] = rangeAt(at);
-        return clamp(aiLineOffsetM(this.track.getSampleAtDistance(at), this.line) + stagger, Math.min(0, lo), Math.max(0, hi));
-      };
-      const [lo, hi] = rangeAt(s);
-      const prof = autopilotProfile(this.track, this.profile, this.autopilotEdges());
-      const ownAt = (at: number) => prof[Math.floor(wrap(at, L) / (L / prof.length)) % prof.length];
-      // A rolling start is capped at the car's top speed, a hot lap at 75 m/s
-      const maxStartMs = rolling ? Math.min(75, this.profile.speedProfile?.vMaxMs ?? 75) : 75;
-      const spotSpeed = (at: number) => {
-        const sample = this.track.getSampleAtDistance(at);
-        return Math.min(maxStartMs, 0.9 * Math.min(ownAt(at), (sample.brakeLimitKmh ?? sample.optimalSpeedKmh) / 3.6));
-      };
-      if (rolling) {
-        const start = flyingStartPoint(this.track);
-        const cornerExit =
-          start.cornerS === null
-            ? 0
-            : Math.min(maxStartMs, 0.9 * Math.min(ownAt(start.cornerS), this.track.getSampleAtDistance(start.cornerS).optimalSpeedKmh / 3.6));
-        // A race's rolling start puts each slot on its line along the road, unchecked: its queue runs back into the
-        // last corner, where pointing a car at its line ahead turned one 19° across the road (Le Mans 1982's fourth slot)
-        this.placeAt(s, lineAt(s), rollingStartSpeedMs(this.track, start, fieldSize, spotSpeed, cornerExit));
-      } else {
-        const capMs = Math.min(spotSpeed(s), hot.maxSpeedMs ?? Infinity, V4_START_SPEEDS[this.track.id ?? '']?.[this.vehicleId ?? ''] ?? Infinity);
-        const speed = hotLapStartSpeedMs(this.track, this.vehicleId, this.line, s, capMs);
-        // Put down at speed with no yaw rate: pointed so that, hands-off, its tyres stay on the asphalt and clear of the
-        // barriers for its first second at full throttle (`startPose`)
-        const pose = startPose(
-          this.track,
-          this.collider,
-          s,
-          lineAt(s),
-          lineAt,
-          lo,
-          hi,
-          this.startFootprint(),
-          startHandsOffRunM(speed),
-          this.walls
-        );
-        this.progressHintS = this.poseHintS = s;
-        this.resetVehicle(pose.x, pose.z, pose.yawRad, speed);
-        if (this.config.ers.runUp) this.runUpFromS = s;
-      }
-    } else {
-      const grid = this.track.spawnGrid;
-      const slot = grid[Math.min(gridSlot, grid.length - 1)];
-      if (slot) {
-        this.progressHintS = this.poseHintS = slot.s;
-        this.resetVehicle(slot.position[0], slot.position[2], slot.yawRad);
-      } else {
-        this.placeAt(L - 12 - gridSlot * 8, 0, 0);
-      }
-    }
+    const spot = startSpot(this.spotCar(), flyingStart, gridSlot, fieldSize);
+    this.progressHintS = this.poseHintS = spot.s;
+    this.resetVehicle(spot.x, spot.z, spot.yawRad, spot.speedMs);
+    // A hot lap's run-up is the out-lap's end
+    if (flyingStart && fieldSize === undefined && this.config.ers.runUp) this.runUpFromS = spot.s;
     this.afterPlacement();
     this.atRestOnLine = pointToPoint && this.s >= L - 10;
     this.vehicle.coldGarageStart = false;
@@ -3382,14 +3420,14 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** Back on the ground at a recorded pose, rolling at its speed, with the tyres as they are now */
-  public restorePose(pose: { x: number; z: number; yawRad: number; speedMs: number; s?: number; lapCount?: number; outLap?: boolean; pitLane?: boolean }): void {
-    this.timesPutBack++;
+  public restorePose(pose: { x: number; z: number; yawRad: number; speedMs: number; s?: number; lapCount?: number; outLap?: boolean; pitLane?: boolean; keepLap?: boolean }): void {
+    if (!pose.keepLap) this.timesPutBack++;
     // Put back: the lap under way can't count. Restore recorded outLap state when supplied (so rewinding from lap 1
     // back onto the out-lap does not count the out-lap as a lap), otherwise preserve the current out-lap flag.
     if (pose.outLap !== undefined) this.lineCrossingStartsLap = pose.outLap;
     this.shortStartLap = false;
     this.atRestOnLine = false;
-    this.invalidateLap();
+    if (!pose.keepLap) this.invalidateLap();
     if (pose.lapCount !== undefined && Number.isFinite(pose.lapCount)) {
       this.telemetry.lapCount = Math.max(0, Math.floor(pose.lapCount));
     }
@@ -3404,28 +3442,14 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   public teleportToTurn(turnNumber: number): void {
-    const samples = this.track.samples;
-    const idx = samples.findIndex((s) => s.turnNumber === turnNumber);
-    const target = idx >= 0 ? samples[(idx + 2) % samples.length] : samples[0];
-    // On the racing line heading along it, not along the centreline: where the line crosses the track the car
-    // could not catch the corner and ran off
-    const onLine = (s: number): [number, number] => {
-      const sm = this.track.getSampleAtDistance(wrap(s, this.track.totalLengthM));
-      const b = sm.binormal;
-      const bl = Math.hypot(b.x, b.z) || 1;
-      const lat = aiLineOffsetM(sm, this.line);
-      return [sm.position.x + (b.x / bl) * lat, sm.position.z + (b.z / bl) * lat];
-    };
-    const [x, z] = onLine(target.s);
-    const [xa, za] = onLine(target.s - 2.5);
-    const [xb, zb] = onLine(target.s + 2.5);
+    const spot = turnSpot(this.spotCar(), turnNumber);
     this.lineCrossingStartsLap = false;
     this.shortStartLap = false;
     this.atRestOnLine = false;
     // Corner practice moves the car mid-lap: the lap under way can't count
     this.invalidateLap();
-    this.progressHintS = this.poseHintS = target.s;
-    this.resetVehicle(x, z, Math.atan2(xb - xa, zb - za), Math.min(62, target.optimalSpeedKmh / 3.6));
+    this.progressHintS = this.poseHintS = spot.s;
+    this.resetVehicle(spot.x, spot.z, spot.yawRad, spot.speedMs);
     this.afterPlacement();
   }
 
@@ -4565,9 +4589,9 @@ export class F12026CarSim implements SimulatorCar {
     ];
   }
 
-  /** Where the own driver aims at lap distance `s` (m, + right), for the AI section learner */
-  public aiOwnTargetAt(s: number): number {
-    return this.ownTargetAt(s, this.track.getSampleAtDistance(s));
+  /** Where the own driver aims at lap distance `s` (m, + right) with traffic bias `bias`, for the AI section learner */
+  public aiOwnTargetAt(s: number, bias = this.aiLineBiasM): number {
+    return this.ownTargetAt(s, this.track.getSampleAtDistance(s), bias);
   }
 
   /**
@@ -4576,11 +4600,11 @@ export class F12026CarSim implements SimulatorCar {
    * itself goes, as a plan's target is (`planTargetAt`): clamped to the whole kerb room, a pack on lap 1 pushed its
    * cars out onto kerbs the line never takes (the Scirocco at Bridgehampton: lap-1 offs 2 → 6 in 10 races)
    */
-  private ownTargetAt(s: number, sample: TrackSamplePoint): number {
+  private ownTargetAt(s: number, sample: TrackSamplePoint, biasM = this.aiLineBiasM): number {
     const [lo, hi] = this.ownRangeAt(s, sample);
     // No kerb room (`aiOwnKerbShare` 0, or no colliders): the line and its bias kept on the asphalt, as ever
     // (the bias held to the room the barriers leave it, `wallBiasRoomOf`)
-    const bias = this.aiLineBiasM === 0 ? 0 : wallHeldBias(this.ownWallRoom(), s, this.aiLineBiasM);
+    const bias = biasM === 0 ? 0 : wallHeldBias(this.ownWallRoom(), s, biasM);
     if ((this.profile.aiOwnKerbShare ?? OWN_KERB_SHARE) <= 0 || !this.autopilotEdges()) {
       return clamp(aiLineOffsetM(sample, this.line) + bias, lo, hi);
     }
@@ -5037,6 +5061,19 @@ export class F12026CarSim implements SimulatorCar {
   }
 
   /** The tyres' outer edges either side of the car's centre and its axles ahead and behind (`startPose`) */
+  /** This car as `startSpot` reads it (a follower of its circuit and colliders stands on the same) */
+  public spotCar(): SpotCar {
+    return {
+      track: this.track,
+      profile: this.profile,
+      vehicleId: this.vehicleId,
+      line: this.line,
+      collider: this.collider,
+      walls: this.walls,
+      footprint: () => this.startFootprint(),
+    };
+  }
+
   private startFootprint(): StartFootprint {
     const ch = this.config.chassis;
     const tyres = this.compoundData;
@@ -5054,14 +5091,10 @@ export class F12026CarSim implements SimulatorCar {
 
   /** At track distance `s`, `lateral` m right of the centreline, heading along the track (`keepTyres`: the set it has) */
   private placeAt(s: number, lateral: number, speedMs: number, keepTyres = false): void {
-    const sample = this.track.getSampleAtDistance(s);
-    const b = sample.binormal;
-    const bl = Math.hypot(b.x, b.z) || 1;
-    const x = sample.position.x + (b.x / bl) * lateral;
-    const z = sample.position.z + (b.z / bl) * lateral;
+    const spot = distanceSpot(this.track, s, lateral, speedMs);
     this.progressHintS = this.poseHintS = s;
     this.invalidateTickProjection();
-    this.resetVehicle(x, z, Math.atan2(sample.tangent.x, sample.tangent.z), speedMs, keepTyres);
+    this.resetVehicle(spot.x, spot.z, spot.yawRad, speedMs, keepTyres);
   }
 
   /** The spot the car was last put on: where it was meant to go, before it settled there (world m, rad, m/s) */
@@ -5984,13 +6017,11 @@ export class F12026CarSim implements SimulatorCar {
       : deployCapped
         ? Math.max(0, Math.min(ers.deployPerLapJ - v.lapDeployJ, v.ersEnergyJ))
         : undefined;
-    t.overtakeRace = rules2026 && this.rules === 'straight-mode-2026' && !!this.raceControl?.racing;
+    this.updateSessionTelemetry();
     t.overtakeInUse = t.overtakeRace && (this.overtakeInUse || this.overtakeAutoNow);
     t.overtakeAuto = t.overtakeRace && this.overtakeAutoNow;
     t.boostRemainingS = this.boostRemainingS;
-    t.overtakingRules = this.profile.hasDrs ? this.rules : undefined;
     t.overtakeAvailable = this.profile.hasErs && this.overtakeAvailable && !(this.rules === 'straight-mode-2026' && this.lowGrip);
-    t.lowGrip = rules2026 ? this.rules === 'straight-mode-2026' && this.lowGrip : undefined;
     t.turboBoostBar = this.profile.turbo ? Math.round(v.turboBoostBar * 100) / 100 : 1;
     t.fuelKg = Math.round(this.fuelKg * 100) / 100;
 
@@ -6084,14 +6115,6 @@ export class F12026CarSim implements SimulatorCar {
     }
     t.guideGrip = Number.isFinite(guideGrip) ? guideGrip / 4 : 1;
     t.guideMassKg = v.totalMassKg;
-    const frontOpt = v.tyreOptimum(0);
-    const rearOpt = v.tyreOptimum(1);
-    const optPsi = (t.tireOptimalPsi ??= [frontOpt.psi, frontOpt.psi, rearOpt.psi, rearOpt.psi]);
-    optPsi[0] = frontOpt.psi;
-    optPsi[1] = frontOpt.psi;
-    optPsi[2] = rearOpt.psi;
-    optPsi[3] = rearOpt.psi;
-    t.tireOptimalTempC = frontOpt.tempC;
     t.aeroWakeDownforceMult = Math.round(v.aeroWake.totalDownforceMultiplier * 1000) / 1000;
     // The tow's as this car feels it (its `towDragMult`), the damage aside
     t.aeroWakeDragMult = Math.round(v.towDragMultiplier * 1000) / 1000;
@@ -6152,105 +6175,29 @@ export class F12026CarSim implements SimulatorCar {
     c.wallContact = vt.wallContact;
     c.wallContactS = this.wallContactS;
     c.wallHardHits = this.wallHardHits;
-    t.liveTuner = this.getLiveTunerState();
   }
 
-  private createTelemetry(): CarTelemetry {
-    const four = <T>(x: T): [T, T, T, T] => [x, x, x, x];
-    return {
-      speedKmh: 0,
-      speedMs: 0,
-      rpm: this.config.engine.idleRpm,
-      gear: 1,
-      throttle: 0,
-      brake: 0,
-      clutch: 1,
-      steering: 0,
-      longitudinalG: 0,
-      lateralG: 0,
-      verticalG: 1,
-      chassisVerticalG: 1,
-      altitudeM: BASE_ALTITUDE_M,
-      trackElevationM: 0,
-      airDensityKgM3: AIR_DENSITY,
-      activeAeroMode: 'Z_MODE',
-      autoXMode: false,
-      downforceN: 0,
-      downforceKgf: 0,
-      frontDownforceN: 0,
-      rearDownforceN: 0,
-      groundEffectFactor: 1,
-      aeroCopFrontPct: 50,
-      floorStallFactor: 1,
-      dragN: 0,
-      icePowerKw: 0,
-      mgukPowerKw: 0,
-      totalPowerKw: 0,
-      ersBatteryPercent: 100,
-      manualOverrideActive: false,
-      boostRemainingS: 0,
-      turboBoostBar: 1,
-      fuelKg: 0,
-      tireSlipRatio: four(0),
-      wheelSlipRatios: four(0),
-      wheelSlipAnglesDeg: four(0),
-      wheelLoadsN: four(0),
-      wheelRideHeightsMm: four(0),
-      suspensionTravelMm: four(0),
-      suspensionVelocityMs: four(0),
-      tireTempsC: four(70),
-      tireWearPct: four(0),
-      tireBandTempsC: [
-        [70, 70, 70],
-        [70, 70, 70],
-        [70, 70, 70],
-        [70, 70, 70],
-      ],
-      tireFlatSpotSeverity: four(0),
-      tireGrainLevel: four(0),
-      tireBlisterLevel: four(0),
-      tireDirtyLevel: four(0),
-      tirePressuresPsi: four(0),
-      tireGripFactor: four(1),
-      brakeTempsC: four(380),
-      brakeCoreTempsC: four(380),
-      brakePadMuFactor: four(1),
-      aeroWakeDownforceMult: 1,
-      aeroWakeDragMult: 1,
-      wheelSurfaces: four<SurfaceType>('asphalt'),
-      frontSlipAngleDeg: 0,
-      rearSlipAngleDeg: 0,
-      ffbTorqueNorm: 0,
-      ffbSubframeSamples: [],
-      ffbClipping: false,
-      onKerbLeft: false,
-      onKerbRight: false,
-      offTrack: false,
-      surface: 'asphalt',
-      trackDistanceM: 0,
-      trackProgress: 0,
-      lateralOffsetM: 0,
-      gapToRacingLineM: 0,
-      headingErrorRad: 0,
-      targetCornerSpeedKmh: 0,
-      brakingUrgency: 0,
-      guideGrip: 1,
-      guideMassKg: this.vehicle.totalMassKg,
-      currentSector: 1,
-      currentTurnNumber: 0,
-      currentTurnName: '',
-      bankingDeg: 0,
-      slopePercent: 0,
-      lapCount: 1,
-      currentLapTimeMs: 0,
-      lastLapTimeMs: null,
-      bestLapTimeMs: null,
-      sectorTimesMs: [0, 0, 0],
-      bestSectorTimesMs: [null, null, null],
-      topSpeedThisLapKmh: 0,
-      allTimeTopSpeedKmh: 0,
-      aiAutopilot: false,
-      peers: [],
-    };
+  /**
+   * What the session reads of this car that is none of its physics: the tuner's dials (the drawn car's read them
+   * through), the overtaking rules it runs by, whether race control has them on, low grip and the fitted compound's
+   * working window. The car's own step writes them; where it follows another sim's pose instead, whoever has it follow
+   * asks for them (v4-session-car.ts)
+   */
+  public updateSessionTelemetry(): void {
+    const t = this.telemetry;
+    const rules2026 = this.config.ers.regulations === 'f1-2026' && this.profile.hasErs;
+    t.liveTuner = this.getLiveTunerState();
+    t.overtakeRace = rules2026 && this.rules === 'straight-mode-2026' && !!this.raceControl?.racing;
+    t.overtakingRules = this.profile.hasDrs ? this.rules : undefined;
+    t.lowGrip = rules2026 ? this.rules === 'straight-mode-2026' && this.lowGrip : undefined;
+    const frontOpt = this.vehicle.tyreOptimum(0);
+    const rearOpt = this.vehicle.tyreOptimum(1);
+    const optPsi = (t.tireOptimalPsi ??= [frontOpt.psi, frontOpt.psi, rearOpt.psi, rearOpt.psi]);
+    optPsi[0] = frontOpt.psi;
+    optPsi[1] = frontOpt.psi;
+    optPsi[2] = rearOpt.psi;
+    optPsi[3] = rearOpt.psi;
+    t.tireOptimalTempC = frontOpt.tempC;
   }
+
 }

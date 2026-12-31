@@ -6,7 +6,7 @@
  *   node scripts/tracks/ktx2-track-textures.mjs <in.glb> <out.glb> [--track-data <json>] [options]
  *   node scripts/tracks/ktx2-track-textures.mjs --venue <id> --out <dir> <shared.glb> <layout.glb>... [--track-data <json>]...
  *     options: --file-budget 1.1 (output bytes as a share of the input files') --close-up-floor min|low|high
- *              --cache <dir> --jobs 4 --report <json> --desktop [--max-size 4096]
+ *              --cache <dir> --jobs 4 --report <json> --desktop [--max-size 4096] --uastc <image name,...>
  *
  * The second form converts a venue's split model (src/lib/venue-models.ts) in place: the shared file and every layout
  * file, each keeping its indices, the layout files naming the new shared file's build. Usage is read across all of
@@ -30,6 +30,8 @@
  *   images costs 3-7 times the WebP bytes even with strong RDO, so it never fits;
  * - images keep their size (ETC2 and ASTC take any size), mipmaps come from basisu with a box filter, like the GPU's
  *   own;
+ * - `--uastc` names images that go UASTC whatever the budget: boards with a small coloured logo or lettering, whose
+ *   colours ETC1S (one colour a 4 x 4 block) washes out in the small mip levels a phone shows;
  * - `--desktop` (a desktop set, transcoded to BC: src/lib/render/ktx2.ts) gives every image a size whose mip chain
  *   fits BC's 4 x 4 blocks: one that doesn't (Grobnik's 597 x 597) goes to the nearest power of two on each side,
  *   at most `--max-size` (4096) px, colour and alpha scaled apart. The budget then compares with the input's WebP
@@ -56,6 +58,8 @@ const ETC1S_MIN = ["-etc1s", "-quality", "50", "-effort", "5", "-selector_rdo_th
 const ETC1S_LOW = ["-etc1s", "-quality", "50", "-effort", "5"];
 const ETC1S_HIGH = ["-etc1s", "-quality", "90", "-effort", "5"];
 const UASTC_NORMAL = ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "2", "-normal_map", "-ktx2_zstandard_level", "22"];
+/** --uastc: lettering, with less rate-distortion optimisation than a normal map takes */
+const UASTC_LETTERS = ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "1", "-ktx2_zstandard_level", "22"];
 const COMMON_ARGS = ["-ktx2", "-mipmap", "-mip_filter", "box"];
 /** MIN damages an image when its decode falls under these (dB; luma, chroma) */
 const MIN_OK = { psnrY: 36, psnrC: 36 };
@@ -90,6 +94,7 @@ if (!["min", "low", "high"].includes(closeUpFloor)) throw new Error(`--close-up-
 const desktop = args.includes("--desktop");
 if (desktop) args.splice(args.indexOf("--desktop"), 1);
 const maxSize = Number(take("--max-size", "4096"));
+const uastcNames = new Set(take("--uastc", "").split(",").filter(Boolean));
 const venueId = take("--venue");
 const outDir = take("--out");
 if (venueId ? !outDir || args.length < 2 : args.length !== 2) {
@@ -122,6 +127,9 @@ const inputs = (venueId ? args : [args[0]]).map((p) => {
 if (!venueId && path.resolve(args[0]) === path.resolve(args[1])) {
   console.error("refusing to write over the input");
   process.exit(1);
+}
+for (const name of uastcNames) {
+  if (!inputs.some((input) => (input.glb.json.images ?? []).some((i) => i.name === name))) throw new Error(`--uastc ${name}: no image has that name`);
 }
 const roadMaterials = new Set(trackDataPaths.flatMap((p) => JSON.parse(readFileSync(p, "utf8")).metadata?.mesh?.roadMaterials ?? []));
 
@@ -305,7 +313,8 @@ async function encodeImage(im) {
   const min = await variant(ETC1S_MIN);
   const low = await variant(ETC1S_LOW);
   const high = await variant(ETC1S_HIGH);
-  const uastc = normal ? await variant(UASTC_NORMAL) : undefined;
+  const lettering = !normal && uastcNames.has(glb.json.images[im.index].name);
+  const uastc = normal ? await variant(UASTC_NORMAL) : lettering ? await variant(UASTC_LETTERS) : undefined;
   rmSync(png, { force: true });
   return Object.assign(im, {
     webpBytes: original.length,
@@ -313,6 +322,7 @@ async function encodeImage(im) {
     height: info.height,
     hasAlpha: alpha,
     normal,
+    lettering,
     min,
     low,
     high,
@@ -350,6 +360,12 @@ const normals = list.filter((im) => im.normal);
 const closeUps = list.filter((im) => !im.normal && im.closeUp).sort(worstFirst);
 const hurt = list.filter((im) => !im.normal && !im.closeUp && damaged(im)).sort(worstFirst);
 const scenery = list.filter((im) => !im.normal && !im.closeUp && !damaged(im)).sort((a, b) => sizeAt(a, "low") - sizeAt(a, "min") - (sizeAt(b, "low") - sizeAt(b, "min")));
+// --uastc: chosen before the budget is shared out, and no later pass lowers it
+for (const im of list.filter((i) => i.lettering)) {
+  total += sizeAt(im, "uastc") - sizeAt(im, "min");
+  im.choice = "uastc";
+  im.why = "lettering";
+}
 // --close-up-floor low|high: the surfaces next to the car start there, over the budget if need be
 if (closeUpFloor !== "min") {
   for (const im of closeUps) {
@@ -392,7 +408,7 @@ const writeFile = (file, extraJson) => {
   for (const im of list) for (const b of im.blend) if (b.file === file) materialExtras.set(b.material, { alphaKind: im.alphaKind });
   const out = replaceImagesWithKtx2(input.glb, ktx2, {
     materialExtras,
-    assetExtras: { ktx2: { tool, basisu: basisuVersion, source: path.basename(input.path), sourceSha256: sha256(input.bytes), ...(desktop ? { desktop: true, maxSize } : {}) } },
+    assetExtras: { ktx2: { tool, basisu: basisuVersion, source: path.basename(input.path), sourceSha256: sha256(input.bytes), ...(desktop ? { desktop: true, maxSize } : {}), ...(uastcNames.size ? { uastc: [...uastcNames] } : {}) } },
   });
   if (extraJson) extraJson(out.json);
   for (const [, bytes] of ktx2) ktx2Info(bytes);

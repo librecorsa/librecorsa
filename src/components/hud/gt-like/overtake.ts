@@ -20,6 +20,8 @@ export interface OvertakeEvent {
   color: string;
   /** The car it drives (`RaceStandingEntry.vehicle`), for its picture and its name */
   vehicle?: string;
+  /** ... and the very car, where the race says (`RaceStandingEntry.carId`) */
+  carId?: string;
 }
 
 /** How near on the lap (m) the car passed must be: a pass happens beside the player, an order change far away is not one */
@@ -79,7 +81,7 @@ export class OvertakeDetector {
             ? lapGapM(car.trackS, player.trackS, L) <= PASS_NEAR_M
             : Math.abs(car.gapToLeaderS - player.gapToLeaderS) <= 2;
         if (!near) continue;
-        (events ??= []).push({ id: this.nextId++, code: car.driverCode, name: car.name, color: car.teamColorHex, vehicle: car.vehicle });
+        (events ??= []).push({ id: this.nextId++, code: car.driverCode, name: car.name, color: car.teamColorHex, vehicle: car.vehicle, ...(car.carId ? { carId: car.carId } : {}) });
       }
     }
     // The cars ahead now, for the next frame

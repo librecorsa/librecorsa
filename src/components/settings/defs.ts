@@ -1,8 +1,11 @@
-import { keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
+import { freePedalButtons, keyLabel, PAD_PEDALS, PAD_STEER_STICKS, pedalsOnTriggers, pedalStick, syncPedalsForSteerStick, type PadSteerStick } from "@/lib/input/bindings";
 import { PAD_SENSITIVITY } from "@/lib/input/device-input";
 import { FREE_LOOK_RANGE_MAX, FREE_LOOK_RANGE_MIN, rightStickBusy } from "@/lib/input/free-look";
 import { PAD_BRAKE_CURVES } from "@/lib/input/pad-brake";
 import { inputsInUse } from "@/lib/input/inputs-in-use";
+import { phoneCanVibrate, samplePhoneVibration } from "@/lib/input/phone-vibration";
+import { VIBRATION_KINDS, type VibrationKind } from "@/lib/input/vibration-kinds";
+import { dualSenseHid } from "@/lib/input/webhid-dualsense";
 import { presetAidLevels } from "@/lib/sim/race-aids";
 import { ffbCurveFromSlider, ffbCurveSliderValue } from "@/lib/input/ffb-shaper";
 import { presetChosen } from "@/lib/sim/player-aids";
@@ -652,13 +655,45 @@ export const vibration = toggle({
   initial: () => true,
 });
 
+/** One kind of cue in a group's `vibration` (input/vibration-kinds.ts) */
+const vibrationKind = (group: "padTuning" | "touch", kind: VibrationKind) =>
+  lens<boolean>(
+    (s) => s[group].vibration[kind],
+    (s, on) => ({ ...s, [group]: { ...s[group], vibration: { ...s[group].vibration, [kind]: on } } }),
+  );
+
+/** A paired DualSense's triggers say these with the vibration off too (their own switch) */
+const inDualSenseTriggers = (env: SettingsEnv, kind: VibrationKind) =>
+  (kind === "brakes" || kind === "traction") && env.settings.dualSense.adaptiveTriggers && dualSenseHid.connected();
+
+/** What the controller vibrates for: a switch for each kind, all on until the player turns one off */
+export const vibrationKinds: RowDef[] = VIBRATION_KINDS.map((kind) =>
+  toggle({
+    id: `vibration.${kind}`,
+    get label() { return rt(`vibrationKinds.${kind}`); },
+    advanced: true,
+    off: (env) => (env.rumble || inDualSenseTriggers(env, kind) ? null : t("settings.off.vibration")),
+    ...vibrationKind("padTuning", kind),
+  }),
+);
+
+/** ABS and TC are the triggers' to say: on a controller without motors there, they are felt only with this on */
+export const aidsInGrips = toggle({
+  id: "aidsInGrips",
+  get label() { return rt("aidsInGrips.label"); },
+  hint: () => rt("aidsInGrips.hint"),
+  advanced: true,
+  off: (env) => (env.rumble ? null : t("settings.off.vibration")),
+  ...pad("aidsInGrips"),
+});
+
 /** Steering speed and the inner dead zone start from the chosen steering feel */
 const feel = (env: SettingsEnv) => PAD_SENSITIVITY[env.settings.padSensitivity];
 
 /** With the pedals off the triggers (stick pedals), the triggers shift gears: nothing pulses in them */
 export const needsTriggerPedals = (env: SettingsEnv) =>
   pedalsOnTriggers(env.settings.padTuning.pedalSources) ? null : t("settings.off.triggerPedals");
-const onStick = (env: SettingsEnv) => PAD_PEDALS.some((p) => env.settings.padTuning.pedalSources[p]?.kind === "axis");
+const onStick = (env: SettingsEnv) => PAD_PEDALS.some((p) => pedalStick(env.settings.padTuning.pedalSources[p]) !== null);
 
 /**
  * The stick that steers (#342). While a stick steers, stick pedals never share it: moving the steering onto the stick
@@ -680,7 +715,8 @@ export const steerStick = choice("segmented", {
     env.update((s) => {
       const stick = id as PadSteerStick;
       const pedalSources = syncPedalsForSteerStick(s.padTuning.pedalSources, stick, { phoneTilt: s.padTuning.phoneTilt });
-      return { ...s, padTuning: { ...s.padTuning, steerStick: stick, pedalSources } };
+      // A pedal that had to go back to a trigger takes it from whatever was bound there
+      return { ...s, padButtons: freePedalButtons(s.padButtons, pedalSources), padTuning: { ...s.padTuning, steerStick: stick, pedalSources } };
     }),
   initial: () => DEFAULT_PLAYER_SETTINGS.padTuning.steerStick,
 });
@@ -939,6 +975,39 @@ export const touchAutoBrake = choice("segmented", {
   ...touch("autoBrake"),
 });
 
+const touchVibrateLens = touch("vibrate");
+
+/** The phone's own motor (input/phone-vibration.ts). No browser on an iPhone or iPad has it: the switch says so and stays off */
+export const touchVibrate = toggle({
+  id: "touchVibrate",
+  get label() { return rt("touchVibrate.label"); },
+  hint: () => rt("touchVibrate.hint"),
+  off: (env) => noTouch() ?? (phoneCanVibrate() ? touchOff(env) : rt("touchVibrate.off")),
+  read: (env) => phoneCanVibrate() && touchVibrateLens.read(env),
+  // (a buzz right away: whether this phone vibrates at all, as its own settings may have it off)
+  write: (env, on) => {
+    if (on) samplePhoneVibration("brakes");
+    touchVibrateLens.write(env, on);
+  },
+  initial: () => phoneCanVibrate() && touchVibrateLens.initial(),
+});
+
+/** What the phone vibrates for: each is felt once as it is turned on */
+export const touchVibrationKinds: RowDef[] = VIBRATION_KINDS.map((kind) => {
+  const saved = vibrationKind("touch", kind);
+  return toggle({
+    id: `touchVibration.${kind}`,
+    get label() { return rt(`vibrationKinds.${kind}`); },
+    hidden: (env) => !isTouchDevice() || !touchVibrate.read(env),
+    off: touchOff,
+    ...saved,
+    write: (env, on) => {
+      if (on) samplePhoneVibration(kind);
+      saved.write(env, on);
+    },
+  });
+});
+
 const tiltSteerLens = touch("tiltSteer");
 
 export const tiltSteer = toggle({
@@ -1026,7 +1095,7 @@ export const phoneTilt = toggle({
       const pedalSources = on
         ? s.padTuning.pedalSources
         : syncPedalsForSteerStick(s.padTuning.pedalSources, s.padTuning.steerStick, { phoneTilt: false });
-      return { ...s, padTuning: { ...s.padTuning, phoneTilt: on, pedalSources } };
+      return { ...s, padButtons: freePedalButtons(s.padButtons, pedalSources), padTuning: { ...s.padTuning, phoneTilt: on, pedalSources } };
     });
   },
 });
@@ -1216,6 +1285,15 @@ export const collisionGuard = toggle({
   hint: () => rt("ffbCollisionGuard.hint"),
   advanced: true,
   ...wheel("ffbCollisionGuard"),
+});
+
+/** Compatibility mode: browser force feedback stays on the page instead of the simulation worker, for any wheel */
+export const hidFfbOnPage = toggle({
+  id: "hidFfbOnPage",
+  get label() { return rt("hidFfbOnPage.label"); },
+  hint: () => rt("hidFfbOnPage.hint"),
+  advanced: true,
+  ...wheel("hidFfbOnPage"),
 });
 
 export const revLights = toggle({
@@ -1424,8 +1502,6 @@ export const frameRateCustom = slider({
   max: FPS_CAP_MAX,
   step: 1,
   bigStep: 10,
-  // Its long hint left the track no room beside it on a phone, and the first change moved it under the finger
-  steady: true,
   format: (v) => rt("fpsCap.options.fps", { fps: v }),
   read: (env) => env.settings.graphics.fpsCap || CUSTOM_FPS_START,
   write: (env, fps) => {
@@ -1624,12 +1700,15 @@ export const engineeringTelemetry = toggle({
   id: "engineeringTelemetry",
   get label() { return rt("engineeringTelemetry.label"); },
   hint: () => rt("engineeringTelemetry.hint"),
+  hidden: (env) => drawsPhoneHud(env),
   ...hud("engineeringTelemetry"),
 });
 
 export const inputTrace = toggle({
   id: "inputTrace",
   get label() { return rt("inputTrace.label"); },
+  // The Phone HUD draws neither this nor the suspension and aero panel (F1TelemetryHud): no switch that does nothing
+  hidden: (env) => drawsPhoneHud(env),
   ...hud("inputTrace"),
 });
 export const towerGaps = choice("segmented", {
@@ -1744,7 +1823,9 @@ export const fieldOfView = slider({
   min: COCKPIT_FOV_MIN_DEG,
   max: COCKPIT_FOV_MAX_DEG,
   step: 1,
-  format: (v, env) => (env.settings.cockpitFovDeg === null ? rt("cockpitFovDeg.valueCar", { value: String(v) }) : `${v}°`),
+  // Named by the value, not by what is set now (the car's own value is always kept as null): the slider reads every
+  // value's text to keep the longest one's width
+  format: (v, env) => (Math.round(v) === Math.round(env.carFovDeg ?? 60) ? rt("cockpitFovDeg.valueCar", { value: String(v) }) : `${v}°`),
   // Three screens with the true field of view: the screens set it (Display > Screens)
   off: (env) => (env.settings.screens.mode === "triple" && env.settings.screens.physicalFov ? rt("cockpitFovDeg.offTrueFov") : null),
   read: (env) => env.settings.cockpitFovDeg ?? Math.round(env.carFovDeg ?? 60),

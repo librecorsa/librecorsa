@@ -106,7 +106,9 @@
       "bronze": "Đ",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "ĐUA",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Chú giải huy hiệu",
       "weekly": "{medals, select, gold {Hạng 1 tuần} silver {Hạng 2 tuần} bronze {Hạng 3 tuần} goldSilver {Hạng 1–2 tuần} silverBronze {Hạng 2–3 tuần} goldBronze {Hạng 1, 3 tuần} other {Hạng 1–3 tuần}}",
+      "cupGold": "Hạng 1 giải tuần",
+      "cupSilver": "Hạng 2 giải tuần",
+      "cupBronze": "Hạng 3 giải tuần",
       "trackRecord": "Vòng nhanh nhất",
       "og": "Vật lý V1",
       "bulb": "Ý tưởng cho game",
       "creator": "Đã tạo ra game",
+      "circuitCreator": "Đã làm một đường đua trong game",
       "goat": "Tay đua giàu thành tích nhất",
       "stig": "P1 Middle Gear Lap Board",
       "supporter": "Ủng hộ game"
@@ -177,12 +183,13 @@
     "report": "Báo cáo vòng",
     "reportLabel": "Báo cáo vòng của {name} tại {circuit} ({car})",
     "colReport": "Báo cáo",
+    "finished": "Hoàn thành {percent}% số cuộc đua ({finishes}/{starts})",
     "safety": "Đánh giá an toàn {grade} · {rating} trên 100, qua {count, plural, other {# cuộc đua}}",
     "safetyTitle": "Tăng khi lái sạch, đặc biệt lúc chạy sát các xe khác; giảm khi va chạm hoặc bị ban điều hành xử phạt"
   },
   "kinds": {
     "lapTimes": "Mọi vòng đã gửi trên đường đua này, với bất kỳ xe và thiết lập xe nào. Vòng nhanh nhất của bạn được giữ trên bảng.",
-    "timeTrials": "Đường đua và xe cố định, cùng một luật cho mọi người: mỗi tuần một thử thách mới, cùng bảng Middle Gear luôn được giữ lại. Những người nhanh nhất tuần nhận huy chương.",
+    "timeTrials": "Cùng đường đua, xe và luật cho mọi người. Mỗi thứ Hai có bài đua tính giờ mới; Middle Gear Lap Board không bao giờ đóng. 3 người đứng đầu tuần giành huy chương.",
     "hallOfFame": "Ai đang giữ vòng nhanh nhất trên mỗi bảng đông người đua, và huy chương của mọi tuần Đua tính giờ đã kết thúc."
   },
   "career": {

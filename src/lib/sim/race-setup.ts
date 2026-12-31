@@ -19,6 +19,8 @@ export type AiGridOrder = 'pace' | 'qualifying' | 'reversed';
 export type RaceStartKind = 'standing' | 'rolling';
 /** How hard the field races: added to each driver's own temperament */
 export type RaceAggression = 'clean' | 'normal' | 'hard';
+/** The AI field's cars: all in the player's, or in the cars of its class (cars/race-groups.ts) */
+export type AiCars = 'same' | 'class';
 
 export interface RaceSetup {
   laps: number;
@@ -28,6 +30,8 @@ export interface RaceSetup {
   minutes: number;
   /** AI cars in the field */
   opponents: number;
+  /** What they drive; a car with no other of its class races its own kind either way */
+  aiCars: AiCars;
   /** The player's grid slot */
   grid: PlayerGridSlot;
   /** How the AI cars line up */
@@ -58,6 +62,7 @@ export const DEFAULT_RACE_SETUP: RaceSetup = {
   length: 'laps',
   minutes: 15,
   opponents: 5,
+  aiCars: 'same',
   grid: 'back',
   aiGrid: 'qualifying',
   damage: 'reduced',
@@ -139,6 +144,7 @@ export function parseRaceSetup(raw: unknown, maxOpponents: number = MAX_RACE_OPP
     length: pick(r.length, ['laps', 'time'] as const, d.length),
     minutes: isRaceMinutes(r.minutes) ? r.minutes : d.minutes,
     opponents: int(r.opponents, 1, maxOpp, d.opponents),
+    aiCars: pick(r.aiCars, ['same', 'class'] as const, d.aiCars),
     grid: pick(r.grid, ['back', 'middle', 'front', 'random'] as const, d.grid),
     aiGrid: pick(r.aiGrid, ['pace', 'qualifying', 'reversed'] as const, d.aiGrid),
     damage: pick(r.damage, ['off', 'reduced', 'full'] as const, d.damage),
@@ -155,9 +161,9 @@ export function parseRaceSetup(raw: unknown, maxOpponents: number = MAX_RACE_OPP
 }
 
 /**
- * The setup's rows a race on track takes up when the pause menu restarts it. Not the field size (changing it restarts
- * the race at once, drive-session.ts), the AI skill (it applies at once) or qualifying (only a race started from the
- * title menu runs one)
+ * The setup's rows a race on track takes up when the pause menu restarts it. Not the field's size and cars (changing
+ * them restarts the race at once, drive-session.ts), the AI skill (it applies at once) or qualifying (a restart keeps the grid and
+ * runs none: it goes before a race started from the title menu, or by the pause menu's Start race)
  */
 export const NEXT_START_RACE_KEYS = [
   'laps',
@@ -191,6 +197,14 @@ export function pendingRaceSetupKeys(applied: RaceSetup | null | undefined, curr
     return true;
   });
 }
+
+/**
+ * The qualifying (min) a Start race button drives first; 0: the race at once. The pause menu's runs none in an online
+ * room, which runs its own, nor over one already under way (there it starts the race); the title menu's always runs
+ * the one set up (`startDriving`), so it asks with neither
+ */
+export const qualifyingFirstMin = (setup: Pick<RaceSetup, 'qualifying'>, now: { inRoom: boolean; underWay: boolean }): QualifyingMinutes =>
+  now.inRoom || now.underWay ? 0 : setup.qualifying;
 
 /** The start a race with this setup gets from the pause menu's Restart race (`startAiRace`'s own default) */
 export const raceStartKindOf = (setup: Pick<RaceSetup, 'startMode'>): RaceStartKind => (setup.startMode === 'rolling' ? 'rolling' : 'standing');

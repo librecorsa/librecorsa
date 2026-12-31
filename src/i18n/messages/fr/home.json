@@ -26,6 +26,8 @@
     },
     "unread": "(mises à jour non lues)",
     "sections": "Sections",
+    "menuShort": "Menu",
+    "lapsShort": "Temps au tour",
     "skip": "Passer au contenu",
     "heading": "LibreCorsa : simulateur de course gratuit et open source dans votre navigateur",
     "siteSentence": "Simracing gratuit et open source dans le navigateur : monoplaces, GT3, prototypes et voitures de route, physique à 500 Hz, courses IA et en ligne, volants. Sans installation ni pub.",

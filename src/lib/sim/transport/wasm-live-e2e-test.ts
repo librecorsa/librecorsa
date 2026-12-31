@@ -48,6 +48,9 @@
  *     rear wheels, the road under every wheel; and on the straight with no steering at a held 100, 180 and 250 km/h
  *     the pose does not rock (roll, roll rate, yaw rate, steer and the hubs left against right, logged), and the roll
  *     a short steer pulse sets off rings down once it is let go
+ * 10. /play's V4PlaySession over a SharedArrayBuffer, a 50 ms frame (a command in three pieces): between the pieces the
+ *     pose published is drawn carried by the sim time it has not run yet, to where the whole command has it, and
+ *     latePose() still waits for the whole command
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -109,9 +112,9 @@ const ROOT = path.resolve(here, "../../../..");
 
 /** The digests crates/lc-wasm/tests/world_determinism.rs locks for the V4 scenario (the default physics) */
 const LOCKED_V4 = {
-  state_sha256: "e75d33477ac3b2d2b476ffae24d01ed6e0cd12b373af777d1adf0e492feedada",
-  sab_sha256: "bbae3395b0dfc8a13a50442b291e2cdb8efffacccab81450c43a2c9b8acfb75a",
-  sab_chain_sha256: "e2c550aa6a369437c62bdead69c257d8611cafe8fda98611e5fece1de8a692c8",
+  state_sha256: "2aa9a0befe3ad620f55849a9608ce4569911864ffe13ee003dcc512ee747ae16",
+  sab_sha256: "c31b4980aaaf71410a742b6eca137b0774aa25ed8a59e2ea537bee55777e567a",
+  sab_chain_sha256: "96d856f61bd51555cabba4b8dfec0f147aacc248a757e11a8f582a2b093649d9",
 };
 /** A digest as the checks name it: its first 8 and last 4 hex digits */
 const short = (h: string): string => `${h.slice(0, 8)}…${h.slice(-4)}`;
@@ -1373,6 +1376,79 @@ async function main(): Promise<void> {
       check("9. the sim never failed", t.failed === null);
       await t.dispose();
     } finally {
+      w.end();
+    }
+  });
+
+  await run("10. a long command in pieces on the real WASM (st), a part publish drawn by /play's session at the frame's time", async () => {
+    const w = workerRig(MT_CAPS);
+    const glue = await realModule("st");
+    const proto = (glue.WasmSimWorld as unknown as { prototype: WasmSimWorldLike }).prototype;
+    const step = proto.step_500hz;
+    const yaw = Math.PI / 2;
+    const car = { vehicle: "amg-gt3" as VehicleModelId, chassis: {} as ChassisSetup, position: { x: 0, y: 5.5, z: 0 }, quaternion: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, speedMs: 20 };
+    const v4 = await V4PlaySession.start({
+      session: { state: () => false, damageLevel: () => "off", circuit: () => null, airDensity27: () => null },
+      renderer: () => ({ backend: {} }) as never,
+      webgpuKit: () => null,
+      search: "?sim=wasm-st",
+      car: () => car,
+      colliders: () => ({ ground: track.ground, walls: track.walls }),
+      onSabHud: () => undefined,
+      log: { info: () => undefined, warn: () => undefined },
+      startOptions: { env: { location: "https://librecorsa.org/play", capabilities: MT_CAPS }, transportOptions: { wasm: { createWorker: () => w.worker, autoStep: true } } },
+    });
+    try {
+      check("10. started on wasm-st over a SharedArrayBuffer", v4 !== null && v4.backend === "wasm-st" && v4.controller.transport!.view.buffer instanceof SharedArrayBuffer);
+      if (!v4) return;
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const wait = () => new Promise<void>((r) => setTimeout(r, 2));
+      const settle = async (): Promise<boolean> => {
+        for (let k = 0; k < 250; k++) {
+          await wait();
+          if (v4.drawnPose(pos, quat) && v4.drawnOwnInput) return true;
+        }
+        return false;
+      };
+      for (let i = 0; i < 30; i++) {
+        v4.frame({ throttle: 0.3 }, 1 / 60, i * 16.7 + 1);
+        await wait();
+        v4.drawnPose(pos, quat);
+      }
+      const ran = await settle();
+      /** What the page draws as each piece is about to be stepped: the publish before it */
+      const mid: { steps: number; drew: boolean; x: number; lead: number; own: boolean; waited: number; lateOwn: boolean }[] = [];
+      proto.step_500hz = function (this: WasmSimWorldLike, image: Uint8Array, steps: number): number {
+        const drew = v4.drawnPose(pos, quat);
+        const at = { steps, drew, x: pos.x, lead: v4.drawnLeadS, own: v4.drawnOwnInput, waited: 0, lateOwn: false };
+        // (this thread is the worker's too: the wait can only run out)
+        const slot = { budgetMs: 1, waitedMs: 0 };
+        v4.latePose(pos, quat, slot);
+        at.waited = slot.waitedMs;
+        at.lateOwn = v4.drawnOwnInput;
+        mid.push(at);
+        return step.call(this, image, steps);
+      };
+      v4.frame({ throttle: 0.3 }, 0.05, 1000);
+      const ranLong = await settle();
+      proto.step_500hz = step;
+      const end = { x: pos.x, lead: v4.drawnLeadS };
+      console.log(`      10. ${mid.map((m) => `${m.steps} steps after a pose led ${(m.lead * 1000).toFixed(2)} ms at x ${m.x.toFixed(3)}`).join("; ")}; done: led ${(end.lead * 1000).toFixed(2)} ms at x ${end.x.toFixed(3)}`);
+      check("10. a 50 ms command in pieces of 8, 8 and 9 steps", ran && ranLong && mid.map((m) => m.steps).join() === "8,8,9", mid.map((m) => m.steps).join());
+      const parts = mid.slice(1);
+      check(
+        "10. between the pieces the pose is drawn carried by the time the sim has not run: 34 ms, then 18 (and what the worker carries under a step)",
+        parts.length === 2 && parts.every((m, i) => m.drew && !m.own && m.lead > 0.034 - 0.016 * i - 1e-9 && m.lead < 0.036 - 0.016 * i),
+        parts.map((m) => `${m.lead} ${m.own}`).join(" ")
+      );
+      check("10. ...and where the whole command has it (the car accelerating at about 25 m/s)", parts.every((m) => Math.abs(m.x - end.x) < 0.05), `${parts.map((m) => m.x.toFixed(4)).join()} ${end.x.toFixed(4)}`);
+      check("10. latePose between the pieces waits for the whole command, and says the pose is not it", parts.every((m) => m.waited >= 1 && !m.lateOwn), parts.map((m) => `${m.waited} ${m.lateOwn}`).join(" "));
+      check("10. the whole command's pose the frame's own, led by under a step", end.lead >= 0 && end.lead < 0.002 + 1e-9, String(end.lead));
+      await v4.dispose();
+    } finally {
+      proto.step_500hz = step;
+      await v4?.dispose();
       w.end();
     }
   });

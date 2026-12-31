@@ -100,16 +100,20 @@ export function useTimingEvent(t: CarTelemetry, holdMs = 3000): TimingEvent | nu
 
 /** How hard the car must be braking for the hint to count as a corner approach */
 const APPROACH_URGENCY = 0.35;
-/** The share of the shift point a suggested gear may reach at the target speed */
-const GEAR_TOP_SHARE = 0.94;
+/** The share of the shift point a suggested gear may turn at the target speed, and the share second must be under
+ * there for first: the automatic box's own rules (V4_AUTO_DOWNSHIFT_LAND and V4_AUTO_FIRST_GEAR_BELOW in lc-sim),
+ * so the hint does not ask for a gear the box will not take */
+const GEAR_LAND_SHARE = 0.8;
+const FIRST_GEAR_BELOW = 0.5;
 
 /**
- * The gear to be in on the way into a corner, as a road-racing game hints it beside the gear: the lowest gear whose
- * reach (the shift point at its ratio) still covers the speed the racing line wants here. The ratios are learned from
- * the car itself (engine rpm per km/h in each gear with the clutch in and the tyres gripping), so a gear only counts
- * once it has been driven; the hint waits until the gear under it is known too, so it never suggests a gear too high.
- * It only counts down through an approach and clears once the car is back on the throttle. Null when there is
- * nothing to suggest, or the suggestion is the gear already in.
+ * The gear to be in on the way into a corner, as a road-racing game hints it beside the gear: the lowest gear that
+ * turns at no more than GEAR_LAND_SHARE of the shift point at the speed the racing line wants here, first only
+ * where second would be under FIRST_GEAR_BELOW of it. The ratios are learned from the car itself (engine rpm per
+ * km/h in each gear with the clutch in and the tyres gripping), so a gear only counts once it has been driven; the
+ * hint waits until the gear under it is known too, so it never suggests a gear too high. It only counts down through
+ * an approach and clears once the car is back on the throttle. Null when there is nothing to suggest, or the
+ * suggestion is the gear already in.
  */
 export function useGearHint(t: CarTelemetry, revFull: number): number | null {
   const ratios = useRef(new Map<number, number>());
@@ -136,9 +140,12 @@ export function useGearHint(t: CarTelemetry, revFull: number): number | null {
       for (let g = 1; g <= t.gear; g++) {
         const r = ratios.current.get(g);
         if (r === undefined) continue;
-        if ((revFull * GEAR_TOP_SHARE) / r >= target) {
+        if ((revFull * GEAR_LAND_SHARE) / r >= target) {
+          const second = ratios.current.get(2);
+          const noFirst = second !== undefined && second * target >= revFull * FIRST_GEAR_BELOW;
+          if (g === 1 && (noFirst || second === undefined)) continue;
           // The gear under it must be known as well, or a lower gear might cover the speed too
-          if (g === 1 || ratios.current.has(g - 1)) pick = g;
+          if (g === 1 || ratios.current.has(g - 1) || (g === 2 && noFirst)) pick = g;
           break;
         }
       }

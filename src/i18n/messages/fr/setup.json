@@ -48,6 +48,9 @@
     "testVibrationHint": "Une courte vibration dans chaque manette connectée",
     "test": "Tester"
   },
+  "vibrationKinds": {
+    "title": "Ce qui vibre"
+  },
   "padButtons": {
     "title": "Boutons",
     "descriptionStick": "Stick droit haut accélérateur, bas frein, stick gauche pour braquer",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} est {pedal, select, throttle {l’accélérateur} brake {le frein} other {l’embrayage}}. Appuyez sur un autre bouton, ou mettez les pédales sur le stick gauche",
     "capturing": "Appuyez sur un bouton de la manette. Esc annule ; arrêt après {seconds} s",
     "moveOrPress": "Poussez un stick ou appuyez",
-    "pressForPedal": "Poussez un stick ou appuyez sur un bouton pour {pedal}",
+    "pressForPedal": "Poussez ou faites tourner un stick, ou appuyez sur un bouton pour {pedal}",
     "pedalAria": "{pedal} : {source}. Modifier",
-    "capturingPedal": "Poussez un stick ou appuyez sur un bouton de la manette. Esc annule ; arrêt après {seconds} s",
+    "capturingPedal": "Poussez un stick, faites-le tourner en cercle pour toutes les directions, ou appuyez sur un bouton. Esc annule ; arrêt après {seconds} s",
     "refusedSteerLeft": "Le stick gauche sert à braquer. Utilisez le stick droit ou un bouton",
     "refusedSteerRight": "Le stick droit sert à braquer. Utilisez le stick gauche ou un bouton",
     "refusedPedal": "Cette commande est {pedal, select, throttle {l’accélérateur} other {le frein}}. Choisissez-en une autre",
+    "anyDirection": "{pedal, select, throttle {Accélérateur} brake {Frein} other {Embrayage}} : toutes les directions",
+    "anyDirectionHint": "Poussez le stick dans n’importe quel sens ; plus vous poussez, plus la pédale est enfoncée",
+    "pedalMoved": "{pedal, select, throttle {Accélérateur} brake {Frein} other {Embrayage}} passe sur {source} : un stick ne peut pas servir à deux pédales",
+    "clutchTakenOff": "Embrayage non assigné : un stick ne peut pas servir à deux pédales",
     "hint": "Appuyez sur un emplacement, puis sur le bouton voulu. Rapport supérieur et rapport inférieur ensemble sélectionnent le point mort.",
     "buttonMap": "Carte des boutons",
     "hideMap": "Masquer la carte",
@@ -129,7 +136,8 @@
     "mfdValue": "Valeur MFD",
     "notUsed": "Non utilisé",
     "axisPedal": "{pedal, select, throttle {Accélérateur} brake {Frein} other {Embrayage}} {direction, select, up {haut} down {bas} left {gauche} other {droite}}",
-    "axisPedals": "{first, select, throttle {Accélérateur} brake {Frein} other {Embrayage}} {firstDirection, select, up {haut} down {bas} left {gauche} other {droite}}, {second, select, throttle {accélérateur} brake {frein} other {embrayage}} {secondDirection, select, up {haut} down {bas} left {gauche} other {droite}}"
+    "axisPedals": "{first, select, throttle {Accélérateur} brake {Frein} other {Embrayage}} {firstDirection, select, up {haut} down {bas} left {gauche} other {droite}}, {second, select, throttle {accélérateur} brake {frein} other {embrayage}} {secondDirection, select, up {haut} down {bas} left {gauche} other {droite}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Accélérateur} brake {Frein} other {Embrayage}}, toutes les directions"
   },
   "keyBindings": {
     "title": "Touches",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Dureté des gâchettes",
     "brakeThresholdWall": "Seuil de freinage",
     "brakeThresholdWallHint": "Ajoute un point dur vers 70 % de la course du frein pour mieux doser sans ABS",
+    "gearEffects": "Passages de rapport et limiteurs",
+    "gearEffectsHint": "Ressentis dans les gâchettes et les retours haptiques HD",
     "rumbleStrength": "Intensité des vibrations",
     "hapticStrength": "Intensité des retours haptiques",
     "engineVibration": "Vibration moteur",

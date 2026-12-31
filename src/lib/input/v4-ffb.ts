@@ -7,12 +7,12 @@
  * negated likewise). In the same steady corner the two are of opposite sign (src/lib/input/v4-ffb-ab-test.ts), so a
  * V4 sample reaches the wheel times {@link V4_FFB_TO_WHEEL}; as it is, it would pull the rim into the corner.
  *
- * The wheel's effects (kerb, grass, ABS, slide, shift, collision protection) are shaped from the car the wheel feels too:
- * {@link V4FfbEffects}, V4's own readings as the page's drawn telemetry has them. What V4 does not publish is left
- * neutral rather than taken from the game's car, which under V4 is a shadow on the same inputs that soon leaves V4's
- * line (in a live lap at RISE it was 9 m off after 20 s and parked by 43 s): no front downforce (no downforce
- * compensation), no barrier impact event (the protection arms on V4's barrier contact), no kerb ridge hits (the kerb
- * effect follows the surfaces).
+ * The wheel's effects (kerb, grass, ABS, slide, shift, downforce compensation, collision protection) are shaped from the
+ * car the wheel feels too: {@link V4FfbEffects}, V4's own readings as the page's drawn telemetry has them (including
+ * front downforce and physical kerb ridge hits / strike rate). What V4 does not publish is left neutral rather than
+ * taken from the game's car, which under V4 is a shadow on the same inputs that soon leaves V4's line (in a live lap at
+ * RISE it was 9 m off after 20 s and parked by 43 s): no barrier impact event (the protection arms on V4's barrier
+ * contact), and when no kerb-hit array is published the kerb effect falls back to the wheel surfaces.
  *
  * No DOM, no three.js: the sim worker's FFB reads {@link V4FfbFrame}s too.
  */
@@ -43,7 +43,19 @@ export function v4FfbFade(sinceResetS: number): number {
 /** The readings the wheel's effects are shaped from (ffb-shaper.ts), V4's: the drawn telemetry's own fields */
 export type V4FfbEffects = Pick<
   CarTelemetry,
-  "wheelSurfaces" | "wheelLoadsN" | "lateralG" | "longitudinalG" | "rpm" | "gear" | "throttle" | "tireSlipRatio" | "wheelSlipRatios" | "wheelSlipAnglesDeg"
+  | "wheelSurfaces"
+  | "wheelLoadsN"
+  | "frontDownforceN"
+  | "wheelKerbHit"
+  | "kerbHitHz"
+  | "lateralG"
+  | "longitudinalG"
+  | "rpm"
+  | "gear"
+  | "throttle"
+  | "tireSlipRatio"
+  | "wheelSlipRatios"
+  | "wheelSlipAnglesDeg"
 > & {
   /** V4's ABS and TC lamps and barrier contact (HUD flags) */
   absActive: boolean;
@@ -65,12 +77,27 @@ export interface V4FfbFrame {
 
 const copy4 = <T>(a: readonly T[] | undefined): T[] | undefined => (a ? a.slice(0, 4) : undefined);
 
+const copyKerbHit = (a: readonly number[] | undefined): [number, number, number, number] | undefined => {
+  if (!a || a.length < 4) return undefined;
+  const c = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+  return [c(a[0]), c(a[1]), c(a[2]), c(a[3])];
+};
+
+const copyKerbHz = (a: readonly number[] | undefined): [number, number] | undefined => {
+  if (!a || a.length < 2) return undefined;
+  const c = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
+  return [c(a[0]), c(a[1])];
+};
+
 /** The effects' readings of `t` (V4's drawn telemetry), copied: the frame is posted */
 export function v4FfbEffectsOf(t: CarTelemetry): V4FfbEffects {
   const ch = t.f12026;
   return {
     wheelSurfaces: copy4(t.wheelSurfaces) as CarTelemetry["wheelSurfaces"],
     wheelLoadsN: copy4(t.wheelLoadsN) as CarTelemetry["wheelLoadsN"],
+    frontDownforceN: Number.isFinite(t.frontDownforceN) ? t.frontDownforceN : NaN,
+    wheelKerbHit: copyKerbHit(t.wheelKerbHit),
+    kerbHitHz: copyKerbHz(t.kerbHitHz),
     lateralG: t.lateralG,
     longitudinalG: t.longitudinalG,
     rpm: t.rpm,

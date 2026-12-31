@@ -36,7 +36,9 @@ use crate::tyre_flash_thermal::evaluate_dry_overheat_grip;
 use crate::v4::PhysicsModel;
 use super::body_ground::WHEEL_LEAN_UP;
 use crate::v4::belt::{BeltLoads, BeltParams, LongitudinalLink, PatchCoupling};
-use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, hold_slips, smooth_sign, stored_slip};
+use crate::v4::brush_v4::{
+    BrushV4Input, BrushV4Output, BrushV4Params, brush_v4_curve, hold_slips, rack_pneumatic_trail, smooth_sign, stored_slip,
+};
 use crate::v4::suspension_v4::{
     AxleV4, BODY_ACC_LIMIT_MS2, HEAVE_INERTER_BASE_KG, HubAxleStep, V4SuspensionParams, corner_damper, damper_knee_scale,
     heave_inertance_kg, join_solid_axle, solid_axle_at, step_hub_axle,
@@ -251,6 +253,21 @@ impl VehiclePhysics {
 /// and mesh facets change by less than this from one probe to the next.
 const EDGE_MIN_M: f64 = 0.001;
 const EDGE_SLOPE: f64 = 0.04;
+
+/// The shortest lever about the kingpin (m) the stiffness is read on: under it the patch sits about on the axis.
+const MIN_KINGPIN_LEVER_M: f64 = 0.005;
+
+/// V4: the angle (rad, + left) a front wheel's steering gives way by: the torque on its kingpin over the linkage's
+/// stiffness. The side force `fy` acts there by the mechanical trail, and the aligning moment `mz` carries the tyre's own
+/// trail, which falls away toward the limit. The data states the give per newton (`rad_per_n`) at small slip, where the
+/// tyre's trail is a third of the patch's half-length `half_length_m`: that sets the stiffness, at the load the wheel has.
+fn v4_compliance_rad(rad_per_n: f64, fy: f64, mz: f64, mech_trail_m: f64, half_length_m: f64) -> f64 {
+    let lever = mech_trail_m + half_length_m / 3.0;
+    if lever < MIN_KINGPIN_LEVER_M {
+        return -rad_per_n * fy;
+    }
+    -rad_per_n * (fy * mech_trail_m - mz) / lever
+}
 
 impl VehiclePhysics {
     /// `substep`: one sub-step of `h` seconds. `query_ground`: probe the ground under each wheel (else ride the plane
@@ -530,7 +547,10 @@ impl VehiclePhysics {
             };
             let unsprung_mass = self.axles[ax_i].unsprung_mass;
             let wheel_inertia = self.axles[ax_i].wheel_inertia;
-            let static_camber = self.axles[ax_i].spec.static_camber;
+            let mut static_camber = self.axles[ax_i].spec.static_camber;
+            if self.model == PhysicsModel::V4 {
+                static_camber += self.v4_camber_trim_deg[ax_i];
+            }
             let static_load = self.static_corner_load(w.is_front);
             let w_water_mm = self.wheel_water_depth_mm(i);
             let w_wetness = self.wheel_wetness(i);
@@ -649,8 +669,13 @@ impl VehiclePhysics {
             let static_toe = if w.is_front { self.static_toe_rad.front } else { self.static_toe_rad.rear };
             w.steer_rad = kin.wheel_steer_rad + (if w.is_left { -1.0 } else { 1.0 }) * (static_toe + self.damage_toe_rad[i]);
             if w.is_front && self.steer_compliance_rad_per_n > 0.0 {
-                // The lateral force bends the steering toward straight; filtered (~15 ms) so the force loop stays stable
-                let target = -self.steer_compliance_rad_per_n * w.fy;
+                // The lateral force bends the steering toward straight; filtered (~15 ms) so the force loop stays stable.
+                // V4: by its torque on the kingpin, which the tyre's own trail drops out of toward the limit
+                let target = if v4 {
+                    v4_compliance_rad(self.steer_compliance_rad_per_n, w.fy, self.v4.patch_mz[i], w.caster_trail_m, w.patch_half_length_m)
+                } else {
+                    -self.steer_compliance_rad_per_n * w.fy
+                };
                 w.compliance_rad += (target - w.compliance_rad) * js::min(1.0, h / STEER_COMPLIANCE_TAU_S);
                 w.steer_rad += w.compliance_rad;
             }
@@ -767,8 +792,10 @@ impl VehiclePhysics {
             let mut fy = 0.0;
             // V4: the water under each strip
             let mut wv4: Option<WetV4Output> = None;
-            // V4: the brush's longitudinal and cornering slip stiffness this sub-step
+            // V4: the brush's longitudinal and cornering slip stiffness this sub-step, and total patch sliding power
+            let mut output_mz = 0.0;
             let mut v4_stiffness = [0.0f64; 2];
+            let mut v4_patch_power_w = 0.0;
             // The driver's share of this wheel's steer angle (the rest is toe and compliance)
             let cmd_steer_rad = if w.is_front { -inp.steer * self.max_steer_rad } else { 0.0 };
             if fz > 0.0 {
@@ -792,20 +819,19 @@ impl VehiclePhysics {
                 let g1 = tyre.thermal.evaluate(w.band_carcass_temps_c[1] + k * (w.band_temps_c[1] - w.band_carcass_temps_c[1]));
                 let g2 = tyre.thermal.evaluate(w.band_carcass_temps_c[2] + k * (w.band_temps_c[2] - w.band_carcass_temps_c[2]));
                 let thermal_raw = sh[0] * g0 + sh[1] * g1 + sh[2] * g2;
-                let mut skin_c = w.band_flash_c;
-                if v4 {
-                    // V4: a locked wheel keeps the same stretch of tread on the road
-                    let held = self.v4_heat.corners[i].held_patch_k;
-                    skin_c = [skin_c[0] + held, skin_c[1] + held, skin_c[2] + held];
-                }
-                let dry_overheat_raw = evaluate_dry_overheat_grip(
-                    &w.band_temps_c,
-                    &skin_c,
-                    &w.band_carcass_temps_c,
-                    &sh,
-                    tyre.peak_window_c[1],
-                    tyre.dry_overheat_sensitivity,
-                );
+                // The compound's own curve is V4's one law of grip against temperature; V3 adds a sliding-overheat law
+                let dry_overheat_raw = if self.model == PhysicsModel::V4 {
+                    1.0
+                } else {
+                    evaluate_dry_overheat_grip(
+                        &w.band_temps_c,
+                        &w.band_flash_c,
+                        &w.band_carcass_temps_c,
+                        &sh,
+                        tyre.peak_window_c[1],
+                        tyre.dry_overheat_sensitivity,
+                    )
+                };
                 let thermal = realism_thermal_grip(thermal_raw * dry_overheat_raw, &self.realism);
                 let pressure_grip = tyre_pressure_grip(&td.pressure_data, w.pressure_psi);
                 w.thermal_grip = thermal;
@@ -891,6 +917,7 @@ impl VehiclePhysics {
                 let cfa;
                 let cfk;
                 let mut v4o = BrushV4Output::default();
+                let mut v4_half_length_m = 0.0;
                 if let (true, Some(bt)) = (v4, tyre.brush.as_ref()) {
                     // V4: the three-strip brush on the lagged slips, the belt's motion and the road's unevenness
                     tan_peak = brush_peak_slip_tan(bt, fz, base, w.pressure_psi / td.pressure_data.optimal_psi) * (1.0 + w.grain_level);
@@ -898,11 +925,12 @@ impl VehiclePhysics {
                     // Lifted strips shed their grip load; the water wedge shortens the patch
                     let (grip_load, grip_shares, length_scale) =
                         wv4.as_ref().map_or((1.0, sh, 1.0), |o| (o.grip_load_share, o.grip_shares, o.half_length_scale));
+                    v4_half_length_m = lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale;
                     // The brush's strips peak together at the data's peak slip, its small-slip stiffness the compound's
                     let bp = BrushV4Params {
                         tan_peak,
                         long_stiffness_mult: bt.long_stiffness_mult,
-                        half_length_m: lc_track::enveloping::patch_half_length_m(r0, w.deflection) * length_scale,
+                        half_length_m: v4_half_length_m,
                         width_m: geo_width,
                         slide: tyre.v4_slide.built(self.v4_tyre_construction).at(w_wetness),
                         strip_rate_n_m: w.vertical_rate / 3.0,
@@ -929,11 +957,13 @@ impl VehiclePhysics {
                         strip_dz: if w.is_left { dz } else { [dz[2], dz[1], dz[0]] },
                         vsx: vsx_p,
                         vsy: vy_p,
+                        surface_ms: rim,
                     };
                     brush_v4_curve(&bp, Some(bt), &bi, &mut v4o);
-                    // The strips' sliding work, for the heat step
+                    // The strips' sliding work, for the heat step and lockup flat-spot abrasion
                     for st in 0..3 {
                         self.v4.strip_energy_j[i][st] += v4o.strip_power_w[st] * h;
+                        v4_patch_power_w += v4o.strip_power_w[st];
                     }
                     fx = v4o.fx;
                     fy = v4o.fy;
@@ -984,8 +1014,8 @@ impl VehiclePhysics {
                 w.mu_y = mu_y;
                 w.mu_x = mu_x;
                 w.grip_state = base;
-                // What the aids and the drivers aim at. V4: where the force is highest, short of the data's peak on a
-                // tyre with a fullness; V3: the data's peak, as the TS car
+                // What the aids and the drivers aim at. V4: where the force is highest (the data's peak, V4's tyres
+                // carrying no fullness); V3: the data's peak, as the TS car
                 let peak_share = if v4 { tyre.brush.as_ref().map_or(1.0, BrushTyre::force_peak_share) } else { 1.0 };
                 let tan_aim = tan_peak * peak_share;
                 w.peak_slip_angle_rad = det64::atan(tan_aim);
@@ -1029,9 +1059,16 @@ impl VehiclePhysics {
                 w.patch_half_length_m = contact_half_length_m(r0, w.deflection);
                 let trail0 = model.trail_share.map_or(w.patch_half_length_m / 3.0, |t| w.patch_half_length_m * t);
                 if v4 {
-                    // V4: the brush's own trail; the belt carries it to the rim, and the rack feels it as it is here
+                    // V4: the patch's bare brush aligning moment drives the belt and steering compliance; the rack feels
+                    // the progressive blended trail on the same wet-shortened patch half-length (wet loss applied once).
+                    self.v4.patch_mz[i] = v4o.mz_align;
                     w.mz = v4o.mz_align;
-                    w.mz_rack = w.mz;
+                    w.mz_rack = -v4o.fy * rack_pneumatic_trail(v4_half_length_m, v4o.slip_norm);
+                    // Keep the measured rack and patch channels intact. Shape only what goes to the wheel.
+                    if w.is_front {
+                        let theta = crate::v4::brush_v4::rack_output_theta(v4o.slip_norm);
+                        output_mz = if theta == v4o.slip_norm { w.mz_rack } else { -v4o.fy * rack_pneumatic_trail(v4_half_length_m, theta) };
+                    }
                     w.mx = v4o.mx_overturn;
                     w.pneumatic_trail_m = v4o.pneumatic_trail_m;
                     w.sliding_fraction = v4o.sliding_fraction;
@@ -1084,6 +1121,9 @@ impl VehiclePhysics {
                 w.mx = 0.0;
                 w.pneumatic_trail_m = 0.0;
                 w.sliding_fraction = 0.0;
+                if v4 {
+                    self.v4.patch_mz[i] = 0.0;
+                }
             }
             w.twist_steer_rad = w.steer_rad - cmd_steer_rad;
             let mut fz_hub = fz;
@@ -1145,7 +1185,7 @@ impl VehiclePhysics {
                     caster_trail_m: kin.kingpin_trail_m,
                 };
                 let inboard = if w.is_left { -1.0 } else { 1.0 };
-                let loads = TyreLoads { fx, fy, fz, mz: w.mz_rack + w.mz_twist_rack, mx: w.mx };
+                let loads = TyreLoads { fx, fy, fz, mz: (if v4 { output_mz } else { w.mz_rack }) + w.mz_twist_rack, mx: w.mx };
                 let tyre_kingpin_nm = kingpin_moment_nm(ex.to_array(), ey.to_array(), ez.to_array(), n.to_array(), fw.to_array(), lw.to_array(), inboard, w.steer_rad, w.loaded_radius, &kp_geo, &loads);
                 w.gyro_steer_nm = self.wheel_gyro_steer_nm(&w, fw);
                 // A kerb's hit pushes the patch back at the scrub radius
@@ -1212,8 +1252,19 @@ impl VehiclePhysics {
             let hub_mass = belt.as_ref().map_or(unsprung_mass, |(bp, _)| unsprung_mass - bp.mass_kg);
             if v4 {
                 self.v4.strip_time_s[i] += h;
-                // A locked wheel scrubs the tread under its patch
-                self.v4_heat.flat[i].abrade(w.rotation_rad, w.omega, w.rolling_radius, vx, w.slip_ratio, fz, w.mu_x, w.patch_half_length_m, h);
+                // A locked wheel scrubs the tread under its patch: r0 matches sample(), hub vx preserves lock
+                // detection, v4_patch_power_w uses actual sliding patch force and slip velocity, gated by wear scale.
+                self.v4_heat.flat[i].abrade(
+                    w.rotation_rad,
+                    w.omega,
+                    r0,
+                    vx,
+                    w.slip_ratio,
+                    v4_patch_power_w,
+                    w.patch_half_length_m,
+                    self.realism.tyre_wear_scale,
+                    h,
+                );
             }
             if v4_hubs {
                 v4_hub_loads[i] = [fz_hub, link, hub_mass];
@@ -1261,7 +1312,13 @@ impl VehiclePhysics {
         }
         // The rim feels the driver's share of the rack torque, the power steering's assist taking the rest
         let driver_nm = driver_rack_torque_nm(ffb_mz, self.velocity.dot(self.ez), self.power_steering.as_ref());
-        self.telemetry.ffb_torque_norm = clamp(driver_nm / self.ffb_reference_nm, -1.0, 1.0);
+        let u = driver_nm / self.ffb_reference_nm;
+        self.telemetry.ffb_torque_norm = if self.model == PhysicsModel::V4 && u.abs() > 0.70 {
+            let d = u.abs() - 0.70;
+            u.signum() * (0.70 + 0.30 * d / (0.30 + d))
+        } else {
+            clamp(u, -1.0, 1.0)
+        };
         self.ffb_sum += self.telemetry.ffb_torque_norm;
         self.ffb_samples += 1;
         self.ffb_step_sum += self.telemetry.ffb_torque_norm;
@@ -1580,5 +1637,35 @@ impl VehiclePhysics {
             js::max(0.0, *left - travel)
         };
         *left > 0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::v4_compliance_rad;
+    use crate::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
+
+    #[test]
+    fn the_steering_gives_the_datas_figure_at_small_slip_and_less_at_the_limit() {
+        // A GT3 front: 0.22 degrees a kN, 3 cm of mechanical trail, a 9 cm half-length
+        let (k, trail, a) = (0.22_f64.to_radians() / 1000.0, 0.03, 0.09);
+        let p = BrushV4Params { tan_peak: 0.12, long_stiffness_mult: 1.15, half_length_m: a, width_m: 0.315, slide: crate::v4::slide_v4::SLICK, strip_rate_n_m: 90_000.0 };
+        // The give as a share of the data's figure by the force, at `tan_alpha`
+        let share = |tan_alpha: f64| {
+            let i = BrushV4Input { fz: 5000.0, mu_x: 1.6, mu_y: 1.6, tan_alpha, inward: -1.0, shares: [1.0 / 3.0; 3], ..Default::default() };
+            let mut o = BrushV4Output::default();
+            brush_v4(&p, &i, &mut o);
+            v4_compliance_rad(k, o.fy, o.mz_align, trail, a) / (-k * o.fy)
+        };
+        assert!((share(1e-6) - 1.0).abs() < 1e-4, "{}", share(1e-6));
+        // It only falls, to the mechanical trail's share once the patch slides
+        let got: Vec<f64> = (1..=15).map(|n| share(0.01 * f64::from(n))).collect();
+        assert!(got.windows(2).all(|w| w[1] <= w[0] + 1e-12), "{got:?}");
+        assert!((share(0.15) - trail / (trail + a / 3.0)).abs() < 1e-12, "{}", share(0.15));
+    }
+
+    #[test]
+    fn a_patch_about_on_the_kingpin_keeps_the_datas_figure() {
+        assert_eq!(v4_compliance_rad(1e-5, 4000.0, -80.0, -0.028, 0.09), -0.04);
     }
 }

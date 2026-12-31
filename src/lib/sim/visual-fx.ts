@@ -13,7 +13,7 @@
 import { steerNormOf } from './car-pose';
 import * as THREE from 'three';
 import { createF1Car2026, type PortedSkin, type SimCarRig } from '@/lib/car-builder-2026';
-import { anyCarForVehicle, carForVehicle, portedSkinFor, type CarSkin } from '@/lib/cars/car-registry';
+import { anyCarForVehicle, opponentCar, portedSkinFor, type CarId, type CarSkin } from '@/lib/cars/car-registry';
 import { lightCarMemory } from '@/lib/render/car-memory';
 import type { WheelSeating } from '@/lib/render/corner-rig';
 import { archRoomOf } from '@/lib/render/arch-room-table';
@@ -39,6 +39,7 @@ import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from './classic/Chaparral
 import { PORSCHE_934_RSR_CONFIG } from './classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from './stock/CopaMontanaConfig';
 import { EURO_NASCAR_CONFIG } from './stock/EuroNascarConfig';
+import { LEGENDS_CAR_CONFIG } from './stock/LegendsCarConfig';
 import { F12007_CONFIG } from './f1-2007/F12007Config';
 import { MCLAREN_MP4_13_CONFIG } from './formula/McLarenMp413Config';
 import { FR35_CONFIG } from './formula/Fr35Config';
@@ -189,6 +190,7 @@ interface OpponentCarEntry {
   rig: SimCarRig;
   /** The car and look the rig was built for: another car rebuilds it, the other look swaps to `spare` */
   vehicle: VehicleModelId | undefined;
+  carId?: CarId;
   ghost: boolean;
   /** The rig of the other look (solid / ghost), hidden, once the car has changed look */
   spare?: SimCarRig;
@@ -1491,11 +1493,11 @@ export class SimVisualFxManager {
     const livery = this.liveryOf(peer);
     const ghost = Boolean(peer.ghost || peer.passThrough || peer.stale);
     // A ported car with liveries of its own races each driver in one of them (the ghost in the car's first)
-    const skin = ghost ? null : opponentSkin(peer.vehicle, liveryCodeOf(peer), roomAiSlotOf(peer));
-    const pooled = this.pool.get(poolKey(peer.vehicle, ghost))?.pop();
-    const rig = pooled ?? buildOpponentRig(peer.vehicle, livery, skin, ghost);
+    const skin = ghost ? null : opponentSkin(peer.vehicle, liveryCodeOf(peer), roomAiSlotOf(peer), peer.carId);
+    const pooled = this.pool.get(poolKey(peer.vehicle, ghost, peer.carId))?.pop();
+    const rig = pooled ?? buildOpponentRig(peer.vehicle, livery, skin, ghost, peer.carId);
     if (!ghost && !this.rigHeadlights.has(rig)) {
-      const carId = peer.vehicle ? carForVehicle(peer.vehicle).id : 'lc26';
+      const carId = peer.vehicle ? opponentCar(peer.vehicle, peer.carId).id : 'lc26';
       const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(peer.vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
@@ -1517,15 +1519,16 @@ export class SimVisualFxManager {
   /**
    * During loading: fetch the opponents' model and build one racing and one ghost rig of it, parked out of sight but
    * visible so the loading screen's shader warm-up compiles them (and the ghost's translucent variants). Reports to the
-   * loading screen's "opponents" task. Call `hidePrewarmed()` once the warm-up has drawn them.
+   * loading screen's "opponents" task. Call `hidePrewarmed()` once the warm-up has drawn them. `carId`: the player's
+   * car, where the field and the ghost are in it and it is not its model's own.
    */
-  public prewarm(vehicle: VehicleModelId | undefined): Promise<void> {
+  public prewarm(vehicle: VehicleModelId | undefined, carId?: CarId): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    const kind = rigKind(vehicle);
-    let job = this.prewarms.get(kind);
+    const key = poolKey(vehicle, false, carId);
+    let job = this.prewarms.get(key);
     if (!job) {
-      job = this.buildPrewarm(vehicle, kind);
-      this.prewarms.set(kind, job);
+      job = this.buildPrewarm(vehicle, key, carId);
+      this.prewarms.set(key, job);
     }
     // Each call reports to the loading screen once the rigs are there, not before
     return job.then((built) => {
@@ -1535,7 +1538,8 @@ export class SimVisualFxManager {
     });
   }
 
-  private buildPrewarm(vehicle: VehicleModelId | undefined, kind: string): Promise<boolean> {
+  private buildPrewarm(vehicle: VehicleModelId | undefined, prewarmKey: string, carId?: CarId): Promise<boolean> {
+    const kind = rigKind(vehicle);
     const template: Promise<unknown> =
       kind === 'f1'
         ? loadLc26Template(LC26_MODEL_URL, 'opponents')
@@ -1543,9 +1547,9 @@ export class SimVisualFxManager {
           ? loadLc26Template(LC25_MODEL_URL, 'opponents')
           : // The car's GLB and the bodies the warm-up's drivers race in (a livery may bring its own)
             Promise.all([
-              loadPortedTemplate(PORTED_ONLY[kind as PortedKind].url),
+              loadPortedTemplate(bodyUrl(kind, carId)),
               ...PREWARM_DRIVERS.flatMap((code) => {
-                const body = opponentSkin(vehicle, code)?.modelUrl;
+                const body = opponentSkin(vehicle, code, null, carId)?.modelUrl;
                 return body ? [loadPortedTemplate(body)] : [];
               }),
             ]);
@@ -1558,13 +1562,13 @@ export class SimVisualFxManager {
           ...PREWARM_DRIVERS.map((code) => ({
             ghost: false,
             livery: this.mapDriverToLivery(code),
-            skin: opponentSkin(vehicle, code),
+            skin: opponentSkin(vehicle, code, null, carId),
           })),
           { ghost: true, livery: LIVERIES[0], skin: null },
         ];
         for (const { ghost, livery, skin } of builds) {
-          const rig = this.buildParked({ vehicle, livery, skin, ghost });
-          const key = poolKey(vehicle, ghost);
+          const rig = this.buildParked({ vehicle, carId, livery, skin, ghost });
+          const key = poolKey(vehicle, ghost, carId);
           this.pool.set(key, [...(this.pool.get(key) ?? []), rig]);
         }
         // A task later the rigs have attached the cached models (each in its own promise callback)
@@ -1572,14 +1576,14 @@ export class SimVisualFxManager {
       })
       .then((built) => {
         if (!built || this.disposed) return false;
-        for (const rig of this.pool.get(poolKey(vehicle, true)) ?? []) ghostify(rig.root);
+        for (const rig of this.pool.get(poolKey(vehicle, true, carId)) ?? []) ghostify(rig.root);
         return true;
       })
       .catch((err) => {
         if (this.disposed) return false;
         console.warn('Opponent cars not pre-warmed', err);
         // Not built: the next prewarm() of this kind tries again
-        this.prewarms.delete(kind);
+        this.prewarms.delete(prewarmKey);
         return false;
       });
   }
@@ -1587,20 +1591,23 @@ export class SimVisualFxManager {
   /**
    * The models of the cars about to share the grid (a race's lobby), fetched ahead of their rigs: a car put on the grid
    * before its model came was drawn as the grey stand-in box (playtest 2 Dec 2026, #8). Each model is fetched once
-   * (the loaders keep it); nothing is built here, the rig takes the loaded model on its first frame
+   * (the loaders keep it); nothing is built here, the rig takes the loaded model on its first frame. Resolves once each
+   * is in, or did not come
    */
-  public preloadOpponents(cars: readonly { vehicle?: VehicleModelId; code: string }[]): void {
+  public preloadOpponents(cars: readonly FieldLook[]): Promise<void> {
+    const models: Promise<unknown>[] = [];
     for (const car of cars) {
       const kind = rigKind(car.vehicle);
-      if (kind === 'f1') void loadLc26Template(LC26_MODEL_URL, 'opponents');
-      else if (kind === 'lc25') void loadLc26Template(LC25_MODEL_URL, 'opponents');
+      if (kind === 'f1') models.push(loadLc26Template(LC26_MODEL_URL, 'opponents'));
+      else if (kind === 'lc25') models.push(loadLc26Template(LC25_MODEL_URL, 'opponents'));
       else {
         // The car's own body, and the one its driver's livery brings (a team's body)
-        void loadPortedTemplate(PORTED_ONLY[kind].url);
-        const body = opponentSkin(car.vehicle, car.code)?.modelUrl;
-        if (body) void loadPortedTemplate(body);
+        models.push(loadPortedTemplate(bodyUrl(kind, car.carId)));
+        const body = opponentSkin(car.vehicle, car.code, null, car.carId)?.modelUrl;
+        if (body) models.push(loadPortedTemplate(body));
       }
     }
+    return Promise.allSettled(models).then(() => undefined);
   }
 
   /**
@@ -1613,28 +1620,28 @@ export class SimVisualFxManager {
    * out of sight; a ghost takes its look a few frames later and, once the session's sweep has patched its materials, is
    * drawn once unseen (`stepFieldPrewarm`), so its programs are made before the lights.
    */
-  public prewarmField(cars: readonly { vehicle?: VehicleModelId; code: string }[], ghosts: boolean): void {
+  public prewarmField(cars: readonly FieldLook[], ghosts: boolean): void {
     if (this.disposed) return;
-    const want = new Map<string, { vehicle: VehicleModelId | undefined; solid: PrewarmBuild[]; ghosts: number }>();
-    for (const car of cars) {
-      const kind = rigKind(car.vehicle);
-      let w = want.get(kind);
-      if (!w) want.set(kind, (w = { vehicle: car.vehicle, solid: [], ghosts: 0 }));
-      w.solid.push({ vehicle: car.vehicle, livery: this.mapDriverToLivery(car.code), skin: opponentSkin(car.vehicle, car.code), ghost: false });
+    const want = new Map<string, { vehicle: VehicleModelId | undefined; carId?: CarId; solid: PrewarmBuild[]; ghosts: number }>();
+    for (const { vehicle, code, carId } of cars) {
+      const key = poolKey(vehicle, false, carId);
+      let w = want.get(key);
+      if (!w) want.set(key, (w = { vehicle, carId, solid: [], ghosts: 0 }));
+      w.solid.push({ vehicle, carId, livery: this.mapDriverToLivery(code), skin: opponentSkin(vehicle, code, null, carId), ghost: false });
       if (ghosts) w.ghosts++;
     }
-    for (const [kind, w] of want) {
+    for (const [key, w] of want) {
       // What the model has: a car on the road has its solid look, and its ghost once it has had one; the pool; the queue
-      let solid = this.pool.get(poolKey(w.vehicle, false))?.length ?? 0;
-      let ghost = this.pool.get(poolKey(w.vehicle, true))?.length ?? 0;
+      let solid = this.pool.get(key)?.length ?? 0;
+      let ghost = this.pool.get(poolKey(w.vehicle, true, w.carId))?.length ?? 0;
       for (const e of this.opponentCars.values()) {
-        if (rigKind(e.vehicle) !== kind) continue;
+        if (poolKey(e.vehicle, false, e.carId) !== key) continue;
         if (!e.ghost || e.spare) solid++;
         if (e.ghost || e.spare) ghost++;
       }
-      for (const b of this.fieldQueue) if (rigKind(b.vehicle) === kind) b.ghost ? ghost++ : solid++;
+      for (const b of this.fieldQueue) if (poolKey(b.vehicle, false, b.carId) === key) b.ghost ? ghost++ : solid++;
       const ghostBuilds: PrewarmBuild[] = [];
-      for (let i = ghost; i < w.ghosts; i++) ghostBuilds.push({ vehicle: w.vehicle, livery: LIVERIES[0], skin: null, ghost: true });
+      for (let i = ghost; i < w.ghosts; i++) ghostBuilds.push({ vehicle: w.vehicle, carId: w.carId, livery: LIVERIES[0], skin: null, ghost: true });
       // Ghosts ahead of the solid cars: the lights need them first
       const firstSolid = this.fieldQueue.findIndex((b) => !b.ghost);
       this.fieldQueue.splice(firstSolid < 0 ? this.fieldQueue.length : firstSolid, 0, ...ghostBuilds);
@@ -1657,7 +1664,10 @@ export class SimVisualFxManager {
       for (const m of warm.mats) m.opacity = GHOST_OPACITY;
       parkRig(warm.rig);
     }
-    const inPool = (rig: SimCarRig) => this.pool.get(poolKey(this.prewarmBuilds.get(rig)?.vehicle, true))?.includes(rig) === true;
+    const inPool = (rig: SimCarRig) => {
+      const b = this.prewarmBuilds.get(rig);
+      return this.pool.get(poolKey(b?.vehicle, true, b?.carId))?.includes(rig) === true;
+    };
     for (let i = 0; i < this.fieldGhosts.length; i++) {
       const g = this.fieldGhosts[i];
       // Handed out meanwhile (its car turned ghost first): the car's own updates make its look
@@ -1690,7 +1700,7 @@ export class SimVisualFxManager {
     this.fieldBuiltFrame = this.frameNo;
     const rig = this.buildParked(b);
     parkRig(rig);
-    const key = poolKey(b.vehicle, b.ghost);
+    const key = poolKey(b.vehicle, b.ghost, b.carId);
     this.pool.set(key, [...(this.pool.get(key) ?? []), rig]);
     if (b.ghost) this.fieldGhosts.push({ rig, builtFrame: this.frameNo, madeFrame: -1 });
   }
@@ -1698,9 +1708,9 @@ export class SimVisualFxManager {
   /** One parked rig for the pool, out of sight (its model attaches a task later, from the cached template) */
   private buildParked(b: PrewarmBuild): SimCarRig {
     const { vehicle, livery, skin, ghost } = b;
-    const rig = buildOpponentRig(vehicle, livery, skin, ghost);
+    const rig = buildOpponentRig(vehicle, livery, skin, ghost, b.carId);
     if (!ghost) {
-      const carId = vehicle ? carForVehicle(vehicle).id : 'lc26';
+      const carId = vehicle ? opponentCar(vehicle, b.carId).id : 'lc26';
       const hl = new CarHeadlights(carId, { lightsOnly: true, pooledFlares: true, bodyLength: opponentBodyLength(vehicle) });
       hl.attach(rig.chassisGroup);
       this.rigHeadlights.set(rig, hl);
@@ -1742,8 +1752,8 @@ export class SimVisualFxManager {
   }
 
   /** The parked rigs of this car shown again, out of sight as they are, for a compile (`hidePrewarmed` after it) */
-  public showPrewarmed(vehicle: VehicleModelId | undefined): void {
-    for (const ghost of [false, true]) for (const rig of this.pool.get(poolKey(vehicle, ghost)) ?? []) rig.root.visible = true;
+  public showPrewarmed(vehicle: VehicleModelId | undefined, carId?: CarId): void {
+    for (const ghost of [false, true]) for (const rig of this.pool.get(poolKey(vehicle, ghost, carId)) ?? []) rig.root.visible = true;
   }
 
   /** Parks the pooled rigs out of the render once the warm-up has compiled them */
@@ -1764,7 +1774,7 @@ export class SimVisualFxManager {
       // A car passing through the player's (an open race's fair-play rule), or not heard from for a while, is drawn as
       // the lap ghost is
       const ghost = Boolean(peer.ghost || peer.passThrough || peer.stale);
-      if (entry && entry.vehicle !== peer.vehicle) {
+      if (entry && (entry.vehicle !== peer.vehicle || entry.carId !== peer.carId)) {
         // The peer switched car: rebuild its rig with that car's materials
         this.dropOpponentRigs(entry);
         entry = undefined;
@@ -1788,6 +1798,7 @@ export class SimVisualFxManager {
         entry = {
           rig: this.createOpponentRig(peer),
           vehicle: peer.vehicle,
+          carId: peer.carId,
           ghost,
           wheelRot: 0,
           liveryKey,
@@ -1821,6 +1832,18 @@ export class SimVisualFxManager {
         this.opponentCars.delete(peerId);
       }
     }
+  }
+
+  /**
+   * A car's rig onto its peer's newest place, between this frame's pose of it and the draw (the V4 AI cars, placed again
+   * from the player's late pose), carried `leadS` on by its velocity (Predict display time)
+   */
+  public moveOpponent(peer: InterpolatedPeerState, leadS: number): void {
+    const root = this.opponentCars.get(peer.peerId)?.rig.root;
+    if (!root) return;
+    root.position.copy(peer.position);
+    if (leadS > 0 && peer.linearVelocity) root.position.addScaledVector(peer.linearVelocity, leadS);
+    root.quaternion.copy(peer.quaternion);
   }
 
   /**
@@ -1925,7 +1948,7 @@ export class SimVisualFxManager {
     // tyres deform: the pool draws them at rest). Enters past POOL_ENTER_M, leaves inside POOL_EXIT_M
     const focused = entry.focusFrame !== undefined && this.frameNo - entry.focusFrame < POOL_FOCUS_FRAMES;
     const distToPlayer = this.playerPosValid ? peer.position.distanceTo(this.playerPos) : Infinity;
-    const ownBody = (entry.ownBody ??= Boolean(opponentSkin(peer.vehicle, liveryCodeOf(peer))?.modelUrl));
+    const ownBody = (entry.ownBody ??= Boolean(opponentSkin(peer.vehicle, liveryCodeOf(peer), null, peer.carId)?.modelUrl));
     const poolEnter = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_ENTER_M : POOL_ENTER_M;
     const poolExit = this.simplerOpponents && !Number.isFinite(POOL_NEAR_PARAM) ? POOL_SIMPLE_EXIT_M : POOL_EXIT_M;
     const pooled = this.carPoolOn && !entry.ghost && !ownBody && !focused && distToPlayer > (entry.pooled ? poolExit : poolEnter);
@@ -2087,9 +2110,17 @@ function createPeerTelemetry(): CarTelemetry {
 /** What a parked rig is built from */
 interface PrewarmBuild {
   vehicle: VehicleModelId | undefined;
+  carId?: CarId;
   livery: LiveryConfig;
   skin: PortedSkin | null;
   ghost: boolean;
+}
+
+/** A car of a field to come: its model, its driver's code (its livery), and its car where its race says (`InterpolatedPeerState.carId`) */
+export interface FieldLook {
+  vehicle?: VehicleModelId;
+  code: string;
+  carId?: CarId;
 }
 
 /** The field's prewarm (prewarmField): a rig built every this many frames, so none of them stacks up in one frame */
@@ -2190,6 +2221,11 @@ const PORTED_ONLY = {
     config: EURO_NASCAR_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG.euronascar,
   },
+  'legends-car': {
+    url: '/cars/legends-car/model/legends-car.glb',
+    config: LEGENDS_CAR_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['legends-car'],
+  },
   // The Ferrari; each driver's livery brings their team's car (`opponentSkin`)
   'f1-2007': {
     url: f12007BodyUrl('ferrari'),
@@ -2216,17 +2252,32 @@ const PORTED_ONLY = {
     config: CAT04_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG.cat04,
   },
-} as const satisfies Partial<Record<VehicleModelId, { url: string; config: unknown; lockDeg: number }>>;
+} as const satisfies Record<Exclude<VehicleModelId, 'lc26' | 'lc25' | 'f12026-car'>, { url: string; config: unknown; lockDeg: number }>;
 type PortedKind = keyof typeof PORTED_ONLY;
 const isPortedKind = (vehicle: VehicleModelId | undefined): vehicle is PortedKind => vehicle !== undefined && vehicle in PORTED_ONLY;
 /** Which opponent rig a model's AI cars get: a ported body (`PORTED_ONLY`), the LC25 body, or the 2026 car's */
 const rigKind = (vehicle: VehicleModelId | undefined): PortedKind | 'f1' | 'lc25' =>
   vehicle === 'lc25' ? 'lc25' : isPortedKind(vehicle) ? vehicle : 'f1';
-const poolKey = (vehicle: VehicleModelId | undefined, ghost: boolean) => `${rigKind(vehicle)}${ghost ? ':ghost' : ''}`;
+/** The car on its rig where it is not the model's own (the BMW M4 GT3 on the AMG's): its body, its liveries, its pool */
+const guestCar = (vehicle: VehicleModelId | undefined, carId: CarId | undefined) => {
+  if (!vehicle || !carId || !isPortedKind(vehicle)) return null;
+  const car = opponentCar(vehicle, carId);
+  return car.id === carId && car.modelUrl && car.modelUrl !== PORTED_ONLY[vehicle].url ? car : null;
+};
+const poolKey = (vehicle: VehicleModelId | undefined, ghost: boolean, carId?: CarId) =>
+  `${guestCar(vehicle, carId)?.id ?? rigKind(vehicle)}${ghost ? ':ghost' : ''}`;
+/** The body an opponent on a ported model wears before its livery's own */
+const bodyUrl = (kind: PortedKind, carId: CarId | undefined): string => guestCar(kind, carId)?.modelUrl ?? PORTED_ONLY[kind].url;
 
-export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined): GtTyreBrand | null {
+/** The body model URL an opponent on `vehicle` (and optional `carId`) loads, or null for the native F1 rigs */
+export function opponentBodyUrl(vehicle: VehicleModelId | undefined, carId?: CarId): string | null {
+  const kind = rigKind(vehicle);
+  return kind === 'f1' || kind === 'lc25' ? null : bodyUrl(kind, carId);
+}
+
+export function opponentGtTyreBrand(vehicle: VehicleModelId | undefined, carId?: CarId): GtTyreBrand | null {
   if (!vehicle) return null;
-  const def = anyCarForVehicle(vehicle);
+  const def = guestCar(vehicle, carId) ?? anyCarForVehicle(vehicle);
   return def ? defaultGtTyreBrand(def.id, def.classId) : defaultGtTyreBrand(vehicle);
 }
 
@@ -2242,7 +2293,8 @@ function buildOpponentRig(
   vehicle: VehicleModelId | undefined,
   livery: LiveryConfig,
   skin: PortedSkin | null,
-  ghost: boolean
+  ghost: boolean,
+  carId?: CarId
 ): SimCarRig {
   let rig: SimCarRig;
   const kind = rigKind(vehicle);
@@ -2254,12 +2306,12 @@ function buildOpponentRig(
     const own = PORTED_ONLY[kind];
     const config = v4Page() ? v4RigConfig(kind, own.config) : own.config;
     rig = createPortedCarRig({
-      url: own.url,
+      url: bodyUrl(kind, carId),
       chassis: config.chassis,
       bodyLength: opponentBodyLength(vehicle),
       steerLockDeg: own.lockDeg / 2,
       floor: staticFloorOf(config),
-      gtSidewall: opponentGtTyreBrand(vehicle),
+      gtSidewall: opponentGtTyreBrand(vehicle, carId),
       opponent: true,
       // Its livery from the start: one that brings its own body loads that body, not the car's first
       skin,
@@ -2299,9 +2351,9 @@ function liveryKeyOf(peer: InterpolatedPeerState): string {
  * The livery an opponent in a car with its own wears: one of the car's skins picked by the driver's code, so a driver
  * keeps theirs from race to race (null: the car's first, the paint its model was made in)
  */
-function opponentSkin(vehicle: VehicleModelId | undefined, driverCode: string, aiSlot: number | null = null): PortedSkin | null {
+function opponentSkin(vehicle: VehicleModelId | undefined, driverCode: string, aiSlot: number | null = null, carId?: CarId): PortedSkin | null {
   if (!vehicle) return null;
-  return portedSkinFor(carForVehicle(vehicle).id, opponentCarSkin(vehicle, driverCode, aiSlot));
+  return portedSkinFor(opponentCar(vehicle, carId).id, opponentCarSkin(vehicle, driverCode, aiSlot, undefined, carId));
 }
 
 /** A room's AI driver's place in its roster (bot_1: 1), which picks its skin; null for any other car */
@@ -2320,10 +2372,11 @@ export function opponentCarSkin(
   vehicle: VehicleModelId | undefined,
   driverCode: string,
   aiSlot: number | null = null,
-  light: boolean = (lightOpponents ??= lightCarMemory())
+  light: boolean = (lightOpponents ??= lightCarMemory()),
+  carId?: CarId
 ): CarSkin | null {
   if (!vehicle) return null;
-  const car = carForVehicle(vehicle);
+  const car = opponentCar(vehicle, carId);
   const all = car.physics === vehicle ? car.skins : undefined;
   // A phone races them all on the car's own body: each livery that brings another (an F1 2007 team's car) is
   // another 145-270 MB of textures, and the warm-up alone loaded four of them (#283)
@@ -2346,7 +2399,7 @@ export function opponentCarSkin(
 /** The livery an opponent races in (`opponentSkin`), for what else it brings (its sound); null for a ghost or the first */
 export function opponentLiveryOf(peer: InterpolatedPeerState): CarSkin | null {
   if (peer.ghost || peer.passThrough || peer.stale) return null;
-  return opponentCarSkin(peer.vehicle, liveryCodeOf(peer), roomAiSlotOf(peer));
+  return opponentCarSkin(peer.vehicle, liveryCodeOf(peer), roomAiSlotOf(peer), undefined, peer.carId);
 }
 
 /** The translucent materials `ghostify` gave a car */

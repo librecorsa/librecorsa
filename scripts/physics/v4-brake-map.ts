@@ -21,16 +21,29 @@ import os from "node:os";
 import path from "node:path";
 import type { VehicleModelId } from "../../src/types/f1";
 import { VEHICLE_CODES } from "../../src/lib/sim/transport/vehicle-codes";
-import { serializeCarConfigEnvelopeJson } from "../../src/lib/v4-aids-serializer";
+import { serializeCarConfigEnvelopeJson, v4BrakeFrontShare } from "../../src/lib/v4-aids-serializer";
+import { biasPct } from "../../src/lib/sim/v4-brake-bias";
+import { clampTunerToCarSheet } from "../../src/lib/sim/setup-sheet";
 import { TABLE_FILE, WINDOWS_FILE, tableSource, windowsSource, type MeasuredCar, type MeasuredFleet } from "../lib/v4-brake-windows";
 
-/** Dry at every speed, at the default bias and 10 points either way of it (so both axles are seen to lock); wet to check on */
+/**
+ * Dry at every speed, at the default bias and 10 points either way of it (so both axles are seen to lock), or as far as
+ * the car's own dial goes: no player can set more, and V4 holds the bias inside it. Wet to check on
+ */
 const DRY_KMH = [70, 100, 120, 160, 200, 250];
 const WET_KMH = [70, 120, 200];
-const CASES = [
-  ...[0, -0.1, 0.1].flatMap((bias) => DRY_KMH.map((kmh) => ({ kmh, bias }))),
-  ...WET_KMH.map((kmh) => ({ kmh, water: 1 })),
+const casesOf = (car: VehicleModelId) => [
+  ...[0, biasMove(car, -0.1), biasMove(car, 0.1)].flatMap((bias) => DRY_KMH.map((kmh) => ({ car, kmh, bias }))),
+  ...WET_KMH.map((kmh) => ({ car, kmh, water: 1 })),
 ];
+
+/** `move` (a share of the brake, + forward) from the car's own bias on V4, cut to what its garage lets a player dial */
+function biasMove(car: VehicleModelId, move: number): number {
+  const own = biasPct(v4BrakeFrontShare(car));
+  const dialled = clampTunerToCarSheet(car, { brakeBiasPct: own + 100 * move }, true).brakeBiasPct;
+  // (a car with no dial is moved all the same: that is how its other axle is seen to lock)
+  return dialled === undefined ? move : Math.round((dialled - own) * 10) / 1000;
+}
 
 /** The measuring test's own JSON */
 interface Raw {
@@ -65,7 +78,7 @@ function measure(): Raw {
     env: {
       ...process.env,
       LC_BRAKE_WINDOW_FLEET: fleet,
-      LC_BRAKE_WINDOW_CASES: JSON.stringify(CASES),
+      LC_BRAKE_WINDOW_CASES: JSON.stringify((Object.keys(VEHICLE_CODES) as VehicleModelId[]).flatMap(casesOf)),
       LC_BRAKE_WINDOW_OUT: out,
       ...(chosen && { LC_BRAKE_WINDOW_CARS: chosen.join(",") }),
     },

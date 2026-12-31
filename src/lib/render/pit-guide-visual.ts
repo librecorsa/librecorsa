@@ -12,6 +12,7 @@ import * as THREE from "three";
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { PitBox, PitLaneModel } from "@/lib/sim/pit/pit-lane";
 import { buildPitGuidePath, type PitGuidePoint } from "@/lib/sim/pit/pit-guide";
+import type { PlayersLine } from "@/lib/sim/player-lines";
 import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import type { RacingLineId } from "@/types/f1";
 import { OVERLAY_LAYER } from "./layers";
@@ -23,6 +24,8 @@ export interface PitGuideFrame {
   box: PitBox | null | undefined;
   /** The racing line the player's car draws */
   line: RacingLineId;
+  /** The player's car draws this line instead (shown-line.ts) */
+  path?: PlayersLine | null;
   /** The circuit's ground, once its colliders are in: the dashes are seated on it */
   ground: GroundQuery | null | undefined;
 }
@@ -72,6 +75,7 @@ export function createPitGuideVisual(track: BuiltTrackData): PitGuideVisual {
   const hit = createGroundHit();
   let mesh: THREE.Mesh | null = null;
   let builtKey = "";
+  let builtPath: PlayersLine | null = null;
   let builds = 0;
 
   const clear = () => {
@@ -81,12 +85,12 @@ export function createPitGuideVisual(track: BuiltTrackData): PitGuideVisual {
     mesh = null;
   };
 
-  const build = (lane: PitLaneModel, box: PitBox, line: RacingLineId, ground: GroundQuery | null) => {
+  const build = (lane: PitLaneModel, box: PitBox, line: RacingLineId, path: PlayersLine | null, ground: GroundQuery | null) => {
     clear();
     builds++;
-    const path = buildPitGuidePath(track, lane, box, line);
-    if (!path) return;
-    const pts = path.points;
+    const way = buildPitGuidePath(track, lane, box, line, path);
+    if (!way) return;
+    const pts = way.points;
     const n = pts.length;
     const positions: number[] = [];
     const colors: number[] = [];
@@ -190,15 +194,16 @@ export function createPitGuideVisual(track: BuiltTrackData): PitGuideVisual {
     get builds() {
       return builds;
     },
-    update({ wanted, lane, box, line, ground }) {
+    update({ wanted, lane, box, line, path = null, ground }) {
       if (!wanted || !lane || !box) {
         group.visible = false;
         return;
       }
       const key = `${box.index}|${box.laneM.toFixed(2)}|${line}|${ground ? 1 : 0}`;
-      if (key !== builtKey) {
+      if (key !== builtKey || path !== builtPath) {
         builtKey = key;
-        build(lane, box, line, ground ?? null);
+        builtPath = path;
+        build(lane, box, line, path, ground ?? null);
       }
       group.visible = mesh !== null;
     },

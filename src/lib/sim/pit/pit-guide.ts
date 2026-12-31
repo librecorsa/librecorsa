@@ -19,7 +19,8 @@
  */
 import type { BuiltTrackData } from "@/lib/track-data";
 import type { PitPhase, PitTelemetry, RacingLineId } from "@/types/f1";
-import { aiLineOffsetM } from "../speed-profile";
+import type { PlayersLine } from "../player-lines";
+import { shownLineOffsetM } from "../shown-line";
 import { intoBoxOffsetM, intoBoxRunM } from "./ai-pit";
 import type { PitBox, PitLaneModel } from "./pit-lane";
 
@@ -80,14 +81,15 @@ export function pitGuideWanted(pit: Pick<PitTelemetry, "phase" | "strategy"> | u
 }
 
 /**
- * The path from the racing line (`line`, the one the player's car draws) to `box`, or null where the circuit has no pit
+ * The path from the racing line (`line`, or `path` where the player's car draws that) to `box`, or null where the circuit has no pit
  * lane or no box
  */
 export function buildPitGuidePath(
   track: BuiltTrackData,
   lane: PitLaneModel | null | undefined,
   box: PitBox | null | undefined,
-  line: RacingLineId = "f1"
+  line: RacingLineId = "f1",
+  path: PlayersLine | null = null
 ): PitGuidePath | null {
   if (!lane || !box) return null;
   const L = track.totalLengthM;
@@ -138,7 +140,7 @@ export function buildPitGuidePath(
   for (let k = 0; k < steps; k++) {
     const rel = relAt(k);
     const smp = track.getSampleAtDistance(joinS + rel);
-    const rl = aiLineOffsetM(smp, line);
+    const rl = shownLineOffsetM(track.id, smp, line, path);
     const lat = rl + (target[k] - rl) * smooth((rel + PIT_GUIDE_BLEND_M) / PIT_GUIDE_BLEND_M);
     points.push({
       x: smp.position.x + smp.binormal.x * lat,

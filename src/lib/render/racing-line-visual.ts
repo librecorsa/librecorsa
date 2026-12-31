@@ -1,6 +1,6 @@
 /**
- * The racing line drawn on the road: one mark per track sample along the car's own racing line (the line the AI drives and the braking
- * guide is solved on), seated on the driving surface, coloured by braking: the live urgency close ahead of the car
+ * The racing line drawn on the road: one mark per track sample along the car's own racing line (shown-line.ts: the line the AI drives and
+ * the guide shown is solved on), seated on the driving surface, coloured by braking: the live urgency close ahead of the car
  * (`evaluateDynamicBrakingUrgency` against the guide's braking envelope), the guide's static braking zones further on.
  * As the player sets it (racing-line-style.ts): the whole line or the braking zones only, the whole lap or a length
  * ahead, dashes, chevrons or a ribbon, green / amber / red or one colour, its opacity and how early the warning comes.
@@ -13,7 +13,9 @@
  */
 import * as THREE from "three";
 import { inDeadZone, type BuiltTrackData } from "@/lib/track-data";
-import { aiLineOffsetM, type BrakingGuide } from "@/lib/sim/speed-profile";
+import { shownLineOffsetM } from "@/lib/sim/shown-line";
+import type { PlayersLine } from "@/lib/sim/player-lines";
+import type { BrakingGuide } from "@/lib/sim/speed-profile";
 import { evaluateDynamicBrakingUrgency } from "@/lib/sim/track-occupancy";
 import { createGroundHit, type GroundQuery } from "@/lib/sim/f12026-car/TrackColliderQuery";
 import type { RacingLineId } from "@/types/f1";
@@ -77,6 +79,7 @@ interface ShapeGeometry {
   color: THREE.BufferAttribute;
   /** The racing line and the ground it was built for */
   line: RacingLineId;
+  path: PlayersLine | null;
   seated: boolean;
 }
 
@@ -91,6 +94,7 @@ export function createRacingLineVisual(track: BuiltTrackData): RacingLineVisual 
 
   let style: RacingLineStyle = { ...DEFAULT_RACING_LINE_STYLE };
   let drawnLine: RacingLineId = "f1";
+  let drawnPath: PlayersLine | null = null;
 
   // ---- Shapes
 
@@ -148,8 +152,8 @@ export function createRacingLineVisual(track: BuiltTrackData): RacingLineVisual 
       }
       return;
     }
-    pa.copy(s0.position).addScaledVector(s0.binormal, aiLineOffsetM(s0, line));
-    pb.copy(s1.position).addScaledVector(s1.binormal, aiLineOffsetM(s1, line));
+    pa.copy(s0.position).addScaledVector(s0.binormal, shownLineOffsetM(track.id, s0, line, drawnPath));
+    pb.copy(s1.position).addScaledVector(s1.binormal, shownLineOffsetM(track.id, s1, line, drawnPath));
     na.copy(s0.normal);
     nb.copy(s1.normal);
     ba.copy(s0.binormal);
@@ -206,6 +210,7 @@ export function createRacingLineVisual(track: BuiltTrackData): RacingLineVisual 
     g.position.needsUpdate = true;
     g.geometry.computeBoundingSphere();
     g.line = drawnLine;
+    g.path = drawnPath;
     g.seated = ground !== null;
   };
   const shapeGeometry = (shape: RacingLineShape): ShapeGeometry => {
@@ -220,10 +225,10 @@ export function createRacingLineVisual(track: BuiltTrackData): RacingLineVisual 
       geometry.setIndex(new THREE.BufferAttribute(indicesFor(shape), 1));
       // The index holds the lap twice (for a window across its end): the lap once
       geometry.setDrawRange(0, n * SHAPES[shape].tris * 3);
-      g = { geometry, position, color, line: drawnLine, seated: false };
+      g = { geometry, position, color, line: drawnLine, path: drawnPath, seated: false };
       shapes.set(shape, g);
       buildPositions(g, shape);
-    } else if (g.line !== drawnLine || g.seated !== (ground !== null)) {
+    } else if (g.line !== drawnLine || g.path !== drawnPath || g.seated !== (ground !== null)) {
       buildPositions(g, shape);
     }
     return g;
@@ -327,8 +332,10 @@ export function createRacingLineVisual(track: BuiltTrackData): RacingLineVisual 
     const tris = SHAPES[style.shape].tris;
     const guideChanged = frame.guide !== lineGuide || frame.guide?.revision !== lineRevision;
     const wanted = frame.guide?.line ?? "f1";
-    if (wanted !== drawnLine) {
+    const wantedPath = frame.guide?.path ?? null;
+    if (wanted !== drawnLine || wantedPath !== drawnPath) {
       drawnLine = wanted;
+      drawnPath = wantedPath;
       active = shapeGeometry(style.shape);
       mesh.geometry = active.geometry;
     }

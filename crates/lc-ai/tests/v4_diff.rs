@@ -47,6 +47,17 @@ fn a_ramp_of_30_percent_moves_30_percent_of_the_torque() {
     }
 }
 
+/// The AMG, and the cars set from it, on their data's figures: 30 % of the torque on drive, plus the preload at each side.
+#[test]
+fn the_amg_locks_with_its_datas_figures() {
+    let own = json!({"power": 0.3, "coast": 0.58, "preload": 60.0, "friction_faces": 1.0, "power_ramp_deg": 45.0, "coast_ramp_deg": 45.0});
+    for id in ["amg-gt3", "bmw-m4-gt3", "lc-gt3"] {
+        let (difference, sum) = round_a_hairpin(id, &own);
+        let due = 0.30 * sum + 2.0 * 98.0;
+        assert!(sum > 100.0 && (difference / due - 1.0).abs() < 0.03, "{id}: {difference:.0} N·m over {sum:.0}, {due:.0} due");
+    }
+}
+
 /// The LMDh rules' differential (Art. 9.11): the full difference is 30 % of the torque on drive, plus 90 N·m.
 #[test]
 fn the_lmdh_locks_as_its_rules_say() {

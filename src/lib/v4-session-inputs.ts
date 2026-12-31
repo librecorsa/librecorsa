@@ -18,8 +18,8 @@
  *
  * The world's sky (`setSky`: sunlight, cloud, humidity, air) goes when it has moved past a step (`SKY_STEP`), at most
  * every `SKY_MIN_MS`, once the page gives one. The road's surface goes when the page gives one, in order: the preset and
- * its rate (`setTrackSurface`), the full-grip hold (`holdFullGrip`), then a restart of the road (`resetTrackEvolution`)
- * on the first collect and whenever the page's road starts over (`roadRestarts`). The sim has no entry point for these
+ * its rate, whether it is even and the rain on it (`setTrackSurface`, again as the rain moves past `RAIN_STEP`), the full-grip hold (`holdFullGrip`), then a restart of the road
+ * (`resetTrackEvolution`) on the first collect and whenever the page's road starts over (`roadRestarts`). The sim has no entry point for these
  * yet (session-inputs.ts): until it does, each is told once as missing.
  *
  * Race control's lock and the Automatic Overtake go with the first collect, when either changes, and again after the car
@@ -34,7 +34,7 @@
  * No DOM, no three.js.
  */
 import type { TireCompound } from "@/types/f1";
-import type { SurfaceGripPresetId } from "./sim/track-evolution";
+import { SURFACE_GRIP_PRESET_RUBBER, type SurfaceGripPresetId } from "./sim/track-evolution";
 import type { V4SessionInput } from "./sim/transport/session-inputs";
 
 export type V4OvertakingRules = "none" | "drs-rear" | "straight-mode-2026";
@@ -97,6 +97,10 @@ export interface V4SessionState {
   /** The road's rubber preset at a start (null: none given, no surface sent) and its evolution rate (× real time) */
   surfacePreset: SurfaceGripPresetId | null;
   surfaceTimeScale: number;
+  /** The road leaves V4's tyres all of their grip everywhere on it ({@link evenRoad}) */
+  roadEven: boolean;
+  /** How hard it rains (0..1): it washes the rubber off V4's road, unless the road is even or held at full grip */
+  rain: number;
   /** The road held at full grip (a time trial's) */
   fullGripHeld: boolean;
   /** The page's road restarts so far (`TrackEnvironment.weatherRestarts`): a change starts V4's road over */
@@ -136,6 +140,8 @@ export function newV4SessionState(): V4SessionState {
     airC: 27,
     surfacePreset: null,
     surfaceTimeScale: 1,
+    roadEven: false,
+    rain: 0,
     fullGripHeld: false,
     roadRestarts: 0,
   };
@@ -195,10 +201,30 @@ export const SKY_STEP = { solarWm2: 10, cloud: 0.01, humidity: 0.01, airC: 0.1 }
 /** ...and is sent at most this often (ms) */
 export const SKY_MIN_MS = 1000;
 
+/**
+ * Whether a drive's road is even: V4's tyres have all of their grip everywhere on it, as on a time trial's. A practice's
+ * is (`practice`: no race and no qualifying with the AI), since its laps go on the boards with the time trial's, unless
+ * the player has picked a road with less rubber than the usual one. One with more is no faster: that grip is all a tyre
+ * has.
+ */
+export function evenRoad(practice: boolean, preset: SurfaceGripPresetId): boolean {
+  return practice && SURFACE_GRIP_PRESET_RUBBER[preset] >= SURFACE_GRIP_PRESET_RUBBER.natural;
+}
+
+/** The rain moves this much before the road's surface is sent again (and whenever it starts or stops) */
+export const RAIN_STEP = 0.02;
+
+/** The rain that washes a state's road (0..1): none on an even road or one held at full grip */
+function rainOnRoad(s: V4SessionState): number {
+  return s.roadEven || s.fullGripHeld || !Number.isFinite(s.rain) ? 0 : r4(Math.min(1, Math.max(0, s.rain)));
+}
+
 /** The `set_track_surface_json` text of a state (null without a surface) */
 export function trackSurfaceJson(s: V4SessionState): string | null {
   if (s.surfacePreset === null) return null;
-  return JSON.stringify({ preset: s.surfacePreset, timeScale: Number.isFinite(s.surfaceTimeScale) ? Math.max(0, s.surfaceTimeScale) : 1 });
+  const timeScale = Number.isFinite(s.surfaceTimeScale) ? Math.max(0, s.surfaceTimeScale) : 1;
+  const rain = rainOnRoad(s);
+  return JSON.stringify({ preset: s.surfacePreset, timeScale, ...(s.roadEven ? { even: true } : {}), ...(rain > 0 ? { rain } : {}) });
 }
 
 /** The `set_weather_json` text of a state (null before the car has had any weather) */
@@ -274,6 +300,8 @@ class Sent {
   airC = NaN;
   surfacePreset: SurfaceGripPresetId | null = null;
   surfaceTimeScale = NaN;
+  roadEven: boolean | null = null;
+  rain = 0;
   fullGripHeld: boolean | null = null;
   /** The road restarts V4's road was last started over for (NaN: never, so the first surface starts it over) */
   roadRestarts = NaN;
@@ -404,9 +432,13 @@ export class V4SessionSync {
       }
     }
     if (s.surfacePreset !== null) {
-      if (z.surfacePreset !== s.surfacePreset || !same(z.surfaceTimeScale, s.surfaceTimeScale)) {
+      const rain = rainOnRoad(s);
+      const rainMoved = moved(z.rain, rain, RAIN_STEP) || z.rain > 0 !== rain > 0;
+      if (z.surfacePreset !== s.surfacePreset || !same(z.surfaceTimeScale, s.surfaceTimeScale) || z.roadEven !== s.roadEven || rainMoved) {
         z.surfacePreset = s.surfacePreset;
         z.surfaceTimeScale = s.surfaceTimeScale;
+        z.roadEven = s.roadEven;
+        z.rain = rain;
         out.push({ type: "setTrackSurface", json: trackSurfaceJson(s)! });
       }
       if (z.fullGripHeld !== s.fullGripHeld) {

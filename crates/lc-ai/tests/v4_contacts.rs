@@ -87,10 +87,10 @@ fn packet(w: &SimWorld, tag: u32) -> RemoteBody {
 /// A run's two cars: the speed each gained along the road (m/s) and the most it turned (rad/s).
 type Pair = [[f64; 2]; 2];
 
-/// Car A at the origin at 50 m/s and car B at (`x`, `z`) `closing` faster, 0.6 s with no driver, in one world (`None`)
+/// Car A at the origin at `v` m/s and car B at (`x`, `z`) `closing` faster, 0.6 s with no driver, in one world (`None`)
 /// or each in its own player's, sent the other 60 times a second `delay` steps late.
-fn hit(x: f64, z: f64, closing: f64, delay: Option<usize>) -> Pair {
-    let (v, input) = (50.0, coast());
+fn hit(v: f64, x: f64, z: f64, closing: f64, delay: Option<usize>) -> Pair {
+    let input = coast();
     let mut out = [[0.0f64; 2]; 2];
     let place = |w: &mut SimWorld, slot: usize, b: bool| {
         let (x, z, v) = if b { (x, z, v + closing) } else { (0.0, 0.0, v) };
@@ -143,22 +143,28 @@ fn hit(x: f64, z: f64, closing: f64, delay: Option<usize>) -> Pair {
 
 /// Online each player's world hits the other's car. Each must give its own car what one shared world would: its end of
 /// one impulse, not the whole closing speed again and again off a car that never gives way.
+///
+/// The road speeds keep clear of 50 m/s: a coasting AMG's automatic box shifts down there, and a hit that comes 0.1 s
+/// later has the shift, and the engine braking it brings, on its other side. That is the box's difference, not the hit's.
 #[test]
 fn an_online_hit_gives_each_car_its_own_end_of_the_impulse() {
-    for (scene, x, z, closing) in [
-        ("rear-end at 2 m/s", 0.0, -4.95, 2.0),
-        ("rear-end at 5 m/s", 0.0, -5.3, 5.0),
-        ("rear-end at 10 m/s", 0.0, -5.8, 10.0),
-        ("rear corner at 5 m/s", 1.4, -5.3, 5.0),
-    ] {
-        let one = hit(x, z, closing, None);
-        for delay in [0, 25, 50, 75] {
-            let two = hit(x, z, closing, Some(delay));
-            for (k, who) in ["the car in front", "the car behind"].iter().enumerate() {
-                let (d, want) = (two[k][0], one[k][0]);
-                assert!((d - want).abs() < 0.1 * closing, "{scene}, {} ms late: {who} gains {d:.2} m/s, {want:.2} in one world", 2 * delay);
-                let (y, want) = (two[k][1], one[k][1]);
-                assert!((y - want).abs() < 0.1, "{scene}, {} ms late: {who} turns {y:.2} rad/s, {want:.2} in one world", 2 * delay);
+    for v in [45.0, 52.0, 55.0] {
+        for (scene, x, z, closing) in [
+            ("rear-end at 2 m/s", 0.0, -4.95, 2.0),
+            ("rear-end at 5 m/s", 0.0, -5.3, 5.0),
+            ("rear-end at 10 m/s", 0.0, -5.8, 10.0),
+            ("rear corner at 5 m/s", 1.4, -5.3, 5.0),
+        ] {
+            let one = hit(v, x, z, closing, None);
+            for delay in [0, 25, 50, 75] {
+                let two = hit(v, x, z, closing, Some(delay));
+                for (k, who) in ["the car in front", "the car behind"].iter().enumerate() {
+                    let at = format!("{scene} on a car at {v} m/s, {} ms late: {who}", 2 * delay);
+                    let (d, want) = (two[k][0], one[k][0]);
+                    assert!((d - want).abs() < 0.1 * closing, "{at} gains {d:.2} m/s, {want:.2} in one world");
+                    let (y, want) = (two[k][1], one[k][1]);
+                    assert!((y - want).abs() < 0.1, "{at} turns {y:.2} rad/s, {want:.2} in one world");
+                }
             }
         }
     }

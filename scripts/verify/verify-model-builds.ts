@@ -8,7 +8,9 @@
  *    material and transform; a narrow chunk, a chunk of one connected part and the physics are left alone, and the
  *    triangle count is kept. With the size floors: a small chunk stays whole and a small group joins the nearest big one;
  * 3. for each listed build whose files this copy has: its name matches its sha256, and the colliders the game builds
- *    from it are byte-identical to the track data's model's.
+ *    from it are byte-identical to the track data's model's. A `walls` build moved its lap walls in height, and only
+ *    that: every other wall is byte-identical, every segment stands where it did in plan, and one whose heights changed
+ *    has its foot under the ground and its top no lower.
  *
  *   npx tsx scripts/verify/verify-model-builds.ts
  */
@@ -17,12 +19,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import * as THREE from 'three';
 import { Document, NodeIO, type Node as GltfNode } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { MODEL_BUILDS, modelBuildUrl } from '../../src/lib/model-builds';
-import { getActiveSurfaceTable, getActiveTrackMetadata, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
-import { TrackColliderQuery, TrackWallQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
+import { getActiveSurfaceTable, getActiveTrackData, getActiveTrackMetadata, setActiveTrack, type RawTrackJson } from '../../src/lib/track-data';
+import { createGroundHit, TrackColliderQuery, TrackWallQuery, WALL_SEGMENT_STRIDE } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { roadFacing } from '../../src/lib/sim/track-colliders';
 import { loadGlbGeometry } from '../lib/glb-geometry';
 
@@ -34,6 +37,105 @@ function check(name: string, ok: boolean, detail = ''): void {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`);
 }
 const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
+
+/** The lap walls the builder stands where no barrier was found: all a `walls` build moves */
+const LAP_WALLS = ['Track_Collider_Wall_Left', 'Track_Collider_Wall_Right'];
+/** A `walls` build puts a foot this far under the ground it found */
+const FOOT_SINK_M = 1;
+/** ... which may differ this much from the ground read here: a foot the build moved stands the rest under it */
+const FOOT_SLACK_M = 0.25;
+/** Where along a segment the ground is read: at its line, and this far to the lap's side (a gravel trap ends at its wall) */
+const PLACES = [0, 0.25, 0.5, 0.75, 1];
+const BESIDE_M = 0.5;
+
+/** The heights of the model's up-facing faces (walls and barriers left out) under each place */
+function facesUnder(root: THREE.Object3D, places: readonly (readonly [number, number])[]): number[][] {
+  const CELL = 16;
+  const cells = new Map<string, number[]>();
+  places.forEach(([x, z], i) => {
+    const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    (cells.get(k) ?? cells.set(k, []).get(k)!).push(i);
+  });
+  const out: number[][] = places.map(() => []);
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (let q: THREE.Object3D | null = mesh; q; q = q.parent) if (/^Track_(Collider_Wall|Barrier)/.test(q.name)) return;
+    const pos = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.getIndex();
+    const n = index ? index.count : pos.count;
+    for (let t = 0; t + 2 < n; t += 3) {
+      [a, b, c].forEach((v, k) => v.fromBufferAttribute(pos, index ? index.getX(t + k) : t + k).applyMatrix4(mesh.matrixWorld));
+      const e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
+      const e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
+      const den = e1x * e2z - e2x * e1z;
+      if (!(Math.abs(den) > 1e-9) || Math.abs(den) < 0.6 * Math.hypot(e1y * e2z - e1z * e2y, den, e1x * e2y - e1y * e2x)) continue;
+      for (let i = Math.floor(Math.min(a.x, b.x, c.x) / CELL); i <= Math.floor(Math.max(a.x, b.x, c.x) / CELL); i++)
+        for (let j = Math.floor(Math.min(a.z, b.z, c.z) / CELL); j <= Math.floor(Math.max(a.z, b.z, c.z) / CELL); j++)
+          for (const p of cells.get(`${i},${j}`) ?? []) {
+            const u = ((places[p][0] - a.x) * e2z - e2x * (places[p][1] - a.z)) / den;
+            const v = (e1x * (places[p][1] - a.z) - (places[p][0] - a.x) * e1z) / den;
+            if (u > -1e-5 && v > -1e-5 && u + v < 1 + 1e-5) out[p].push(a.y + u * e1y + v * e2y);
+          }
+    }
+  });
+  return out;
+}
+
+/** A `walls` build's wall segments against the track data's model's */
+function checkLapWalls(id: string, originalPath: string, rebuiltPath: string, before: Float32Array, after: Float32Array): void {
+  const mesh = getActiveTrackMetadata().mesh;
+  const others = (p: string) => {
+    const root = loadGlbGeometry(p);
+    for (const name of LAP_WALLS) root.getObjectByName(name)?.removeFromParent();
+    return TrackWallQuery.fromTrackRoot(root, mesh?.barrierMeshes, roadFacing, undefined, mesh?.barrierAreas).segments;
+  };
+  const [was, is] = [others(originalPath), others(rebuiltPath)];
+  check(`${id}: every wall but the lap walls is byte-identical`, Buffer.from(was.buffer).equals(Buffer.from(is.buffer)), `${is.length / WALL_SEGMENT_STRIDE} segments`);
+
+  const changed: number[] = [];
+  let moved = before.length === after.length ? 0 : 1;
+  for (let o = 0; o < after.length; o += WALL_SEGMENT_STRIDE) {
+    for (let k = 0; k < 4; k++) if (before[o + k] !== after[o + k]) moved++;
+    if (before[o + 4] !== after[o + 4] || before[o + 5] !== after[o + 5]) changed.push(o);
+  }
+  check(`${id}: every wall segment stands where it did in plan`, moved === 0, `${after.length / WALL_SEGMENT_STRIDE} segments, ${changed.length} with new heights`);
+  if (moved) return;
+
+  // The ground under a changed segment: what the cars drive on at or below its top; where no collider reaches, the
+  // model's face nearest to where the build took its foot from
+  const track = getActiveTrackData(1200);
+  const root = loadGlbGeometry(rebuiltPath);
+  const ground = TrackColliderQuery.fromTrackRoot(root, getActiveSurfaceTable(), { conformSurfaces: mesh?.conformSurfaces === true });
+  const hit = createGroundHit();
+  const under = changed.map(() => -Infinity);
+  const off: { n: number; at: [number, number] }[] = [];
+  changed.forEach((o, n) => {
+    const [ax, az, bx, bz] = after.subarray(o, o + 4);
+    const lap = track.projectWorldToTrack((ax + bx) / 2, (az + bz) / 2).sample.position;
+    const len = Math.hypot(bx - ax, bz - az);
+    const side = Math.sign((lap.x - (ax + bx) / 2) * (az - bz) + (lap.z - (az + bz) / 2) * (bx - ax)) / len;
+    for (const f of PLACES)
+      for (const d of [0, BESIDE_M * side]) {
+        const x = ax + (bx - ax) * f - (bz - az) * d;
+        const z = az + (bz - az) * f + (bx - ax) * d;
+        if (ground.query(x, z, after[o + 5], hit)) under[n] = Math.max(under[n], hit.height);
+        else off.push({ n, at: [x, z] });
+      }
+  });
+  const faces = facesUnder(root, off.map((p) => p.at));
+  off.forEach(({ n }, i) => {
+    const from = after[changed[n] + 4] + FOOT_SINK_M;
+    if (faces[i].length) under[n] = Math.max(under[n], faces[i].reduce((q, h) => (Math.abs(h - from) < Math.abs(q - from) ? h : q)));
+  });
+  const at = (o: number) => `(${after[o].toFixed(1)}, ${after[o + 1].toFixed(1)}) ${before[o + 4].toFixed(2)}..${before[o + 5].toFixed(2)} -> ${after[o + 4].toFixed(2)}..${after[o + 5].toFixed(2)}`;
+  const up = changed.filter((o, n) => !(after[o + 4] < under[n] - (FOOT_SINK_M - FOOT_SLACK_M) - 1e-3));
+  check(`${id}: a segment with new heights has its foot under the ground`, up.length === 0, up.length ? `${up.length}, first ${at(up[0])}` : `${changed.length} segments`);
+  const low = changed.filter((o) => after[o + 5] < before[o + 5] - 1e-3);
+  check(`${id}: a segment with new heights has its top no lower`, low.length === 0, low.length ? `${low.length}, first ${at(low[0])}` : `${changed.length} segments`);
+}
 
 async function main(): Promise<void> {
   // 2. The split on synthetic models
@@ -186,8 +288,9 @@ async function main(): Promise<void> {
       const digest = (v: unknown) => createHash('sha256').update(ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : JSON.stringify(v)).digest('hex');
       const a = build(originalPath);
       const b = build(rebuiltPath);
-      const differ = Object.keys(a).filter((k) => digest(a[k]) !== digest(b[k]));
-      check(`${id}: colliders from the rebuilt model are byte-identical to the track data's model's (${Object.keys(a).length} buffers)`, differ.length === 0, differ.join(', '));
+      const differ = Object.keys(a).filter((k) => digest(a[k]) !== digest(b[k]) && !(entry.walls && k === 'wall.segments'));
+      check(`${id}: colliders from the rebuilt model are byte-identical to the track data's model's (${Object.keys(a).length} buffers${entry.walls ? ', the wall segments apart' : ''})`, differ.length === 0, differ.join(', '));
+      if (entry.walls) checkLapWalls(id, originalPath, rebuiltPath, a['wall.segments'] as Float32Array, b['wall.segments'] as Float32Array);
     }
   }
 

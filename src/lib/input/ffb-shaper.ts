@@ -343,8 +343,9 @@ export class FfbShaper {
     if (frontHits) {
       // From the physics: as hard as the kerb hits the front tyres (none over a flat one), at the rate it does
       // (`kerb-hits.ts`); the rack's own kick at the scrub radius comes with the physics torque
-      if (speedKmh > 15) kerb = wheel.ffbKerb * Math.max(frontHits[0], frontHits[1]);
-      const hitHz = telemetry.kerbHitHz ? Math.max(telemetry.kerbHitHz[0], telemetry.kerbHitHz[1]) : 0;
+      const hitLevel = Math.max(0, Math.min(1, Math.max(finiteOr0(frontHits[0]), finiteOr0(frontHits[1]))));
+      if (speedKmh > 15) kerb = wheel.ffbKerb * hitLevel;
+      const hitHz = telemetry.kerbHitHz ? Math.max(finiteOr0(telemetry.kerbHitHz[0]), finiteOr0(telemetry.kerbHitHz[1])) : 0;
       if (hitHz > 0) kerbHz = Math.min(KERB_MAX_HZ, Math.max(KERB_MIN_HZ, hitHz));
     } else if (speedKmh > 15 && fronts && (fronts[0] === "kerb" || fronts[1] === "kerb")) {
       kerb = wheel.ffbKerb;

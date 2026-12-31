@@ -281,7 +281,7 @@ export function useCareerDrive(d: CareerDriveDeps) {
         return;
       }
       const setup = careerRoundSetup(d.settingsRef.current.race, plan);
-      const drivers = plan.drivers.map((x) => rivalAsDriver(run.rivals.find((r) => r.id === x.id)!, profile.code));
+      const drivers = plan.drivers.map((x) => ({ ...rivalAsDriver(run.rivals.find((r) => r.id === x.id)!, profile.code), ...(x.car ? { car: x.car } : {}) }));
       session.setRaceOverride({
         setup,
         skill: plan.aiSkill,

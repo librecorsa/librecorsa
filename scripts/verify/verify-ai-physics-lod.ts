@@ -6,7 +6,6 @@
  *   3. Zero collider queries on Tier 3 rail, and `applyWearingPlank` obeys `plankProbeOncePerStep`.
  *   4. Seamless Tier 3 -> Tier 1 handover: zero NaN, smooth position/velocity continuity, lap remains valid.
  *   5. Calibrated tyre wear, fuel burn, and lap pace parity on Tier 3 vs Tier 1.
- *   6. Worker <-> Page bit-exact parity (`loopbackTransport`) with Tier 3 actually active during the race.
  *
  *   npx tsx scripts/verify/verify-ai-physics-lod.ts
  */
@@ -18,10 +17,6 @@ import { driveLineOf, makeDrivePlan } from '../../src/lib/sim/ai/drive-plan';
 import { carLimitsFor } from '../../src/lib/sim/ai/ggv';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { AI_LITE_LEVERS } from '../../src/lib/sim/f12026-car/VehiclePhysics';
-import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
-import { SIM_TICK_S } from '../../src/lib/sim/runtime/sim-protocol';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
-import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { aiLineOffsetM } from '../../src/lib/sim/speed-profile';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
@@ -474,93 +469,6 @@ function buildPlanFor(sim: F12026CarSim) {
     'applyWearingPlank obeys plankProbeOncePerStep (reduces collider probes)',
     probesReuse < probesFull,
     `reuse=${probesReuse} vs full=${probesFull}`
-  );
-}
-
-// ---- 5. Worker <-> Page bit-exact parity with Tier 3 active
-{
-  const vehicle = 'amg-gt3' as const;
-  const conditions = { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' as const };
-  // One AI car: a field of three runs nose to tail (8 to 30 m apart through the first 35 s at Rwanda and Spielberg
-  // alike), and cars that close are battling, so the field rightly keeps every one of them off the rail (Tier 2 inside
-  // `battlePromoteM` + 15 m of another AI car) and Tier 3 never comes up. A lone car is isolated by construction.
-  const OPPONENTS = 1;
-  const SKILL = 80;
-  const SEED = 777;
-  // The player parks on the grid after lights out, so the AI car pulls > 600 m away (at about 15 s) and, 1.5 s on,
-  // goes onto the Tier 3 rail for the rest of the race
-  const RACE_S = 35;
-
-  const setUpCar = (car: SimulatorCar) => {
-    car.aiAutopilot = false;
-    car.assistPreset = 'semi_pro';
-    car.autoGearbox = true;
-    car.aeroPreset = 'balanced';
-    car.tireCompound = 'medium';
-    car.resetToStartGrid(false);
-  };
-
-  // Page side
-  const pagePlayer = vehicleModelSpec(vehicle).createSim(track, root);
-  setUpCar(pagePlayer);
-  const pageEnv = new TrackEnvironment(track, conditions);
-  const pageField = new AiOpponentField(track, pagePlayer, aiDriversFor(OPPONENTS), pageEnv, { skill: SKILL, seed: SEED });
-  pageField.raceLaps = 3;
-  pageField.gridOrder = 'qualifying';
-  pageField.playerGrid = 'back';
-  pageField.startRace(true);
-
-  let pageSawTier3 = false;
-  const blocks = Math.round(RACE_S / (2 * SIM_TICK_S));
-  for (let b = 0; b < blocks; b++) {
-    pageEnv.update(2 * SIM_TICK_S, pageField.sims());
-    for (let t = 0; t < 2; t++) if (!pageField.playerFrozen) pagePlayer.step(SIM_TICK_S, { brake: 1 });
-    pageField.update(2 * SIM_TICK_S);
-    for (const s of pageField.aiSims()) {
-      if ((s as F12026CarSim).vehicle.aiLodTier === 3) pageSawTier3 = true;
-    }
-  }
-
-  // Worker side
-  const loop = loopbackTransport();
-  const host = createSimHost(loop.transport, loop.wallNowMs);
-  const twin = vehicleModelSpec(vehicle).createSim(track, root);
-  const car = host.adopt(twin, vehicle, root);
-  setUpCar(car);
-  host.endFrame(true);
-  const link = host.raceLink()!;
-  const workerEnv = new TrackEnvironment(track, conditions);
-  const race = new WorkerAiField(link, workerEnv, car, OPPONENTS, SKILL, () => car.groundQuery ?? null);
-  race.seed = SEED;
-  race.raceLaps = 3;
-  race.gridOrder = 'qualifying';
-  race.playerGrid = 'back';
-  race.startRace(true);
-
-  let workerSawTier3 = false;
-  for (let tick = 0; tick < blocks * 2; tick++) {
-    car.step(SIM_TICK_S, { brake: 1 });
-    loop.advance(SIM_TICK_S);
-    host.endFrame(true);
-    race.update();
-    const wf = loop.runtime.raceField;
-    if (wf) {
-      for (const s of wf.aiSims()) {
-        if ((s as F12026CarSim).vehicle.aiLodTier === 3) workerSawTier3 = true;
-      }
-    }
-  }
-
-  const pageReport = JSON.stringify(pageField.report());
-  const workerReport = JSON.stringify(loop.runtime.raceField?.report());
-  const pagePositions = pageField.aiSims().map((s) => [s.worldPosition.x, s.worldPosition.y, s.worldPosition.z, s.vxMs]);
-  const workerPositions = loop.runtime.raceField!.aiSims().map((s) => [s.worldPosition.x, s.worldPosition.y, s.worldPosition.z, s.vxMs]);
-
-  check('Tier 3 actually activated during worker/page parity race', pageSawTier3 && workerSawTier3, `page=${pageSawTier3} worker=${workerSawTier3}`);
-  check('Worker <-> Page race report is bit-exact with Tier 3 active', pageReport === workerReport);
-  check(
-    'Worker <-> Page AI positions & speeds are bit-exact with Tier 3 active',
-    JSON.stringify(pagePositions) === JSON.stringify(workerPositions)
   );
 }
 

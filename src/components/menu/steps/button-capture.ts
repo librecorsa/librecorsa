@@ -6,8 +6,8 @@ import {
   connectedPads,
   newlyPressedAxis,
   newlyPressedButton,
-  newlyPressedPadPedal,
   PAD_PEDAL_AXIS_RELEASE,
+  PadPedalCapture,
   snapshotButtons,
   type ButtonBinding,
   type PadLike,
@@ -94,8 +94,8 @@ export function useButtonCapture(
 }
 
 /**
- * Waits for the next button press or stick push (axes 0..3) on a standard-mapping controller and reports it as a
- * {@link PadPedalSource}. Mirrors {@link useButtonCapture} (suspends menu nav, Esc cancels, times out after
+ * Waits for the next button press, stick push (axes 0..3) or stick swirl on a standard-mapping controller and reports it
+ * as a {@link PadPedalSource} ({@link PadPedalCapture} tells a push from a swirl). Mirrors {@link useButtonCapture} (suspends menu nav, Esc cancels, times out after
  * CAPTURE_TIMEOUT_S) and also waits for deflected stick axes to return near centre before resuming menu navigation.
  */
 export function usePedalCapture(
@@ -119,11 +119,12 @@ export function usePedalCapture(
     };
     let prev = snapshotButtons(watched());
     const baseline = prev;
+    const capture = new PadPedalCapture();
     let raf = 0;
     const poll = () => {
       raf = requestAnimationFrame(poll);
       const pads = watched();
-      const hit = newlyPressedPadPedal(baseline, prev, pads);
+      const hit = capture.step(baseline, prev, pads, performance.now());
       prev = snapshotButtons(pads);
       if (hit) onSourceRef.current(hit);
     };

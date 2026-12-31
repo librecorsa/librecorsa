@@ -69,6 +69,8 @@ import type { KeptReplayInfo } from "@/lib/drive-session";
 import { ROOM_AI_SKILL_DEFAULT, roomAiSkillOf } from "@/lib/sim/room-ai-roster";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { RacesCard, type RacesCardProps } from "./RacesCard";
+import { RacesScreen, type RacesScreenProps } from "@/components/races/RacesScreen";
+import { seriesRacesOn, useRaceWaiting } from "@/components/races/useSeriesBoard";
 import { loadStreamerMode, maskRoomCode, maskRoomCodesInText, saveStreamerMode, subscribeStreamerMode } from "@/lib/net/invite-room";
 import { broadcastLink } from "@/lib/net/broadcast-feed";
 import { markMpNameAsked, mpNameDraft, shouldAskMpName } from "@/lib/settings/mp-name-prompt";
@@ -123,7 +125,9 @@ export interface MultiplayerPanelProps {
   onPickCircuit?: () => void;
   onOpenProfile?: () => void;
   /** The open scheduled races (only where they run, and only from the title menu) */
-  races?: RacesCardProps;
+  races?: Omit<RacesCardProps, "poll">;
+  /** What Race A, B and C take on top: the places held ahead, their qualifying */
+  openRaces?: Pick<RacesScreenProps, "bookings" | "loadBoard" | "loadOpenBoard" | "boardVersion" | "onEnter" | "onCancel" | "onGo" | "onQualify">;
   /** The last online race's kept replay and its Watch button (absent: none kept) */
   lastRaceReplay?: (KeptReplayInfo & { onWatch: () => void }) | null;
   /**
@@ -903,6 +907,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   onPickCircuit,
   onOpenProfile,
   races,
+  openRaces,
   lastRaceReplay,
   raceDirector,
   watching = false,
@@ -995,6 +1000,8 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   const joinReady = normalizeRoomCode(roomCodeInput).length >= 3;
   /** The host's own room code and password (room-key.ts), and the password typed to join a room that asks for one */
   const [customCode, setCustomCode] = useState("");
+  /** The room's options beside Race A, B and C */
+  const [roomOptionsOpen, setRoomOptionsOpen] = useState(false);
   const [roomPassword, setRoomPassword] = useState("");
   const [joinPassword, setJoinPassword] = useState("");
   /** The room hosted last was given a password */
@@ -1216,6 +1223,12 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
   const maskCodes = (text: string) => maskRoomCodesInText(text, codesShown, streamer);
   const joinErrorText = joinHint ?? (joinFailed ? p2pStatus?.statusText || tx("room.joinFailed") : undefined);
   const joinError = typeof joinErrorText === "string" ? maskCodes(joinErrorText) : joinErrorText;
+
+  // The open races, asked for once here: Race A, B and C on their own screen, or the one race every quarter of an hour of
+  // a server on the clock before them (whose card needs no answer once entered)
+  const poll = useRaceWaiting(races !== undefined && !lobby && (seriesRacesOn() || races.entry.state !== "joined"));
+  const seriesScreen =
+    races !== undefined && openRaces !== undefined && !lobby && !hostedCode && (poll.waiting ? poll.waiting.series !== undefined : seriesRacesOn());
 
   // The room's race, worked out once for the drivers card and the settings beside it
   const view = lobby ? lobbyView(lobby) : null;
@@ -1682,10 +1695,321 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
       )
     ) : null;
 
+  const roomOptions = (
+    <div className="flex flex-col gap-3">
+      <TextField
+        id="lc-room-custom-code"
+        label={tx("room.customCode")}
+        value={customCode}
+        onChange={(v) => setCustomCode(normalizeRoomCode(v))}
+        placeholder={tx("room.codePlaceholder")}
+        maxLength={6}
+        autoComplete="off"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        hint={customCodeBad ? undefined : tx("room.customCodeHint")}
+        error={customCodeBad ? tx("room.customCodeInvalid") : undefined}
+      />
+      <TextField
+        id="lc-room-password"
+        type="password"
+        label={tx("room.password")}
+        value={roomPassword}
+        onChange={(v) => setRoomPassword(v.slice(0, ROOM_PASSWORD_MAX))}
+        maxLength={ROOM_PASSWORD_MAX}
+        autoComplete="new-password"
+        hint={`${tx("room.passwordHint")} ${tx("room.passwordCaseHint")}`}
+      />
+    </div>
+  );
+  const joinForm = (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        joinRoom();
+      }}
+    >
+      <TextField
+        id="lc-room-code"
+        label={hostedCode ? tx("room.joinAnother") : tx("room.joinFriend")}
+        hideLabel={seriesScreen}
+        value={roomCodeInput}
+        onChange={(v) => {
+          setRoomCodeInput(v.toUpperCase());
+          setJoinHint(null);
+          if (lastAction === "join") setLastAction(null);
+        }}
+        placeholder={tx("room.codePlaceholder")}
+        // Room for the invite's LC- form, pasted (joinRoom takes it off)
+        maxLength={10}
+        // Streamer mode: dots as it is typed, in a plain text field (a password field would have the browser
+        // offer to save the code)
+        style={streamer ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
+        data-lpignore={streamer ? "true" : undefined}
+        autoComplete="off"
+        autoCapitalize="characters"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="go"
+        error={joinError}
+        trailing={
+          <Button type="submit" size="sm" variant={joinReady && !hostedCode && !races && !lobby ? "primary" : "secondary"} className="-me-2">
+            {tx("room.join")}
+          </Button>
+        }
+      />
+      {/* Asked for once a room refused a join for its password, and kept while one is typed */}
+      {p2pStatus?.passwordRefused || joinPassword ? (
+        <TextField
+          id="lc-room-join-password"
+          className="mt-3"
+          type="password"
+          label={tx("room.joinPassword")}
+          value={joinPassword}
+          onChange={(v) => setJoinPassword(v.slice(0, ROOM_PASSWORD_MAX))}
+          maxLength={ROOM_PASSWORD_MAX}
+          autoComplete="current-password"
+          enterKeyHint="go"
+          hint={tx("room.passwordCaseHint")}
+        />
+      ) : null}
+    </form>
+  );
+  // What the connection is doing; nothing to say before a room is hosted or joined (a failed join says it at the field)
+  const connectionLine =
+    p2pStatus?.statusText && p2pState !== "idle" && p2pState !== "connected" && !joinFailed ? (
+      <p
+        role={p2pState === "error" ? "alert" : undefined}
+        className={`m-0 flex items-start gap-2 text-lc-ui-sm leading-snug ${p2pState === "error" ? "font-medium text-lc-loss" : "text-lc-slate"}`}
+      >
+        {p2pState === "error" ? <Icon name="error" size="xs" className="mt-0.5" /> : null}
+        {maskCodes(p2pStatus.statusText)}
+      </p>
+    ) : null;
+  const roomSettings = (
+    <>
+      {!lobby && onSetWatching ? (
+        <SettingRow label={tx("room.watchOnly")} hint={tx("room.watchOnlyHint")}>
+          <Toggle checked={watching} onChange={onSetWatching} />
+        </SettingRow>
+      ) : null}
+      <SettingRow label={tx("room.streamerMode")} hint={tx("room.streamerModeHint")}>
+        <Toggle checked={streamer} onChange={(on) => saveStreamerMode(on)} />
+      </SettingRow>
+    </>
+  );
+  const racingAs = profile ? (
+    <Well className="flex min-h-11 min-w-0 items-center gap-2.5 py-1 pe-1 ps-3.5" aria-label={tx("room.racingAs", { name: profile.name })}>
+      {/* The driver's own colour: data */}
+      <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ backgroundColor: profile.color }} />
+      <span className="lc-mono text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{profile.code}</span>
+      <span className="min-w-0 flex-1 truncate text-lc-ui font-semibold">{profile.name}</span>
+      {onOpenProfile ? (
+        <Button size="sm" variant="ghost" icon={<Icon name="edit" />} onClick={onOpenProfile}>
+          {tx("room.edit")}
+        </Button>
+      ) : null}
+    </Well>
+  ) : null;
+  const moreWays = (
+    <div className="flex flex-col gap-1 px-2">
+      <Disclosure moreLabel={tx("connect.more")} lessLabel={tx("connect.hide")}>
+        <div className="flex flex-col gap-3.5 pb-2">
+          <ConnectSection title={tx("connect.localTitle")} intro={tx("connect.localIntro")}>
+            <Button size="sm" variant="secondary" className="self-start" disabled={!onHostLocal} onClick={() => onHostLocal?.()}>
+              {tx("connect.localConnect")}
+            </Button>
+          </ConnectSection>
+
+          <ConnectSection title={tx("connect.manualTitle")} intro={tx("connect.manualIntro")}>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* A guest that answered an offer does not start one of its own (Start over first) */}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={sdpBusy || sdp.stage === "answered"}
+                onClick={() =>
+                  runSdp(async () => {
+                    const offer = await onCreateManualOffer?.();
+                    if (offer) {
+                      setSdp({ stage: "offered", token: offer });
+                      setSdpInput("");
+                      cancelCopiedToken();
+                    }
+                  }, tx("connect.offerFailed"))
+                }
+              >
+                {tx("connect.createOffer")}
+              </Button>
+              {/* A host waiting on the answer to its own offer does not paste an offer (Start over first) */}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={sdpBusy || !sdpInput.trim() || sdp.stage === "offered"}
+                onClick={() =>
+                  runSdp(async () => {
+                    const ans = await onAcceptManualOffer?.(sdpInput.trim());
+                    if (ans) {
+                      setSdp({ stage: "answered", token: ans });
+                      setSdpInput("");
+                      cancelCopiedToken();
+                    }
+                  }, tx("connect.badOffer"))
+                }
+              >
+                {tx("connect.acceptOffer")}
+              </Button>
+              {/* Only the host that made the offer accepts an answer */}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={sdpBusy || !sdpInput.trim() || sdp.stage !== "offered"}
+                onClick={() =>
+                  runSdp(async () => {
+                    const ok = await onAcceptManualAnswer?.(sdpInput.trim());
+                    if (ok === false) throw new Error("answer refused");
+                    setSdp({ stage: "accepted" });
+                    setSdpInput("");
+                    cancelCopiedToken();
+                  }, tx("connect.badAnswer"))
+                }
+              >
+                {tx("connect.acceptAnswer")}
+              </Button>
+            </div>
+            <TextField
+              label={tx("connect.remoteToken")}
+              value={sdpInput}
+              onChange={(v) => {
+                setSdpInput(v);
+                setSdpError("");
+              }}
+              placeholder={tx("connect.pasteToken")}
+              autoComplete="off"
+              spellCheck={false}
+              error={sdpError || undefined}
+            />
+            {sdp.stage === "accepted" ? (
+              <p className="m-0 flex items-center gap-2 text-lc-ui-sm font-medium text-lc-gain">
+                <Icon name="success" size="xs" />
+                {tx("connect.answerAccepted")}
+              </p>
+            ) : null}
+            {generatedToken ? (
+              <TextField
+                label={tx("connect.yourToken")}
+                value={generatedToken}
+                onChange={() => undefined}
+                readOnly
+                trailing={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="-me-2"
+                    icon={<Icon name={copiedToken ? "copied" : "copy"} />}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(generatedToken).catch(() => undefined);
+                      flashCopiedToken();
+                    }}
+                  >
+                    {copiedToken ? tx("connect.copied") : tx("connect.copy")}
+                  </Button>
+                }
+              />
+            ) : null}
+            {sdp.stage !== "idle" ? (
+              <Button size="sm" variant="ghost" className="self-start" disabled={sdpBusy} onClick={resetSdp}>
+                {tx("connect.reset")}
+              </Button>
+            ) : null}
+          </ConnectSection>
+
+          <ConnectSection title={tx("connect.turnTitle")} intro={tx("connect.turnIntro")}>
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <TextField
+                label={tx("connect.relayAddress")}
+                value={turnUrl}
+                onChange={(v) => {
+                  setTurnUrl(v);
+                  setTurnError("");
+                }}
+                placeholder="turn:host:3478"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                error={turnError || undefined}
+              />
+              <TextField label={tx("connect.username")} value={turnUser} onChange={setTurnUser} autoComplete="off" spellCheck={false} />
+              <TextField label={tx("connect.password")} type="password" value={turnCred} onChange={setTurnCred} autoComplete="new-password" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={turnSaved ? <Icon name="success" /> : undefined}
+                disabled={!turnUrl.trim()}
+                onClick={saveTurn}
+              >
+                {turnSaved ? tx("connect.saved") : tx("connect.save")}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={clearTurn}>
+                {tx("connect.clear")}
+              </Button>
+            </div>
+          </ConnectSection>
+        </div>
+      </Disclosure>
+      {turnConfigured ? (
+        <p className="lc-hint m-0 flex items-center gap-1.5">
+          <Icon name="relay" size="xs" />
+          {tx("connect.ownRelay")}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  /** A room beside Race A, B and C: hosting one and joining by code, and everything else about rooms on a button */
+  const roomCard = (
+    <Card
+      title={tx("room.title")}
+      action={
+        roomStatus ?? (
+          <Button size="sm" variant="ghost" onClick={() => setRoomOptionsOpen(true)}>
+            {tx("room.options")}
+          </Button>
+        )
+      }
+      bodyClassName="flex-1 gap-2.5"
+    >
+      <p className="lc-hint m-0">{tx("room.intro")}</p>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button variant="secondary" icon={<Icon name="add" />} disabled={customCodeBad} onClick={() => hostRoom()}>
+          {tx("room.create")}
+        </Button>
+        <div className="min-w-44 flex-1">{joinForm}</div>
+      </div>
+      {connectionLine}
+    </Card>
+  );
+  const roomOptionsDialog = (
+    <Modal open={roomOptionsOpen && seriesScreen} onClose={() => setRoomOptionsOpen(false)} title={tx("room.title")} size="md">
+      {racingAs}
+      {roomOptions}
+      <div className="flex flex-col gap-1">{roomSettings}</div>
+      {moreWays}
+    </Modal>
+  );
+
   return (
     <div
       className={`grid items-start gap-3 text-lc-chalk ${
-        lobby || races || lastRaceReplay ? "grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))]" : "max-w-xl grid-cols-1"
+        seriesScreen
+          ? "grid-cols-[minmax(0,1fr)]"
+          : lobby || races || lastRaceReplay
+            ? "grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))]"
+            : "max-w-xl grid-cols-1"
       }`}
     >
       {/* The connection the player waits on, read out as it changes (the badge on the room card says it on screen;
@@ -1746,6 +2070,7 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         </form>
       </Modal>
       {/* Why the player is out of a room or a race, until they have read it */}
+      {roomOptionsDialog}
       <LeftDialog left={p2pStatus?.left} onClose={() => getMultiplayerManager().dismissLeft()} />
       {/* The last online race's replay, until the next race starts */}
       {lastRaceReplay ? (
@@ -1760,345 +2085,103 @@ export const MultiplayerPanel: React.FC<MultiplayerPanelProps> = ({
         </Card>
       ) : null}
       {/* Open races: not while in a friend's room, whose lobby takes this place */}
-      {races && !lobby ? <RacesCard {...races} /> : null}
+      {seriesScreen ? (
+        <RacesScreen
+          {...races}
+          {...openRaces}
+          driverName={races.driverName ?? profile?.name ?? ""}
+          board={poll.waiting?.series ?? null}
+          failed={poll.answered && !poll.waiting}
+          onRefresh={poll.refresh}
+          room={roomCard}
+        />
+      ) : races && !lobby ? (
+        <RacesCard {...races} poll={poll} />
+      ) : null}
 
-      {/* Room */}
-      <div className="flex min-w-0 flex-col gap-3">
-        <Card title={tx("room.title")} action={roomStatus} bodyClassName="gap-3.5">
-          {hostedCode ? (
-            <>
-              <Well className="flex flex-col gap-1 px-4 py-3">
-                <span
-                  // ui-allow: text-arbitrary a code to read out and type, at display size
-                  className="lc-mono text-[40px] leading-none font-bold tracking-[0.14em] break-all text-lc-chalk sm:text-[46px]"
-                  aria-label={streamer ? tx("room.codeHiddenAria") : tx("room.codeAria", { code: hostedCode })}
-                >
-                  {maskRoomCode(hostedCode, streamer)}
-                </span>
-                <span className="lc-hint">{streamer ? tx("room.codeHiddenCaption") : tx("room.codeCaption")}</span>
-                {hostedWithPassword ? (
-                  <span className="lc-hint flex items-start gap-1.5">
-                    <Icon name="locked" size="xs" className="mt-0.5 shrink-0" />
-                    {tx("room.passwordSet")}
+      {/* Room (on the screen of Race A, B and C it is one of the cards) */}
+      {seriesScreen ? null : (
+        <div className="flex min-w-0 flex-col gap-3">
+          <Card title={tx("room.title")} action={roomStatus} bodyClassName="gap-3.5">
+            {hostedCode ? (
+              <>
+                <Well className="flex flex-col gap-1 px-4 py-3">
+                  <span
+                    // ui-allow: text-arbitrary a code to read out and type, at display size
+                    className="lc-mono text-[40px] leading-none font-bold tracking-[0.14em] break-all text-lc-chalk sm:text-[46px]"
+                    aria-label={streamer ? tx("room.codeHiddenAria") : tx("room.codeAria", { code: hostedCode })}
+                  >
+                    {maskRoomCode(hostedCode, streamer)}
                   </span>
-                ) : null}
-              </Well>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant={lobby ? "secondary" : "primary"}
-                  className="flex-1"
-                  disabled={!activeCode}
-                  icon={<Icon name={copiedLink ? "copied" : "copy"} />}
-                  onClick={copyLink}
-                >
-                  {copiedLink ? tx("room.linkCopied") : tx("room.copyLink")}
-                </Button>
-                {canShare ? (
-                  <Button variant="secondary" className="flex-1" disabled={!activeCode} icon={<Icon name="share" />} onClick={() => void shareInvite()}>
-                    {tx("room.share")}
-                  </Button>
-                ) : null}
-              </div>
-              {lobby && lobby.roomKind !== "public" ? (
-                <div className="flex flex-col gap-1.5">
+                  <span className="lc-hint">{streamer ? tx("room.codeHiddenCaption") : tx("room.codeCaption")}</span>
+                  {hostedWithPassword ? (
+                    <span className="lc-hint flex items-start gap-1.5">
+                      <Icon name="locked" size="xs" className="mt-0.5 shrink-0" />
+                      {tx("room.passwordSet")}
+                    </span>
+                  ) : null}
+                </Well>
+                <div className="flex flex-wrap gap-2">
                   <Button
-                    variant="secondary"
-                    block
+                    variant={lobby ? "secondary" : "primary"}
+                    className="flex-1"
                     disabled={!activeCode}
-                    icon={<Icon name={copiedBroadcast ? "copied" : "camera"} />}
-                    onClick={copyBroadcastLink}
-                    aria-describedby="lc-broadcast-link-hint"
+                    icon={<Icon name={copiedLink ? "copied" : "copy"} />}
+                    onClick={copyLink}
                   >
-                    {copiedBroadcast ? tx("room.broadcastLinkCopied") : tx("room.copyBroadcastLink")}
+                    {copiedLink ? tx("room.linkCopied") : tx("room.copyLink")}
                   </Button>
-                  <span id="lc-broadcast-link-hint" className="lc-hint">
-                    {tx("room.broadcastLinkHint")}
-                  </span>
+                  {canShare ? (
+                    <Button variant="secondary" className="flex-1" disabled={!activeCode} icon={<Icon name="share" />} onClick={() => void shareInvite()}>
+                      {tx("room.share")}
+                    </Button>
+                  ) : null}
                 </div>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Button variant={races || lobby || joinReady ? "secondary" : "primary"} block disabled={customCodeBad} onClick={() => hostRoom()}>
-                {tx("room.host")}
-              </Button>
-              <Disclosure moreLabel={tx("room.roomOptions")} lessLabel={tx("room.roomOptions")}>
-                <div className="flex flex-col gap-3">
-                  <TextField
-                    id="lc-room-custom-code"
-                    label={tx("room.customCode")}
-                    value={customCode}
-                    onChange={(v) => setCustomCode(normalizeRoomCode(v))}
-                    placeholder={tx("room.codePlaceholder")}
-                    maxLength={6}
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    hint={customCodeBad ? undefined : tx("room.customCodeHint")}
-                    error={customCodeBad ? tx("room.customCodeInvalid") : undefined}
-                  />
-                  <TextField
-                    id="lc-room-password"
-                    type="password"
-                    label={tx("room.password")}
-                    value={roomPassword}
-                    onChange={(v) => setRoomPassword(v.slice(0, ROOM_PASSWORD_MAX))}
-                    maxLength={ROOM_PASSWORD_MAX}
-                    autoComplete="new-password"
-                    hint={`${tx("room.passwordHint")} ${tx("room.passwordCaseHint")}`}
-                  />
-                </div>
-              </Disclosure>
-            </>
-          )}
-          <form
-            noValidate
-            onSubmit={(e) => {
-              e.preventDefault();
-              joinRoom();
-            }}
-          >
-            <TextField
-              id="lc-room-code"
-              label={hostedCode ? tx("room.joinAnother") : tx("room.joinFriend")}
-              value={roomCodeInput}
-              onChange={(v) => {
-                setRoomCodeInput(v.toUpperCase());
-                setJoinHint(null);
-                if (lastAction === "join") setLastAction(null);
-              }}
-              placeholder={tx("room.codePlaceholder")}
-              // Room for the invite's LC- form, pasted (joinRoom takes it off)
-              maxLength={10}
-              // Streamer mode: dots as it is typed, in a plain text field (a password field would have the browser
-              // offer to save the code)
-              style={streamer ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
-              data-lpignore={streamer ? "true" : undefined}
-              autoComplete="off"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="go"
-              error={joinError}
-              trailing={
-                <Button type="submit" size="sm" variant={joinReady && !hostedCode && !races && !lobby ? "primary" : "secondary"} className="-me-2">
-                  {tx("room.join")}
+                {lobby && lobby.roomKind !== "public" ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Button
+                      variant="secondary"
+                      block
+                      disabled={!activeCode}
+                      icon={<Icon name={copiedBroadcast ? "copied" : "camera"} />}
+                      onClick={copyBroadcastLink}
+                      aria-describedby="lc-broadcast-link-hint"
+                    >
+                      {copiedBroadcast ? tx("room.broadcastLinkCopied") : tx("room.copyBroadcastLink")}
+                    </Button>
+                    <span id="lc-broadcast-link-hint" className="lc-hint">
+                      {tx("room.broadcastLinkHint")}
+                    </span>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Button variant={races || lobby || joinReady ? "secondary" : "primary"} block disabled={customCodeBad} onClick={() => hostRoom()}>
+                  {tx("room.host")}
                 </Button>
-              }
-            />
-            {/* Asked for once a room refused a join for its password, and kept while one is typed */}
-            {p2pStatus?.passwordRefused || joinPassword ? (
-              <TextField
-                id="lc-room-join-password"
-                className="mt-3"
-                type="password"
-                label={tx("room.joinPassword")}
-                value={joinPassword}
-                onChange={(v) => setJoinPassword(v.slice(0, ROOM_PASSWORD_MAX))}
-                maxLength={ROOM_PASSWORD_MAX}
-                autoComplete="current-password"
-                enterKeyHint="go"
-                hint={tx("room.passwordCaseHint")}
-              />
-            ) : null}
-          </form>
-          {hostedCode ? (
-            <Button size="sm" variant="ghost" className="self-start" onClick={() => hostRoom(true)}>
-              {tx("room.newRoom")}
-            </Button>
-          ) : null}
-          {/* What the connection is doing; nothing to say before a room is hosted or joined (a failed join says it at the field) */}
-          {p2pStatus?.statusText && p2pState !== "idle" && p2pState !== "connected" && !joinFailed ? (
-            <p
-              role={p2pState === "error" ? "alert" : undefined}
-              className={`m-0 flex items-start gap-2 text-lc-ui-sm leading-snug ${p2pState === "error" ? "font-medium text-lc-loss" : "text-lc-slate"}`}
-            >
-              {p2pState === "error" ? <Icon name="error" size="xs" className="mt-0.5" /> : null}
-              {maskCodes(p2pStatus.statusText)}
-            </p>
-          ) : null}
-          {!lobby && onSetWatching ? (
-            <SettingRow label={tx("room.watchOnly")} hint={tx("room.watchOnlyHint")}>
-              <Toggle checked={watching} onChange={onSetWatching} />
-            </SettingRow>
-          ) : null}
-          <SettingRow label={tx("room.streamerMode")} hint={tx("room.streamerModeHint")}>
-            <Toggle checked={streamer} onChange={(on) => saveStreamerMode(on)} />
-          </SettingRow>
-        </Card>
-
-        {profile ? (
-          <Well className="flex min-h-11 min-w-0 items-center gap-2.5 py-1 pe-1 ps-3.5" aria-label={tx("room.racingAs", { name: profile.name })}>
-            {/* The driver's own colour: data */}
-            <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ backgroundColor: profile.color }} />
-            <span className="lc-mono text-lc-caption font-bold tracking-[0.08em] text-lc-slate">{profile.code}</span>
-            <span className="min-w-0 flex-1 truncate text-lc-ui font-semibold">{profile.name}</span>
-            {onOpenProfile ? (
-              <Button size="sm" variant="ghost" icon={<Icon name="edit" />} onClick={onOpenProfile}>
-                {tx("room.edit")}
+                <Disclosure moreLabel={tx("room.roomOptions")} lessLabel={tx("room.roomOptions")}>
+                  {roomOptions}
+                </Disclosure>
+              </>
+            )}
+            {joinForm}
+            {hostedCode ? (
+              <Button size="sm" variant="ghost" className="self-start" onClick={() => hostRoom(true)}>
+                {tx("room.newRoom")}
               </Button>
             ) : null}
-          </Well>
-        ) : null}
+            {connectionLine}
+            {roomSettings}
+          </Card>
 
-        {view ? renderDrivers(view) : null}
+          {racingAs}
 
-        <div className="flex flex-col gap-1 px-2">
-          <Disclosure moreLabel={tx("connect.more")} lessLabel={tx("connect.hide")}>
-            <div className="flex flex-col gap-3.5 pb-2">
-              <ConnectSection title={tx("connect.localTitle")} intro={tx("connect.localIntro")}>
-                <Button size="sm" variant="secondary" className="self-start" disabled={!onHostLocal} onClick={() => onHostLocal?.()}>
-                  {tx("connect.localConnect")}
-                </Button>
-              </ConnectSection>
+          {view ? renderDrivers(view) : null}
 
-              <ConnectSection title={tx("connect.manualTitle")} intro={tx("connect.manualIntro")}>
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* A guest that answered an offer does not start one of its own (Start over first) */}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={sdpBusy || sdp.stage === "answered"}
-                    onClick={() =>
-                      runSdp(async () => {
-                        const offer = await onCreateManualOffer?.();
-                        if (offer) {
-                          setSdp({ stage: "offered", token: offer });
-                          setSdpInput("");
-                          cancelCopiedToken();
-                        }
-                      }, tx("connect.offerFailed"))
-                    }
-                  >
-                    {tx("connect.createOffer")}
-                  </Button>
-                  {/* A host waiting on the answer to its own offer does not paste an offer (Start over first) */}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={sdpBusy || !sdpInput.trim() || sdp.stage === "offered"}
-                    onClick={() =>
-                      runSdp(async () => {
-                        const ans = await onAcceptManualOffer?.(sdpInput.trim());
-                        if (ans) {
-                          setSdp({ stage: "answered", token: ans });
-                          setSdpInput("");
-                          cancelCopiedToken();
-                        }
-                      }, tx("connect.badOffer"))
-                    }
-                  >
-                    {tx("connect.acceptOffer")}
-                  </Button>
-                  {/* Only the host that made the offer accepts an answer */}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={sdpBusy || !sdpInput.trim() || sdp.stage !== "offered"}
-                    onClick={() =>
-                      runSdp(async () => {
-                        const ok = await onAcceptManualAnswer?.(sdpInput.trim());
-                        if (ok === false) throw new Error("answer refused");
-                        setSdp({ stage: "accepted" });
-                        setSdpInput("");
-                        cancelCopiedToken();
-                      }, tx("connect.badAnswer"))
-                    }
-                  >
-                    {tx("connect.acceptAnswer")}
-                  </Button>
-                </div>
-                <TextField
-                  label={tx("connect.remoteToken")}
-                  value={sdpInput}
-                  onChange={(v) => {
-                    setSdpInput(v);
-                    setSdpError("");
-                  }}
-                  placeholder={tx("connect.pasteToken")}
-                  autoComplete="off"
-                  spellCheck={false}
-                  error={sdpError || undefined}
-                />
-                {sdp.stage === "accepted" ? (
-                  <p className="m-0 flex items-center gap-2 text-lc-ui-sm font-medium text-lc-gain">
-                    <Icon name="success" size="xs" />
-                    {tx("connect.answerAccepted")}
-                  </p>
-                ) : null}
-                {generatedToken ? (
-                  <TextField
-                    label={tx("connect.yourToken")}
-                    value={generatedToken}
-                    onChange={() => undefined}
-                    readOnly
-                    trailing={
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="-me-2"
-                        icon={<Icon name={copiedToken ? "copied" : "copy"} />}
-                        onClick={() => {
-                          navigator.clipboard?.writeText(generatedToken).catch(() => undefined);
-                          flashCopiedToken();
-                        }}
-                      >
-                        {copiedToken ? tx("connect.copied") : tx("connect.copy")}
-                      </Button>
-                    }
-                  />
-                ) : null}
-                {sdp.stage !== "idle" ? (
-                  <Button size="sm" variant="ghost" className="self-start" disabled={sdpBusy} onClick={resetSdp}>
-                    {tx("connect.reset")}
-                  </Button>
-                ) : null}
-              </ConnectSection>
-
-              <ConnectSection title={tx("connect.turnTitle")} intro={tx("connect.turnIntro")}>
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <TextField
-                    label={tx("connect.relayAddress")}
-                    value={turnUrl}
-                    onChange={(v) => {
-                      setTurnUrl(v);
-                      setTurnError("");
-                    }}
-                    placeholder="turn:host:3478"
-                    inputMode="url"
-                    autoComplete="off"
-                    spellCheck={false}
-                    error={turnError || undefined}
-                  />
-                  <TextField label={tx("connect.username")} value={turnUser} onChange={setTurnUser} autoComplete="off" spellCheck={false} />
-                  <TextField label={tx("connect.password")} type="password" value={turnCred} onChange={setTurnCred} autoComplete="new-password" />
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={turnSaved ? <Icon name="success" /> : undefined}
-                    disabled={!turnUrl.trim()}
-                    onClick={saveTurn}
-                  >
-                    {turnSaved ? tx("connect.saved") : tx("connect.save")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={clearTurn}>
-                    {tx("connect.clear")}
-                  </Button>
-                </div>
-              </ConnectSection>
-            </div>
-          </Disclosure>
-          {turnConfigured ? (
-            <p className="lc-hint m-0 flex items-center gap-1.5">
-              <Icon name="relay" size="xs" />
-              {tx("connect.ownRelay")}
-            </p>
-          ) : null}
+          {moreWays}
         </div>
-      </div>
+      )}
 
       {view ? (
         <LobbySettingsCards

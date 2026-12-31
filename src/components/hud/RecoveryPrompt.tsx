@@ -21,6 +21,7 @@ const CAUSE_ICON: Record<RecoveryTelemetry["cause"], IconName> = {
   stalled: "warning",
   stuck: "warning",
   off_road: "warning",
+  box: "garage",
 };
 
 /** A control as its key cap or button glyph, or its name */
@@ -78,7 +79,8 @@ const Way: React.FC<{
  * a crash with no word of why, one left on the racing line for three races). A tow to the pits and retiring from the
  * race, each with the control to hold on the device the player drives with, and as buttons for the pointer and the
  * touch screen. A stalled engine gets its restart first (the manual start's cue, `StallCue`), the ways out once it has
- * stayed stalled. While the tow is under way it counts it down. In free roam the one way out is back on the road.
+ * stayed stalled. While the tow is under way it counts it down. In free roam the one way out is back on the road. After
+ * a tow in a race the car stands in its box on the tyres it had, and the same control asks the crew for new ones.
  *
  * In the notice column whatever the HUD's "Race messages" setting says, and with the HUD hidden: without it the
  * player has a car that does nothing. `compact` (the HUD's slim notices, the phone) leaves the explanation out.
@@ -100,6 +102,7 @@ export const RecoveryPrompt: React.FC<{
         stalled: tx("title.stalled"),
         stuck: tx("title.stuck"),
         off_road: tx("title.offRoad"),
+        box: tx("title.box"),
       },
       detail: {
         collision: tx("detail.collision"),
@@ -109,6 +112,7 @@ export const RecoveryPrompt: React.FC<{
         fuel: tx("detail.fuel"),
         stuck: tx("detail.stuck"),
         off_road: tx("detail.offRoad"),
+        box: tx("detail.box"),
       },
       hold: tx("hold"),
       retire: tx("retire"),
@@ -116,6 +120,7 @@ export const RecoveryPrompt: React.FC<{
       retireAsk: tx("retireAsk"),
       towTitle: tx("towTitle"),
       road: tx("road"),
+      newTyres: tx("newTyres"),
     }),
     [tx],
   );
@@ -160,8 +165,9 @@ export const RecoveryPrompt: React.FC<{
   const detail =
     r.cause === "damage" ? L.detail[r.reason ?? "damage"] : r.cause === "stalled" ? null : L.detail[r.cause];
   const ways =
-    r.tow || r.retire || r.road ? (
+    r.tow || r.retire || r.road || r.stop ? (
       <span className="flex flex-wrap items-center justify-center gap-2">
+        {r.stop ? <Way action="stop" label={L.newTyres} hold={r.stop.hold} control={r.stop.control} holdWord={L.hold} /> : null}
         {r.tow ? <Way action="tow" label={towWords.tow} hold={r.tow.hold} control={r.tow.control} holdWord={L.hold} /> : null}
         {r.road ? (
           <Way action="road" label={L.road} hold={r.road.hold ?? 0} control={r.road.control} holdWord={r.road.hold === undefined ? undefined : L.hold} />
@@ -181,7 +187,7 @@ export const RecoveryPrompt: React.FC<{
     ) : null;
   const confirmLine = r.retire?.confirm ? <span className={`${HUD_LBL} whitespace-nowrap text-lc-loss`}>{L.retireAsk}</span> : null;
   // A stall the driver can still clear is no alarm; a car that cannot go on is
-  const alarm = r.cause !== "off_road" && (r.cause !== "stalled" || ways !== null);
+  const alarm = r.cause !== "off_road" && r.cause !== "box" && (r.cause !== "stalled" || ways !== null);
   const stall = r.cause === "stalled" ? <StallCue telemetry={t} bare /> : null;
 
   if (skin !== null) {

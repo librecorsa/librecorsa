@@ -45,6 +45,19 @@ pub const AUTO_LUG_SHARE: f64 = 0.65;
 pub const AUTO_BRAKE_DOWNSHIFT_PEDAL: f64 = 0.3;
 /// Auto box: brake pedal that counts as braking into a corner, and the least time between its downshifts (s)
 pub const AUTO_BRAKE_DOWNSHIFT_GAP_S: f64 = 0.25;
+/// V4's auto box: a gear below is taken only once it lands at this share of the redline or less, or at the car's own
+/// brake downshift point where that is lower, pedals or no pedals (the driver's lift downshift only on the brake, in a
+/// corner or a slide, or after one; the AI kickdown never). [derived], between two ends: F1 2026 qualifying drivers'
+/// downshifts land at a median 82 % of the lap's highest rpm (<https://api.openf1.org/v1/car_data>); GT-type racers of
+/// the 1960s shifted by hand land at 58-67 % (Revs Vehicle Dynamics Database, ODC-By 1.0:
+/// <https://purl.stanford.edu/hd122pw0365>, <https://purl.stanford.edu/yf219gg2055>,
+/// <https://purl.stanford.edu/tt103jr6546>). No GT3 downshift rpm is published.
+pub const V4_AUTO_DOWNSHIFT_LAND: f64 = 0.80;
+/// V4's auto box: first goes in only once second is under this share of the redline, or would lug. [derived]: first
+/// then lands at this share times the car's first-to-second step, 61-76 % of the redline on most of the fleet. Real GT3
+/// drivers take first in the slowest hairpins and hold second above them
+/// (<https://www.redbullring.com/en/news/track-guide-to-the-red-bull-ring-pedal-to-metal-for-the-perfect-lap/>).
+pub const V4_AUTO_FIRST_GEAR_BELOW: f64 = 0.50;
 /// AI kickdown (`aiKickdown`): off the brakes with the throttle at least this open, the box goes down a gear where the
 /// lower one gives this much more engine power and lands under this share of the upshift point, no sooner than this
 /// after an upshift or a downshift (s)

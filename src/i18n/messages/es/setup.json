@@ -48,6 +48,9 @@
     "testVibrationHint": "Una vibración corta en cada gamepad conectado",
     "test": "Probar"
   },
+  "vibrationKinds": {
+    "title": "Qué vibra"
+  },
   "padButtons": {
     "title": "Botones",
     "descriptionStick": "Stick derecho arriba acelera, abajo frena, stick izquierdo gira",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} es el {pedal, select, throttle {acelerador} brake {freno} other {embrague}}. Pulsa otro botón o pasa los pedales al stick izquierdo",
     "capturing": "Pulsa un botón del gamepad. Esc cancela; se detiene tras {seconds} s",
     "moveOrPress": "Mueve un stick o pulsa",
-    "pressForPedal": "Mueve un stick o pulsa un botón para {pedal}",
+    "pressForPedal": "Mueve o gira un stick, o pulsa un botón para {pedal}",
     "pedalAria": "{pedal}: {source}. Cambiar",
-    "capturingPedal": "Mueve un stick o pulsa un botón del gamepad. Esc cancela; se detiene tras {seconds} s",
+    "capturingPedal": "Mueve un stick, gíralo en círculo para cualquier dirección o pulsa un botón. Esc cancela; se detiene tras {seconds} s",
     "refusedSteerLeft": "El stick izquierdo controla la dirección. Usa el stick derecho o un botón",
     "refusedSteerRight": "El stick derecho controla la dirección. Usa el stick izquierdo o un botón",
     "refusedPedal": "Esa entrada es el {pedal, select, throttle {acelerador} other {freno}}. Elige otra",
+    "anyDirection": "{pedal, select, throttle {Acelerador} brake {Freno} other {Embrague}}: cualquier dirección",
+    "anyDirectionHint": "Empuja el stick hacia donde quieras; cuanto más lo empujes, más pedal",
+    "pedalMoved": "{pedal, select, throttle {Acelerador} brake {Freno} other {Embrague}} pasa a {source}: un stick no puede manejar dos pedales",
+    "clutchTakenOff": "Embrague sin asignar: un stick no puede manejar dos pedales",
     "hint": "Pulsa una ranura y luego el botón que quieras. Subir y bajar marcha juntos seleccionan punto muerto.",
     "buttonMap": "Mapa de botones",
     "hideMap": "Ocultar mapa",
@@ -129,7 +136,8 @@
     "mfdValue": "Valor MFD",
     "notUsed": "Sin uso",
     "axisPedal": "{pedal, select, throttle {Acelerador} brake {Freno} other {Embrague}} {direction, select, up {arriba} down {abajo} left {a la izquierda} other {a la derecha}}",
-    "axisPedals": "{first, select, throttle {Acelerador} brake {Freno} other {Embrague}} {firstDirection, select, up {arriba} down {abajo} left {a la izquierda} other {a la derecha}}, {second, select, throttle {acelerador} brake {freno} other {embrague}} {secondDirection, select, up {arriba} down {abajo} left {a la izquierda} other {a la derecha}}"
+    "axisPedals": "{first, select, throttle {Acelerador} brake {Freno} other {Embrague}} {firstDirection, select, up {arriba} down {abajo} left {a la izquierda} other {a la derecha}}, {second, select, throttle {acelerador} brake {freno} other {embrague}} {secondDirection, select, up {arriba} down {abajo} left {a la izquierda} other {a la derecha}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Acelerador} brake {Freno} other {Embrague}}, cualquier dirección"
   },
   "keyBindings": {
     "title": "Asignación de teclas",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Rigidez de los gatillos",
     "brakeThresholdWall": "Umbral de frenada",
     "brakeThresholdWallHint": "Añade un tope firme cerca del 70% del recorrido del freno para dosificar mejor sin ABS",
+    "gearEffects": "Cambios de marcha y limitadores",
+    "gearEffectsHint": "Se sienten en los gatillos y en la háptica HD",
     "rumbleStrength": "Intensidad de la vibración",
     "hapticStrength": "Intensidad de la háptica",
     "engineVibration": "Vibración del motor",

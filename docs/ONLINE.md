@@ -1,6 +1,6 @@
 # Racing online and lap boards
 
-LibreCorsa has four online features: private rooms for racing friends, scheduled open races every 15 minutes, lap boards with Time Trials (the rotating weekly challenge and the permanent Middle Gear Lap Board), and optional accounts that sync your names and save across devices. On `librecorsa.org`, these run on the site's Cloudflare Worker (see [Self-hosting and the online backend](SELF-HOSTING.md) to run your own). Self-hosted copies without that backend still support peer-to-peer private rooms (via the public PeerJS broker) and save personal bests locally in the browser.
+LibreCorsa has four online features: private rooms for racing friends, open races round the clock (Race A, B and C) with a weekly championship, lap boards with Time trials (three a week and the permanent Middle Gear Lap Board), and optional accounts that sync your names and save across devices. On `librecorsa.org`, these run on the site's Cloudflare Worker (see [Self-hosting and the online backend](SELF-HOSTING.md) to run your own). Self-hosted copies without that backend still support peer-to-peer private rooms (via the public PeerJS broker) and save personal bests locally in the browser.
 
 ## Driver profile
 
@@ -76,34 +76,67 @@ In a race, touching a barrier while moving deletes that lap and is one strike (o
 
 ## Open races
 
-### Joining a scheduled race
+### The three races
 
-- Under **Multiplayer** on the main menu, the Races card counts down to the next open race (showing circuit, car, lap count or minutes, interval, and start type) and lists the next three races with their start times so you can practise ahead.
-- Races start every **15 minutes**. The race on the hour is the **hourly long race**: a 30, 35, 40, or 45-minute timed race (varying by hour) in a GT3, prototype, touring car, or single-seater on a shorter list of real circuits with pit lanes that I picked for it. When time expires, the leader finishes their current lap and everyone else finishes theirs. Drivers run their own garage setup. Unlike the 15-minute races, the long race has pit stops: they are free (none is required), your crew fits fresh tyres in your pit box, and the pit limiter and speeding penalties work as in a private room. There is no fuel burn. A harder compound wears more slowly and may last the distance without a stop (LC26 and LMDh softs will not last 45 minutes). A version of the game from before the long race's pit stops is asked to reload for it. If no other human enters, it runs as an AI race with the same free stops.
-- The race at half past runs the weekly challenge's circuit and car, unless the AI lacks a racing line for that combo (in which case it draws from the regular rotation so a solo entrant still races a full AI field). Other slots pull from a list of circuit-and-car pairs I picked: every car, and every circuit but the hill climbs, the kart track, Okayama's drift layout and the few whose grid or lap doesn't suit a short race, each pair one the AI was seen to drive cleanly. From **14 December 2026** the list is reshuffled each week (Monday 00:00 UTC; daily before then), so every pair comes up at least three times a week, without repeating a circuit or car back-to-back. The server sets the schedule, so the card always shows the race you will get.
-- Sprint open races aim at about 8 minutes at a brisk pace, leaving slower drivers time to finish before the next race.
-- When the weekly challenge visits Dunsfold (a time-trial-only venue), its half-past race runs at **RISE Motordrome (Grand Prix layout)** in the **LC26 Prototype** instead.
-- Click **Join next race** to register; the card previews waiting driver count and sample names. Click **Leave race** to withdraw before registration closes.
-- Registration locks **35 seconds before the start lights** (later entries join the following race), capped at 24 cars or the circuit's grid places (currently 20 everywhere). Open-race grids also stop before corners: at Chang, for instance, slot 13 sits in the final hairpin, so open races cap at 12. Private rooms still use every grid slot.
-- Once registered, a **Race start** clock at the top of the screen counts down to the lights while you drive.
+Three races run round the clock, each with one car and one circuit for everyone:
+
+| | Race A | Race B | Race C |
+| :-- | :-- | :-- | :-- |
+| **Length** | about 8 minutes | about 20 minutes | 45 minutes, against the clock |
+| **Starts** (UTC) | every 15 minutes: :00, :15, :30, :45 | every half hour: :10, :40 | every two hours: 20 past the even hours |
+| **Car and circuit change** | at every start | every day, 00:00 UTC | every Monday, 00:00 UTC |
+| **Setup** | fixed | fixed | your own |
+| **Pit stops** | none | none | one required; a missed one adds 60 s |
+| **Time of day** | stands still; one start in eight at dawn, golden hour, dusk or night | stands still | runs five times as fast |
+| **Grid** | your best lap on the leaderboard | qualifying | qualifying |
+| **To enter** | open to anyone | open to anyone | one clean qualifying lap |
+| **Points for a win** | 25 | 50 | 100 |
+
+The server sets the schedule, so the cards always show the race you will get. The card beside the championship lists Race A's next four starts, and **This week** on it Race B and C for the days to come.
+
+**Race A is random:** every start has another circuit and car. Each pair comes up about once a day, never the same circuit or car twice in a row, and never the pair Race B or C is on that day. Most races run at 14:00, or at night on a circuit raced under lights. One start in every two hours is at another time of day; night only comes up if the car has headlights or the circuit is lit.
+
+**Real race weekends:** when a series races at one of the game's circuits in 2027, the open races are there too, in the nearest car: Race B on the Sunday of a sprint weekend, Race C all week for an endurance race. On the other days they go round the other pairs of circuit and car, and Race B and C never share a circuit or a car on the same day.
+
+### Qualifying
+
+- Race B and C have qualifying, Race A doesn't. **Qualify** on a race's card puts you on track in its car and conditions with a flying start. In Race B you drive the fixed setup, in Race C your own.
+- Your best clean lap is saved by itself on that race's board and counts for **every start** until its car and circuit change. The card shows your time and where it would have put you on the last grid; **Times** opens the whole board.
+- Without a time you start at the back in Race B. Race C can't be entered without one.
+- **Race A's grid** goes by your best lap on the normal leaderboard for that circuit and car. Its card shows that lap and your place, and **Times** opens the leaderboard. Without a lap you start behind the drivers who have one. Once you've entered, **Practise until the start** puts you on track in the race's car, and a clean lap there counts too.
+
+### Entering
+
+- Press **Enter** any time before the start and play whatever you like: your place is held as long as the game is open. Two races that overlap can't both be entered; **Switch** gives up one for the other.
+- **Five minutes before the lights** the game asks whether you want to go to the race. On track it says so, and you pause to answer. Without an answer your place is free again, without a penalty.
+- Once you're in the lobby, a **Race start** clock at the top of the screen counts down to the lights while you drive.
+- Entries close **35 seconds before the start lights**, and at 24 cars or the circuit's grid places (currently 20 everywhere); a full race opens another split. Open-race grids also stop before corners: at Chang, for instance, slot 13 sits in the final hairpin, so open races cap at 12. Private rooms still use every grid slot.
+- If no other human enters, you race the AI under the same rules.
+- Race C asks whether you have 45 minutes before it takes you. There are no bans or waiting times for leaving any of the three: someone who leaves scores no points, and their profile shows the share of races they finish.
 
 ### Grid, start, and results
 
-- Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their best lap-board time for that circuit and car, followed by drivers without a time in join order. If no other human joins, you race the AI field.
+- Thirty seconds before the start lights, the grid locks and places every driver on their slot, even from the pause or main menu. Drivers line up by their time on the race's qualifying board (in Race A, on the leaderboard for its circuit and car), followed by drivers without a time in join order. If no other human joins, you race the AI field.
 - On the grid, a launch tip shows your start procedure: hold the clutch and revs and release at lights out for manual starts (jump starts cost `+5 s`, or `+10 s` for a large jump), or hold throttle for assisted starts.
-- Everyone spawns in the scheduled car on a dry track with the week's fixed assists.
+- Everyone spawns in the race's car on a dry track with the week's fixed assists. In Race C, a stop in your pit box also gives you fresh tyres, and the pit limiter and speeding penalties work as in a private room. There is no fuel burn.
 - Start type follows the car class. GT3 and prototype races use rolling starts (the field holds in formation through the grid phase, then runs to green under the rolling-start pace limiter). All other classes use standing starts with five red lights illuminating one second apart and extinguishing after a random hold.
 - Open races enforce **Protected** collisions: all cars are ghosted on lap 1, and from lap 2 onward any car that is stopped, crawling, wrong-way, off-track, or attempting to ram passes harmlessly through others. Across all online modes, cars that have crossed the finish line also become ghosts.
 - If you disconnect mid-race, the client reconnects automatically; only drivers who started on the grid can rejoin an active race.
-- Each car submits its finish time. Official results finalise once every car finishes or 90 seconds after the winner crosses the line (after the hourly long race, 1.5× the winner's best lap, with a 90-second minimum, so everyone can finish their final lap).
-- The open-races card tracks **This week's top drivers** (top five by wins, then podiums) alongside your personal record (races, wins, podiums, and best finish).
+- Each car submits its finish time. Official results finalise once every car finishes or 90 seconds after the winner crosses the line (after Race C, 1.5× the winner's best lap, with a 90-second minimum, so everyone can finish their final lap).
 - Results count toward your standings only when your client proves ownership of your driver name with its driver key. Finishing an open race under an unclaimed name claims it for your key, just like posting your first lap. Racing under a name held by someone else does not count for you.
+
+### Championship
+
+- One championship runs from Monday 00:00 UTC to the next, over all three races. Every finisher scores: in Race A 25 points for the win, then 20, 17, 15 and so on down to 1; twice that in Race B, four times in Race C.
+- Your **ten best results** of the week count, so a few good evenings are enough. The top three on Monday win the championship's medals, shown as badges on the boards.
+- A race with nobody else on the grid scores nothing, and neither does a car that left or was taken out.
+- **Full table** on the championship card shows everyone with points and your own line.
 
 ### Safety rating
 
-Drivers in the open races have a safety rating from 0 to 100, shown in the lobby and on their profile with a letter from A to E. It starts at 50. After each race it climbs with the distance you drive (distance close to another car counts twice), more slowly the higher it is, and falls with incidents: contact, being sent to the pits or taken out by race control, and track-limits strikes. One race moves it by 15 at most.
+Drivers in the open races have a safety rating from 0 to 100, shown in the lobby and on their profile with a letter from A to E. It starts at 50. Only races with at least one other driver on the grid are rated: if you are alone at the start, you race the AI on your own device and your rating stays as it is. After each rated race it climbs with the distance you drive (distance close to another car counts twice), more slowly the higher it is, and falls with incidents: contact, being sent to the pits or taken out by race control, and track-limits strikes. One race moves it by 15 at most.
 
-Under 20 you race as a ghost, which no car can touch, until your rating is back to **30** the first time and **40** every time after. While you are a ghost the rating climbs with your distance alone, and track-limits strikes cost nothing; what race control counts itself still does. The lobby and the notice at the start tell you your rating, the one you need and about how many clean races that is. Only you see that.
+Under 20 you race as a ghost, which no car can touch, until your rating is back to **30** the first time and **40** every time after. While you are a ghost the rating climbs with your distance alone, and track-limits strikes cost nothing; what race control counts itself still does. The lobby and the notice at the start tell you your rating, the one you need and about how many clean races with another driver that is. Only you see that.
 
 ## Lap boards
 
@@ -117,7 +150,7 @@ Under 20 you race as a ghost, which no car can touch, until your rating is back 
 
 ### Uploading laps
 
-- Laps qualify for upload from **Drive** (practice) and the **Weekly challenge**. Race and AI qualifying laps are excluded.
+- Laps qualify for upload from **Drive** (practice), the **Time trials** and an open race's **Qualify**. Laps in races and AI qualifying are excluded.
 - Any valid lap that beats your current best uploads automatically under your name (including your best weekly challenge lap). Disable automatic uploads via **Auto-upload best laps** under **Settings > Profile and data > Driver**.
 - With auto-upload off, the lap summary card provides **Post online**; after a network error, it shows **Retry upload**.
 - Each lap is tagged with the highest assist level active at any point on that lap, and marked **Wet** if tyres touched any wet surface.
@@ -169,15 +202,24 @@ Invalid laps display **Invalid: track limits**, **Invalid: touched a barrier** o
 - If the leaderboard server is unreachable, the game queues your lap and retries automatically once connectivity returns (up to 5 attempts per session, and again after a reload if the queued lap is your saved personal best). Laps rejected by the server are not retried automatically.
 - Under **Lap times > Your best laps**, any local best missing from the online board shows `"Not on the online board yet"` (**Post**) or `"Not on the online board"` with the rejection reason (**Retry**), including laps set with auto-upload off or before online boards launched.
 
-## Time trials and weekly challenge
+## Time trials
 
-**Time Trials** pairs the rotating **Weekly challenge** with permanent time trials. Every time trial standardises track and car conditions: dry, fully rubbered-in asphalt (no marbles or rain wash-off), the car's softest dry tyre compound (soft slicks, street tyres on the Liana and Scirocco, or vintage slicks/slicks on historic cars), and minimum permitted fuel load with fuel burn off (`"Dry track · Soft tyres · Low fuel"` on most cars). Clicking **Drive challenge** (after confirming your driver name if you still have a generated one) applies these rules automatically and restores your personal assists and weather settings afterwards.
+**Time trials** has three trials a week, all new on Monday, and the permanent Middle Gear Lap Board. Every time trial standardises track and car conditions: dry, fully rubbered-in asphalt (no marbles or rain wash-off), the car's softest dry tyre compound (soft slicks, street tyres on the Liana and Scirocco, or vintage slicks/slicks on historic cars), and minimum permitted fuel load with fuel burn off (`"Dry track · Soft tyres · Low fuel"` on most cars). Starting one (after confirming your driver name if you still have a generated one) applies these rules automatically and restores your personal assists and weather settings afterwards.
 
-### Rotating weekly challenge
+### The week's three trials
 
-- **Schedule:** Weeks run from **Monday 00:00 UTC** to the next Monday (`YYYY-Www` ISO week IDs), following a 48-week rotation through the week of **4 October 2027** before looping.
-- **Fixed rules per week:** Every driver runs the same circuit, car, and assists. Every fourth week uses **Pro** assists; all other weeks use **Semi** assists.
-- **Dual board posting:** Valid weekly challenge laps post to both **This week's times** (with a physics version picker) and the circuit's regular open board. Laps qualify for the weekly board only if driven under that week's rules and uploaded before the week closes; late uploads still post to the open board.
+| Trial | What it is |
+| :-- | :-- |
+| **Race cars** | The weekly challenge as it has run since November 2026: GT3s, prototypes, touring cars and single-seaters |
+| **Classics** | Classic, touring and road cars, most of them where they raced |
+| **Special stage** | Hill climbs, the Nordschleife, Daytona's oval and short layouts |
+
+- **Target times:** **Gold** is within **3 %** of the week's fastest lap, **Silver** within **5 %**, **Bronze** within **10 %**. Anyone can reach them. They move with the fastest lap and stand once the week has ended. The scale on each trial shows how many drivers are at each pace, and where you are.
+- **Medals** are apart from the targets: the three fastest of each trial win them when the week ends.
+
+- **Schedule:** Weeks run from **Monday 00:00 UTC** to the next Monday (`YYYY-Www` ISO week IDs). The race cars' calendar is written out to the week of **27 December 2027** and then goes round again.
+- **Fixed rules per trial:** Every driver runs the same circuit, car, and assists. Every fourth week uses **Pro** assists; all other weeks use **Semi** assists.
+- **Dual board posting:** Valid laps post to both **This week's times** (with a physics version picker) and the circuit's regular open board. Laps qualify for the weekly board only if driven under that week's rules and uploaded before the week closes; late uploads still post to the open board.
 - **Fixed setup (from week 2026-W50, Monday 7 December 2026):** Everyone drives the car's default chassis setup, tyre pressures, and aero package at the week's fixed time of day (the circuit's native time on night circuits; otherwise midday, 14:00, with the clock stopped). Each run starts on the car's default electronics (brake bias, traction control, ABS, and other in-car dials), which you can adjust on track; a flying restart keeps your adjustments. Only laps driven on the full fixed setup qualify for the weekly board (others still post to the open board). Earlier weeks left garage setups open, locking only fuel load and tyre compound.
 
 ### Middle Gear Lap Board
@@ -198,6 +240,7 @@ Invalid laps display **Invalid: track limits**, **Invalid: touched a barrier** o
 - **`GOAT` badge:** Held dynamically by the driver(s) leading **Most decorated** (most finished-week golds, then silvers, then bronzes; requires at least one gold; shared on exact ties).
 - **`Fastest Lap` record holders:** Holding P1 on a contested open board (at least **5 unique drivers** on an official circuit and shipping physics revision) awards a Fastest Lap record and ranks you in the Hall of Fame overall and by car class.
 - **`S.T.I.G.` and `OG` badges:** **`S.T.I.G.`** marks the live Middle Gear P1 holder; **`OG`** marks drivers who posted a lap on Physics V1.
+- **`Circuit creator` badge:** Given by hand to someone who made a circuit that is in the game. Its tooltip names the circuit or circuits. It is not the `Creator` badge, which only LibreCorsa's own maker wears.
 
 ## Public stats
 

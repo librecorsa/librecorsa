@@ -826,11 +826,13 @@ impl SimWorld {
 
             let pos = slot.vehicle.position;
             let speed = slot.vehicle.speed_ms();
-            // What its driver has to corner and brake with in the lane, at its tyres' grip now, less on a wet road
+            // What its driver has to corner and brake with in the lane, at its tyres' grip now, less on a wet road and, in
+            // V4, on the lane's own rubber
             let wet = slot.driver.as_ref().is_some_and(|d| d.plan.limits.wet.is_some());
             let hands = slot.driver.as_ref().filter(|_| slot.pit.state != PitState::None).map(|d| {
                 let rubber = if wet { rubber_grip(&slot.vehicle) } else { 1.0 };
-                let (l, grip) = (&d.plan.limits, tyre_condition_grip(&slot.vehicle.wheels).unwrap_or(1.0) * rubber);
+                let road = if slot.vehicle.model == PhysicsModel::V4 { slot.vehicle.wheel_evo_grip.iter().sum::<f64>() / 4.0 } else { 1.0 };
+                let (l, grip) = (&d.plan.limits, tyre_condition_grip(&slot.vehicle.wheels).unwrap_or(1.0) * rubber * road);
                 [LANE_LATERAL_SHARE * grip * l.lateral(LANE_GRIP_MS, G), LANE_BRAKING_SHARE * grip * l.braking(LANE_GRIP_MS, G)]
             });
             if let (Some([lateral, braking]), PitState::InLane | PitState::Leaving) = (hands, slot.pit.state) {

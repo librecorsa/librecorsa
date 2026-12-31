@@ -137,6 +137,9 @@ function measureFull(gc: () => void): number {
     wheelSlipAnglesDeg: page4([1, 2, 3, 4]),
     wheelLoadsN: page4([4000, 4000, 5000, 5000]),
     suspensionTravelMm: page4([10, 10, 10, 10]),
+    frontDownforceN: 1600.25,
+    wheelKerbHit: page4([0.2, 0, 0.1, 0]),
+    kerbHitHz: [25.5, 0.5],
     engineStalled: false,
     lapInvalid: false,
     trackDistanceM: 2800,
@@ -159,6 +162,8 @@ function measureFull(gc: () => void): number {
   const hubY = p8.wheelHubY as Float32Array;
   const loads = hud.wheelLoadsN as number[];
   const travel = hud.suspensionTravelMm as number[];
+  const kerbHits = hud.wheelKerbHit as number[];
+  const kerbHz = hud.kerbHitHz as number[];
   let f = 0;
   // The TS car makes a new tuner state each step: made outside the measured loop, as its sim does
   const tuners = Array.from({ length: N }, (_, i) => ({ tcLevel: i % 5, tcCutFraction: 0.1 }));
@@ -180,9 +185,13 @@ function measureFull(gc: () => void): number {
         r8.wheelRpm[j] = 600 + 10 * wave;
         loads[j] = 4500 + 300 * wave;
         travel[j] = 10 + 2 * wave;
+        kerbHits[j] = 0.2 + 0.1 * wave;
       }
+      kerbHz[0] = 25.5 + 4 * wave;
+      kerbHz[1] = 12.5 - 2 * wave;
       p8.speedKmh = 180 + 5 * wave;
       p8.steerAngle = 0.02 * wave;
+      (hud as { frontDownforceN: number }).frontDownforceN = 1600.25 + 200 * wave;
       (hud as { currentLapTimeMs: number }).currentLapTimeMs += 2.5;
       (hud as { fuelKg: number }).fuelKg -= 1e-4;
       if (doUpdate) b8.update(p8, pos, ID, full, null, 1 / 60, hud, r8);
@@ -522,6 +531,20 @@ if (process.env.V4VB_ALLOC === "full" && allocGc) {
   at([0, 0, 0, 0], { ...raw, flagBits: HUD_FLAG.WALL_CONTACT });
   check("9. no barrier impact or front downforce of the TS car's (the shadow's): none, NaN", t2.f12026!.wallImpact === undefined && Number.isNaN(t2.frontDownforceN));
   check("9. V4's body against a barrier: wallContact", b.telemetry!.f12026!.wallContact === true);
+  // When the HUD frame carries V4's front downforce and physical kerb hits, they flow through (never the shadow's)
+  const hudLive: V4HudReadings = { ...hud, frontDownforceN: 1650, wheelKerbHit: [0.45, 0, 0.25, 0], kerbHitHz: [29, 0] };
+  b.update(pose([0.36, 0.36, 0.36, 0.36], { surfaceCodes: new Uint8Array([1, 0, 1, 0]) }), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, hudLive, raw);
+  check(
+    "9. front downforce and physical kerb hits from V4's HUD frame (not the shadow's 2400 N / [1,1,1,1] / [30,30])",
+    b.telemetry!.frontDownforceN === 1650 &&
+      b.telemetry!.wheelKerbHit?.[0] === 0.45 &&
+      b.telemetry!.wheelKerbHit?.[1] === 0 &&
+      b.telemetry!.kerbHitHz?.[0] === 29 &&
+      b.telemetry!.kerbHitHz?.[1] === 0
+  );
+  // Back to no HUD frame: returns to neutral (NaN / undefined), never leaking the shadow's values
+  b.update(pose([0.36, 0.36, 0.36, 0.36], { surfaceCodes: new Uint8Array([0, 0, 0, 0]) }), { x: 0, y: 0, z: 0 }, ID, base, null, 1 / 60, null, raw);
+  check("9. without a HUD frame: front downforce and kerb hits revert to neutral (no shadow leak)", Number.isNaN(b.telemetry!.frontDownforceN) && b.telemetry!.wheelKerbHit === undefined && b.telemetry!.kerbHitHz === undefined);
   at([0, 0, 0, 0], { ...raw, aeroQueueBits: AERO_QUEUE_FLAG.OPEN | AERO_QUEUE_FLAG.ZONE });
   const flaps = b.telemetry!.f12026!;
   check("9. the flaps, their zone and whether they may open V4's where the frame gives them", flaps.CHANGED_DRS_OPEN === true && flaps.drsZone === true && flaps.drsAvailable === false && flaps.drsQueued === false);

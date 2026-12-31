@@ -4,6 +4,8 @@
 //! auto clutch, auto gearbox): until the clutch first locks, its engagement never jumps by more than half between two
 //! steps (it once flipped between open and shut hundreds of times a launch on four of them, the V4 engine's own speed
 //! carrying the driveline's torsion mode through the bite window), and 0-100 km/h is within 10 % of the V3 car's.
+//! A car whose V3 config is no yardstick is held to its published time instead, within 10 % either way
+//! (`PUBLISHED_0_100_S`, with the sources).
 //! The jumps after the first lock, still in first gear (the driven wheels' speed crossing the lock rpm under traction
 //! control), are printed, not held.
 //!
@@ -21,6 +23,12 @@ use serde_json::Value;
 const CODE: u32 = 70;
 /// Steps (500 Hz) watched: 100 km/h is reached in under 6 s by every launch car.
 const STEPS: u32 = 3500;
+/// Cars held to their published 0-100 km/h (s) instead of the V3 car's.
+///
+/// The 934: its V3 config makes 395.6 kW where Porsche's figure is 357 and takes its four ratios from two different
+/// gearboxes. Published 0-60 mph is about 5.6 s (<https://www.stuttcars.com/porsche-934/>,
+/// <https://www.supercars.net/blog/1976-porsche-934/>); 100 km/h is 3.4 km/h more, about 5.8 s.
+const PUBLISHED_0_100_S: [(&str, f64); 1] = [("porsche-934-rsr", 5.8)];
 
 fn fleet_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("LC_SIM_ORACLE_DIR")
@@ -102,8 +110,14 @@ fn a_v4_launch_holds_the_bite_window_without_chatter() {
         if j4 > j3 + 1 {
             bad.push(format!("{id}: V4's clutch chatters ({j4} jumps, V3 {j3})"));
         }
-        if t4.is_nan() || t4 > 1.1 * t3 {
-            bad.push(format!("{id}: V4 0-100 km/h {t4:.2} s against V3's {t3:.2} s"));
+        match PUBLISHED_0_100_S.iter().find(|(car, _)| car == id) {
+            Some(&(_, t)) if !(0.9 * t..=1.1 * t).contains(&t4) => {
+                bad.push(format!("{id}: V4 0-100 km/h {t4:.2} s against the published {t:.2} s"));
+            }
+            None if t4.is_nan() || t4 > 1.1 * t3 => {
+                bad.push(format!("{id}: V4 0-100 km/h {t4:.2} s against V3's {t3:.2} s"));
+            }
+            _ => {}
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

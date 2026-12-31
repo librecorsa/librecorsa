@@ -64,7 +64,7 @@ check("a car with no lock or no speed yet steers as off V4", v4MouseSteer(0.5, 6
 
 console.log("The page");
 const page = readFileSync(new URL("../drive-session.ts", import.meta.url), "utf8");
-check("a V4 car steers with the V4 curve, at its own speed and lock", /v4Reads\(\)\s*\? v4MouseSteer\(mouseShare, drivenSpeedMs\(\), physics\.maxSteerAngleRad \* \(180 \/ Math\.PI\)\)\s*: mouseSteer\(mouseShare\)/.test(page));
+check("a V4 car steers with the V4 curve, at its own speed and lock", /v4Reads\(\)\s*\? v4MouseSteer\(mouseSteering\.share, drivenSpeedMs\(\), physics\.maxSteerAngleRad \* \(180 \/ Math\.PI\)\)\s*: mouseSteer\(mouseSteering\.share\)/.test(page));
 
 console.log(`${checks - failures}/${checks} checks passed`);
 process.exit(failures === 0 ? 0 : 1);

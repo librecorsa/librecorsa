@@ -25,7 +25,8 @@
         "keyboard": "キーボード",
         "controller": "コントローラー",
         "wheel": "ステアリング",
-        "touch": "タッチ"
+        "touch": "タッチ",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "フォースフィードバック"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "トリガーペダルが必要です",
+    "vibration": "振動が必要です",
     "touchScreen": "タッチスクリーンが必要です",
     "mouseSteer": "マウスステアリングが必要です",
     "mousePedals": "マウスペダルが必要です",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "振動"
     },
+    "vibrationKinds": {
+      "brakes": "ABSとロックアップ",
+      "traction": "TCとホイールスピン",
+      "slides": "コーナーでの横滑り",
+      "ground": "縁石・芝生・凹凸",
+      "hits": "衝突と着地"
+    },
+    "aidsInGrips": {
+      "label": "グリップでABSとTCを伝える",
+      "hint": "トリガーが振動しないコントローラー向け"
+    },
     "steeringRate": {
       "label": "ステアリング速度"
     },
@@ -427,6 +440,11 @@
         "high": "高"
       }
     },
+    "touchVibrate": {
+      "label": "スマートフォンを振動させる",
+      "hint": "スマートフォン本体の設定でも振動をオンにしてください",
+      "off": "このブラウザーでは端末を振動させられません"
+    },
     "tiltSteer": {
       "label": "傾けてステアリング"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "RPMライト"
+    },
+    "hidFfbOnPage": {
+      "label": "互換モード",
+      "hint": "ブラウザ経由のフォースフィードバックを12月8日より前の方式で動かします。ハンドルの力が抜ける、動きがおかしいときに試してください"
     },
     "quality": {
       "label": "品質",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "セットアップウィザードを実行",
     "runSetup": "セットアップを実行",
     "touch": "タッチ",
+    "vibration": "振動",
     "tilt": {
       "title": "傾きステアリング",
       "resetWhat": "傾きステアリング",
@@ -1343,6 +1366,28 @@
       "title": "走行ヘルプ",
       "resetWhat": "走行ヘルプ"
     }
+  },
+  "phoneLink": {
+    "description": "Hyeonwoo Im制作の無料Windowsアプリ「SteerLink」で、スマートフォンをワイヤレスステアリングとして使えます。",
+    "get": "SteerLinkを入手",
+    "getHint": "このPCにインストールし、アプリの手順に従ってスマートフォンをペアリングしてください。",
+    "open": "ウェブサイトを開く",
+    "controls": "操作",
+    "layout": "SteerLink用の操作",
+    "layoutHint": "左スティックで操舵、トリガーがペダル、バンパーで変速。現在のコントローラー配置を置き換えます。",
+    "layoutReady": "操舵、ペダル、変速はSteerLinkに対応しています。",
+    "applied": "適用済み",
+    "apply": "適用",
+    "undo": "元に戻す",
+    "gearboxHint": "オフのときはスマートフォンで変速します。",
+    "shiftCues": "シフトライトとシフト音",
+    "telemetryHint": "SteerLinkにライブテレメトリーを送信し、スマートフォンでシフトポイントを光と音で知らせます。",
+    "portHint": "テレメトリーの送信先はポート{port}です。SteerLinkは{steerLinkPort}で受信します。",
+    "usePort": "{port}を使う",
+    "relayReady": "走行中にテレメトリーを送信します。",
+    "relayTaken": "別のLibreCorsaタブがテレメトリーを送信しています。そのタブを閉じて、このページを再読み込みしてください。",
+    "relayOff": "ブリッジなし",
+    "relayOffLine": "テレメトリーにはこのPCで動作するブリッジが必要です。LibreCorsaの<link>デスクトップアプリ</link>に内蔵されています。"
   },
   "display": {
     "layout": {

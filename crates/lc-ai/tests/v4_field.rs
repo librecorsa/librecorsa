@@ -83,6 +83,7 @@ fn field(n: usize, speed: f64) -> SimWorld {
     for i in 0..n {
         let (x, z) = grid_spot(i);
         w.spawn_car(i, CODES[i % 2], x, 0.0, z, 0.0, speed).unwrap();
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 1, r#"{"skill":0.95,"aggression":0.4}"#).unwrap();
     }
     w
@@ -130,6 +131,7 @@ fn churn() -> String {
         for i in 0..MAX_GRID_CARS {
             let (x, z) = grid_spot(i);
             w.spawn_car(i, CODES[(i + round) % 2], x, 0.0, z, 0.0, 20.0).unwrap();
+            w.set_field_car(i, true).unwrap();
             w.enable_ai_driver_on_line(i, if i % 3 == 0 { 0 } else { 1 }, r#"{"skill":0.9,"lookS":0.3}"#).unwrap();
         }
         run(&mut w, &mut sab, 1.0);
@@ -468,6 +470,7 @@ fn a_grid_hold_launches_on_its_release_step() {
     for i in 0..2 {
         let (x, z) = grid_spot(i + 6);
         w.spawn_car(i, CODES[i], x, 0.0, z, 0.0, 0.0).unwrap();
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0}"#).unwrap();
         w.set_car_hold(i, 1, 0).unwrap();
     }
@@ -510,6 +513,7 @@ fn a_car_the_page_commands_drives_the_pages_racecraft_alone() {
     w.spawn_car(0, CODES[0], 1.0, 0.0, 120.0, 0.0, 20.0).unwrap();
     w.spawn_car(1, CODES[0], 1.0, 0.0, 95.0, 0.0, 40.0).unwrap();
     for i in 0..2 {
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0,"aggression":0.0}"#).unwrap();
     }
     let mut own = w.clone();
@@ -549,6 +553,7 @@ fn behind_a_dry_car(lead_ms: f64) -> SimWorld {
     let mut w = stadium_world();
     for (i, z, v, kg) in [(1, 200.0, lead_ms, 0.0), (0, 130.0, 40.0, 40.0), (2, 100.0, 40.0, 40.0)] {
         w.spawn_car(i, VEHICLE_CODE_AMG_GT3, -1.0, 0.0, z, 0.0, v).unwrap();
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 1, r#"{"skill":0.95,"aggression":0.4}"#).unwrap();
         w.set_fuel_use(i, true).unwrap();
         w.cars_mut().iter_mut().find(|s| usize::from(s.car_index) == i).unwrap().vehicle.set_fuel_mass(kg);
@@ -629,6 +634,7 @@ fn a_car_let_back_to_its_line_from_wide_keeps_out_of_one_overlapping_it_on_the_i
     w.spawn_car(0, VEHICLE_CODE_AMG_GT3, -5.0, 0.0, 60.0, 0.0, 38.0).unwrap();
     w.spawn_car(1, VEHICLE_CODE_AMG_GT3, -1.0, 0.0, 51.0, 0.0, 42.0).unwrap();
     for i in 0..2 {
+        w.set_field_car(i, true).unwrap();
         w.enable_ai_driver_on_line(i, 1, r#"{"skill":1.0,"aggression":0.5}"#).unwrap();
     }
     let mut t = FieldTargets { cap_ms: [f32::NAN; MAX_GRID_CARS], line_bias_m: [f32::NAN; MAX_GRID_CARS] };
@@ -957,8 +963,9 @@ fn places_from_the_page_are_read_whole_or_refused() {
 }
 
 /// The race over, its cars taken out without seating them: the player's next drive is the same to the last bit, and so
-/// is the next race's car at a place one left. With the road's rubber counted the drive agrees to a nanometre: a car
-/// seated on its springs still creeps, and lays a trace of rubber where it stands.
+/// is the next race's car at a place one left. With the road's rubber counted the drive agrees to a nanometre too: a car
+/// that has left gives its wake trail no pose of its own, so the cars still driving meet the same air either way, and
+/// leave the same road (retiring seats a car a hair from where withdrawing leaves it).
 #[test]
 fn a_withdrawn_car_leaves_the_next_drive_as_a_retired_one_does() {
     let after = |raced: &(SimWorld, Vec<u8>), out: fn(&mut SimWorld, usize)| {
@@ -1070,6 +1077,15 @@ fn an_ais_car_is_lent_the_lock_a_hairpin_needs_and_the_players_never() {
     let need = plan.kappa.iter().fold(0.0f64, |m, k| m.max(k.abs())) * car.config.chassis.wheelbase;
     assert!((0.85 * det64::tan(car.max_steer_rad) / need - 1.0).abs() < 1e-9 && car.max_steer_rad > 1.5 * own, "{} rad, needs {need}", car.max_steer_rad);
     let lent = lock(&w, 1);
+    // A tool's car at place 0, made one of the field's, is lent the same and runs the field's physics; then not
+    let mut tool = w.clone();
+    tool.set_field_car(0, true).unwrap();
+    tool.enable_ai_driver_on_line(0, 0, "{}").unwrap();
+    assert!(tool.cars()[0].ai_lite);
+    assert_eq!(lock(&tool, 0).to_bits(), lent.to_bits());
+    tool.set_field_car(0, false).unwrap();
+    assert!(!tool.cars()[0].ai_lite && tool.cars()[1].ai_lite);
+    assert_eq!(lock(&tool, 0).to_bits(), own.to_bits());
     // Put somewhere else, set up anew or on another plan, it still has it
     w.place_car(1, 0.0, 0.0, 100.0, 0.0, 0.0).unwrap();
     assert_eq!(lock(&w, 1).to_bits(), lent.to_bits());

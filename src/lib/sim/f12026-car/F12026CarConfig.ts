@@ -1432,6 +1432,13 @@ export interface TyresModelData {
 export interface TyresThermalPatchData {
   /** Surface temperature (°C) → grip multiplier (peak is the compound's peak grip) */
   thermalPerformanceCurve: LutPoints;
+  /**
+   * Optional V4-only single-law temperature (°C) → grip multiplier curve. When present, V4 reads this
+   * curve in place of `thermalPerformanceCurve` (keeping one temperature-grip law with no stacked
+   * overheat multiplier), while V3 / TypeScript physics ignores it to preserve V3 parity. Wet compounds
+   * derived by `deriveRainCompound` never inherit this field.
+   */
+  v4ThermalPerformanceCurve?: LutPoints;
   /** Optimal surface window (°C), for the UI */
   optimalTempC: [number, number];
   /** Heat capacities (J/K) */
@@ -1848,8 +1855,9 @@ export function deriveRainCompound(
     if (t.coreCooling) out.coreCooling = [t.coreCooling[0] * design.coreCoolingScale, t.coreCooling[1] * design.coreCoolingScale];
     return out;
   };
+  const { v4ThermalPerformanceCurve: _v4ThermalCurve, ...thBase } = th;
   const thermalData: TyresThermalPatchData = {
-    ...th,
+    ...thBase,
     thermalPerformanceCurve,
     optimalTempC: [th.optimalTempC[0] + traits.tempShiftC, th.optimalTempC[1] + traits.tempShiftC],
     ...heat(th),

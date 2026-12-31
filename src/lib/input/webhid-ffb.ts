@@ -42,7 +42,6 @@ import {
   isThrustmasterBridgeOnly,
   isThrustmasterPidWheel,
   THRUSTMASTER_NAMES,
-  THRUSTMASTER_PID_PRODUCT_IDS,
   THRUSTMASTER_STARTUP_PRODUCT_IDS,
   THRUSTMASTER_VENDOR_ID,
   THRUSTMASTER_WHEELS,
@@ -935,11 +934,11 @@ export const GENERIC_PID_PROFILE: PidProfile = {
 /**
  * The HID PID reports Thrustmaster's Windows driver adds for the T150 (B677) and TMX (B67F); the wheel itself only
  * declares reports 2, 7, 10 and 20. Set Effect goes out with X alone in the Axes Enable mask and Direction Enable
- * cleared (byte 2 = 0x40), as the TS-PC turned with under the same driver. No T150 report settles the byte yet: 0x20
- * (25 Nov) and 0x60 (30 Nov) left the rim still (#144), but both went out with the PID spec's selector order (see
- * {@link PID_QUIRKS}), under which Start reaches the wheel as Stop. The wheel's own effect commit, as the Windows
- * driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver). Create New Effect gets a short
- * settle pause before PID Block Load is read.
+ * cleared (byte 2 = 0x40), as the TS-PC turned with under the same driver. A T150 works with it too, now that it gets
+ * the driver's selector order (#144, 26 Dec 2026); 0x20 (25 Nov) and 0x60 (30 Nov) left its rim still, but both went
+ * out with the PID spec's order (see {@link PID_QUIRKS}), under which Start reaches the wheel as Stop. The wheel's own
+ * effect commit, as the Windows driver sends it, carries 0x40 there for every effect type (scarburato/t150_driver).
+ * Create New Effect gets a short settle pause before PID Block Load is read.
  */
 export const THRUSTMASTER_PID_PROFILE: PidProfile = {
   noTriggerButton: 0,
@@ -952,15 +951,17 @@ export const THRUSTMASTER_PID_PROFILE: PidProfile = {
 };
 
 /**
- * The PID selector order of the descriptor Thrustmaster's Windows driver (2.11.57) gives the TS-PC Racer (B689): the
- * order Windows' HID parser (HidP_SetUsages) encodes each usage in on that wheel, measured 21 Dec 2026. Effect
- * Operation 1 is Stop there, not Start, and Device Control 1 is Reset, not Enable Actuators: with the PID spec's order
- * the page's Start was a Stop, every write was accepted and the rim never moved. Replaying the page's sequence through
- * Windows' HID API with these values turned it, right then left. The effect types swap Sine and Triangle; Block Load
- * is the spec's.
+ * The PID selector order of the descriptor Thrustmaster's Windows driver (2.11.57) gives its wheels: the order Windows'
+ * HID parser (HidP_SetUsages) encodes each usage in, measured on a TS-PC Racer under its own id (B689, 21 Dec 2026) and
+ * in Advanced Mode (B696, 26 Dec 2026). Effect Operation 1 is Stop there, not Start, and Device Control 1 is Reset, not
+ * Enable Actuators: with the PID spec's order the page's Start was a Stop, every write was accepted and the wheel never
+ * moved. Replaying the page's sequence through Windows' HID API with these values turned it (B689), right then left.
+ * The effect types swap Sine and Triangle; Block Load is the spec's. The whole range gets it: Chrome lists a T150's PID
+ * reports and selectors as it does the TS-PC's, and that wheel was limp with the spec's order and works with this one
+ * (its owner in #144, 26 Dec 2026). Not measured on another model.
  */
-const THRUSTMASTER_TS_PC_SELECTOR_ORDER: SelectorOrder = {
-  name: "Thrustmaster TS-PC Racer",
+const THRUSTMASTER_WINDOWS_SELECTOR_ORDER: SelectorOrder = {
+  name: "Thrustmaster Windows driver",
   usages: [
     0x26, 0x30, 0x32, 0x31, 0x33, 0x34, 0x40, 0x41, // Effect Type: Constant, Square, Triangle, Sine, Saw Up / Down, Spring, Damper
     0x7b, 0x79, 0x7a, // Effect Operation: Stop, Start, Start Solo
@@ -999,25 +1000,9 @@ export const PID_QUIRKS: readonly {
   },
   {
     vendorId: THRUSTMASTER_VENDOR_ID,
-    productId: 0xb689,
-    name: "Thrustmaster TS-PC Racer",
-    profile: THRUSTMASTER_PID_PROFILE,
-    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
-  },
-  // The T150 and TMX (#144): the TS-PC's selector order, inferred and not measured on either wheel. Chrome lists the
-  // T150's selector arrays item for item as it lists the TS-PC's, that order reversed; the TMX shares the T150's PID
-  // reports, though no listing from one has been seen
-  ...THRUSTMASTER_PID_PRODUCT_IDS.map((productId) => ({
-    vendorId: THRUSTMASTER_VENDOR_ID,
-    productId,
-    name: "Thrustmaster T150 / TMX",
-    profile: THRUSTMASTER_PID_PROFILE,
-    selectorOrder: THRUSTMASTER_TS_PC_SELECTOR_ORDER,
-  })),
-  {
-    vendorId: THRUSTMASTER_VENDOR_ID,
     name: "Thrustmaster",
     profile: THRUSTMASTER_PID_PROFILE,
+    selectorOrder: THRUSTMASTER_WINDOWS_SELECTOR_ORDER,
   },
 ];
 
@@ -2138,9 +2123,20 @@ function pidLayoutScore(layout: PidLayout): number {
  * lg4ff's output report, else the first listed HID++ wheel interface with a HID++ long report, else a listed
  * Thrustmaster base preferring an interface that explicitly declares report 0x60 before falling back to any interface
  * with an output report long enough for its commands. Null when there is none, e.g. only a DualSense, a gamepad, an
- * unlisted Logitech wheel or a T500RS.
+ * unlisted Logitech wheel or a T500RS. With `prefer` (the USB ids of the wheel that steers), that wheel's interfaces
+ * are picked from first, and the rest only when none of them can be driven.
  */
-function pickFfbDevice(devices: readonly HidDeviceLike[]): FfbPick | null {
+function pickFfbDevice(devices: readonly HidDeviceLike[], prefer: UsbIds | null = null): FfbPick | null {
+  // The steering wheel's own interfaces first: a rig can grant more than one force-feedback device (active pedals, a
+  // second base), and the force belongs on the one that steers
+  if (prefer) {
+    const own = devices.filter((d) => isPreferred(d, prefer));
+    if (own.length > 0 && own.length < devices.length) {
+      const pick = pickFfbDevice(own);
+      if (pick) return pick;
+      return pickFfbDevice(devices.filter((d) => !isPreferred(d, prefer)));
+    }
+  }
   let bestPid: { device: HidDeviceLike; layout: PidLayout; score: number } | null = null;
   for (const device of devices) {
     // The T500RS and start-up ids stay on the bridge even if the browser shows a HID PID collection for them (#189);
@@ -2170,6 +2166,16 @@ function pickFfbDevice(devices: readonly HidDeviceLike[]): FfbPick | null {
   }
   return null;
 }
+
+/** A device's USB vendor and product ids */
+export interface UsbIds {
+  vendorId: number;
+  productId: number;
+}
+
+const hex4 = (n: number) => n.toString(16).padStart(4, "0");
+
+const isPreferred = (d: HidDeviceLike, ids: UsbIds) => d.vendorId === ids.vendorId && d.productId === ids.productId;
 
 /** Why a picked device cannot be driven */
 function unsupportedMessage(device: HidDeviceLike): string {
@@ -2259,6 +2265,12 @@ export class WebHidFfb {
     changes: string[];
   } | null = null;
 
+  /**
+   * The USB ids of the wheel bound to steering ({@link preferDevice}): of several granted force-feedback devices, the
+   * one that steers is set up. Null: none bound, or its ids are not known
+   */
+  private preferIds: UsbIds | null = null;
+
   /** `hid` and `deps` exist for tests; the app uses the defaults */
   constructor(
     private readonly hidOverride?: HidApiLike,
@@ -2268,6 +2280,15 @@ export class WebHidFfb {
       ? { state: "idle", device: null, message: null }
       : { state: "unsupported", device: null, message: UNSUPPORTED_BROWSER };
     this.trace = new HidTrace(deps.now);
+  }
+
+  /**
+   * Tells the driver which wheel steers (its USB ids, from the steering binding's Gamepad.id), so that a connect or a
+   * re-open picks that wheel's force-feedback interface over any other granted device. Cheap to call every frame
+   */
+  preferDevice(ids: UsbIds | null): void {
+    if (ids?.vendorId === this.preferIds?.vendorId && ids?.productId === this.preferIds?.productId) return;
+    this.preferIds = ids ? { vendorId: ids.vendorId, productId: ids.productId } : null;
   }
 
   /**
@@ -2310,7 +2331,7 @@ export class WebHidFfb {
         return null;
       }
       if (this.disposals === disposals) this.want(hid);
-      const pick = pickFfbDevice(picked.devices);
+      const pick = pickFfbDevice(picked.devices, this.preferIds);
       await this.release();
       if (!pick) return this.fail("unsupported", deviceName(first), unsupportedMessage(first));
       return this.attach(hid, pick);
@@ -2340,7 +2361,7 @@ export class WebHidFfb {
       } catch (e) {
         return this.fail("error", null, errorMessage(e));
       }
-      const pick = pickFfbDevice(devices);
+      const pick = pickFfbDevice(devices, this.preferIds);
       if (!pick) {
         this.setStatus("idle", null, PAIR_MESSAGE);
         return null;
@@ -2519,7 +2540,9 @@ export class WebHidFfb {
     }
     const current = this.device ?? this.lastDevice;
     if (current && !devices.includes(current)) devices = [current, ...devices];
-    const picked = pickFfbDevice(devices)?.device ?? null;
+    const picked = pickFfbDevice(devices, this.preferIds)?.device ?? null;
+    const pref = this.preferIds;
+    out.push(`Steering wheel: ${pref ? `${hex4(pref.vendorId)}:${hex4(pref.productId)} (its interfaces are picked first)` : "none bound by USB id"}`);
     out.push(`Granted devices: ${devices.length}${devices.length === 0 ? " (pair the wheel with Connect first)" : ""}`);
     for (const d of devices) {
       const tags = [d === current ? (ses ? "in use" : "last tried") : "", d === picked ? "the one reconnect picks" : ""].filter(Boolean);

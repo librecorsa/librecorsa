@@ -24,15 +24,27 @@ const CELLS: usize = TRACK_EVOLUTION_SECTORS * TRACK_EVOLUTION_LANES;
 const CENTER_LANE: usize = 2;
 /// Rubber on a track at its natural level.
 pub const BASELINE_RUBBER: f64 = 0.65;
+/// [`TrackEvolution::sample_into`]'s dry grip where the road has all the rubber it can take (rubber 1): its highest.
+pub const RUBBERED_GRIP: f64 = 1.0 + (0.072 * (1.0 - BASELINE_RUBBER) - 0.015 * (1.0 - BASELINE_RUBBER) * (1.0 - BASELINE_RUBBER));
+/// Steps of wetness in [`BEST_GRIP`], and of rubber tried for each.
+const BEST_WET_STEPS: usize = 128;
+const BEST_RUBBER_STEPS: usize = 200;
+/// [`best_grip`] at each step of wetness, dry to wet.
+static BEST_GRIP: [f64; BEST_WET_STEPS + 1] = best_grips();
 /// Damping of groove accumulation in areas with loose dust / marbles.
 pub const GROOVE_DUST_DAMPING: f64 = 0.25;
 /// Base track surface temperature (°C).
 pub const TRACK_EVOLUTION_BASE_C: f64 = 41.0;
 /// Rubber laid per second by a car on the line, before the slip-energy part.
 const RUBBER_BASE_RATE_PER_S: f64 = 9.0e-4;
-/// Heavy rain rinses the line toward this rubber level with a ~20 min time constant.
+/// Heavy rain rinses the line toward this rubber level with a ~20 min time constant, and the marbles three times as fast.
+/// Estimates: no measured rate for rain on a race track's rubber was found. Rubber bonded to a runway comes off only with
+/// chemicals or water at high pressure, so rain is slow at it.
 const WASHED_RUBBER: f64 = 0.35;
 const WASH_RATE_PER_S: f64 = 1.0 / 1200.0;
+/// [`TrackEvolution::rain_on`] washes the road once this much rain has gathered (seconds of the heaviest): a step's share
+/// is lost in the rounding of an `f32` lane.
+const RAIN_LOT_S: f64 = 0.1;
 /// Wetness above which the polished racing line turns slicker than the tarmac off it.
 pub const GROOVE_WET_TRANSITION_FACTOR: f64 = 0.18;
 /// GPU flux sectors (`lc_sim::abi::TRACK_FLUX_SECTORS`).
@@ -155,6 +167,44 @@ pub fn wet_groove_grip_effect(rubber_level: f64, wetness: f64, on_line_weight: f
     (linear_loss + sqrd_loss) * transition * min_max(on_line_weight, 0.0, 1.0) * min(1.0, severity)
 }
 
+/// The most grip [`TrackEvolution::sample_into`] gives a road this wet, whatever its rubber: [`RUBBERED_GRIP`] on a dry
+/// one, and on a wet one, where polished rubber is slippery, that of a road with about half of it.
+#[must_use]
+pub fn best_grip(wetness: f64) -> f64 {
+    let x = if wetness > 0.0 { min(1.0, wetness) * BEST_WET_STEPS as f64 } else { return RUBBERED_GRIP };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let i = (floor(x) as usize).min(BEST_WET_STEPS - 1);
+    BEST_GRIP[i] + (BEST_GRIP[i + 1] - BEST_GRIP[i]) * (x - i as f64)
+}
+
+/// [`BEST_GRIP`]: the same curves as `sample_into`'s, tried at every step of rubber.
+const fn best_grips() -> [f64; BEST_WET_STEPS + 1] {
+    let mut out = [RUBBERED_GRIP; BEST_WET_STEPS + 1];
+    let mut i = 1;
+    while i <= BEST_WET_STEPS {
+        let wet = i as f64 / BEST_WET_STEPS as f64;
+        let t = (wet - GROOVE_WET_TRANSITION_FACTOR) / (0.65 - GROOVE_WET_TRANSITION_FACTOR);
+        let t = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t };
+        let slippery = t * t * (3.0 - 2.0 * t);
+        let (mut best, mut j) = (0.0, 0);
+        while j <= BEST_RUBBER_STEPS {
+            let r = j as f64 / BEST_RUBBER_STEPS as f64;
+            let dr = r - BASELINE_RUBBER;
+            let polish = (r - 0.5) / 0.45;
+            let polish = if polish < 0.0 { 0.0 } else if polish > 1.0 { 1.0 } else { polish };
+            let dry = 0.072 * dr - 0.015 * dr * if dr < 0.0 { -dr } else { dr };
+            let g = 1.0 + dry * (1.0 - 0.75 * wet) - (0.055 * r + 0.03 * r * r) * slippery * polish;
+            if g > best {
+                best = g;
+            }
+            j += 1;
+        }
+        out[i] = best;
+        i += 1;
+    }
+    out
+}
+
 /// Lane coordinate (0..4) of a lateral offset from the racing line, and its two lanes and weight.
 fn lane_coord(d_lat: f64) -> (f64, usize, usize, f64) {
     let u_raw = d_lat / TRACK_EVOLUTION_LANE_SPACING_M + CENTER_LANE as f64;
@@ -191,6 +241,8 @@ pub struct TrackEvolution {
     /// Road evolution rate scale (1 normal, 0 static).
     pub time_scale: f64,
     full_grip_held: bool,
+    /// Rain on a V4 road since its last wash (seconds of the heaviest).
+    rain_s: f64,
     /// Rubber share of each lane above the baseline (a Gaussian across the groove).
     lane_groove_weight: [f64; TRACK_EVOLUTION_LANES],
     /// The V4 road's two-layer asphalt temperature, once [`Self::step_asphalt_thermal`]
@@ -218,6 +270,7 @@ impl TrackEvolution {
             base_track_temp_c,
             time_scale: 1.0,
             full_grip_held: false,
+            rain_s: 0.0,
             lane_groove_weight: [edge, near, 1.0, near, edge],
             asphalt: None,
         };
@@ -238,6 +291,7 @@ impl TrackEvolution {
         self.off_line_marbles = [0.0; TRACK_EVOLUTION_SECTORS];
         self.sector_temp_delta_c = [0.0; TRACK_EVOLUTION_SECTORS];
         self.lane_marbles = [0.0; CELLS];
+        self.rain_s = 0.0;
         for l in 0..TRACK_EVOLUTION_LANES {
             // Above baseline rubber concentrates in the groove; below it the whole width starts even
             let lane_r = if r >= BASELINE_RUBBER { BASELINE_RUBBER + (r - BASELINE_RUBBER) * self.lane_groove_weight[l] } else { r };
@@ -356,8 +410,22 @@ impl TrackEvolution {
 
     /// `weatherWash`: rain rinses the line back toward a green track and sweeps
     /// the marbles away, at a rate set by `rain_intensity` (0..1).
-    #[allow(clippy::neg_cmp_op_on_partial_ord, clippy::cast_possible_truncation)]
     pub fn weather_wash(&mut self, rain_intensity: f64, dt: f64) {
+        self.wash(rain_intensity, dt, false);
+    }
+
+    /// V4: `dt` of rain at `rain` (0..1) on the road, at [`Self::weather_wash`]'s rates. It takes rubber off and lays none:
+    /// a road with less than rain leaves keeps what it has.
+    pub fn rain_on(&mut self, rain: f64, dt: f64) {
+        self.rain_s += clamp(rain, 0.0, 1.0) * dt;
+        if self.rain_s >= RAIN_LOT_S {
+            self.wash(1.0, self.rain_s, true);
+            self.rain_s = 0.0;
+        }
+    }
+
+    #[allow(clippy::neg_cmp_op_on_partial_ord, clippy::cast_possible_truncation)]
+    fn wash(&mut self, rain_intensity: f64, dt: f64, only_off: bool) {
         if !(rain_intensity > 0.0) || !(dt > 0.0) || !(rain_intensity + dt).is_finite() {
             return;
         }
@@ -370,7 +438,9 @@ impl TrackEvolution {
             let base = i * TRACK_EVOLUTION_LANES;
             for cell in base..base + TRACK_EVOLUTION_LANES {
                 let r = f64::from(self.lane_rubber[cell]);
-                self.lane_rubber[cell] = (r + (WASHED_RUBBER - r) * k) as f32;
+                if !only_off || r > WASHED_RUBBER {
+                    self.lane_rubber[cell] = (r + (WASHED_RUBBER - r) * k) as f32;
+                }
                 self.lane_marbles[cell] = (f64::from(self.lane_marbles[cell]) * keep_marbles) as f32;
             }
             self.mirror_sector(i);

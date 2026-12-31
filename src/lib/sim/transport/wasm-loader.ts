@@ -119,6 +119,20 @@ export function recommendedGridCap(mode: SimWasmMode, hc?: number): number {
 export interface WasmSimWorldLike extends WasmSessionWorld {
   /** An `LCTG` v1 ground (track-codec.ts) */
   load_track_lctg(bytes: Uint8Array): void;
+  /** The ground from a blob's head and its arrays, each copied into the sim's memory once (an older build has none) */
+  load_track_parts?(
+    head: Uint8Array,
+    tris: Float32Array,
+    triLayer: Uint8Array,
+    triUVAt: Int32Array,
+    triUV: Float32Array,
+    triNormal: Float32Array,
+    triVertNormal: Float32Array,
+    cellStart: Uint32Array,
+    cellTris: Uint32Array,
+    cellSplit: Int32Array,
+    cellSplitK: Uint8Array
+  ): void;
   /** An `LCTW` v1 wall set */
   load_walls_lctw(bytes: Uint8Array): void;
   /** An `LCS4` v1 chassis setup (setup-wire.ts) for car `carIdx` (0..19) */

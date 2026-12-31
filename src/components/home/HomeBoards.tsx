@@ -13,12 +13,13 @@ import {
   boardRestartNoted,
   MIDDLE_GEAR_CHALLENGE,
   challengeAt,
-  challengeById,
   challengeConditionsLabel,
   challengesSoFar,
   isPermanentChallenge,
   timeLeftLabel,
   type TimeTrialEvent,
+  weekTrialById,
+  weekTrialsAt,
   type WeeklyChallenge,
 } from "@/lib/net/weekly-challenge";
 import { BoardKindNote } from "@/components/board/BoardKindNote";
@@ -46,7 +47,7 @@ type View = "laps" | "challenge" | "hof";
 /** "9 Nov" */
 const dayOf = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 /** "9–15 Nov", "30 Nov – 6 Dec": a week, Monday to Sunday */
-function weekSpan(w: WeeklyChallenge): string {
+function weekSpan(w: Pick<WeeklyChallenge, "startsMs" | "endsMs">): string {
   const first = new Date(w.startsMs);
   const last = new Date(w.endsMs - 1);
   return first.getUTCMonth() === last.getUTCMonth() ? `${first.getUTCDate()}–${dayOf(w.endsMs - 1)}` : `${dayOf(w.startsMs)} – ${dayOf(w.endsMs - 1)}`;
@@ -70,12 +71,14 @@ export const HomeBoards: React.FC<HomeBoardsProps> = ({ circuits, circuit, onCir
   // A clock set before the first week still shows the week it says
   const so = challengesSoFar(now);
   const weeks = so.length > 0 ? so : [challengeAt(now)];
-  const allEvents: readonly TimeTrialEvent[] = [weeks[0], MIDDLE_GEAR_CHALLENGE, ...weeks.slice(1)];
+  // Every week has its race cars' trial, and from the last of 2026 the Classics and the Special stage beside it
+  const [current, ...past] = weeks.map((w) => weekTrialsAt(w.startsMs));
+  const allEvents: readonly TimeTrialEvent[] = [...current, MIDDLE_GEAR_CHALLENGE, ...past.flat()];
   /** The time trial picked; none, this week (which stays the pick when the week turns) */
   const [eventPick, setEventPick] = useState<string | null>(null);
   const activeEvent = allEvents.find((e) => e.id === eventPick) ?? weeks[0];
   const permanent = isPermanentChallenge(activeEvent);
-  const thisWeek = !permanent && activeEvent.id === weeks[0].id;
+  const thisWeek = !permanent && activeEvent.startsMs === weeks[0].startsMs;
 
   const circuitName = (id: string) => circuits.find((c) => c.id === id)?.label ?? id;
   const carName = (e: TimeTrialEvent) => carTitles[e.car ?? e.vehicle] ?? carTag(e.vehicle).label;
@@ -126,7 +129,7 @@ export const HomeBoards: React.FC<HomeBoardsProps> = ({ circuits, circuit, onCir
           description={<BoardKindNote kind="hallOfFame" />}
           circuitName={circuitName}
           carName={(v, eventId) => {
-            const namedCar = eventId ? challengeById(eventId)?.car : undefined;
+            const namedCar = eventId ? weekTrialById(eventId)?.car : undefined;
             if (namedCar && carTitles[namedCar]) return carTitles[namedCar];
             return carTitles[v] ?? carChoices.find((c) => c.id === v)?.label ?? v;
           }}
@@ -161,7 +164,7 @@ export const HomeBoards: React.FC<HomeBoardsProps> = ({ circuits, circuit, onCir
                   detail: carName(ev),
                 };
               }
-              const isCurrent = ev.id === weeks[0].id;
+              const isCurrent = ev.startsMs === weeks[0].startsMs;
               return {
                 id: ev.id,
                 label: isCurrent

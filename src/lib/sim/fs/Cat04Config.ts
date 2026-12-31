@@ -164,11 +164,11 @@ const GEAR_SETS = SPROCKETS.map(([label, finalDrive]) => ({ label, ratios: RATIO
  * Six-speed sequential on the 12/51 sprockets [spec drivetrain.ini], neutral between first and second as a
  * motorcycle's (`pattern`). 110 ms up with the ignition cut for 115 ms, 120 ms down [spec CHANGE_UP_TIME,
  * AUTO_CUTOFF_TIME, CHANGE_DN_TIME]. The clutch works on the changes (USE_ON_CHANGES 1): up, it is out from 15 to
- * 130 ms and home by 230; down, out from 15 to 140 and home by 240 [spec UPSHIFT_PROFILE, DOWNSHIFT_PROFILE]. The data
- * has no electronic blip (no AUTOBLIP): the driver's own, 60 % over 20 ms [est], without which the engine's inertia
- * through the short gears drags the rears to a lock on every down-shift. No down-shift protection (DOWNSHIFT_PROTECTION
- * ACTIVE 0): a gear lands as far over the limiter as the engine survives, to its damage threshold [spec engine.ini
- * DAMAGE RPM_THRESHOLD 15 500]
+ * 130 ms and home by 230 (V4 only: `upshift_clutch_s`, crates/lc-ai/src/v4_calibration.rs); down, out from 15 to 140
+ * and home by 240 [spec UPSHIFT_PROFILE, DOWNSHIFT_PROFILE]. The data has no electronic blip (no AUTOBLIP): the driver's
+ * own, 60 % over 20 ms [est], without which the engine's inertia through the short gears drags the rears to a lock on
+ * every down-shift. No down-shift protection (DOWNSHIFT_PROTECTION ACTIVE 0): a gear lands as far over the limiter as the
+ * engine survives, to its damage threshold [spec engine.ini DAMAGE RPM_THRESHOLD 15 500]
  */
 const GEARBOX = {
   ratios: [...RATIOS],

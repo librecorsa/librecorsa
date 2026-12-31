@@ -30,6 +30,7 @@ import { MessageChannel } from "node:worker_threads";
 import "three/webgpu";
 import { createVehicleSim, carTyreCompounds, VEHICLE_MODELS } from "./cars/vehicle-models";
 import type { SimulatorCar } from "./sim/simulator-car";
+import { SURFACE_GRIP_PRESETS } from "./sim/track-evolution";
 import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "./track-data";
 import { HudFrame, InputCommand, SAB_CMD_OFFSET, SAB_HUD_OFFSET, SAB_TOTAL_BYTES, SimSharedHeader } from "./sim/transport/abi";
 import { applySessionInput, sessionInputOf, type V4SessionInput, type WasmSessionWorld } from "./sim/transport/session-inputs";
@@ -41,7 +42,7 @@ import { createWasmWorkerCore, type WorkerPortLike } from "./sim/transport/wasm-
 import { WasmWorkerTransport, type WorkerLike } from "./sim/transport/wasm-worker-transport";
 import { SIM_REALISM_FLAGS } from "./sim/sim-realism";
 import { realismInForce, v4PhysicsRequested } from "./sim/v4-realism";
-import { circuitJson, newV4SessionState, SKY_MIN_MS, SKY_STEP, V4_REALISM_JSON, V4SessionSync, WEATHER_MIN_MS, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
+import { circuitJson, evenRoad, newV4SessionState, RAIN_STEP, SKY_MIN_MS, SKY_STEP, V4_REALISM_JSON, V4SessionSync, WEATHER_MIN_MS, type V4DamageLevel, type V4SessionState } from "./v4-session-inputs";
 import type { VehicleModelId } from "@/types/f1";
 
 let failures = 0;
@@ -496,6 +497,35 @@ function skySurfaceChecks(): void {
   out.length = 0;
   sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
   check("7. new conditions: the preset, then the restart", types(out) === "setTrackSurface,resetTrackEvolution", types(out));
+  s.roadEven = true;
+  out.length = 0;
+  sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+  const even = out[0];
+  check("7. an even road: the surface alone, saying so", types(out) === "setTrackSurface" && even?.type === "setTrackSurface" && even.json === JSON.stringify({ preset: "heavy", timeScale: 2, even: true }), JSON.stringify(out));
+  // Rain on it: none is told of an even road or one held at full grip, so neither's messages move
+  const rained = (rain: number): string => {
+    s.rain = rain;
+    out.length = 0;
+    sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
+    return out.map((m) => (m.type === "setTrackSurface" ? m.json : m.type)).join();
+  };
+  const evenRain = rained(0.4);
+  s.fullGripHeld = false;
+  s.roadEven = false;
+  const road = (rain?: number): string => JSON.stringify({ preset: "heavy", timeScale: 2, ...(rain === undefined ? {} : { rain }) });
+  const [starts, drifts, moves, stops, never] = [rained(0.4), rained(0.4 + RAIN_STEP / 2), rained(0.4 + RAIN_STEP * 1.5), rained(0), rained(NaN)];
+  check("7. rain on an even road isn't sent", evenRain === "", evenRain);
+  check(
+    "7. on another it goes with the surface: as it starts, when it has moved past a step and as it stops",
+    starts === `${road(0.4)},holdFullGrip` && drifts === "" && moves === road(0.43) && stops === road() && never === "",
+    [starts, drifts, moves, stops, never].join(" | ")
+  );
+  s.fullGripHeld = true;
+  check(
+    "7. the road is even in practice on the usual rubber or more, and never in a race or qualifying",
+    SURFACE_GRIP_PRESETS.every((p) => evenRoad(true, p) === ["natural", "heavy", "saturated"].includes(p) && !evenRoad(false, p)),
+    SURFACE_GRIP_PRESETS.filter((p) => evenRoad(true, p)).join()
+  );
   sync.reset();
   out.length = 0;
   sync.collect(s, "off", 10 + 3 * SKY_MIN_MS, out);
@@ -563,7 +593,7 @@ async function todaysWorldTakesThem(): Promise<void> {
   const pitJson = JSON.stringify({ newSet: true, compound: "soft", repair: true });
   const msgs: V4SessionInput[] = [
     { type: "setSky", solarWm2: 800, cloud: 0.1, humidity: 0.5, airC: 30 },
-    { type: "setTrackSurface", json: JSON.stringify({ preset: "natural", timeScale: 1 }) },
+    { type: "setTrackSurface", json: JSON.stringify({ preset: "natural", timeScale: 1, even: true }) },
     { type: "holdFullGrip", on: false },
     { type: "resetTrackEvolution" },
     { type: "servicePit", carIdx: 0, json: pitJson },

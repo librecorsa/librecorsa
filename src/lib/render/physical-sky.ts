@@ -624,6 +624,8 @@ export class PhysicalSky {
   /** Full night: the sun so far below the horizon that it lights no cloud (makeView's shadow pass rests) */
   private sunlessNight = false;
   private starlight = 1;
+  /** The share of the moonlit night's glow left (PhysicalSkyConditions.nightGlow) */
+  private nightGlow = 1;
   private windX = 0;
   private windZ = 0;
   /** The session's cloud seed and the recipe picked from it (null: pick on the next look, with the weather then) */
@@ -848,6 +850,7 @@ export class PhysicalSky {
     this.cloud = THREE.MathUtils.clamp(c.cloud, 0, 1);
     this.rain = THREE.MathUtils.clamp(c.rain, 0, 1);
     this.starlight = c.starlight ?? 1;
+    this.nightGlow = c.nightGlow ?? 1;
     this.windX = Number.isFinite(c.windVxMs) ? c.windVxMs! : 0;
     this.windZ = Number.isFinite(c.windVzMs) ? c.windVzMs! : 0;
     this.applyLook();
@@ -940,6 +943,7 @@ export class PhysicalSky {
       volumetric,
       aerialActive: this.aerialActive,
       jitterReady: this.stbn !== null,
+      nightGlow: this.nightGlow,
     });
     for (const { composite } of this.views) {
       composite.cloudsRadianceScale.value = look.cloudsScale;

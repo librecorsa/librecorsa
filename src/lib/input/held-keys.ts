@@ -5,7 +5,7 @@
  * a second (#171): the drive now holds such keys again the moment it takes the keyboard back.
  */
 
-import type { KeyAction } from "./bindings";
+import type { KeyAction, KeyBindings } from "./bindings";
 
 /** Key actions that act while held, and the held-key flag each sets (the rest are one-shot actions) */
 export const HELD_KEYS = {
@@ -38,6 +38,7 @@ const SPENT_BY: Record<Exclude<KeyOwner, "drive">, ReadonlySet<string>> = {
 };
 
 const ALT_CODES: ReadonlySet<string> = new Set(["AltLeft", "AltRight"]);
+const CTRL_CODES: ReadonlySet<string> = new Set(["ControlLeft", "ControlRight"]);
 export const META_CODES: ReadonlySet<string> = new Set(["MetaLeft", "MetaRight"]);
 export const isMetaKeyCode = (code: string): boolean => META_CODES.has(code);
 
@@ -118,7 +119,18 @@ export interface KeyDownLike {
   code: string;
   repeat: boolean;
   altKey: boolean;
+  ctrlKey: boolean;
   metaKey: boolean;
+}
+
+/**
+ * A browser's or the system's shortcut (Cmd + M, Ctrl + W), for a listener that doesn't follow which keys are down: any
+ * key with Cmd, and any with Ctrl unless the player bound a Ctrl key to a control (it may be that control, held). The
+ * drive, which does follow them, asks {@link PhysicalKeys.isShortcut}
+ */
+export function isShortcutPress(e: Pick<KeyDownLike, "ctrlKey" | "metaKey">, keys: KeyBindings): boolean {
+  if (e.metaKey) return true;
+  return e.ctrlKey && !Object.values(keys).some((codes) => codes.some((code) => CTRL_CODES.has(code)));
 }
 
 /** The keys physically down, by code */
@@ -128,6 +140,25 @@ export class PhysicalKeys {
   private readonly spent = new Set<string>();
   /** Down with Alt: a cockpit view nudge, not a driving key, unless an Alt key bound to a control is down */
   private readonly withAlt = new Set<string>();
+  /** Down with Ctrl: a shortcut, not a driving key, unless a Ctrl key bound to a control is down */
+  private readonly withCtrl = new Set<string>();
+
+  private boundDown(modifiers: ReadonlySet<string>, lookup: ReadonlyMap<string, KeyAction>): boolean {
+    return [...modifiers].some((code) => this.down.has(code) && lookup.has(code));
+  }
+
+  /**
+   * Whether this press, already noted ({@link keyDown}), is a browser's or the system's shortcut: it drives nothing and
+   * switches nothing. Any key with Cmd is one (on a Mac, Cmd + M minimises the window: it also muted the game, for
+   * good), and any with Ctrl, unless a Ctrl key the player bound to a control is held: then Ctrl is that control, and
+   * the keys pressed with it drive as bound. So does a bound Alt key, which Windows sends as Ctrl + Alt for AltGr. The
+   * Cmd or Ctrl key itself is none
+   */
+  isShortcut(e: KeyDownLike, lookup: ReadonlyMap<string, KeyAction>): boolean {
+    if (e.metaKey) return !META_CODES.has(e.code);
+    if (!e.ctrlKey || CTRL_CODES.has(e.code) || this.boundDown(CTRL_CODES, lookup)) return false;
+    return !(e.altKey && this.boundDown(ALT_CODES, lookup));
+  }
 
   keyDown(e: KeyDownLike, owner: KeyOwner): void {
     // A Cmd shortcut: macOS sends no keyup for a key let go while Cmd is down, so it would stay down here for good
@@ -135,6 +166,8 @@ export class PhysicalKeys {
     if (e.repeat && this.down.has(e.code)) {
       // A repeat is the same press, except that once the drive has taken a held key's repeat the key is the drive's
       if (owner === "drive") this.spent.delete(e.code);
+      // ...and one still held once Ctrl is let go is no shortcut any more
+      if (!e.ctrlKey) this.withCtrl.delete(e.code);
       return;
     }
     this.down.add(e.code);
@@ -142,6 +175,8 @@ export class PhysicalKeys {
     else this.spent.delete(e.code);
     if (e.altKey && !ALT_CODES.has(e.code)) this.withAlt.add(e.code);
     else this.withAlt.delete(e.code);
+    if (e.ctrlKey && !CTRL_CODES.has(e.code) && !ALT_CODES.has(e.code)) this.withCtrl.add(e.code);
+    else this.withCtrl.delete(e.code);
   }
 
   keyUp(code: string): void {
@@ -150,6 +185,7 @@ export class PhysicalKeys {
     this.down.delete(code);
     this.spent.delete(code);
     this.withAlt.delete(code);
+    this.withCtrl.delete(code);
   }
 
   /** Focus left the window or the tab was hidden: the keyups go elsewhere */
@@ -157,12 +193,16 @@ export class PhysicalKeys {
     this.down.clear();
     this.spent.clear();
     this.withAlt.clear();
+    this.withCtrl.clear();
   }
 
   /** The keys the drive holds again as it takes the keyboard back, in the order they went down */
   restorable(lookup: ReadonlyMap<string, KeyAction>): string[] {
-    const boundAltDown = [...ALT_CODES].some((code) => this.down.has(code) && lookup.has(code));
-    return [...this.down].filter((code) => !this.spent.has(code) && (boundAltDown || !this.withAlt.has(code)));
+    const boundAltDown = this.boundDown(ALT_CODES, lookup);
+    const ctrlDrives = boundAltDown || this.boundDown(CTRL_CODES, lookup);
+    return [...this.down].filter(
+      (code) => !this.spent.has(code) && (boundAltDown || !this.withAlt.has(code)) && (ctrlDrives || !this.withCtrl.has(code))
+    );
   }
 }
 

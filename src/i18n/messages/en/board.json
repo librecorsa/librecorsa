@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "TRACK",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Badge key",
       "weekly": "{medals, select, gold {Weekly 1st} silver {Weekly 2nd} bronze {Weekly 3rd} goldSilver {Weekly 1st–2nd} silverBronze {Weekly 2nd–3rd} goldBronze {Weekly 1st, 3rd} other {Weekly 1st–3rd}}",
+      "cupGold": "Weekly championship 1st",
+      "cupSilver": "Weekly championship 2nd",
+      "cupBronze": "Weekly championship 3rd",
       "trackRecord": "Fastest lap",
       "og": "Physics V1",
       "bulb": "Contributed an idea",
       "creator": "Created LibreCorsa",
+      "circuitCreator": "Made a circuit in the game",
       "goat": "Most decorated driver",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "Supports LibreCorsa"
@@ -177,12 +183,13 @@
     "report": "Report lap",
     "reportLabel": "Report {name}''s lap at {circuit} ({car})",
     "colReport": "Report",
+    "finished": "Finished {percent}% of races ({finishes} of {starts})",
     "safety": "Safety rating {grade} · {rating}/100 across {count, plural, one {# race} other {# races}}",
     "safetyTitle": "Rises with clean racing, especially wheel-to-wheel; drops with contact and race control penalties"
   },
   "kinds": {
     "lapTimes": "Every lap set on this circuit, in any car and setup. Your fastest lap stays on the board.",
-    "timeTrials": "Fixed circuit, car and rules for everyone: a new event each week, plus the permanent Middle Gear board. Top weekly finishers earn medals.",
+    "timeTrials": "The same circuit, car and rules for everyone. New trials every Monday; the Middle Gear board never closes. The top 3 of the week win medals.",
     "hallOfFame": "Fastest-lap record holders on contested boards, plus medal winners from every completed week of Time trials."
   },
   "career": {

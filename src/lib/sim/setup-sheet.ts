@@ -71,6 +71,7 @@ import { DIABLO_SE30_JOTA_CONFIG } from "./road/DiabloSe30JotaConfig";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
 import { type OwnBias, ownBias, savedBias, V4_BRAKE_FRONT_SHARE } from "./v4-brake-bias";
+import { V4_DIFF_COAST_PRELOAD } from "./v4-diff";
 
 export type SetupClassId = "f1" | "gt3" | "classic" | "road" | "kart";
 
@@ -471,10 +472,16 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
 const ownBiasOf = (vehicle: VehicleModelId): OwnBias =>
   ownBias(CONFIGS[vehicle], V4_BRAKE_FRONT_SHARE[vehicle] ?? CONFIGS[vehicle].brakes.front_bias);
 
-/** The car's baseline as V4 drives it: V4's own brake bias; the rest is the game's */
+/** The car's baseline as V4 drives it: V4's own brake bias and differential; the rest is the game's */
 const v4Baseline = (vehicle: VehicleModelId): CarBaseline => {
   const own = ownBiasOf(vehicle).v4[0];
-  return { ...BASELINES[vehicle], ...(own === undefined ? {} : { brakeBiasPct: own }), onV4: true };
+  const diff = V4_DIFF_COAST_PRELOAD[vehicle];
+  return {
+    ...BASELINES[vehicle],
+    ...(own === undefined ? {} : { brakeBiasPct: own }),
+    ...(diff && { diffPreloadNm: diff.preload, diffCoastPct: Math.round(diff.coast * 100) }),
+    onV4: true,
+  };
 };
 
 /**
@@ -889,7 +896,7 @@ function electronicsParams(vehicle: VehicleModelId, assistPreset?: AssistPreset)
       tunerParam("tc2Level", { label: TC_SLIP_ANGLE_CARS.has(vehicle) ? "tcCut" : "tc2", base: 6, min: 1, max: 12, step: 1, format: int, fx: FX.tc2 })
     );
     if (TC_SLIP_ANGLE_CARS.has(vehicle)) {
-      params.push(tunerParam("tcSlipAngleLevel", { label: "tcSlipAngle", base: 10, min: 0, max: 12, step: 1, format: off, fx: FX.tcSlipAngle }));
+      params.push(tunerParam("tcSlipAngleLevel", { label: "tcSlipAngle", base: 5, min: 0, max: 12, step: 1, format: off, fx: FX.tcSlipAngle }));
     }
   }
   if (showAbs) {

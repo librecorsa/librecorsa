@@ -79,6 +79,8 @@ pub enum TrackCodecError {
     CellStartCount { got: usize, want: u64 },
     /// A size from the header does not fit the arithmetic (or this machine).
     SizeOverflow,
+    /// An array handed over on its own ([`decode_parts`]) is not as long as the header says.
+    PartLength { part: &'static str, got: usize, want: u64 },
 }
 
 impl fmt::Display for TrackCodecError {
@@ -114,6 +116,7 @@ impl fmt::Display for TrackCodecError {
             Self::UnsplitWithK { cell, k } => write!(f, "cell {cell} is not split but has k = {k}"),
             Self::CellStartCount { got, want } => write!(f, "{got} cell starts, want {want}"),
             Self::SizeOverflow => write!(f, "a size from the header overflows"),
+            Self::PartLength { part, got, want } => write!(f, "{part} has {got} entries, want {want}"),
         }
     }
 }
@@ -292,11 +295,26 @@ fn layer_record(bytes: &[u8], i: usize) -> Result<(ColliderLayer, u32, u32)> {
     Ok((layer, u32_at(r, 44), u32_at(r, 48)))
 }
 
-/// Decodes an LCTG v1 blob (`decodeTrackCollider`).
-///
-/// # Errors
-/// Whatever the TS decoder refuses (see [`TrackCodecError`]).
-pub fn decode_lctg(bytes: &[u8]) -> Result<TrackColliderQuery> {
+/// An LCTG blob's header and layer table: what `decode_lctg` and `decode_parts` read alike.
+struct Head {
+    min_x: f64,
+    min_z: f64,
+    fitted: bool,
+    tri_count: u64,
+    tri_floats: u64,
+    tri_normal_floats: u64,
+    uv_float_count: u64,
+    cell_start_len: u64,
+    cell_tris_len: u64,
+    cell_split_len: u64,
+    /// Each layer without its name, and the name's offset and length
+    wire: Vec<(ColliderLayer, u32, u32)>,
+    names_len: u64,
+    /// Where the sections start
+    start: u64,
+}
+
+fn collider_head(bytes: &[u8]) -> Result<Head> {
     header(bytes, LCTG_HEADER_BYTES, LCTG_MAGIC, LCTG_VERSION)?;
     let flags = u32_at(bytes, 32);
     if flags & !LCTG_FLAG_FITTED != 0 {
@@ -328,24 +346,27 @@ pub fn decode_lctg(bytes: &[u8]) -> Result<TrackColliderQuery> {
         wire.push(layer_record(bytes, i)?);
     }
 
-    let mut r = Reader { bytes, at: start as u64 };
-    let tri_floats = tri_count.checked_mul(9).ok_or(TrackCodecError::SizeOverflow)?;
-    let tris = r.section(tri_floats, 4, "tris")?;
-    let tri_layer = r.section(tri_count, 1, "triLayer")?;
-    let tri_uv_at = r.section(tri_count, 4, "triUVAt")?;
-    let tri_uv = r.section(uv_float_count, 4, "triUV")?;
-    let tri_normal = r.section(tri_count.checked_mul(3).ok_or(TrackCodecError::SizeOverflow)?, 4, "triNormal")?;
-    let tri_vert_normal = r.section(tri_floats, 4, "triVertNormal")?;
-    let cell_start = r.section(cell_start_len, 4, "cellStart")?;
-    let cell_tris = r.section(cell_tris_len, 4, "cellTris")?;
-    let cell_split = r.section(cell_split_len, 4, "cellSplit")?;
-    let cell_split_k = r.section(cell_split_len, 1, "cellSplitK")?;
     let names_len = wire.iter().try_fold(0u64, |n, w| n.checked_add(u64::from(w.2))).ok_or(TrackCodecError::SizeOverflow)?;
-    let names = r.section(names_len, 1, "layerNamesUtf8")?;
-    if r.at != bytes.len() as u64 {
-        return Err(TrackCodecError::TrailingBytes(bytes.len() as u64 - r.at));
-    }
+    Ok(Head {
+        min_x,
+        min_z,
+        fitted: flags & LCTG_FLAG_FITTED != 0,
+        tri_count,
+        tri_floats: tri_count.checked_mul(9).ok_or(TrackCodecError::SizeOverflow)?,
+        tri_normal_floats: tri_count.checked_mul(3).ok_or(TrackCodecError::SizeOverflow)?,
+        uv_float_count,
+        cell_start_len,
+        cell_tris_len,
+        cell_split_len,
+        wire,
+        names_len,
+        start: start as u64,
+    })
+}
 
+/// The layers with their names, from the name bytes.
+fn named_layers(wire: Vec<(ColliderLayer, u32, u32)>, names: &[u8]) -> Result<Vec<ColliderLayer>> {
+    let names_len = names.len() as u64;
     let mut layers = Vec::with_capacity(wire.len());
     for (i, (mut layer, name_offset, name_len)) in wire.into_iter().enumerate() {
         let (off, len) = (u64::from(name_offset), u64::from(name_len));
@@ -358,6 +379,38 @@ pub fn decode_lctg(bytes: &[u8]) -> Result<TrackColliderQuery> {
         layer.name = String::from(s.strip_prefix('\u{feff}').unwrap_or(s));
         layers.push(layer);
     }
+    Ok(layers)
+}
+
+/// The end of the blob: nothing may follow the names.
+fn at_end(r: &Reader<'_>) -> Result<()> {
+    let len = r.bytes.len() as u64;
+    if r.at != len {
+        return Err(TrackCodecError::TrailingBytes(len - r.at));
+    }
+    Ok(())
+}
+
+/// Decodes an LCTG v1 blob (`decodeTrackCollider`).
+///
+/// # Errors
+/// Whatever the TS decoder refuses (see [`TrackCodecError`]).
+pub fn decode_lctg(bytes: &[u8]) -> Result<TrackColliderQuery> {
+    let h = collider_head(bytes)?;
+    let mut r = Reader { bytes, at: h.start };
+    let tris = r.section(h.tri_floats, 4, "tris")?;
+    let tri_layer = r.section(h.tri_count, 1, "triLayer")?;
+    let tri_uv_at = r.section(h.tri_count, 4, "triUVAt")?;
+    let tri_uv = r.section(h.uv_float_count, 4, "triUV")?;
+    let tri_normal = r.section(h.tri_normal_floats, 4, "triNormal")?;
+    let tri_vert_normal = r.section(h.tri_floats, 4, "triVertNormal")?;
+    let cell_start = r.section(h.cell_start_len, 4, "cellStart")?;
+    let cell_tris = r.section(h.cell_tris_len, 4, "cellTris")?;
+    let cell_split = r.section(h.cell_split_len, 4, "cellSplit")?;
+    let cell_split_k = r.section(h.cell_split_len, 1, "cellSplitK")?;
+    let names = r.section(h.names_len, 1, "layerNamesUtf8")?;
+    at_end(&r)?;
+    let layers = named_layers(h.wire, names)?;
 
     let q = TrackColliderQuery {
         tris: f32s(tris),
@@ -367,15 +420,80 @@ pub fn decode_lctg(bytes: &[u8]) -> Result<TrackColliderQuery> {
         tri_normal: f32s(tri_normal),
         tri_vert_normal: f32s(tri_vert_normal),
         layers,
-        min_x,
-        min_z,
+        min_x: h.min_x,
+        min_z: h.min_z,
         nx: u32_at(bytes, 24),
         nz: u32_at(bytes, 28),
         cell_start: u32s(cell_start),
         cell_tris: u32s(cell_tris),
         cell_split: i32s(cell_split),
         cell_split_k: cell_split_k.to_vec(),
-        fitted: flags & LCTG_FLAG_FITTED != 0,
+        fitted: h.fitted,
+    };
+    check_collider_indices(&q)?;
+    Ok(q)
+}
+
+/// A collider's arrays, handed over as they are (`TrackColliderBuffers`).
+#[derive(Clone, Debug, Default)]
+pub struct ColliderParts {
+    pub tris: Vec<f32>,
+    pub tri_layer: Vec<u8>,
+    pub tri_uv_at: Vec<i32>,
+    pub tri_uv: Vec<f32>,
+    pub tri_normal: Vec<f32>,
+    pub tri_vert_normal: Vec<f32>,
+    pub cell_start: Vec<u32>,
+    pub cell_tris: Vec<u32>,
+    pub cell_split: Vec<i32>,
+    pub cell_split_k: Vec<u8>,
+}
+
+/// The collider `decode_lctg` makes of a blob, from the blob's head (its header, layer table and layer names, with the
+/// sections between left out: `encodeTrackColliderHead`) and its arrays, which are kept, not copied. A blob is held
+/// twice while it is decoded, over 400 MB on a long circuit: more than a phone's browser has left.
+///
+/// # Errors
+/// What `decode_lctg` refuses, and an array of another length than the header says.
+pub fn decode_parts(head: &[u8], parts: ColliderParts) -> Result<TrackColliderQuery> {
+    let h = collider_head(head)?;
+    let mut r = Reader { bytes: head, at: h.start };
+    let names = r.section(h.names_len, 1, "layerNamesUtf8")?;
+    at_end(&r)?;
+    let lengths = [
+        ("tris", parts.tris.len(), h.tri_floats),
+        ("triLayer", parts.tri_layer.len(), h.tri_count),
+        ("triUVAt", parts.tri_uv_at.len(), h.tri_count),
+        ("triUV", parts.tri_uv.len(), h.uv_float_count),
+        ("triNormal", parts.tri_normal.len(), h.tri_normal_floats),
+        ("triVertNormal", parts.tri_vert_normal.len(), h.tri_floats),
+        ("cellStart", parts.cell_start.len(), h.cell_start_len),
+        ("cellTris", parts.cell_tris.len(), h.cell_tris_len),
+        ("cellSplit", parts.cell_split.len(), h.cell_split_len),
+        ("cellSplitK", parts.cell_split_k.len(), h.cell_split_len),
+    ];
+    for (part, got, want) in lengths {
+        if got as u64 != want {
+            return Err(TrackCodecError::PartLength { part, got, want });
+        }
+    }
+    let q = TrackColliderQuery {
+        tris: parts.tris,
+        tri_layer: parts.tri_layer,
+        tri_uv_at: parts.tri_uv_at,
+        tri_uv: parts.tri_uv,
+        tri_normal: parts.tri_normal,
+        tri_vert_normal: parts.tri_vert_normal,
+        layers: named_layers(h.wire, names)?,
+        min_x: h.min_x,
+        min_z: h.min_z,
+        nx: u32_at(head, 24),
+        nz: u32_at(head, 28),
+        cell_start: parts.cell_start,
+        cell_tris: parts.cell_tris,
+        cell_split: parts.cell_split,
+        cell_split_k: parts.cell_split_k,
+        fitted: h.fitted,
     };
     check_collider_indices(&q)?;
     Ok(q)

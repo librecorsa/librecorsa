@@ -106,7 +106,9 @@
       "bronze": "동",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "서킷",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "배지 범례",
       "weekly": "{medals, select, gold {주간 1위} silver {주간 2위} bronze {주간 3위} goldSilver {주간 1~2위} silverBronze {주간 2~3위} goldBronze {주간 1·3위} other {주간 1~3위}}",
+      "cupGold": "주간 챔피언십 1위",
+      "cupSilver": "주간 챔피언십 2위",
+      "cupBronze": "주간 챔피언십 3위",
       "trackRecord": "패스티스트 랩",
       "og": "물리 V1",
       "bulb": "게임 아이디어",
       "creator": "게임 제작",
+      "circuitCreator": "게임 속 서킷 제작",
       "goat": "최다 수상 드라이버",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "게임 후원"
@@ -177,12 +183,13 @@
     "report": "랩 신고",
     "reportLabel": "{circuit}({car})에서 {name}의 랩 신고",
     "colReport": "신고",
+    "finished": "레이스 완주율 {percent}%({starts}회 중 {finishes}회)",
     "safety": "안전 레이팅 {grade} · 100점 중 {rating}점, {count, plural, other {#회 레이스}} 기준",
     "safetyTitle": "특히 다른 차량과 가까이에서 깔끔하게 주행할수록 올라가며, 접촉이나 레이스 컨트롤 판정으로 내려갑니다"
   },
   "kinds": {
     "lapTimes": "이 서킷에서 어떤 차량, 어떤 셋업으로든 기록된 모든 랩입니다. 가장 빠른 랩이 보드에 남습니다.",
-    "timeTrials": "모두에게 같은 규칙이 적용되는 지정 서킷과 차량입니다. 매주 새로운 이벤트가 열리며, Middle Gear 보드는 계속 유지됩니다. 그 주의 가장 빠른 드라이버는 메달을 받습니다.",
+    "timeTrials": "모두 같은 서킷, 차량, 규칙으로 달립니다. 매주 월요일에 새 타임 트라이얼이 열리며, Middle Gear Lap Board는 항상 열려 있습니다. 주간 상위 3명은 메달을 받습니다.",
     "hallOfFame": "활발한 각 보드의 최고 랩 보유자와, 끝난 모든 타임 트라이얼 주간의 메달입니다."
   },
   "career": {

@@ -1,7 +1,8 @@
 //! A pad's stick held still in a turn on V4, in a car whose rear tyres reach their limit first (the LC26 with its rear
 //! wing backed off): the front wheels, the slide angle and the sideways force come to rest. The pad's free wheel read
 //! the rears' slip as a slide and let the fronts go at full stick, the car straightened, the limit took hold again,
-//! and so on about once a second, for as long as the stick was held.
+//! and so on about once a second, for as long as the stick was held. A slide the throttle starts is the driver's: the
+//! same stick, held still, does not catch it.
 
 use lc_ai::driver_aids::DriverDevices;
 use lc_ai::{MAX_GRID_CARS, SimWorld};
@@ -108,5 +109,40 @@ fn a_stick_held_still_in_a_car_at_its_rears_limit_comes_to_rest() {
             // The turn is still taken at the car's limit: the rears near their best, or the stick short of it
             assert!(t.rears.mean() < 1.2 && (stick < 1.0 || t.rears.mean() > 0.8), "{what}");
         }
+    }
+}
+
+/// The furthest the car slides (deg) in 3 s with its stick held at `stick` and the throttle put to `throttle` after 1.5 s
+/// of a steady turn at `kmh`, the traction control off
+fn slide_on_throttle(kmh: f64, stick: f64, throttle: f64) -> f64 {
+    let mut w = SimWorld::on_flat_ground();
+    let aids = r#"{"version": 1, "enabled": true, "auto_shift": true, "tc_level": 0, "abs_level": 3, "steering": {"controller": {"pad_free_wheel": 1}}}"#;
+    w.set_driver_aids(0, aids).unwrap();
+    w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, kmh / 3.6).unwrap();
+    w.start_race(1, 1);
+    let mut inputs = [VehicleInputs::default(); MAX_GRID_CARS];
+    let (mut x, mut pedal, mut most) = (0.0, 0.1, 0.0f64);
+    for step in 0..2500 {
+        let t = f64::from(step) * DT;
+        x = toward(x, if t < 0.5 { 0.0 } else { stick }, 10.0 * DT);
+        let e = kmh / 3.6 - w.cars()[0].vehicle.speed_ms();
+        pedal = toward(pedal, if t < 2.0 { (0.15 * e + 0.2).clamp(0.0, 1.0) } else { throttle }, 5.0 * DT);
+        inputs[0] = VehicleInputs { steer: x, throttle: pedal, ..VehicleInputs::default() };
+        w.set_driver_devices(0, DriverDevices { steer: x, pad_steer: if x == 0.0 { 1e-9 } else { x }, ..Default::default() }).unwrap();
+        w.step_500hz(&inputs);
+        let v = &w.cars()[0].vehicle;
+        if t >= 2.0 && v.speed_ms() > 5.0 {
+            most = most.max((det64::atan2(v.velocity.dot(v.ex), v.velocity.dot(v.ez)) * DEG).abs());
+        }
+    }
+    most
+}
+
+#[test]
+fn a_stick_held_still_does_not_catch_the_slide_the_throttle_starts() {
+    for (kmh, stick) in [(60.0, 0.7), (60.0, 1.0), (100.0, 0.7), (100.0, 1.0)] {
+        let (steady, floored) = (slide_on_throttle(kmh, stick, 0.15), slide_on_throttle(kmh, stick, 1.0));
+        println!("{kmh} km/h, stick {stick}: {steady:.1} deg on a little throttle, {floored:.1} deg on all of it");
+        assert!(steady < 10.0 && floored > 90.0, "{kmh} km/h, stick {stick}: {steady:.1} deg on a little throttle, {floored:.1} deg on all of it");
     }
 }

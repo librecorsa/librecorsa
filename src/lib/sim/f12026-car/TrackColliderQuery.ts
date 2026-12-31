@@ -222,6 +222,42 @@ function gridCell(v: number, min: number, n: number): number {
  * items[cellStart[c] .. cellStart[c + 1]). Each of `count` items is listed in every cell its box overlaps;
  * `boxOf` fills [x0, z0, x1, z1] and returns false to leave an item out.
  */
+type TableArray = Float32Array | Uint8Array | Int32Array | Uint32Array;
+type TableCtor<T extends TableArray> = { new (length: number): T; new (buffer: ArrayBufferLike): T; readonly BYTES_PER_ELEMENT: number };
+
+/**
+ * An array of a finished collider: in shared memory where the page may use it (the site's isolation headers), so the
+ * simulation's workers read the page's own table. Posted as a copy it is over 200 MB on the Nordschleife, once per
+ * worker, more than a phone's browser has left
+ */
+function tableArray<T extends TableArray>(ctor: TableCtor<T>, length: number): T {
+  if (typeof SharedArrayBuffer !== 'undefined' && (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true) {
+    try {
+      return new ctor(new SharedArrayBuffer(length * ctor.BYTES_PER_ELEMENT));
+    } catch {
+      // (no room for a shared one: a plain one may still fit, and is posted as a copy)
+    }
+  }
+  return new ctor(length);
+}
+
+/** `from` as a finished collider's array (`tableArray`); `from` itself where that is not shared memory */
+function asTableArray<T extends TableArray>(ctor: TableCtor<T>, from: T): T {
+  const out = tableArray(ctor, from.length);
+  if (out.buffer instanceof ArrayBuffer) return from;
+  out.set(from as never);
+  letGo(from);
+  return out;
+}
+
+/**
+ * Frees arrays that are done with now, rather than at some later garbage collection: a circuit's build works in
+ * hundreds of megabytes, and what waits to be collected counts towards a phone's limit. They must not be read again
+ */
+function letGo(...arrays: ArrayBufferView[]): void {
+  for (const { buffer } of arrays) if (buffer instanceof ArrayBuffer) (buffer as ArrayBuffer & { transfer?: (length: number) => ArrayBuffer }).transfer?.(0);
+}
+
 function buildCsrGrid(
   minX: number,
   minZ: number,
@@ -249,6 +285,7 @@ function buildCsrGrid(
   const items = new Uint32Array(cellStart[cellCount]);
   const fill = cellStart.slice(0, cellCount);
   for (let i = 0; i < count; i++) forEachCell(i, (cell) => (items[fill[cell]++] = i));
+  letGo(fill);
   return { nx, nz, cellStart, items };
 }
 
@@ -307,6 +344,7 @@ function splitDenseCells(
     if (cellSplit[c] < 0) items.set(grid.items.subarray(grid.cellStart[c], grid.cellStart[c + 1]), fill[c]);
     else for (let i = grid.cellStart[c]; i < grid.cellStart[c + 1]; i++) forEachLeaf(c, grid.items[i], (leaf) => (items[fill[leaf]++] = grid.items[i]));
   }
+  letGo(fill, grid.cellStart, grid.items);
   return { cellStart, items, cellSplit, cellSplitK };
 }
 
@@ -358,6 +396,12 @@ export class KeyNumbers {
       this.keys[slot] = keys[i];
       this.numbers[slot] = numbers[i];
     }
+    letGo(keys, numbers);
+  }
+
+  /** Done with: its table's memory goes back now */
+  free(): void {
+    letGo(this.keys, this.numbers);
   }
 }
 
@@ -1063,13 +1107,13 @@ export class TrackColliderQuery implements GroundQuery {
   /**
    * The finished collider of a draft, with `added` as its last layers: the same, bit for bit, as building it again from
    * the root it was made from with those meshes at the root's end, without reading the root's own meshes a second time.
-   * Once per draft: it hands over what it kept
+   * Once per draft: it hands over what it kept. `last`: the draft itself is done with too, and must not be asked again
    */
-  withAdded(added: readonly THREE.Object3D[]): TrackColliderQuery {
+  withAdded(added: readonly THREE.Object3D[], last = false): TrackColliderQuery {
     const draft = this.draft;
     if (!draft) throw new Error('TrackColliderQuery: only a draft can be added to, and only once');
     this.draft = null;
-    return new TrackColliderQuery(added.map((object) => ({ object })), draft.table, { conformSurfaces: this.fitted, onto: { ground: this, draft } });
+    return new TrackColliderQuery(added.map((object) => ({ object })), draft.table, { conformSurfaces: this.fitted, onto: { ground: this, draft, last } });
   }
 
   /**
@@ -1111,9 +1155,9 @@ export class TrackColliderQuery implements GroundQuery {
     table: SurfaceTable = DEFAULT_SURFACE_TABLE,
     /**
      * `splitDenseCells: false` keeps every grid cell whole (scripts/verify/verify-collider-split.ts compares the two).
-     * `draft`: see `fromTrackRoot`; `onto`: the draft whose layers and triangles come before those of `sources`
+     * `draft`: see `fromTrackRoot`; `onto`: the draft whose layers and triangles come before those of `sources` (`last`: freed once read)
      */
-    options: { conformSurfaces?: boolean; splitDenseCells?: boolean; draft?: boolean; onto?: { ground: TrackColliderQuery; draft: ColliderDraft } } = {}
+    options: { conformSurfaces?: boolean; splitDenseCells?: boolean; draft?: boolean; onto?: { ground: TrackColliderQuery; draft: ColliderDraft; last?: boolean } } = {}
   ) {
     if (!Array.isArray(sources)) {
       this.fitted = sources.fitted;
@@ -1187,18 +1231,23 @@ export class TrackColliderQuery implements GroundQuery {
     // The corners in double precision until the grid is built: the normals, the bounds, the welded vertices and the
     // grid's boxes are worked out from them, as they were from the plain array
     const tri = new Float64Array(triCount * 9);
-    this.triLayer = new Uint8Array(triCount);
-    this.triUVAt = new Int32Array(triCount);
-    this.triUV = new Float32Array(uvTriCount * 6);
+    // (a draft stays on the page: only the finished collider goes to the workers)
+    const table32 = (length: number) => (options.draft ? new Float32Array(length) : tableArray(Float32Array, length));
+    this.triLayer = options.draft ? new Uint8Array(triCount) : tableArray(Uint8Array, triCount);
+    this.triUVAt = options.draft ? new Int32Array(triCount) : tableArray(Int32Array, triCount);
+    this.triUV = table32(uvTriCount * 6);
     if (onto && before) {
       tri.set(before.tri);
       this.triLayer.set(onto.triLayer);
       this.triUVAt.set(onto.triUVAt);
       this.triUV.set(onto.triUV);
-      before.tri = new Float64Array(0); // (over 130 MB on the Nordschleife, and no longer needed)
+      letGo(before.tri); // (over 130 MB on the Nordschleife, and no longer needed)
+      before.tri = new Float64Array(0);
+      if (options.onto?.last) letGo(onto.tris, onto.triLayer, onto.triUVAt, onto.triVertNormal, onto.cellStart, onto.cellTris, onto.cellSplit, onto.cellSplitK);
     }
     let tFill = firstTri;
     let uvFill = onto ? onto.triUV.length : 0;
+    if (options.onto?.last) letGo(options.onto.ground.triUV);
     for (let si = 0; si < sources.length; si++) {
       const src = sources[si];
       const li = firstLayer + si;
@@ -1248,16 +1297,19 @@ export class TrackColliderQuery implements GroundQuery {
       });
     }
 
-    this.tris = new Float32Array(tri);
+    this.tris = table32(triCount * 9);
+    this.tris.set(tri);
     this.triangleCount = triCount;
 
     // Normals (facing up); drop vertical / degenerate triangles from the grid (walls, skirts)
-    this.triNormal = new Float32Array(this.triangleCount * 3);
-    this.triVertNormal = new Float32Array(options.draft ? 0 : this.triangleCount * 9);
+    this.triNormal = table32(this.triangleCount * 3);
+    this.triVertNormal = table32(options.draft ? 0 : this.triangleCount * 9);
     const keep = new Uint8Array(this.triangleCount);
     if (onto && before) {
       this.triNormal.set(onto.triNormal);
       keep.set(before.keep);
+      letGo(before.keep);
+      if (options.onto?.last) letGo(onto.triNormal);
     }
     let [minX, minZ, maxX, maxZ] = before?.bounds ?? [Infinity, Infinity, -Infinity, -Infinity];
     for (let t = firstTri; t < this.triangleCount; t++) {
@@ -1320,6 +1372,7 @@ export class TrackColliderQuery implements GroundQuery {
         }
       }
       const poolCount = welded.count;
+      welded.free();
       // Sized by the welded vertices (about half the triangles), and summed in the same order as before
       const vNormPool = new Float64Array(poolCount * 3);
       for (let t = 0; t < this.triangleCount; t++) {
@@ -1365,6 +1418,7 @@ export class TrackColliderQuery implements GroundQuery {
           }
         }
       }
+      letGo(triVertIdx, vNormPool);
     }
 
     const grid = buildCsrGrid(minX, minZ, maxX, maxZ, this.triangleCount, (t, box) => {
@@ -1384,10 +1438,18 @@ export class TrackColliderQuery implements GroundQuery {
       options.splitDenseCells === false || options.draft
         ? { cellStart: grid.cellStart, items: grid.items, cellSplit: new Int32Array(grid.nx * grid.nz).fill(-1), cellSplitK: new Uint8Array(grid.nx * grid.nz) }
         : splitDenseCells(grid, minX, minZ, this.tris);
-    this.cellStart = split.cellStart;
-    this.cellTris = split.items;
-    this.cellSplit = split.cellSplit;
-    this.cellSplitK = split.cellSplitK;
+    if (options.draft) {
+      this.cellStart = split.cellStart;
+      this.cellTris = split.items;
+      this.cellSplit = split.cellSplit;
+      this.cellSplitK = split.cellSplitK;
+    } else {
+      letGo(tri, keep);
+      this.cellStart = asTableArray(Uint32Array, split.cellStart);
+      this.cellTris = asTableArray(Uint32Array, split.items);
+      this.cellSplit = asTableArray(Int32Array, split.cellSplit);
+      this.cellSplitK = asTableArray(Uint8Array, split.cellSplitK);
+    }
   }
 
   /**

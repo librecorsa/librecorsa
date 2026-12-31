@@ -1784,3 +1784,12 @@ export const anyCarForVehicle = (vehicle: VehicleModelId): CarDefinition | undef
  */
 export const carForVehicle = (vehicle: VehicleModelId): CarDefinition =>
   KNOWN_CARS.find((c) => c.physics === vehicle && !c.mod) ?? CARS[0] ?? anyCarForVehicle(vehicle) ?? ALL_CARS[0];
+
+/**
+ * The car an opponent on a vehicle model is drawn and heard as: the one its race gave it (`carId`: the BMW M4 GT3 drives
+ * the AMG's model), else the car that stands for the model. A mod car never is
+ */
+export function opponentCar(vehicle: VehicleModelId, carId?: CarId): CarDefinition {
+  const own = carId ? BY_ID.get(carId) : undefined;
+  return own && own.physics === vehicle && !own.mod ? own : carForVehicle(vehicle);
+}

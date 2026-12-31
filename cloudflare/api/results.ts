@@ -1,10 +1,10 @@
 /**
- * The open races' official results, on D1 (cloudflare/migrations/0002_race_results.sql):
+ * The open races' official results, on D1 (cloudflare/migrations/0002_race_results.sql, 0030_race_series.sql):
  *   GET /api/races/results?week=<challenge id>
  *       -> { week, races: [{ id, finishedMs, trackId, vehicle, laps, podium: [{ position, name, code, timeS, dnf }] }],
  *            standings: [{ name, starts, wins, podiums }] }
  *   GET /api/drivers/record?name=
- *       -> { name, starts, wins, podiums, bestFinish, safety: { sr, races } | null }   (safety: the rating of the key
+ *       -> { name, starts, finishes, wins, podiums, bestFinish, safety: { sr, races } | null }   (safety: the rating of the key
  *          or player account holding the name, race.ts; null before its first rated race)
  *
  * The race server stores a race when its result turns final (storeRaceResult). A car's result counts for a driver
@@ -16,6 +16,9 @@
  */
 import type { OfficialResultRow } from "../../src/lib/net/wire";
 import { nameProblem } from "../../src/lib/net/name-filter";
+import { championshipPoints } from "../../src/lib/net/championship";
+import type { RaceSeriesId } from "../../src/lib/net/race-series";
+import { forgetChampionship } from "./championship";
 import { claimName, driverNameKey, EVENT_ID_RE, isBanned } from "./board";
 import { accountOfKey, accountsOfKeys, keyProvesName, type NameOwner } from "./name-proof";
 import { forgetSharedRow, sharedRows } from "./shared-answers";
@@ -36,13 +39,24 @@ export interface StoredRace {
   vehicle: string;
   laps: number;
   finishedMs: number;
+  /** Race A, B or C, whose finishers take championship points, and the qualifying board its grid was drawn from */
+  series?: RaceSeriesId;
+  combo?: string;
 }
+
+/** Why a car that didn't finish wasn't there at the end (migration 0030 `left_reason`) */
+export type LeftReason = "quit" | "lost" | "removed" | "running";
 
 /** A car on the grid as the race server knew it: the name it raced under, and its driver key's SHA-256 if it sent one */
 export interface RaceEntrant {
   name: string;
   code: string;
   keyHash?: string;
+  /** Why it left, for a car that didn't finish, and when (race time, s) */
+  left?: LeftReason;
+  leftS?: number;
+  /** Its qualifying time when the grid was made (ms) */
+  qualiMs?: number;
 }
 
 /**
@@ -118,27 +132,77 @@ export async function storeRaceResult(
   const proven = await provenNameKeys(db, entrants);
   const held = new Set(proven.values());
   await claimRaceNames(db, ghosts, rows, entrants, proven, held, race.finishedMs);
-  const writes: D1PreparedStatement[] = [
-    db
-      .prepare("INSERT OR IGNORE INTO races (id, week, kind, track_id, vehicle, laps, finished_ms) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(race.id, race.week, race.kind, race.trackId, race.vehicle, race.laps, race.finishedMs),
+  const insert = (table: string, values: Record<string, string | number | null>): D1PreparedStatement => {
+    const columns = Object.keys(values);
+    return db.prepare(`INSERT OR IGNORE INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...Object.values(values));
+  };
+  const { series } = race;
+  const writes = (seriesColumns: boolean): D1PreparedStatement[] => [
+    insert("races", {
+      id: race.id,
+      week: race.week,
+      kind: race.kind,
+      track_id: race.trackId,
+      vehicle: race.vehicle,
+      laps: race.laps,
+      finished_ms: race.finishedMs,
+      ...(seriesColumns ? { series: series ?? null, combo: race.combo ?? null } : {}),
+    }),
+    ...rows.map((r) => {
+      const e = entrants[r.peer];
+      return insert("race_cars", {
+        race_id: race.id,
+        position: r.position,
+        name_key: proven.get(r.peer) ?? null,
+        name: e?.name ?? "Driver",
+        code: e?.code ?? "DRV",
+        time_s: r.dnf ? null : r.timeS,
+        penalty_s: r.penaltyS,
+        laps: r.laps,
+        best_lap_ms: r.bestLapMs,
+        dnf: r.dnf ? 1 : 0,
+        grid: r.grid,
+        ...(r.dq ? { dq: 1 } : {}),
+        ...(seriesColumns
+          ? {
+              points: series === undefined ? null : r.dnf ? 0 : championshipPoints(series, r.position, rows.length),
+              left_reason: r.dnf ? (e?.left ?? null) : null,
+              left_s: r.dnf ? (e?.leftS ?? null) : null,
+              quali_ms: e?.qualiMs ?? null,
+            }
+          : {}),
+      });
+    }),
+    ...[...held].map((nameKey) => db.prepare("UPDATE drivers SET last_seen = ? WHERE name_key = ? AND last_seen < ?").bind(race.finishedMs, nameKey, race.finishedMs)),
   ];
-  for (const r of rows) {
-    const e = entrants[r.peer];
-    writes.push(
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO race_cars (race_id, position, name_key, name, code, time_s, penalty_s, laps, best_lap_ms, dnf, grid${r.dq ? ", dq" : ""}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${r.dq ? ", 1" : ""})`,
-        )
-        .bind(race.id, r.position, proven.get(r.peer) ?? null, e?.name ?? "Driver", e?.code ?? "DRV", r.dnf ? null : r.timeS, r.penaltyS, r.laps, r.bestLapMs, r.dnf ? 1 : 0, r.grid),
-    );
+  try {
+    await db.batch(writes(true));
+  } catch (err) {
+    // A database without migration 0030: the result alone (its championship points are lost)
+    if (!/has no column named (series|combo|points|left_reason|left_s|quali_ms)/i.test(String(err))) throw err;
+    await db.batch(writes(false));
   }
-  for (const nameKey of held) {
-    writes.push(db.prepare("UPDATE drivers SET last_seen = ? WHERE name_key = ? AND last_seen < ?").bind(race.finishedMs, nameKey, race.finishedMs));
-  }
-  await db.batch(writes);
   // The week's results show the new race at once
   await forgetSharedRow(db, weekResultsKey(race.week));
+  if (series !== undefined) await forgetChampionship(db, race.week);
+}
+
+/** The qualifying times of the last grid drawn from a race's board, and the cars on it ; null without one */
+export async function lastGrid(db: D1Database, combo: string): Promise<{ cars: number; timesMs: number[] } | null> {
+  try {
+    const rows = (
+      await db
+        .prepare(
+          "SELECT c.race_id, c.quali_ms FROM race_cars c JOIN (SELECT id FROM races WHERE combo = ? ORDER BY finished_ms DESC LIMIT 1) r ON r.id = c.race_id ORDER BY c.quali_ms IS NULL, c.quali_ms",
+        )
+        .bind(combo)
+        .all<{ quali_ms: number | null }>()
+    ).results;
+    return rows.length > 0 ? { cars: rows.length, timesMs: rows.flatMap((r) => (r.quali_ms === null ? [] : [r.quali_ms])) } : null;
+  } catch (err) {
+    if (/no such column/i.test(String(err))) return null;
+    throw err;
+  }
 }
 
 const WIN = "SUM(CASE WHEN c.position = 1 AND c.dnf = 0 THEN 1 ELSE 0 END)";
@@ -201,15 +265,16 @@ export async function driverRecord(db: D1Database, url: URL): Promise<Answer> {
   if (!key) return fail("name is required");
   const row = await db
     .prepare(
-      `SELECT (SELECT c2.name FROM race_cars c2 JOIN races r2 ON r2.id = c2.race_id WHERE c2.name_key = ? ORDER BY r2.finished_ms DESC LIMIT 1) AS name, COUNT(*) AS starts, ${WIN} AS wins, ${PODIUM} AS podiums, MIN(CASE WHEN c.dnf = 0 THEN c.position END) AS best FROM race_cars c WHERE c.name_key = ?`,
+      `SELECT (SELECT c2.name FROM race_cars c2 JOIN races r2 ON r2.id = c2.race_id WHERE c2.name_key = ? ORDER BY r2.finished_ms DESC LIMIT 1) AS name, COUNT(*) AS starts, SUM(c.dnf = 0) AS finishes, ${WIN} AS wins, ${PODIUM} AS podiums, MIN(CASE WHEN c.dnf = 0 THEN c.position END) AS best FROM race_cars c WHERE c.name_key = ?`,
     )
     .bind(key, key)
-    .first<{ name: string | null; starts: number; wins: number | null; podiums: number | null; best: number | null }>();
+    .first<{ name: string | null; starts: number; finishes: number | null; wins: number | null; podiums: number | null; best: number | null }>();
   return {
     status: 200,
     body: {
       name: row?.name ?? name.trim(),
       starts: row?.starts ?? 0,
+      finishes: row?.finishes ?? 0,
       wins: row?.wins ?? 0,
       podiums: row?.podiums ?? 0,
       bestFinish: row?.best ?? null,

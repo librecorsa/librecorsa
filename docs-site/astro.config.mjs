@@ -24,6 +24,8 @@ export default defineConfig({
       favicon: "/favicon.svg",
       head: [
         { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
+        { tag: "meta", attrs: { name: "color-scheme", content: "dark light" } },
+        { tag: "meta", attrs: { name: "darkreader-lock", content: "true" } },
         { tag: "meta", attrs: { name: "theme-color", content: "#08090d", media: "(prefers-color-scheme: dark)" } },
         { tag: "meta", attrs: { name: "theme-color", content: "#ffffff", media: "(prefers-color-scheme: light)" } },
         { tag: "meta", attrs: { property: "og:image", content: "https://docs.librecorsa.org/opengraph-image.jpg" } },

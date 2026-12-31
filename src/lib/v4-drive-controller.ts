@@ -92,6 +92,9 @@ export interface V4DriveStartResult {
   requested: V4SimMode;
 }
 
+/** The racing line of the player's own car (`load_ai_line`'s id; 0 is the middle of the road, 1 the field's) */
+export const PLAYER_LINE_ID = 2;
+
 /** The fields a HUD snapshot starts from when no `hudOptions.base` is given */
 const BASE_TELEMETRY = { speedKmh: 0, rpm: 0, gear: 0, throttle: 0, brake: 0, clutch: 0, steering: 0 } as unknown as CarTelemetry;
 
@@ -102,6 +105,8 @@ export class V4DriveController {
    * send one): a second one forgets the field's lines (`load_ai_track_json`)
    */
   aiTrackAsked = false;
+  /** The racing line of the player's car (`setPlayerLine`) */
+  private playerLine: Float64Array | null = null;
   private coord: V4FrameCoordinator | null = null;
   private hud: SabHudRuntime | null = null;
   private hid: Pick<WebHidFfb, "setNativeFfbSuppressed"> | null = null;
@@ -219,7 +224,26 @@ export class V4DriveController {
   async fieldCall(name: string, args: readonly (number | string | Float64Array)[]): Promise<{ applied: boolean; result: FieldCallResult }> {
     const t = this.live();
     if (name === "load_ai_track_json") this.aiTrackAsked = true;
-    return t.fieldCall ? t.fieldCall(name, args) : { applied: false, result: null };
+    const done = t.fieldCall ? t.fieldCall(name, args) : { applied: false, result: null };
+    // (it forgets the lines: the player's again, before a car is stepped on it)
+    if (name === "load_ai_track_json" && this.playerLine) this.sendPlayerLine();
+    return done;
+  }
+
+  /**
+   * The racing line of the player's car (`fieldLine`, v4-field-link.ts): the road's rubber lies along it and its marbles
+   * beside it, for a car no driver of the sim's has. Kept for every AI track the world is given; a sim without the call
+   * has the rubber along the middle of the road
+   */
+  setPlayerLine(line: Float64Array): void {
+    this.playerLine = line;
+    if (this.aiTrackAsked) this.sendPlayerLine();
+  }
+
+  private sendPlayerLine(): void {
+    const t = this.live();
+    if (!t.fieldCall || !this.playerLine) return;
+    void Promise.all([t.fieldCall("load_ai_line", [PLAYER_LINE_ID, this.playerLine]), t.fieldCall("set_road_line", [0, PLAYER_LINE_ID])]).catch(() => undefined);
   }
 
   /** The live track evolution after the track: its 64 sectors reach the flux the road reads */

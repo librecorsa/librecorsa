@@ -343,7 +343,7 @@
         "operationId": "getUpcomingRaces",
         "tags": ["Races"],
         "summary": "Get upcoming scheduled races and lobby queue",
-        "description": "Returns the server clock timestamp, next scheduled race start time, count and names of waiting drivers across splits, and the next three scheduled races (track, vehicle, laps, weekly flag, optional fixedSetup).",
+        "description": "The server clock and `series`, the next start of Race A, B and C, each with its race and the drivers entered. Race B and C have a qualifying board, the last grid's times and the cars and circuits of the days ahead. Race A has another car and circuit at every start: `soon` lists its next starts, and its grid is set by the open board of its circuit and car. On a server with these races off: the next scheduled race's start, the count and names of waiting drivers across splits, and the next three scheduled races.",
         "responses": {
           "200": {
             "description": "Upcoming scheduled races and waiting lobby status.",
@@ -909,6 +909,114 @@
         }
       },
       "RaceWaitingResponse": {
+        "oneOf": [{ "$ref": "#/components/schemas/RaceSeriesWaitingResponse" }, { "$ref": "#/components/schemas/RaceSlotWaitingResponse" }]
+      },
+      "RaceSeriesWaitingResponse": {
+        "type": "object",
+        "required": ["ok", "now", "series"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "now": { "type": "integer" },
+          "series": {
+            "type": "object",
+            "required": ["a", "b", "c"],
+            "properties": {
+              "a": { "$ref": "#/components/schemas/RaceSeriesNext" },
+              "b": { "$ref": "#/components/schemas/RaceSeriesNext" },
+              "c": { "$ref": "#/components/schemas/RaceSeriesNext" }
+            }
+          }
+        }
+      },
+      "RaceSeriesNext": {
+        "type": "object",
+        "required": ["index", "startsMs", "race", "waiting", "names", "splits", "qualifying", "lastGrid", "then"],
+        "properties": {
+          "index": { "type": "integer" },
+          "startsMs": { "type": "integer" },
+          "race": {
+            "type": "object",
+            "required": ["trackId", "vehicle", "laps", "series"],
+            "properties": {
+              "trackId": { "type": "string" },
+              "vehicle": { "type": "string" },
+              "car": { "type": "string" },
+              "laps": { "type": "integer" },
+              "raceMinutes": { "type": "integer" },
+              "series": { "type": "string", "enum": ["a", "b", "c"] },
+              "combo": { "type": "string" },
+              "fixedSetup": { "type": "boolean", "const": true },
+              "pitStops": { "type": "integer" },
+              "timeScale": { "type": "number" },
+              "timeOfDay": { "type": "string", "description": "Only when it isn't the circuit's usual one." }
+            }
+          },
+          "waiting": { "type": "integer", "minimum": 0 },
+          "names": { "type": "array", "items": { "type": "string" } },
+          "seats": { "type": "integer", "minimum": 1 },
+          "splits": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+          "qualifying": {
+            "type": "object",
+            "description": "Not a board that takes laps where `soon` is there (Race A): kept for older versions of the game.",
+            "required": ["id", "trackId", "vehicle", "startsMs", "endsMs"],
+            "properties": {
+              "id": { "type": "string", "description": "The board's ID, `event` in GET /api/laps." },
+              "trackId": { "type": "string" },
+              "vehicle": { "type": "string" },
+              "startsMs": { "type": "integer" },
+              "endsMs": { "type": "integer" }
+            }
+          },
+          "lastGrid": {
+            "type": ["object", "null"],
+            "required": ["cars", "timesMs"],
+            "properties": {
+              "cars": { "type": "integer" },
+              "timesMs": { "type": "array", "items": { "type": "integer" } }
+            }
+          },
+          "then": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["fromMs", "trackId", "vehicle"],
+              "properties": {
+                "fromMs": { "type": "integer" },
+                "trackId": { "type": "string" },
+                "vehicle": { "type": "string" },
+                "car": { "type": "string" }
+              }
+            }
+          },
+          "soon": {
+            "type": "array",
+            "description": "Race A only: its next starts after this one.",
+            "items": {
+              "type": "object",
+              "required": ["fromMs", "trackId", "vehicle"],
+              "properties": {
+                "fromMs": { "type": "integer", "description": "When it starts." },
+                "trackId": { "type": "string" },
+                "vehicle": { "type": "string" },
+                "car": { "type": "string" },
+                "timeOfDay": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "ChampionshipRow": {
+        "type": "object",
+        "required": ["rank", "name", "points", "races", "wins"],
+        "properties": {
+          "rank": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "points": { "type": "integer" },
+          "races": { "type": "integer" },
+          "wins": { "type": "integer" }
+        }
+      },
+      "RaceSlotWaitingResponse": {
         "type": "object",
         "required": ["ok", "now", "startsMs", "waiting", "names", "splits", "races"],
         "properties": {

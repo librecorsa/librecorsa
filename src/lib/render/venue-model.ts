@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { createGltfLoader, letGoOfModelFile } from "@/lib/render/gltf-loader";
 
 /**
  * Loads a circuit layout from its venue's split model (venue-models.ts, scripts/tracks/split-venue-model.mjs): the layout's
@@ -108,7 +108,10 @@ export async function loadVenueLayout(layoutUrl: string, sharedUrl: string, onPr
   const sharedLoad = loaders.sharedLoaded(loaders.shared.loadAsync(sharedUrl, report("shared")));
   const layoutLoad = loaders.layout.loadAsync(layoutUrl, report("layout"));
   const [shared, layout] = await Promise.all([sharedLoad, layoutLoad]);
-  return mergeVenueLayout(layout, shared);
+  const root = mergeVenueLayout(layout, shared);
+  letGoOfModelFile(layout);
+  letGoOfModelFile(shared);
+  return root;
 }
 
 /** Puts the shared file's scenery into the layout's scene (see the file header); returns the layout's scene */

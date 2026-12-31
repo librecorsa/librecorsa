@@ -18,6 +18,7 @@ import {
   PenaltyBadge,
   PlayerTag,
   PositionBadge,
+  CommunityBadge,
   QualityBadge,
   SessionBadge,
   StateBadge,
@@ -416,6 +417,7 @@ export function SymbolsSection() {
               <QualityBadge label="Original" tone="info" description="Built for LibreCorsa with its own surfaces, kerbs, elevation and scenery." />
               <QualityBadge label="Sim grade" tone="good" description="A hand-built sim circuit." />
               <QualityBadge label="Scan" tone="warn" description="Converted automatically from a community 3D model." />
+              <CommunityBadge maker="A H Z A" />
               <QualityBadge label="Own physics" tone="good" />
               <QualityBadge label="Shared physics" tone="warn" />
               <QualityBadge label="2026 physics" tone="neutral" />

@@ -25,7 +25,8 @@
         "keyboard": "Clavier",
         "controller": "Manette",
         "wheel": "Volant",
-        "touch": "Tactile"
+        "touch": "Tactile",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "Force Feedback"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "Nécessite des pédales sur gâchettes",
+    "vibration": "Nécessite Vibrations",
     "touchScreen": "Nécessite un écran tactile",
     "mouseSteer": "Nécessite la direction à la souris",
     "mousePedals": "Nécessite les pédales à la souris",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "Vibrations"
     },
+    "vibrationKinds": {
+      "brakes": "ABS et blocages",
+      "traction": "TC et patinage",
+      "slides": "Glissades en virage",
+      "ground": "Vibreurs, herbe et bosses",
+      "hits": "Chocs et réceptions"
+    },
+    "aidsInGrips": {
+      "label": "ABS et TC dans les poignées",
+      "hint": "Pour les manettes dont les gâchettes ne vibrent pas"
+    },
     "steeringRate": {
       "label": "Vitesse de braquage"
     },
@@ -427,6 +440,11 @@
         "high": "Élevé"
       }
     },
+    "touchVibrate": {
+      "label": "Faire vibrer le téléphone",
+      "hint": "La vibration doit aussi être activée dans les réglages du téléphone",
+      "off": "Ce navigateur ne peut pas faire vibrer l’appareil"
+    },
     "tiltSteer": {
       "label": "Inclinaison pour braquer"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "Témoins de régime"
+    },
+    "hidFfbOnPage": {
+      "label": "Mode de compatibilité",
+      "hint": "Le retour de force par le navigateur fonctionne comme avant le 8 décembre. À essayer si votre volant devient mou ou se comporte bizarrement"
     },
     "quality": {
       "label": "Qualité",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "Lancer l’assistant de configuration",
     "runSetup": "Lancer",
     "touch": "Tactile",
+    "vibration": "Vibrations",
     "tilt": {
       "title": "Direction par inclinaison",
       "resetWhat": "la direction par inclinaison",
@@ -1343,6 +1366,28 @@
       "title": "Aide à la conduite",
       "resetWhat": "l’aide à la conduite"
     }
+  },
+  "phoneLink": {
+    "description": "Utilisez votre téléphone comme volant sans fil avec SteerLink, une application Windows gratuite de Hyeonwoo Im.",
+    "get": "Obtenir SteerLink",
+    "getHint": "Installez-la sur ce PC et suivez ses étapes pour associer votre téléphone.",
+    "open": "Ouvrir le site",
+    "controls": "Commandes",
+    "layout": "Commandes SteerLink",
+    "layoutHint": "Le stick gauche dirige, les gâchettes sont les pédales, les bumpers changent de rapport. Remplace la configuration de votre manette.",
+    "layoutReady": "Direction, pédales et rapports correspondent à SteerLink.",
+    "applied": "Appliqué",
+    "apply": "Appliquer",
+    "undo": "Annuler",
+    "gearboxHint": "Désactivée, vous changez de rapport sur le téléphone.",
+    "shiftCues": "Témoins et son de passage de rapport",
+    "telemetryHint": "Envoie la télémétrie en direct à SteerLink pour que le téléphone affiche et signale le moment de changer de rapport.",
+    "portHint": "La télémétrie part vers le port {port}. SteerLink écoute sur le {steerLinkPort}.",
+    "usePort": "Utiliser {port}",
+    "relayReady": "La télémétrie est envoyée pendant que vous conduisez.",
+    "relayTaken": "Un autre onglet LibreCorsa envoie la télémétrie. Fermez-le, puis rechargez cette page.",
+    "relayOff": "Aucun pont",
+    "relayOffLine": "La télémétrie a besoin d’un pont sur ce PC. L’<link>application de bureau</link> LibreCorsa en inclut un."
   },
   "display": {
     "layout": {

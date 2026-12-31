@@ -203,7 +203,7 @@ export default function ControlsGuidePage() {
           </Link>
           {" · "}
           <Link href="/guides/2026-f1-rules" className={TEXT_LINK}>
-            2026 F1 rules
+            2026 F1-style rules
           </Link>
           {" · "}
           <Link href="/guides" className={TEXT_LINK}>

@@ -13,10 +13,10 @@
  * an object it does not know (a Set of objects, a Map keyed by objects), a ground or barrier query whose answers depend
  * on its own earlier queries, a settle that fired an event (a barrier hit) or changed the shape of the state.
  *
- * A car another sim drives ({@link followedCar}: the page's copies of a V4 race's cars) is also given its rest back when
- * it returns to a spot, which the rule above never allows: it comes with what it was last shown doing, and with the
- * race's weather. There the copy is the rest of the race's first start, not of this one: see {@link SESSION} and
- * {@link LEFTOVER} for the only values that may differ between the two.
+ * The session's own car, which V4 drives, is also given its rest back when a race is run again and it returns to its
+ * spot, which the rule above never allows: it comes with what it was last shown doing. There the copy is the rest of the
+ * race's first start, not of this one: see {@link SESSION_CAR_LEFTOVER} for the only values that may differ between the
+ * two ({@link placeFollowed}).
  */
 
 /**
@@ -59,8 +59,6 @@ export interface SettleRun {
 interface BegunSettle {
   applied: boolean;
   store(eventsFired: boolean): void;
-  /** Leaves the settle, `run`, to {@link putOffSettles}'s caller */
-  putOff(run: SettleRun): void;
 }
 
 const memo = new Map<string, Entry>();
@@ -373,21 +371,44 @@ export const LEFTOVER: Without = {
 };
 const OWN: Without = { car: new Set(SESSION), wheel: new Set() };
 
+/** What of {@link SESSION} only records what the car was last doing: a settle's result holds none of it */
+const LAST_DRIVEN = ['lastInputs', 'followInputs', 'lastStepTimeS'];
+/**
+ * The match of the session's own car ({@link placeFollowed}). Unlike {@link LEFTOVER}, the race's air, track and wake
+ * have to be equal too: changed, it settles again. Left out besides, what a placement works out from the tyres the car
+ * last had (it is fuelled, and its hubs' static travel found, before its tyres are made fresh): that travel and the
+ * height it is seated at. Where it stands is in the settle's own inputs. What the setup says of those tyres goes with
+ * the placement instead (`also`). Nor `wallIds`, the wall query's scratch buffer: on a grid beside a wall it still
+ * lists the barriers of wherever the car drove last
+ */
+export const SESSION_CAR_LEFTOVER: Without = {
+  car: new Set([...[...LEFTOVER.car].filter((k) => !SESSION.includes(k) || LAST_DRIVEN.includes(k)), 'position', 'wallIds']),
+  wheel: new Set([...LEFTOVER.wheel, 'staticHubDist']),
+};
+
 /** The rests followed cars came to, by the state they were put down in ({@link LEFTOVER} left out); the oldest goes first */
 const rests = new Map<string, { before: StateWalk; after: StateWalk }>();
-const followed = new WeakSet<object>();
+/** How each followed car is matched: what is left out of its walk, and values that have to be equal besides */
+const followed = new WeakMap<object, { without: Without; also: readonly number[] }>();
 
 /**
- * From now on `car` (a `VehiclePhysics`) is one another sim drives: this one only places it, and shows it where the other
- * has it. Put down again on a spot where a car like it stood, it is given that car's rest
+ * Puts the session's own car (a `VehiclePhysics`) on a race's grid with `place`, followed for that one placement: V4
+ * drives it, so a race run again with the car as it was is given, to the last bit, the rest it came to there at an
+ * earlier start. `also`: what the settle depends on that the car's state does not show when it starts (the setup's cold
+ * pressures, put on after it). Every other placement of it settles as any car's does
  */
-export function followedCar(car: object): void {
-  followed.add(car);
+export function placeFollowed(car: object, also: readonly number[], place: () => void): void {
+  followed.set(car, { without: SESSION_CAR_LEFTOVER, also });
+  try {
+    place();
+  } finally {
+    followed.delete(car);
+  }
 }
 
 /** The rest of a followed car about to settle: `give` it, if one is known, or `keep` the one it has come to */
-function followedRest(car: object, opaque: ReadonlySet<object>, inputs: readonly number[]): { give(): boolean; keep(): void } | null {
-  const before = read(car, opaque, inputs, LEFTOVER);
+function followedRest(car: object, opaque: ReadonlySet<object>, inputs: readonly number[], without: Without): { give(): boolean; keep(): void } | null {
+  const before = read(car, opaque, inputs, without);
   if (!before) return null;
   const key = keyOf(before);
   const known = rests.get(key);
@@ -414,76 +435,6 @@ function followedRest(car: object, opaque: ReadonlySet<object>, inputs: readonly
   };
 }
 
-/** The settles put off in the {@link putOffSettles} running now; null outside one */
-let puttingOff: PutOffSettle[] | null = null;
-
-/** Whether settles are being put off now: a car's reset then runs none, known or not */
-export const settlesPutOff = (): boolean => puttingOff !== null;
-
-/**
- * Runs `make`, which makes cars or places them, with every settle not known yet left out, and returns those settles: run
- * a part at a time (in the menus' idle time), each is then known, and the race's own cars are given it. The cars `make`
- * placed never settled, so they are for nothing else.
- */
-export function putOffSettles(make: () => void): PutOffSettle[] {
-  if (puttingOff) throw new Error('putOffSettles: already putting off settles');
-  const list: PutOffSettle[] = [];
-  puttingOff = list;
-  try {
-    make();
-  } finally {
-    puttingOff = null;
-  }
-  return list;
-}
-
-/** A settle its car's reset left out ({@link putOffSettles}) */
-export class PutOffSettle {
-  private begun = false;
-  private done = false;
-
-  constructor(
-    private readonly key: string,
-    private readonly car: object,
-    private readonly opaque: ReadonlySet<object>,
-    private readonly inputs: readonly number[],
-    private readonly before: StateWalk,
-    private readonly settle: SettleRun,
-    private readonly store: (eventsFired: boolean) => void
-  ) {}
-
-  /** Whether it is the settle of the state `key` stands for */
-  is(key: string): boolean {
-    return this.key === key;
-  }
-
-  /** Its next `n` sub-steps. True when nothing is left to do: it has run and is kept, or it can't be */
-  run(n: number): boolean {
-    if (this.done) return true;
-    if (!this.begun) {
-      this.begun = true;
-      if (memo.has(this.key) || !this.rewind()) return (this.done = true);
-    }
-    if (!this.settle.run(n)) return false;
-    this.store(this.settle.events > 0);
-    return (this.done = true);
-  }
-
-  /**
-   * The car back to the state its settle starts from: the rest of its reset ran after the settle was left out. False when
-   * that changed the shape of the state, which can't be written back
-   */
-  private rewind(): boolean {
-    const now = read(this.car, this.opaque, this.inputs);
-    const { before } = this;
-    if (!now || !sameShape(now, before)) return false;
-    const w = new Walker(this.opaque, before);
-    w.leading(this.inputs);
-    w.object(this.car);
-    return true;
-  }
-}
-
 /** The two walks went through the same objects with the same kinds of leaves, so one can be written over the other */
 const sameShape = (a: StateWalk, b: StateWalk): boolean =>
   a.shape === b.shape && a.nums.length === b.nums.length && a.others.length === b.others.length && sameTokens(a, b) && sameIds(a.ids, b.ids);
@@ -491,10 +442,10 @@ const sameShape = (a: StateWalk, b: StateWalk): boolean =>
 /**
  * A settle about to run on `car` (the settle's own inputs in `inputs`; `opaque`: the shared, stateless queries it reads,
  * taken by identity). Returns a token to finish it with: `apply` when a settle from this very state is known (the car
- * now holds its result), otherwise `store` once the settle has run, or `putOff` where settles are put off.
+ * now holds its result), otherwise `store` once the settle has run.
  */
 export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: readonly number[]): BegunSettle {
-  const none = { applied: false, store: () => {}, putOff: () => {} };
+  const none = { applied: false, store: () => {} };
   if (!enabled) return none;
   const before = read(car, opaque, inputs);
   if (!before) {
@@ -503,7 +454,8 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
   }
   const key = keyOf(before);
   const hit = memo.get(key);
-  const rest = followed.has(car) && !puttingOff ? followedRest(car, opaque, inputs) : null;
+  const follow = followed.get(car);
+  const rest = follow ? followedRest(car, opaque, [...inputs, ...follow.also], follow.without) : null;
   if (hit && sameWalk(hit.before, before)) {
     // The car's graph was just read as the same shape as the stored settle's, so this walk lines up value for value
     const w = new Walker(opaque, hit.after);
@@ -514,11 +466,11 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
     hit.uses++;
     stats.hits++;
     rest?.keep();
-    return { applied: true, store: () => {}, putOff: () => {} };
+    return { applied: true, store: () => {} };
   }
-  if (rest?.give()) return { applied: true, store: () => {}, putOff: () => {} };
+  if (rest?.give()) return { applied: true, store: () => {} };
   stats.misses++;
-  const store = (eventsFired: boolean, uses: number): void => {
+  const store = (eventsFired: boolean): void => {
     const after = eventsFired ? null : read(car, opaque, inputs);
     if (!after || !sameShape(before, after)) {
       stats.refused++;
@@ -526,7 +478,7 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
     }
     rest?.keep();
     // Identities are this car's, of no use to another
-    memo.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS }, uses });
+    memo.set(key, { before: { ...before, ids: NO_IDS }, after: { ...after, ids: NO_IDS }, uses: 0 });
     stats.stored++;
     while (memo.size > MAX_ENTRIES) {
       let drop: string | undefined;
@@ -539,13 +491,5 @@ export function beginSettle(car: object, opaque: ReadonlySet<object>, inputs: re
       memo.delete(drop ?? (memo.keys().next().value as string));
     }
   };
-  return {
-    applied: false,
-    store: (eventsFired) => store(eventsFired, 0),
-    putOff(run) {
-      if (puttingOff?.some((p) => p.is(key))) return;
-      // (as if copied once: a car is coming for it, and the player's own resets meanwhile don't push it out)
-      puttingOff?.push(new PutOffSettle(key, car, opaque, inputs, before, run, (eventsFired) => store(eventsFired, 1)));
-    },
-  };
+  return { applied: false, store };
 }

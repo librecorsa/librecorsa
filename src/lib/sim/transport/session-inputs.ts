@@ -56,7 +56,10 @@ export type V4SessionInput =
    * cover and the air's relative humidity (0..1), the air's temperature (°C)
    */
   | { type: "setSky"; solarWm2: number; cloud: number; humidity: number; airC: number }
-  /** The road's rubber at a start and how fast it evolves (`set_track_surface_json`): `{preset, timeScale}` */
+  /**
+   * The road's rubber at a start, how fast it evolves, whether it is even and how hard it rains on it (0..1, absent: not
+   * at all) (`set_track_surface_json`): `{preset, timeScale, even?, rain?}`
+   */
   | { type: "setTrackSurface"; json: string }
   /** The road held at full grip, or let go (`hold_full_grip`) */
   | { type: "holdFullGrip"; on: boolean }

@@ -10,14 +10,23 @@
 //! - braking: full pedal with the AI driver's own ABS, the mean deceleration from 0.15 s to 0.5 s;
 //! - traction: full throttle with the AI driver's own TC, the mean acceleration from 0.15 s to 0.65 s.
 //!
-//! The AMG GT3 is measured again every run and must give its table to the printed precision. With the fleet exported
-//! (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`) every fleet car must have a table measured on the
-//! car it is now: its key ([`measured_on`]) changes with its config, V4 calibration, compound, curing and V4's
-//! revision. `-- --ignored --nocapture print` measures them all and prints the tables and keys for `ggv_tables_v4.rs`.
+//! All of it needs the fleet's configs (`$LC_SIM_ORACLE_DIR/fleet`, else `target/lc-sim-oracle/fleet`; not in git).
+//! Without them nothing here is checked, and a `SKIP` line says so even where the test runner hides what passing tests
+//! print. With them:
+//! - the AMG GT3 is measured again every run and must give its table to the printed precision;
+//! - every fleet car's table must be one measured on the car it is now: its key ([`measured_on`]) changes with its
+//!   config, V4 calibration, compound, curing and V4's revision;
+//! - that key can't see a change in the code (a tyre law, the suspension, the ground), so four points of every car's
+//!   table ([`SPOT_CHECKS`]) are measured again too.
+//!
+//! `-- --ignored --nocapture print` measures them all and prints the tables and keys for `ggv_tables_v4.rs`.
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, Once};
 
-use lc_ai::ggv_tables_v4::{ggv_table_v4, ggv_table_v4_key, measured_on};
+use lc_ai::ggv_tables_v4::{ggv_table_v4, ggv_table_v4_key, ggv_tables_v4_cars, measured_on};
 use lc_ai::driver::ai_abs;
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_math::det64;
@@ -38,7 +47,16 @@ fn fleet() -> Option<Vec<(String, String)>> {
     let dir = fleet_dir();
     if !dir.is_dir() {
         assert!(std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "LC_SIM_REQUIRE_FLEET set but {} is missing", dir.display());
-        println!("SKIP  fleet: not exported here");
+        static SAID: Once = Once::new();
+        SAID.call_once(|| {
+            // Straight to the terminal: the test runner hides what a passing test prints with `println!`
+            let _ = writeln!(
+                std::io::stderr(),
+                "SKIP  v4_ggv_tables: the fleet is not exported here ({}), so NONE of the {} V4 g-g-v tables is checked and every test below passes empty",
+                dir.display(),
+                ggv_tables_v4_cars().count()
+            );
+        });
         return None;
     }
     let mut cars: Vec<(String, String)> = std::fs::read_dir(&dir)
@@ -279,13 +297,15 @@ fn measure(id: &str, json: &str) -> Measured {
     Measured { speeds, lat, brake, accel }
 }
 
+/// The table holds three decimals.
+const PRINTED: f64 = 0.000_501;
+
 fn assert_table(id: &str, m: &Measured) {
     let t = ggv_table_v4(id).unwrap_or_else(|| panic!("{id} has no V4 g-g-v table"));
     assert_eq!(t.speeds_ms, &m.speeds[..], "{id}: speeds");
     for (what, table, got) in [("lat", t.lat_g, &m.lat), ("brake", t.brake_g, &m.brake), ("accel", t.accel_g, &m.accel)] {
         for (k, (a, b)) in table.iter().zip(got.iter()).enumerate() {
-            // The table holds three decimals
-            assert!((a - b).abs() <= 0.000_501, "{id} {what}[{k}] at {} m/s: table {a}, measured {b:.4}: re-measure (see this file's doc)", m.speeds[k]);
+            assert!((a - b).abs() <= PRINTED, "{id} {what}[{k}] at {} m/s: table {a}, measured {b:.4}: re-measure (see this file's doc)", m.speeds[k]);
         }
     }
 }
@@ -321,6 +341,40 @@ fn every_fleet_cars_v4_table_was_measured_on_the_car_it_is_now() {
         (ggv_table_v4_key(id) != Some(key.as_str())).then(|| format!("{id} (now {key}, table {:?})", ggv_table_v4_key(id)))
     }).collect();
     assert!(stale.is_empty(), "V4 g-g-v tables measured on another car: {stale:?}; re-measure (see this file's doc)");
+}
+
+/// The points of every car's table measured again each run: which column, and which of its speeds (the fourth and
+/// seventh in a corner, the third on the brakes and on the throttle; 126, 270 and 90 km/h for most cars).
+const SPOT_CHECKS: [(&str, usize); 4] = [("lat", 3), ("lat", 6), ("brake", 2), ("accel", 2)];
+
+#[test]
+fn every_fleet_car_still_does_what_its_v4_table_says() {
+    let Some(cars) = fleet() else { return };
+    let next = AtomicUsize::new(0);
+    let off = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some((id, json)) = cars.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let Some(t) = ggv_table_v4(id) else { continue };
+                    for (what, k) in SPOT_CHECKS {
+                        let v = t.speeds_ms[k];
+                        let (table, now) = match what {
+                            "lat" => (t.lat_g[k], lateral_g(id, json, v)),
+                            "brake" => (t.brake_g[k], -straight_g(id, json, v, true)),
+                            _ => (t.accel_g[k], straight_g(id, json, v, false)),
+                        };
+                        if (table - now).abs() > PRINTED {
+                            off.lock().unwrap().push(format!("{id} {what} at {v} m/s: table {table}, now {now:.4}"));
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let mut off = off.into_inner().unwrap();
+    off.sort();
+    assert!(off.is_empty(), "V4 g-g-v tables that are not what the cars do now; re-measure (see this file's doc):\n{}", off.join("\n"));
 }
 
 /// Measures the fleet, or the cars named in `LC_GGV_CAR` (`a,b`), and prints `ggv_tables_v4.rs`'s numbers; fails where a

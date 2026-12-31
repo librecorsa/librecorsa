@@ -946,10 +946,10 @@ async function main2(): Promise<void> {
       }),
     );
     // A device whose last sync was on the 6 Dec 2026 build: the race with its pit stops (at their default, which a
-    // hash of the build before them leaves out), without the length, minutes and Fuel use that came after
+    // hash of the build before them leaves out), without the length, minutes, Fuel use and AI cars that came after
     const raceNow = structuredClone(DEFAULT_PLAYER_SETTINGS.race) as unknown as Record<string, unknown>;
     const race6Dec: Record<string, unknown> = { ...raceNow };
-    for (const m of ["length", "minutes", "fuelUse"]) delete race6Dec[m];
+    for (const m of ["length", "minutes", "fuelUse", "aiCars"]) delete race6Dec[m];
     const hRace6Dec = hashText(stableStringify(race6Dec));
     const synced6Dec = (): SyncState => ({
       ...emptySyncState(),

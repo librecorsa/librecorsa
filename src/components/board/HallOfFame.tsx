@@ -7,6 +7,7 @@
  * Free of the simulator, so both ChallengePanel (in-game) and HomeBoards (home page) render it.
  */
 import React, { useEffect, useState } from "react";
+import { isSideTrialId, weekTrialKindOf } from "@/lib/net/weekly-challenge";
 import { useTranslations } from "use-intl/react";
 import {
   fetchHallOfFame,
@@ -97,14 +98,18 @@ const EventBlock: React.FC<{
   isSupporter: (name: string) => boolean;
 }> = ({ event, circuitLabel, carLabel, myKey, isSupporter }) => {
   const tx = useTranslations("board.hallOfFame");
+  const tt = useTranslations("menu.challenge");
+  // Classics and Special stage by their names; a week's first trial, the race cars', stays by its week alone
+  const side = isSideTrialId(event.event) ? weekTrialKindOf(event.event) : null;
   return (
     <div className="flex flex-col gap-2 rounded-lc-tile border border-white/7 bg-lc-void/40 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {/* "2026-W47" left to right, or a right-to-left page shows "W47-2026" */}
           <span dir="ltr" className="lc-mono text-lc-ui-sm font-bold text-lc-chalk">
-            {event.event}
+            {side ? event.event.slice(0, -side.length - 1) : event.event}
           </span>
+          {side ? <span className="text-lc-ui-sm font-semibold text-lc-chalk">{tt("title", { kind: side })}</span> : null}
           {circuitLabel ? <span className="text-lc-ui font-semibold text-lc-chalk">{circuitLabel}</span> : null}
           {carLabel ? <span className="text-lc-ui-sm text-lc-fog">{carLabel}</span> : null}
         </div>

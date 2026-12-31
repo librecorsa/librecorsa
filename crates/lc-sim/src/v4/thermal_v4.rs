@@ -23,7 +23,10 @@
 //!   tyre is a little under its grip, the plateau runs over `ξ ≈ 0.30–0.65`,
 //!   and grip falls as `ξ → 1`;
 //! - graining, carried here and grown by the vehicle by V3's (the TS) law: a core under its grip window grains as
-//!   the tread slides, and the grain wears off as it works;
+//!   the tread slides, and the grain wears off as it works. On V4 graining combines a peak-grip cut here
+//!   (`1 − GRAIN_GRIP_LOSS · grain`, up to −6 %) with peak-slip widening in `vehicle/substep.rs` (`tan_peak · (1 + grain)`),
+//!   reducing small-slip cornering stiffness by `(1 − 0.06 · grain) / (1 + grain)` (down to 0.47× at full grain on the
+//!   cured plateau, or 0.463× on a green tyre with the default −1.5 % `CureParams::green_loss`);
 //! - blistering (bulk above its onset; irreversible, with a sharp grip cliff);
 //! - the cavity's gas mass against its cold fill, leaking through a puncture as
 //!   `dm/dt = −leak · sqrt(p_gauge / p_opt) · m`.
@@ -132,11 +135,16 @@ pub const BLISTER_BAND_SPREAD_K: f64 = 10.0;
 pub const BLISTER_CLIFF: [f64; 2] = [0.35, 0.55];
 /// Grip lost over the blister cliff.
 pub const BLISTER_CLIFF_LOSS: f64 = 0.2;
-/// Grip a fully grained tread loses.
+/// Peak-grip share a fully grained V4 tread loses (`-6%` at `grain = 1.0`).
+///
+/// Combined with `vehicle/substep.rs` widening `tan_peak *= 1 + grain` (matching V3's brush law), a fully grained
+/// tread loses 6 % peak μ (`-7.41%` when also green at default `CureParams::green_loss = 0.015`, unblistered) and
+/// drops to `0.47×` (`0.463×` green) of its clean small-slip cornering stiffness.
 pub const GRAIN_GRIP_LOSS: f64 = 0.06;
 
 /// The V4 tread's condition grip: curing by the compound's `cure`, the blister cliff and graining (replacing the V3
-/// tread's blister and grain factors).
+/// tread's blister and grain factors). Note that on brush tyres `vehicle/substep.rs` also scales `tan_peak` by
+/// `1 + grain`, so graining both softens pre-peak stiffness and reduces peak μ by up to [`GRAIN_GRIP_LOSS`].
 #[must_use]
 pub fn tread_condition_grip(xi_cure: f64, grain: f64, blister: f64, cure: &CureParams) -> f64 {
     let cliff = 1.0 - BLISTER_CLIFF_LOSS * smoothstep(blister, BLISTER_CLIFF[0], BLISTER_CLIFF[1]);
@@ -312,8 +320,6 @@ pub struct ThermalV4Corner {
     pub pressure_psi: f64,
     /// The pad-disc interface temperature (°C): telemetry. The pad's friction follows the disc's surface, as in V3.
     pub pad_interface_c: f64,
-    /// How much hotter the tread runs under the patch of a wheel that hardly turns (K, [`held_patch_heat`]).
-    pub held_patch_k: f64,
 }
 
 impl ThermalV4Corner {
@@ -335,7 +341,6 @@ impl ThermalV4Corner {
             leak_per_s: 0.0,
             pressure_psi: cold_psi,
             pad_interface_c: disc_c,
-            held_patch_k: 0.0,
         }
     }
 
@@ -361,56 +366,6 @@ impl ThermalV4Corner {
     pub fn deflated_gas_ratio(&self, p: &ThermalV4Params) -> f64 {
         let full = tyre_gauge_pressure_of_gas(p.cold_psi, p.cold_ref_c, self.t_gas, p.stretch_per_psi) + ATMOSPHERIC_PRESSURE_PSI;
         ATMOSPHERIC_PRESSURE_PSI / js::max(1.0, full)
-    }
-}
-
-/// What asphalt and tread rubber take up as they are heated, √(k ρ c) (W·√s/(m²·K)): 1.2 W/(m·K), 2 350 kg/m³ and
-/// 900 J/(kg·K); 0.26, 1 150 and 1 900.
-const ASPHALT_EFFUSIVITY: f64 = 1_590.0;
-const TREAD_EFFUSIVITY: f64 = 750.0;
-/// The share of the road's surface the tread stands on, its stones' tops [est]. With it a locked wheel keeps what was
-/// measured of its peak from 32 to 100 km/h: R. F. Lambourn and A. Wesley, TRL report PPR496 (2010), a racing
-/// motorcycle tyre 0.63-0.72 falling to 0.54-0.56 on dry roads, a car tyre 0.74-0.82 to 0.58-0.65 dry and 0.64-0.67 to
-/// 0.49-0.52 wet.
-const ROAD_TOUCHED: f64 = 0.5;
-/// How the heat of a passing tread falls short of a standing one's, `1 / (1 + PASSING √(rim speed / sliding speed))`:
-/// Carslaw and Jaeger's body heated through a conductance (the road's, `3/4 √(π v / l) √(k ρ c)`), averaged over its
-/// time in the patch.
-const PASSING: f64 = 0.90 * TREAD_EFFUSIVITY / (ASPHALT_EFFUSIVITY * ROAD_TOUCHED);
-/// That share at the slip ratio the sliding law's figures were measured at, 0.29 (a rim 2.5 times as fast).
-const PASSING_MEASURED: f64 = 1.0 / (1.0 + 1.57 * PASSING);
-/// The patch reaches its heat in some tens of milliseconds (s).
-const HELD_PATCH_TAU_S: f64 = 0.02;
-
-/// How much hotter the tread runs under a patch that slides without turning than the sliding law has it (K).
-///
-/// Where a wheel turns, each stretch of tread is in the patch for a few milliseconds and has the rest of the turn to
-/// cool. A locked wheel's stays there and gets as hot as the road can be rubbed: J. C. Jaeger's band source (1942),
-/// `4/3 q √(l / (π v)) / √(k ρ c)` on average, `q` the heat per area and `l` the patch's length. `power_w` is the
-/// patch's sliding power, `slide_ms` and `rim_ms` its sliding speed and the rim's, `fz` its load on `psi` of air and
-/// `width_m` of tread.
-#[must_use]
-pub fn held_patch_heat(power_w: f64, slide_ms: f64, rim_ms: f64, fz: f64, psi: f64, width_m: f64) -> f64 {
-    if !(power_w > 0.0 && slide_ms > 0.5 && fz > 100.0) {
-        return 0.0;
-    }
-    let more = 1.0 / (1.0 + PASSING * det64::sqrt(rim_ms.abs() / slide_ms)) - PASSING_MEASURED;
-    if more <= 0.0 {
-        return 0.0;
-    }
-    // The patch carries its load on the tyre's air
-    let pressure = 6_894.757 * js::max(5.0, psi);
-    let length = fz / (pressure * width_m);
-    let flux = power_w * pressure / fz;
-    more * (4.0 / 3.0) * flux * det64::sqrt(length / (core::f64::consts::PI * slide_ms)) / (ASPHALT_EFFUSIVITY * ROAD_TOUCHED)
-}
-
-impl ThermalV4Corner {
-    /// Brings the held patch towards `to` ([`held_patch_heat`]) over `dt`.
-    pub fn step_held_patch(&mut self, to: f64, dt: f64) {
-        let next = self.held_patch_k + (to - self.held_patch_k) * dt / (dt + HELD_PATCH_TAU_S);
-        // Rolling again it is gone, not a trace of it
-        self.held_patch_k = if next > 1e-6 { js::min(next, 400.0) } else { 0.0 };
     }
 }
 
@@ -623,41 +578,29 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_wheels_patch_runs_hotter_than_a_turning_ones() {
-        // A GT3 front, 5 kN on 26 psi, sliding at `v` with its rim at `rim` and `mu`
-        let heat = |mu: f64, v: f64, rim: f64| held_patch_heat(mu * 5000.0 * v, v, rim, 5000.0, 26.0, 0.30);
-        // Nothing at the slip the sliding law was measured at or under it, nor at a crawl
-        assert_eq!((heat(1.2, 8.0, 25.0), heat(1.2, 0.3, 0.0)), (0.0, 0.0));
-        // Then the more the slower the wheel turns and the faster it slides
-        let (half, locked) = (heat(1.2, 25.0, 25.0), heat(1.2, 25.0, 0.0));
-        assert!(half > 0.0 && locked > 3.0 * half && locked > heat(1.2, 9.0, 0.0), "{half} {locked}");
-        // It comes and goes within a tenth of a second or two
-        let mut c = ThermalV4Corner::at(90.0, 200.0, 26.0);
-        (0..50).for_each(|_| c.step_held_patch(100.0, 0.002));
-        assert!(c.held_patch_k > 98.0);
-        (0..100).for_each(|_| c.step_held_patch(0.0, 0.002));
-        assert!(c.held_patch_k < 0.01);
-        (0..200).for_each(|_| c.step_held_patch(0.0, 0.002));
-        assert_eq!(c.held_patch_k, 0.0);
-    }
-
-    #[test]
-    fn a_locked_slick_keeps_what_was_measured() {
-        // The share of its peak (μ 1.6) a warm GT3 front keeps locked at `kmh`: the sliding law's by the patch's heat
-        let share = |kmh: f64| {
-            let v = kmh / 3.6;
-            let slid = crate::v4::slide_v4::SLICK.share(v, 1e3);
-            let mut s = slid;
-            for _ in 0..50 {
-                let held = held_patch_heat(1.6 * s * 5000.0 * v, v, 0.0, 5000.0, 26.0, 0.30);
-                s = slid * crate::tyre_flash_thermal::evaluate_dry_overheat_grip(&[92.0; 3], &[held; 3], &[88.0; 3], &[1.0 / 3.0; 3], 100.0, 0.95);
-            }
-            s
+    fn a_slides_friction_work_heats_the_tyre_once() {
+        // No cooling and no rolling heat: all the tyre gains is its share of the friction work
+        let p = ThermalV4Params {
+            surf_air: [0.0; 3],
+            carcass_air_wk: [0.0; 2],
+            road_wk: 0.0,
+            disc_rim_emissivity: 0.0,
+            disc_rim_conv_wk: [0.0; 2],
+            rim_air_wk: [0.0; 2],
+            hysteresis: 0.0,
+            surface_hysteresis: 0.0,
+            ..params()
         };
-        let got = [share(32.0), share(64.0), share(100.0)];
-        for (x, [lo, hi]) in got.into_iter().zip([[0.63, 0.72], [0.56, 0.68], [0.53, 0.60]]) {
-            assert!(x >= lo && x <= hi, "{got:?}");
+        let mut c = ThermalV4Corner::at(40.0, 40.0, 20.0);
+        let power = [9_000.0, 12_000.0, 7_000.0];
+        let inp = ThermalV4Input { strip_power_w: power, shares: [0.4, 0.35, 0.25], fz: 5000.0, wheel_speed_ms: 30.0, ambient_c: 40.0, track_temp_c: 40.0, heat_scale: 1.0, disc_surface_c: 40.0, disc_core_c: 40.0, ..Default::default() };
+        let h0 = c.tyre_heat_j(&p);
+        for _ in 0..250 {
+            let _ = step_thermal_v4(&mut c, &p, &inp, 0.008);
         }
+        let got = c.tyre_heat_j(&p) - h0;
+        let want = p.tread_heat_share * power.iter().sum::<f64>() * 2.0;
+        assert!((got / want - 1.0).abs() < 1e-9, "{got} J of {want}");
     }
 
     #[test]

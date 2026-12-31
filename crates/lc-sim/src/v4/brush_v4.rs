@@ -24,12 +24,13 @@
 //!   smooth through zero slip, with no sign switch on the slip's direction.
 //! - The road's unevenness across the patch ([`lc_track::EnvelopedContact::strip_dz`]) loads a strip standing higher.
 //!
-//! On the car the brush runs on the compound's own curve ([`brush_v4_curve`] with its [`BrushTyre`]), the shape the
-//! data's grip and peak slip were measured and tuned with: its combined-slip exponent in each strip's `θ`, its fullness
-//! on the rising branch (slope `3 (1 + f)` at zero slip) and its small grip loss with sliding speed. Without those, a
-//! driven rear lost more of its combined grip on a circle than the data's squarer envelope gives, and the car spun under
-//! power where the data's car holds. Its fall past the peak is not the compound's (V3's, a share of the slip alone, near
-//! 0.85 from 15° to 90° on most cars and none at all on three) but the sliding law's above.
+//! On the car the brush runs on the compound's own curve ([`brush_v4_curve`] with its [`BrushTyre`]): its combined-slip
+//! exponent in each strip's `θ` and its small grip loss with sliding speed. Without those, a driven rear lost more of its
+//! combined grip on a circle than the data's squarer envelope gives, and the car spun under power where the data's car
+//! holds. A curve's fullness `f` on the rising branch (slope `3 (1 + f)` at zero slip) is worked here too, but no car's
+//! tyre carries one: it puts the peak short of the slip the data gives for it (`vehicle::state`). Its fall past the peak
+//! is not the compound's (V3's, a share of the slip alone, near 0.85 from 15° to 90° on most cars and none at all on
+//! three) but the sliding law's above.
 
 use crate::brush_tyre::BrushTyre;
 use crate::js;
@@ -86,6 +87,8 @@ pub struct BrushV4Input {
     /// Sliding velocity, longitudinal and lateral (m/s).
     pub vsx: f64,
     pub vsy: f64,
+    /// The speed of the wheel's surface, what brings fresh rubber into the patch (m/s; 0: locked).
+    pub surface_ms: f64,
 }
 
 /// The brush's forces and moments, in the wheel frame (x forward, y left).
@@ -136,6 +139,28 @@ pub fn pneumatic_trail(a: f64, theta: f64) -> f64 {
     }
     let free = 1.0 - theta;
     (a / 3.0) * free * free * free / (free + theta * theta / 3.0)
+}
+
+/// The rack's pneumatic trail `(a/3) · ((1 − θ)² + θ · brush_trail_share(θ))` (zero once sliding):
+/// matches the brush's zero-slip trail `a/3` and falls smoothly toward zero at `θ = 1`, staying above the
+/// bare rigid-brush curve through moderate slip as a compliant carcass does ([`crate::steering_torque::rack_trail_share`]).
+#[must_use]
+pub fn rack_pneumatic_trail(a: f64, theta: f64) -> f64 {
+    if !theta.is_finite() || theta >= 1.0 {
+        return 0.0;
+    }
+    (a / 3.0) * crate::steering_torque::rack_trail_share(js::max(0.0, theta), false)
+}
+
+/// Optional rack output shoulder. Both intervals join the base curve with its original slope.
+#[must_use]
+pub fn rack_output_theta(theta: f64) -> f64 {
+    if theta > 0.5 && theta < 1.0 {
+        let x = if theta < 0.75 { 4.0 * (theta - 0.5) } else { 4.0 * (theta - 0.75) };
+        theta - 0.64 * x * x * (1.0 - x) * (1.0 - x)
+    } else {
+        theta
+    }
 }
 
 /// The strips' loads: their shares of `fz`, each raised by the road standing `strip_dz` higher under it, held above
@@ -238,14 +263,22 @@ pub fn brush_v4_curve(p: &BrushV4Params, curve: Option<&BrushTyre>, inp: &BrushV
     let slip = det64::sqrt(sx * sx + sy * sy);
     let slide_dir = if slip > 1e-12 { (sx / slip, sy / slip) } else { (0.0, 0.0) };
     // What sliding leaves of the grip, on the whole patch: the law past the peak, on the compound's own loss with sliding
-    // speed, which past the peak stays what it is there (a slip of `slip · rolling · cos α` of the road speed makes `v_slide`)
+    // speed, which past the peak stays what it is at the peak (`θ = 1`) along the current slip ray so `v_peak` is
+    // strictly C⁰ continuous across `θ = 1` for every slip direction (drive, braking, lateral, combined, and cambered).
     let v_peak = if theta > 1.0 {
-        let share = slip * rolling / det64::sqrt(1.0 + inp.tan_alpha * inp.tan_alpha);
-        v_slide * js::min(1.0, tan_peak / share)
+        let sx_p = sx / theta;
+        let sy_p = sy / theta;
+        let rolling_p = 1.0 / (1.0 - sx_p).max(MIN_ROLLING_SHARE);
+        let kappa_p = sx_p * rolling_p;
+        let tan_alpha_p = sy_p * rolling_p + inp.tan_alpha_camber;
+        let share_now = det64::sqrt((inp.kappa * inp.kappa + inp.tan_alpha * inp.tan_alpha) / (1.0 + inp.tan_alpha * inp.tan_alpha));
+        let share_peak = det64::sqrt((kappa_p * kappa_p + tan_alpha_p * tan_alpha_p) / (1.0 + tan_alpha_p * tan_alpha_p));
+        if share_now > 1e-12 { v_slide * js::min(1.0, share_peak / share_now) } else { v_slide }
     } else {
         v_slide
     };
-    let mu_scale = p.slide.share(v_slide, theta) / (1.0 + curve.map_or(0.0, |t| t.speed_sensitivity) * v_peak);
+    let slide = p.slide.turning(inp.surface_ms, v_slide).toward(slide_dir.1 * slide_dir.1);
+    let mu_scale = slide.share(v_slide, theta) / (1.0 + curve.map_or(0.0, |t| t.speed_sensitivity) * v_peak);
     out.sliding_grip = mu_scale;
     let a = p.half_length_m;
     let mut mz = 0.0;
@@ -363,9 +396,11 @@ mod tests {
             if b.slip_norm <= 1.0 {
                 assert!((o.fy - fy3).abs() < 1e-9 * fy3.abs().max(1.0), "lateral {s}: {} vs {fy3}", o.fy);
             } else {
-                // Past it the sliding law, on the compound's loss with speed at the peak
-                let at_peak = speed * s * js::min(1.0, 0.12 / (s / det64::sqrt(1.0 + s * s)));
-                let slid = -1.8 * 4000.0 * SLICK.share(speed * s, s / 0.12) / (1.0 + t.speed_sensitivity * at_peak);
+                // Past it the sliding law, on the compound's loss with speed at the peak along the same slip ray
+                let share_peak = 0.12 / det64::sqrt(1.0 + 0.12 * 0.12);
+                let share_now = s / det64::sqrt(1.0 + s * s);
+                let at_peak = speed * s * js::min(1.0, share_peak / share_now);
+                let slid = -1.8 * 4000.0 * SLICK.toward(1.0).share(speed * s, s / 0.12) / (1.0 + t.speed_sensitivity * at_peak);
                 assert!((o.fy - slid).abs() < 1e-9 * slid.abs(), "lateral {s}: {} vs {slid}", o.fy);
             }
             // Longitudinal
@@ -424,19 +459,73 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_a_spinning_and_a_sideways_tyre_rub_alike() {
+    fn a_locked_and_a_spinning_tyre_rub_along_and_a_sideways_one_across() {
         let p = BrushV4Params { long_stiffness_mult: 1.0, ..params() };
         for v in [5.0, 20.0, 45.0] {
-            let share = |kappa: f64, tan_alpha: f64| {
-                let i = BrushV4Input { kappa, tan_alpha, vsx: if tan_alpha == 0.0 { v } else { 0.0 }, vsy: if tan_alpha == 0.0 { 0.0 } else { v }, ..input(0.0) };
+            let share = |kappa: f64, tan_alpha: f64, surface_ms: f64| {
+                let i = BrushV4Input { kappa, tan_alpha, vsx: if tan_alpha == 0.0 { v } else { 0.0 }, vsy: if tan_alpha == 0.0 { 0.0 } else { v }, surface_ms, ..input(0.0) };
                 let mut o = BrushV4Output::default();
                 brush_v4(&p, &i, &mut o);
                 js::hypot(o.fx / (i.mu_x * i.fz), o.fy / (i.mu_y * i.fz))
             };
-            // Locked, at right angles to its travel, and driven round at six times its road speed (8 times its peak's slip)
-            let (locked, across, spinning) = (share(-1.0, 0.0), share(0.0, 1e3), share(5.0, 0.0));
-            assert!((locked - across).abs() < 1e-3 && locked < 1.0, "{v} m/s: {locked} and {across}");
-            assert!((spinning - SLICK.share(v, 5.0 / 6.0 / 0.12)).abs() < 1e-9 && spinning >= locked && spinning - locked < 0.05, "{v} m/s: {spinning}");
+            // Locked, at right angles to its travel, and driven round at six times its road speed (8 times its peak's slip),
+            // its surface then 1.2 times as fast as it slides
+            let (locked, across, spinning) = (share(-1.0, 0.0, 0.0), share(0.0, 1e3, 0.0), share(5.0, 0.0, 1.2 * v));
+            // A slick keeps more across its wheel than along it: at speed, the two levels
+            assert!(across > locked && locked < 1.0, "{v} m/s: {locked} and {across}");
+            assert!((locked - SLICK.share(v, 1e4)).abs() < 1e-3 && (across - SLICK.toward(1.0).share(v, 1e4)).abs() < 1e-3, "{v} m/s: {locked} and {across}");
+            let turning = SLICK.turning(1.2 * v, v).share(v, 5.0 / 6.0 / 0.12);
+            assert!((spinning - turning).abs() < 1e-9 && spinning >= locked && spinning - locked < 0.06, "{v} m/s: {spinning}");
+        }
+    }
+
+    #[test]
+    fn a_wheel_locks_and_spins_up_without_a_step_and_grips_no_more_the_more_it_slips() {
+        let p = BrushV4Params { long_stiffness_mult: 1.0, ..params() };
+        // Braked from a slip of 0.2 to locked and driven from 0.2 to six times the road speed, at one road speed
+        for speed in [5.0, 20.0, 60.0] {
+            for (from, to) in [(-0.2, -1.0), (0.2, 5.0)] {
+                let n = 4000;
+                let at: Vec<f64> = (0..=n)
+                    .map(|k| {
+                        let kappa = from + (to - from) * f64::from(k) / f64::from(n);
+                        let i = BrushV4Input { kappa, vsx: speed * kappa, surface_ms: speed * (1.0 + kappa), ..input(0.0) };
+                        let mut o = BrushV4Output::default();
+                        brush_v4(&p, &i, &mut o);
+                        (o.fx / (i.mu_x * i.fz)).abs()
+                    })
+                    .collect();
+                for w in at.windows(3) {
+                    let (step, bend) = (w[2] - w[1], w[2] - 2.0 * w[1] + w[0]);
+                    assert!(step <= 0.0 && step > -5e-3 && bend.abs() < 5e-5, "{speed} m/s, from {from}: {w:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_levels_meet_without_a_step_or_a_kink_in_any_direction() {
+        let p = BrushV4Params { long_stiffness_mult: 1.0, ..params() };
+        for (v, amount) in [(3.0, 0.3), (20.0, 0.5), (45.0, 0.9)] {
+            // The friction the patch pushes back with, a theoretical slip of `amount` turned through a whole circle
+            let n = 3600;
+            let at: Vec<f64> = (0..n)
+                .map(|k| {
+                    let (s, c) = det64::sin_cos(core::f64::consts::TAU * f64::from(k) / f64::from(n));
+                    let (sx, sy) = (amount * c, amount * s);
+                    let i = BrushV4Input { kappa: sx / (1.0 - sx), tan_alpha: sy / (1.0 - sx), vsx: v * c, vsy: v * s, ..input(0.0) };
+                    let mut o = BrushV4Output::default();
+                    brush_v4(&p, &i, &mut o);
+                    js::hypot(o.fx / (i.mu_x * i.fz), o.fy / (i.mu_y * i.fz))
+                })
+                .collect();
+            let n = at.len();
+            for k in 0..n {
+                let (a, b, c) = (at[(k + n - 1) % n], at[k], at[(k + 1) % n]);
+                assert!((c - b).abs() < 5e-4 && (c - 2.0 * b + a).abs() < 5e-6, "{v} m/s, {amount}: {a} {b} {c} at {k}");
+            }
+            let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+            assert!(hi - lo > 0.01, "{v} m/s: the two levels show, {lo} to {hi}");
         }
     }
 
@@ -516,5 +605,144 @@ mod tests {
         let l = strip_loads(4000.0, &[1.0 / 3.0; 3], &[0.004, 0.0, -0.004], 90_000.0);
         assert!(l[0] > l[1] && l[1] > l[2]);
         assert!((l[0] + l[1] + l[2] - 4000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn output_shoulder_keeps_a_single_progressive_fall() {
+        let mut last = f64::INFINITY;
+        for k in 320..=1000 {
+            let u = f64::from(k) / 1000.0;
+            let t = rack_pneumatic_trail(0.08, rack_output_theta(u));
+            let m = force_share(u) * t;
+            assert!(t >= rack_pneumatic_trail(0.08, u));
+            assert!(m <= last);
+            last = m;
+        }
+        for u in [0.0, 0.3, 0.5, 0.75, 1.0, 1.5] {
+            assert_eq!(rack_output_theta(u), u);
+        }
+        assert!((rack_output_theta(0.625) - 0.585).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rack_trail_stays_progressive_past_bare_brush_peak() {
+        let a = 0.08;
+        let t0 = a / 3.0;
+        // Boundary and non-finite guards
+        assert!((rack_pneumatic_trail(a, 0.0) - t0).abs() < 1e-15);
+        assert!((rack_pneumatic_trail(a, -0.2) - t0).abs() < 1e-15);
+        assert_eq!(rack_pneumatic_trail(a, 1.0), 0.0);
+        assert_eq!(rack_pneumatic_trail(a, 1.5), 0.0);
+        assert_eq!(rack_pneumatic_trail(a, f64::NAN), 0.0);
+        assert_eq!(rack_pneumatic_trail(a, f64::INFINITY), 0.0);
+        // C¹ arrival at θ = 1 (zero slope as the patch finishes sliding)
+        assert!(rack_pneumatic_trail(a, 1.0 - 1e-4) / 1e-4 < 1e-3 * a);
+
+        // Peak aligning moment shifts past bare brush's θ = 0.25 to θ ≈ 0.312 and stays progressive through 0.75
+        let mz_share = |th: f64, rack: bool| {
+            let t = if rack { rack_pneumatic_trail(a, th) } else { pneumatic_trail(a, th) };
+            force_share(th) * (t / t0)
+        };
+        let (mut peak_bare, mut peak_rack) = ((0.0, 0.0), (0.0, 0.0));
+        for k in 1..=1000 {
+            let th = f64::from(k) / 1000.0;
+            let (mb, mr) = (mz_share(th, false), mz_share(th, true));
+            if mb > peak_bare.1 {
+                peak_bare = (th, mb);
+            }
+            if mr > peak_rack.1 {
+                peak_rack = (th, mr);
+            }
+        }
+        assert!((peak_bare.0 - 0.25).abs() < 0.005, "bare peak at θ = {}", peak_bare.0);
+        assert!((0.29..=0.34).contains(&peak_rack.0), "rack peak at θ = {}", peak_rack.0);
+        assert!(peak_rack.1 > 1.25 * peak_bare.1, "rack peak {} vs bare {}", peak_rack.1, peak_bare.1);
+
+        // Ratios at θ = 0.3, 0.5, 0.75, 1.0, 1.5
+        for (th, want_t_share, min_mz_of_peak) in [(0.3, 0.630_959, 0.98), (0.5, 0.357_143, 0.70), (0.75, 0.089_286, 0.18)] {
+            let t_rack = rack_pneumatic_trail(a, th);
+            let t_bare = pneumatic_trail(a, th);
+            assert!((t_rack / t0 - want_t_share).abs() < 1e-4, "θ = {th}: {} vs {want_t_share}", t_rack / t0);
+            assert!(t_rack > t_bare, "θ = {th}: rack {t_rack} should exceed bare {t_bare}");
+            let of_peak = mz_share(th, true) / peak_rack.1;
+            assert!(of_peak >= min_mz_of_peak, "θ = {th}: Mz/Mz_peak = {of_peak} < {min_mz_of_peak}");
+        }
+        assert_eq!(mz_share(1.0, true), 0.0);
+        assert_eq!(mz_share(1.5, true), 0.0);
+
+        // Monotone fall from peak to θ = 1
+        let mut prev = peak_rack.1;
+        for k in 320..=1000 {
+            let m = mz_share(f64::from(k) / 1000.0, true);
+            assert!(m <= prev + 1e-12, "non-monotone at k={k}: {m} > {prev}");
+            prev = m;
+        }
+
+        // Raw brush_v4 output still carries the bare parabolic brush trail
+        let mut o = BrushV4Output::default();
+        brush_v4(&params(), &input(0.06), &mut o);
+        assert!((o.pneumatic_trail_m - pneumatic_trail(0.08, 0.5)).abs() < 1e-12);
+        assert!((o.mz_align + o.fy * pneumatic_trail(0.08, 0.5)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn v_peak_is_continuous_with_no_upward_step_across_theta_one() {
+        for &lsm in &[1.0, 1.03, 1.12, 1.20] {
+            for &tan_peak in &[0.105, 0.12, 0.25] {
+                let peak_x = tan_peak / lsm;
+                let t = BrushTyre {
+                    tan_peak0: tan_peak,
+                    tan_peak_per_ref_load: 0.0,
+                    peak_load_ref_n: 4000.0,
+                    peak_pressure_gain: 0.0,
+                    long_stiffness_mult: lsm,
+                    exponent: 2.0,
+                    fullness: 0.0,
+                    falloff_level: 0.85,
+                    falloff_speed: 4.0,
+                    speed_sensitivity: 0.00638,
+                    relaxation_length: 0.1,
+                };
+                let p = BrushV4Params { tan_peak, long_stiffness_mult: lsm, ..params() };
+                // Pure drive, pure braking, pure lateral, and combined drive/brake + lateral
+                let d = core::f64::consts::FRAC_1_SQRT_2;
+                let rays: [(f64, f64); 5] = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (d, d), (-d, d)];
+                for &(dx, dy) in &rays {
+                    let norm_ray = det64::hypot(dx / peak_x, dy / tan_peak);
+                    let (ux, uy) = (dx / norm_ray, dy / norm_ray);
+                    for &speed in &[11.11, 35.0] {
+                        let eval = |th: f64| {
+                            let (sx, sy) = (th * ux, th * uy);
+                            let kappa = sx / (1.0 - sx);
+                            let tan_alpha = sy * (1.0 + kappa);
+                            let vx = speed / det64::sqrt(1.0 + tan_alpha * tan_alpha);
+                            let i = BrushV4Input {
+                                kappa,
+                                tan_alpha,
+                                vsx: vx * kappa,
+                                vsy: vx * tan_alpha,
+                                surface_ms: (vx * (1.0 + kappa)).max(0.0),
+                                ..input(0.0)
+                            };
+                            let mut o = BrushV4Output::default();
+                            brush_v4_curve(&p, Some(&t), &i, &mut o);
+                            js::hypot(o.fx / (i.mu_x * i.fz), o.fy / (i.mu_y * i.fz))
+                        };
+                        let f_lo = eval(0.999);
+                        let f_at = eval(1.0);
+                        let f_hi = eval(1.0001);
+                        let f_hi2 = eval(1.001);
+                        assert!(
+                            f_hi <= f_at + 1e-12 && f_hi2 <= f_at + 1e-12,
+                            "upward step at lsm={lsm}, tp={tan_peak}, ray=({dx},{dy}), v={speed}: {f_lo} -> {f_at} -> {f_hi} -> {f_hi2}"
+                        );
+                        assert!(
+                            (f_at - f_lo).abs() < 1e-4 && (f_at - f_hi).abs() < 1e-4 && (f_at - f_hi2).abs() < 1e-3,
+                            "discontinuity at lsm={lsm}, tp={tan_peak}, ray=({dx},{dy}), v={speed}: {f_lo} -> {f_at} -> {f_hi} -> {f_hi2}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

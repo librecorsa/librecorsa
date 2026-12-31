@@ -13,6 +13,7 @@ import {
   RACE_MINUTE_OPTIONS,
   RACE_START_LABELS,
   raceOpponentCap,
+  type AiCars,
   type AiGridOrder,
   type PlayerGridSlot,
   type RaceAggression,
@@ -30,7 +31,10 @@ import {
 } from "@/lib/sim/race-rules";
 import { QUALIFYING_MINUTES, type QualifyingMinutes } from "@/lib/sim/qualifying";
 import { shownKg } from "@/lib/sim/race-fuel";
+import { quickRaceCars } from "@/lib/sim/race-field-cars";
 import { v4RaceFuelShort } from "@/lib/sim/v4-race-fuel";
+import { carById, type CarId } from "@/lib/cars/car-registry";
+import { hasClassmates } from "@/lib/cars/race-groups";
 import { activeGridCap, v4FieldRequested } from "@/lib/sim/v4-realism";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { useUnits } from "@/lib/settings/ui-prefs";
@@ -69,10 +73,15 @@ export interface RaceRulesProps {
   onToggleAiOpponents?: () => void;
   /** Pause only: Start race, where it does more than switch the AI opponents on (the pause menu closes after it) */
   onStartRace?: () => void;
+  /** Pause: the qualifying (min) Start race drives before the race; 0 or absent: the race starts at once */
+  qualifyingFirst?: number;
   /** Circuit length in metres, for the race distance under Laps */
   trackLengthM?: number;
-  /** The player's car, the whole field's in a V4 race: its vehicle model and name, for whether Fuel use fits its tank. `own`: on physics of its own */
-  car?: { vehicle: VehicleModelId; title: string; own?: boolean };
+  /**
+   * The player's car, the field's too unless it races the cars of its class: its vehicle model and name, for whether Fuel
+   * use fits its tank. `own`: on physics of its own
+   */
+  car?: { id: CarId; vehicle: VehicleModelId; title: string; own?: boolean };
   /** Automatic gearbox disables manual clutch starts */
   autoGearbox?: boolean;
   /**
@@ -85,12 +94,26 @@ export interface RaceRulesProps {
   className?: string;
 }
 
+type FuelShort = NonNullable<ReturnType<typeof v4RaceFuelShort>> & { title: string };
+/** Of two cars whose tanks are too small for a race, the one that gets less far */
+const shorter = (a: FuelShort | null, b: FuelShort): FuelShort | null => (a && a.lapsPossible <= b.lapsPossible ? a : b);
+
 /** "26.7 km" in the player's units */
 export function useRaceDistance(laps: number, trackLengthM: number | undefined): string | null {
   const units = useUnits();
   if (!trackLengthM) return null;
   return `${distanceIn((laps * trackLengthM) / 1000, units.speed).toFixed(1)} ${DISTANCE_LABEL[units.speed]}`;
 }
+
+/**
+ * The pinned Start bar's two parts, here and on the title's Race panel: the button goes to its own line, full width,
+ * where the words beside it would get less than their 7 rem (a long language on a phone), and its label wraps there
+ * rather than being cut
+ */
+export const PINNED_START = {
+  words: "flex min-w-0 grow-999 basis-28 flex-col gap-0.5",
+  button: "grow h-auto! min-h-13 py-1 phone:min-h-11 [&_.lc-title]:text-center [&_.lc-title]:leading-tight [&_.lc-title]:text-balance [&_.lc-title]:whitespace-normal",
+} as const;
 
 /**
  * The rules of an AI race, the same rows, labels, controls and ranges wherever they are shown: the title's Race panel
@@ -105,6 +128,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   aiOpponents,
   onToggleAiOpponents,
   onStartRace,
+  qualifyingFirst = 0,
   trackLengthM,
   car,
   autoGearbox = false,
@@ -115,6 +139,7 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   const distance = useRaceDistance(setup.laps, trackLengthM);
   const tx = useTranslations("menu.raceRules");
   const stx = useTranslations("settings.rows");
+  const mtx = useTranslations("hud.multiplayerPanel");
   const pause = context === "pause";
   const aggressionHint: Record<RaceAggression, string> = {
     clean: tx("aggressionClean"),
@@ -123,9 +148,21 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
   };
   // A distance longer than a tank runs without Fuel use (no fuel goes in during a race): said here, where it can be
   // changed. V4's own cars only: a TS race, and one in a car with physics of its own, says it on its grid
-  const fuelShort = car && !car.own && v4Races() ? v4RaceFuelShort(setup, car.vehicle, trackLengthM) : null;
   const opponentCap = currentOpponentCap();
   const effectiveOpponents = Math.min(setup.opponents, opponentCap);
+  /** The cars in the field, the player's first */
+  const fieldCars = car ? [...new Set([car.id, ...quickRaceCars(car.id, setup.aiCars, effectiveOpponents)])] : [];
+  // With several cars in the field, the one that gets the least far on its tank decides (`fillRaceFuel`)
+  const fuelShort =
+    car && !car.own && v4Races()
+      ? fieldCars
+          .flatMap((id) => {
+            const { physics, title } = id === car.id ? { physics: car.vehicle, title: car.title } : carById(id);
+            const short = v4RaceFuelShort(setup, physics, trackLengthM);
+            return short ? [{ ...short, title }] : [];
+          })
+          .reduce<ReturnType<typeof shorter>>(shorter, null)
+      : null;
   const opponentOptions = opponentCounts(opponentCap).map((n) => ({ id: String(n), label: tx("opponents", { count: n }) }));
   // Pause with the switch at hand (not online, not on a hill climb): one row says whether there is a field and how big
   const canSwitch = pause && onToggleAiOpponents !== undefined;
@@ -149,7 +186,9 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
         ? tx("restartRaceHeavy")
         : tx("restartRace")
       : waiting
-        ? tx("startWhenReady")
+        ? qualifyingFirst
+          ? tx("startQualifyingWhenReady", { minutes: String(qualifyingFirst) })
+          : tx("startWhenReady")
         : tx("pickToSetUp")
     : heavy
       ? tx("heavyField")
@@ -327,12 +366,12 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
           ) : undefined
         }
       >
-        {fuelShort && car
+        {fuelShort
           ? tx("fuelTooLong", {
               need: shownKg(fuelShort.needKg, "up"),
               tank: shownKg(fuelShort.tankKg, "down"),
               laps: fuelShort.lapsPossible,
-              car: car.title,
+              car: fuelShort.title,
             })
           : null}
       </StatusBanner>
@@ -358,6 +397,21 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
               className="w-32"
             />
           </SettingRow>
+          {car && hasClassmates(car.id) ? (
+            <SettingRow
+              label={tx("aiCars")}
+              hint={racing ? tx("restartRace") : setup.aiCars === "class" ? tx("aiCarsHint", { cars: fieldCars.slice(1).map((id) => carById(id).title).join(", ") }) : undefined}
+            >
+              <Segmented<AiCars>
+                options={[
+                  { id: "same", label: tx("aiCarsSame") },
+                  { id: "class", label: tx("aiCarsClass") },
+                ]}
+                value={setup.aiCars}
+                onChange={(aiCars) => onChange({ aiCars })}
+              />
+            </SettingRow>
+          ) : null}
           {onChangeAiSkill ? (
             <SettingRow label={tx("aiLevel")}>
               <Slider
@@ -408,14 +462,14 @@ export const RaceRules: React.FC<RaceRulesProps> = ({
         <div className="pointer-events-none sticky bottom-0 z-10 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           <div
             data-nav-pinned=""
-            className="pointer-events-auto flex items-center justify-between gap-x-4 rounded-lc-card border border-lc-line bg-lc-carbon py-2.5 pe-2.5 ps-4.5 shadow-lc-pop phone:gap-x-3"
+            className="pointer-events-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lc-card border border-lc-line bg-lc-carbon py-2.5 pe-2.5 ps-4.5 shadow-lc-pop phone:gap-x-3"
           >
-            <span className="flex min-w-0 flex-col gap-0.5">
+            <span className={PINNED_START.words}>
               <span className="lc-row-label truncate">{tx("readyToRace")}</span>
               <span className="lc-hint truncate phone:hidden">{tx("opponents", { count: effectiveOpponents })}</span>
             </span>
-            <Button variant="primary" size="lg" onClick={startRace} data-sound="start">
-              {tx("startRace")}
+            <Button variant="primary" size="lg" className={PINNED_START.button} onClick={startRace} data-sound="start">
+              {qualifyingFirst ? mtx("drivers.startQualifying", { minutes: qualifyingFirst }) : tx("startRace")}
             </Button>
           </div>
         </div>

@@ -16,7 +16,8 @@
  *               answered by {type:"ready", id, mode, threads, gridCap, abiSha256, goldenSha256, physicsRevision, fallbackReason, useSab}
  *   loadTrack   {lctg: Uint8Array, lctw: Uint8Array | null}   (their buffers transferred)
  *   loadTrackBuffers {ground: TrackColliderBuffers, walls: TrackWallBuffers | null}   the colliders as the page has them
- *               (a structured copy): encoded to LCTG / LCTW here, off the page's thread, then loaded as loadTrack
+ *               (shared memory where the page has it, else a structured copy): checked here, off the page's thread, and
+ *               its arrays handed to the sim as they are (`load_track_parts`), or encoded to LCTG on an older build
  *   loadSetup   {carIdx, lcs4: Uint8Array}
  *   registerCarConfig {vehicleCode, json: string}   a car's config JSON under its vehicle code (before its spawn)
  *   spawnCar    {carIdx, vehicleCode, x, y, z, yawRad, speedMs}
@@ -38,7 +39,10 @@
  *   (a start's steps, `SimStartNote`: `up` as this script runs, the rest while `init` goes on).
  *
  * `autoStep`: each new command advances the sim by its `frame_dt_s` (whole fixed steps, the rest carried, at most
- * 0.1 s a command). Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
+ * 0.1 s a command). A long command runs in pieces (`PIECE_STEPS`), each published as it is done, so the page never
+ * waits for the whole of it for a newer pose; a publish before the command's last carries its `wall_ms` negated.
+ * A worker whose steps keep taking longer than the time they stand for takes less a command (`SLOW_COMMAND_DT_S`):
+ * the race runs in slow motion instead of in jumps. Off, only `step` moves it (replays, headless checks). In shared mode a new command is noticed
  * through `Atomics.waitAsync` on the wake word, never a blocking wait (that would starve the message queue). A worker
  * that is behind has its next command waiting already and never gets to that wait: it lets the messages in between two
  * commands instead, or the page's calls would go unanswered for as long as it stays behind.
@@ -69,7 +73,7 @@ import {
   TrackSectorFluxBuffer,
 } from "./abi";
 import type { TrackColliderBuffers, TrackWallBuffers } from "../f12026-car/TrackColliderQuery";
-import { encodeTrackCollider, encodeTrackWalls } from "./track-codec";
+import { encodeTrackCollider, encodeTrackColliderHead, encodeTrackWalls } from "./track-codec";
 import { applySessionInput, isV4SessionInputType, sessionInputOf } from "./session-inputs";
 import { AbiMismatchError, loadSimWasm, type LoadSimWasmOptions, type LoadedSimWasm, type SimStartNote, type SimWasmMode, type WasmSimWorldLike } from "./wasm-loader";
 
@@ -89,6 +93,22 @@ export const FRAME_BYTES = FRAME_FIELD_AT + FieldFrame.size;
 export const MAX_STEPS_PER_CALL = 1000;
 /** Most sim time one command advances (s): a stalled page does not make the sim run away */
 export const MAX_COMMAND_DT_S = 0.1;
+/** A long command's steps run in pieces of this many (16 ms of sim), each with its own publish */
+export const PIECE_STEPS = 8;
+/** The most steps one piece takes: a 60 Hz page's frame (8 or 9) stays one publish, with no scrap of a piece after */
+export const MAX_PIECE_STEPS = 12;
+/**
+ * The worker is slower than real time once its commands have taken this much longer than the sim time they stood for
+ * (ms; time in hand counts back down). One command counts at most `SLOW_COMMAND_COUNT_MS`, so a single stall never
+ * says so and is caught up in full
+ */
+export const SLOW_AFTER_MS = 250;
+export const SLOW_COMMAND_COUNT_MS = 50;
+/**
+ * Most sim time a slow worker takes from a command that holds several page frames (s; never under one of those
+ * frames). It stays slow until its time in hand has made up all it was behind
+ */
+export const SLOW_COMMAND_DT_S = 0.032;
 
 /** How long a `line-busy` from the page holds the waits for the build's files (ms): it says so each second */
 const LINE_BUSY_MS = 2500;
@@ -166,7 +186,11 @@ const H = SimSharedHeader.f;
 const CMD_DT_AT = InputCommand.f.frame_dt_s.offset;
 const BACKEND_MODE_AT = HudFrame.f.backend_mode.offset;
 const CMD_WALL_AT = InputCommand.f.wall_ms.offset;
+const CMD_FOLDED_AT = InputCommand.f.folded_frames.offset;
 const HUD_WALL_AT = HudFrame.f.wall_ms.offset;
+const HUD_LIMITS_AT = HudFrame.f.track_limit_flags.offset;
+const HUD_OFF_EDGE_AT = HudFrame.f.wheel_off_edge_m.offset;
+const HUD_OFF_EDGE_STRIDE = HudFrame.f.wheel_off_edge_m.stride;
 const HUD_STEP_US_AT = HudFrame.f.sim_step_us.offset;
 const FIELD_SEQ_AT = FieldFrame.f.seq.offset;
 const FIELD_POSE_SEQ_AT = FieldFrame.f.pose_seq.offset;
@@ -222,6 +246,7 @@ function vehicleCode(v: unknown): number {
 export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "load_ai_track_json",
   "load_ai_line",
+  "set_road_line",
   "enable_ai_driver",
   "set_ai_driver_json",
   "disable_ai_driver",
@@ -252,6 +277,12 @@ export const FIELD_CALLS: ReadonlySet<string> = new Set([
   "battery_shares",
 ]);
 
+/**
+ * The `fieldCall` this worker answers itself (lead-in-drive.ts): `hand_back_after(n)` takes the AI driver off the
+ * player's car after exactly `n` more steps, wherever in a command that falls, and answers the step it counts from
+ */
+export const HAND_BACK_CALL = "hand_back_after";
+
 function carIndex(v: unknown): number {
   const i = num(v, "carIdx");
   if (i !== (i | 0) || i < 0 || i >= MAX_GRID_CARS) throw new RequestError("bad-request", `carIdx ${i}`);
@@ -279,9 +310,19 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
   let autoStep = false;
   let carryS = 0;
   let lastCmdSeq = 0;
+  /** The steps left until the player's car's AI driver comes off (`HAND_BACK_CALL`); 0: none is to */
+  let handBackIn = 0;
   let dead: RequestError | null = null;
   let disposed = false;
   let queue: Promise<void> = Promise.resolve();
+  /** How far the commands' steps have run over the sim time they stood for (ms, 0..`SLOW_AFTER_MS`), and the verdict */
+  let lagMs = 0;
+  let slow = false;
+  /** The track limits latched over this command's pieces so far, and over the whole of the command before */
+  let limits = 0;
+  let limitsBefore = 0;
+  const offEdge = new Float32Array(4);
+  const offEdgeBefore = new Float32Array(4);
 
   const post = (m: unknown, transfer?: Transferable[]): void => port.postMessage(m, transfer);
 
@@ -291,13 +332,38 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     throw dead;
   }
 
-  /** Runs `steps` fixed steps with the command in the image, then hands the results out */
-  function run(steps: number): number {
+  /**
+   * The world latches the track limits (V4) over one `step_500hz` call, so a command in pieces would lose all but its
+   * last piece's: a part publish carries this command's so far and the whole of the command before (which the page may
+   * not have read), and the last carries the command's own, as one call would
+   */
+  function latchLimits(first: boolean, part: boolean): void {
+    if (first) {
+      limitsBefore = limits;
+      offEdgeBefore.set(offEdge);
+      limits = 0;
+      offEdge.fill(0);
+    }
+    limits = (limits | imageDv.getUint32(SAB_HUD_OFFSET + HUD_LIMITS_AT, true)) >>> 0;
+    imageDv.setUint32(SAB_HUD_OFFSET + HUD_LIMITS_AT, part ? (limits | limitsBefore) >>> 0 : limits, true);
+    for (let i = 0; i < 4; i++) {
+      const at = SAB_HUD_OFFSET + HUD_OFF_EDGE_AT + i * HUD_OFF_EDGE_STRIDE;
+      const m = imageDv.getFloat32(at, true);
+      if (m > offEdge[i]) offEdge[i] = m;
+      imageDv.setFloat32(at, part && offEdgeBefore[i] > offEdge[i] ? offEdgeBefore[i] : offEdge[i], true);
+    }
+  }
+
+  /**
+   * Runs `steps` fixed steps with the command in the image, then hands the results out. A command's pieces: `first` its
+   * first, `part` one with more to follow
+   */
+  function run(steps: number, first = true, part = false): number {
     if (!world || dead) throw dead ?? new RequestError("not-ready", "no world");
     imageDv.setUint32(IMAGE_FFB_COUNT_AT, 0, true);
     // The page's newest per-frame targets for the AI cars (copy mode: put in the image by its `field` message); the
-    // world latches them only when whole (`seq` = `seq_end`) and new
-    if (sabU8) image.set(sabU8.subarray(SAB_FIELD_CMD_OFFSET, SAB_FIELD_CMD_OFFSET + FieldCommand.size), SAB_FIELD_CMD_OFFSET);
+    // world latches them only when whole (`seq` = `seq_end`) and new. Taken at a command's start, for all its pieces
+    if (first && sabU8) image.set(sabU8.subarray(SAB_FIELD_CMD_OFFSET, SAB_FIELD_CMD_OFFSET + FieldCommand.size), SAB_FIELD_CMD_OFFSET);
     let tick: number;
     const t0 = now();
     try {
@@ -314,8 +380,11 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     imageDv.setFloat32(SAB_HUD_OFFSET + HUD_STEP_US_AT, stepUs, true);
     imageDv.setUint32(SAB_HUD_OFFSET + BACKEND_MODE_AT, backendMode, true);
     // The page's frame time of the command these steps ran (V4 leaves the field 0): the page finds the frame a pose
-    // belongs to by it, to draw the pose at its own frame's time (v4-session-adapter.ts `drawnPose`)
-    imageDv.setFloat64(SAB_HUD_OFFSET + HUD_WALL_AT, imageDv.getFloat64(SAB_CMD_OFFSET + CMD_WALL_AT, true), true);
+    // belongs to by it, to draw the pose at its own frame's time (v4-session-adapter.ts `drawnPose`). Negated while the
+    // command has steps left: the frame's command is not done
+    const wall = imageDv.getFloat64(SAB_CMD_OFFSET + CMD_WALL_AT, true);
+    imageDv.setFloat64(SAB_HUD_OFFSET + HUD_WALL_AT, part ? -wall : wall, true);
+    latchLimits(first, part);
     const ffbN = Math.min(imageDv.getUint32(IMAGE_FFB_COUNT_AT, true), FFB_RING_LEN);
 
     if (sab && sabU8) {
@@ -352,6 +421,20 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
     return tick;
   }
 
+  /** `ran` steps have run: with the last of those asked for, the player's car is the player's again */
+  function handBack(ran: number): void {
+    if (handBackIn <= 0) return;
+    handBackIn -= ran;
+    if (handBackIn > 0) return;
+    handBackIn = 0;
+    const w = world as unknown as { disable_ai_driver?: (car: number) => void };
+    try {
+      w.disable_ai_driver?.(0);
+    } catch {
+      // No car there any more: nothing to hand back
+    }
+  }
+
   /** Shared mode: the newest command into the image (all waiting ones are folded into it) */
   function takeCommand(): boolean {
     if (!sab || !sabU8 || sab.pendingCommands() === 0) return false;
@@ -366,11 +449,25 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
   /** autoStep: the command now in the image advances the sim by its frame time */
   function advance(): void {
     const dt = imageDv.getFloat64(SAB_CMD_OFFSET + CMD_DT_AT, true);
-    carryS += Number.isFinite(dt) && dt > 0 ? Math.min(dt, MAX_COMMAND_DT_S) : 0;
+    let take = Number.isFinite(dt) && dt > 0 ? Math.min(dt, MAX_COMMAND_DT_S) : 0;
+    if (slow) take = Math.min(take, Math.max(SLOW_COMMAND_DT_S, take / Math.max(1, imageDv.getUint32(SAB_CMD_OFFSET + CMD_FOLDED_AT, true))));
+    carryS += take;
     const steps = Math.min(Math.floor(carryS / FIXED_DT_S + 1e-9), MAX_STEPS_PER_CALL);
     if (steps <= 0) return;
     carryS = Math.max(0, carryS - steps * FIXED_DT_S);
-    run(steps);
+    const t0 = now();
+    for (let left = steps; left > 0; ) {
+      let n = left > MAX_PIECE_STEPS ? PIECE_STEPS : left;
+      // (a piece ends where the AI driver comes off)
+      if (handBackIn > 0 && handBackIn < n) n = handBackIn;
+      run(n, left === steps, left > n);
+      left -= n;
+      handBack(n);
+    }
+    const over = Math.min(now() - t0 - steps * FIXED_DT_S * 1000, SLOW_COMMAND_COUNT_MS);
+    lagMs = Math.min(Math.max(lagMs + over, 0), SLOW_AFTER_MS);
+    if (lagMs >= SLOW_AFTER_MS) slow = true;
+    else if (lagMs === 0) slow = false;
   }
 
   /** Shared mode with autoStep: wakes on the wake word, steps when a new command is there */
@@ -479,9 +576,15 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         const w = need();
         if (typeof m.ground !== "object" || m.ground === null) throw new RequestError("bad-request", "loadTrackBuffers: no ground");
         // (the encoders check the buffers and throw on any that don't hold together)
-        const lctg = encodeTrackCollider(m.ground as TrackColliderBuffers);
+        const g = m.ground as TrackColliderBuffers;
         const lctw = m.walls === null || m.walls === undefined ? null : encodeTrackWalls(m.walls as TrackWallBuffers);
-        call(() => w.load_track_lctg(lctg));
+        if (typeof w.load_track_parts === "function") {
+          const head = encodeTrackColliderHead(g);
+          call(() => w.load_track_parts!(head, g.tris, g.triLayer, g.triUVAt, g.triUV, g.triNormal, g.triVertNormal, g.cellStart, g.cellTris, g.cellSplit, g.cellSplitK));
+        } else {
+          const lctg = encodeTrackCollider(g);
+          call(() => w.load_track_lctg(lctg));
+        }
         if (lctw) call(() => w.load_walls_lctw(lctw));
         return {};
       }
@@ -518,6 +621,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         const code = vehicleCode(m.vehicleCode);
         const [x, y, z, yaw, speed] = [num(m.x, "x"), num(m.y, "y"), num(m.z, "z"), num(m.yawRad, "yawRad"), num(m.speedMs, "speedMs")];
         call(() => w.spawn_car(car, code, x, y, z, yaw, speed));
+        // (a new car has no driver to take off)
+        if (car === 0) handBackIn = 0;
         return {};
       }
       case "fieldCall": {
@@ -525,6 +630,13 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         // build has them (an older build answers `applied: false`, and the field runs without what it lacks)
         const w = need() as unknown as Record<string, unknown>;
         const name = typeof m.name === "string" ? m.name : "";
+        if (name === HAND_BACK_CALL) {
+          const n = Array.isArray(m.args) ? (m.args as unknown[])[0] : undefined;
+          if (typeof n !== "number" || !Number.isInteger(n) || n < 1) throw new RequestError("bad-request", `${name}: steps ${String(n)}`);
+          if (typeof w.disable_ai_driver !== "function") return { applied: false };
+          handBackIn = n;
+          return { applied: true, result: Math.round(imageDv.getFloat64(SAB_HUD_OFFSET + HudFrame.f.sim_time_s.offset, true) / FIXED_DT_S) };
+        }
         if (!FIELD_CALLS.has(name)) throw new RequestError("bad-request", `no field call ${name}`);
         const args = Array.isArray(m.args) ? (m.args as unknown[]) : [];
         for (const a of args) {
@@ -536,6 +648,8 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         call(() => {
           result = (fn as (...a: unknown[]) => unknown).apply(w, args);
         });
+        // (the page took the driver off itself, or the world went back in time)
+        if ((name === "disable_ai_driver" && args[0] === 0) || name === "snapshot_restore") handBackIn = 0;
         // (a run of numbers, `ai_plan_limits` or `tyre_radii_m`, goes as one: copied out of the wasm memory it may sit in)
         return { applied: true, result: typeof result === "number" || typeof result === "string" ? result : result instanceof Float32Array || result instanceof Float64Array ? result.slice() : null };
       }
@@ -560,7 +674,15 @@ export function createWasmWorkerCore(port: WorkerPortLike, deps: WasmWorkerDeps 
         const steps = num(m.steps, "steps");
         if (steps !== (steps | 0) || steps < 1 || steps > MAX_STEPS_PER_CALL) throw new RequestError("bad-request", `steps ${steps}`);
         takeCommand();
-        return { tickSeq: run(steps) };
+        // (in two parts where the AI driver comes off part way)
+        const first = handBackIn > 0 && handBackIn < steps ? handBackIn : steps;
+        let tickSeq = run(first, true, first < steps);
+        handBack(first);
+        if (first < steps) {
+          tickSeq = run(steps - first, false, false);
+          handBack(steps - first);
+        }
+        return { tickSeq };
       }
       case "v4Coverage": {
         const w = need();

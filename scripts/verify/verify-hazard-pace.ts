@@ -97,11 +97,12 @@ console.log('\n== AiOpponentField on RISE short (road cars)');
     f.raceTimeS = 90;
     const ai = f.cars.find((c) => !c.isPlayer) as Car;
     const me = f.cars.find((c) => c.isPlayer) as Car;
-    // The T3 hairpin at the top of the climb (~1,310 m), where the leading road car brakes to ~9 m/s every lap
+    // The West Hill hairpin (T4, ~2,355 m), the lap's slowest corner. (It was T3, at the top of the climb, until RISE
+    // 0.5 opened that one out: a road car carries 14 m/s there now, and 7.5 m/s is crawling for it)
     const probe = { sim: { vehicleId: ai.sim.vehicleId, racingLineId: ai.sim.racingLineId, sMeters: 0 } } as unknown as Car;
     const ownAt = (s: number) => ((probe.sim as { sMeters: number }).sMeters = s, f.ownSpeedMs(probe, true));
-    let apexS = 1250;
-    for (let s = 1250; s <= 1380; s += 1) if (ownAt(s) < ownAt(apexS)) apexS = s;
+    let apexS = 2290;
+    for (let s = 2290; s <= 2425; s += 1) if (ownAt(s) < ownAt(apexS)) apexS = s;
     const place = (car: Car, s: number, v: number) => {
       car.sim.teleportToDistance(s, v, 0);
       car.clock.distM = s + track.totalLengthM;

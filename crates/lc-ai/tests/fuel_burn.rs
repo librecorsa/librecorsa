@@ -215,6 +215,8 @@ fn lap_fuel(lctg: &[u8], data: &Value, track: &AiTrack, code_in: u32, model: &st
     let dir = std::env::var_os("LC_TRACK_ORACLE_DIR").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/lc-track-oracle")), PathBuf::from);
     w.load_circuit_json(&circuit::circuit_json(&dir, "istanbul_park", data).0).unwrap();
     w.set_fuel_use(0, true).unwrap();
+    // (the TS sim's road left a tyre all of its grip)
+    w.hold_full_grip(true);
     let s0 = 30.0;
     let t = w.ai_track().unwrap();
     let (x, y, z) = t.world_pos(s0, sample_grid(&plan.n, s0, plan.ds));

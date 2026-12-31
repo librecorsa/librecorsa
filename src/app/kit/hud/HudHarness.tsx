@@ -58,7 +58,7 @@ import { PitStopOverlay } from "@/components/hud/PitStopOverlay";
 import type { LapSummaryData } from "@/lib/sim/lap-types";
 import { TouchControls, type TouchCarState } from "@/components/hud/TouchControls";
 import { TouchMfdSheet, useTouchMfd } from "@/components/hud/TouchMfd";
-import { noticesBesideSheet } from "@/lib/input/touch-mfd";
+import { touchMfdOffered } from "@/lib/input/touch-mfd";
 import { TOUCH_LAYOUTS, TOUCH_OPACITY_MIN, TOUCH_SIZE_MAX, TOUCH_SIZE_MIN, type TouchLayout } from "@/lib/settings/player-settings";
 import { parseTouchParts, type TouchLayoutParts, type TouchParts } from "@/lib/settings/touch-parts";
 
@@ -486,11 +486,12 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
   setActiveHudParts(parts, query.edit);
   const phoneLayout = usePhoneHudLayout(frameRef, phone, zoom * query.size, Boolean(query.touch));
   // A touch player's pit and car sheet, opened from the tyre panel as in the game; its choices stick on the page
-  const touchMfd = useTouchMfd(frameRef, phone && Boolean(query.touch));
+  const sheetOffered = touchMfdOffered({
+    phone, touch: Boolean(query.touch), live: true, hidden: false, watching: false, lights: fixture.t.race?.phase === "lights", choices: true,
+  });
+  const touchMfd = useTouchMfd(frameRef, sheetOffered, phoneLayout ? { width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop, height: phoneLayout.noticeHeight } : null);
   const [tuned, setTuned] = useState<LiveTunerPatch>({});
-  const noticePlace = phoneLayout && touchMfd.box
-    ? noticesBesideSheet({ x: touchMfd.frameW / 2, width: phoneLayout.noticeWidth, top: phoneLayout.noticeTop }, touchMfd.box)
-    : null;
+  const noticePlace = touchMfd.notices;
   // As F1TelemetryHud does: the notices under the Phone HUD drop their blur and take its glass
   useEffect(() => {
     if (!phone) return;
@@ -543,7 +544,7 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
             scale={zoom * query.size}
             phoneLayout={phoneLayout}
             phoneMap={query.phoneMap}
-            tyreTap={phone && query.touch ? { open: touchMfd.box !== null, toggle: touchMfd.toggle } : undefined}
+            tyreTap={sheetOffered ? { open: touchMfd.box !== null, toggle: touchMfd.toggle } : undefined}
             trackCode="RWA"
             mfd={phone || query.touch ? undefined : mfd}
             ffb={query.ffb ? <FfbMeter force={0.34} clipping={false} peak={0.78} /> : null}
@@ -616,7 +617,8 @@ function Harness({ query, onChange }: { query: HarnessQuery; onChange: (q: Parti
                   ...t,
                   pit: { ...t.pit, phase: "approach", entryM: 250, entrySide: "left", strategy: { ...t.pit.strategy, boxRequested: true } },
                 }}
-                limiterKey="L"
+                compact={phone}
+                limiterKey={query.touch ? undefined : "L"}
               />
             ) : null}
           </div>

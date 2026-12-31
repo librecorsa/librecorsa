@@ -178,6 +178,12 @@
     "again": "Premi di nuovo per confermare",
     "spoken": "Tieni premuto per confermare o premi due volte."
   },
+  "mute": {
+    "muted": "Audio off",
+    "undo": "Audio off, {key} per riattivarlo",
+    "soundOn": "Audio on",
+    "turnOn": "Attiva l'audio"
+  },
   "holiday": {
     "holidays": "Buone feste",
     "christmas": "Buon Natale",

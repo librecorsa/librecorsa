@@ -61,6 +61,9 @@
     "ONLINE_ROOMS": "on",
     "ONLINE_BOARD": "on",
     "ONLINE_RACES": "on",
+    // Race A, B and C (src/lib/net/race-series.ts): "on", or the day they begin ("2027-01-04", 00:00 UTC). Without them
+    // one race starts every 15 minutes, on the clock before them
+    "RACE_SERIES": "on",
     "ONLINE_USAGE": "on",
     "ONLINE_LIVE": "on",
     "ONLINE_ACCOUNTS": "on",

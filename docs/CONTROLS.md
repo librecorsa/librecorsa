@@ -6,7 +6,7 @@ LibreCorsa supports keyboards, gamepads, touch screens, and racing wheels with p
 
 Open **Settings** from the title menu or the pause menu (`Esc`, or `Menu` / `Options` on a controller).
 
-- **Where input settings are:** **Controls** has the tabs **Device**, **Keyboard**, **Controller**, and **Touch**. **Wheel & FFB** has wheel calibration, pedals, and force feedback. Driving assists live under **Driving**.
+- **Where input settings are:** **Controls** has the tabs **Device**, **Keyboard**, **Controller**, and **Touch**, plus **Phone Link** on Windows. **Wheel & FFB** has wheel calibration, pedals, and force feedback. Driving assists live under **Driving**.
 - **Active device:** Choose your driving device under **Controls > Device**. Viewing another input tab does not switch your active device.
 - **Connected devices:** Lists every controller and wheel visible to the browser. If yours is missing, press any button on it to wake it.
 - **Run setup:** Under **Controls > Device**, replays the first-launch wizard (device selection, calibration, assists, HUD layout, and driver profile).
@@ -101,7 +101,7 @@ Pressing gear up and gear down simultaneously shifts into neutral. All controlle
 - **Feel and vibration:** Choose **Steering feel** (`Smooth`, `Default`, or `Sharp`), toggle **Vibration**, and check rumble with **Test**.
 - **Input check:** Shows live steering, throttle, and brake input as read by the game.
 - **Button layouts:** Choose **GT style**, **GT classic**, **Formula style**, **Forza style**, or **Bumper shift**. **GT classic** maps throttle and brake to the right stick and gear shifts to `RT` / `LT`.
-- **Pedal mapping:** Choose **Triggers** or **Right stick** (push up for throttle, pull down for brake).
+- **Pedal mapping:** Choose **Triggers** or **Right stick** (push up for throttle, pull down for brake). Or set each pedal yourself: select it, then push a stick one way or press a button. Swirl the stick in a circle instead (or switch on **Any direction** under the pedal) and the whole stick works that pedal, by how far you push it. One stick holds one such pedal and no other, and the stick that steers holds none.
 - **Look around:** In in-car views, the right stick pans the driver's head in any direction and centres on release. Enabled by default, except when pedals or clutch are mapped to the right stick. **Look range** sets maximum pan angle; **Invert look up and down** flips the vertical axis.
 - **Custom button bindings:** Select any slot and press a controller button to rebind it. Buttons mapped to pedals cannot be bound to other actions.
 - **Handbrake:** Unbound in all presets because every button already has a binding. Assigning **Handbrake (hold)** to a button unbinds that button's previous action.
@@ -109,6 +109,17 @@ Pressing gear up and gear down simultaneously shifts into neutral. All controlle
 - **Controller steering assist:** Under **Driving > Assists**. On by default, it caps steering lock to available front-tyre grip and helps catch slides. Fine-tune it under **Driving > Steering help**.
 
 ![Controls > Controller, scrolled to Button layout: GT style selected out of GT classic, Formula style, Forza style and Bumper shift, Pedals set to Triggers, and the button of each action below](media/controls/controller-layout.png)
+
+## Phone as a steering wheel (SteerLink)
+
+[SteerLink](https://steerlink.pages.dev/) by Hyeonwoo Im is a free Windows app that turns a phone into a wireless steering wheel. The PC sees it as an Xbox controller. It is a separate project with its own download and licence. On Windows, set it up under **Controls > Phone Link**:
+
+1. **Get SteerLink:** Install it on the PC you play on and follow its steps to pair your phone.
+2. **SteerLink controls:** Click **Apply**. The game then drives with a controller in the **Bumper shift** layout: left stick steers, `RT` and `LT` are throttle and brake, `RB` and `LB` change gear. This replaces your controller layout, and **Undo** puts the old one back until you reload the page.
+3. **Automatic gearbox:** Turn it off to change gear on your phone.
+4. **UDP telemetry:** Turn it on for SteerLink's shift lights and shift sound. SteerLink listens on port `20790`, the game's default. A browser cannot send UDP itself, so a [relay](TELEMETRY.md) has to run on the PC. The LibreCorsa desktop app includes one.
+
+**Input check** at the bottom of the tab shows the steering and pedals as the game reads them.
 
 ## DualSense and DualShock 4
 
@@ -134,12 +145,12 @@ In Chrome and Edge, LibreCorsa communicates directly with PlayStation controller
 
 ## Wheels and pedals
 
-Steering axes, pedals, and wheel buttons are read through the browser's Gamepad API, so almost any wheel recognised as a game controller by your OS can drive. When LibreCorsa detects a known wheel base by name, it automatically binds steering, selects the wheel type, and enables force feedback, though you should still calibrate.
+Steering axes, pedals, and wheel buttons are read through the browser's Gamepad API, so almost any wheel recognised as a game controller by your OS can drive. When LibreCorsa detects a known wheel base by its USB ID or name, it automatically binds steering, selects the wheel type, and enables force feedback, though you should still calibrate. A device from MOZA, Fanatec, Simagic, Asetek, Cammus, or Conspit that is not listed yet is still recognised by its maker's vendor ID. When several devices could be the wheel, a base listed by its ID wins over one known by name, which wins over one known only by its maker, whatever order the browser lists them in.
 
 All wheel settings live under **Wheel & FFB > Wheel**:
 
 - **Wheel type:** Choose **Direct drive** (raw, unfiltered signal; `1080°` default rotation) or **Belt or gear** (light smoothing filter; `900°` default rotation).
-- **Calibrate all:** Walks through steering, throttle, and brake in order. Hold the rim straight (or lift off the pedal) and click **Continue**, then turn roughly `90°` left or press the pedal to the stop and release. Inverted pedal axes are handled automatically. Press `Esc` (or `B` / `○` on a controller) to cancel.
+- **Calibrate all:** Walks through steering, throttle, and brake in order. Hold the rim straight (or lift off the pedal) and click **Continue**, then turn roughly `90°` left or press the pedal to the stop and release. Inverted pedal axes are handled automatically, and so are combined pedals (throttle and brake on one axis, such as a Logitech wheel in compatibility mode): calibrate the throttle, then the brake on the same axis. Press `Esc` (or `B` / `○` on a controller) to cancel.
 - **Clutch pedal:** Optional, under the **Pedals** card. Because **Calibrate all** skips it, use its own **Calibrate** button (or **Remove** to unbind it).
 - **Handbrake:** Calibrate an analogue handbrake (a USB handbrake or any axis lever) from the **Handbrake** row in the **Pedals** card with its **Calibrate** and **Remove** buttons. Bind a button handbrake as **Handbrake (hold)** under **Buttons**. An analogue handbrake works regardless of your active device (including with a controller), and unplugging it never pauses the drive.
 - **Rotation:** Set to `360°`, `540°`, `900°`, `1080°`, or **Custom** (`180°`–`2520°`) to match your wheel driver's lock. The in-game steering wheel then tracks your rim 1:1 up to the real car's steering lock (`360°` for Formula cars, `390°` for the LC-LMDH, `540°` for the AMG GT3, `1080°` for the Suzuki Liana). With force feedback enabled, a soft lock pushes back past that limit.
@@ -195,7 +206,7 @@ Open **Settings > Wheel & FFB > Force feedback**:
 - **Effects:** Configure **Damping**, **Kerb vibration**, **ABS vibration**, **Slip vibration**, and **Shift warning**. Slip vibration and shift warning require the direct browser WebHID connection.
 - **Fine tuning:** Adjust **Force curve**, **Minimum force**, **Smoothing**, **Downforce compensation**, and **Collision protection**. Hardware **Friction** and **Inertia** sliders appear automatically if your wheel base supports running them on-device.
 - **Per-car strength:** HUD layouts with a force feedback meter show **In range** or **Clipping** as you drive and offer a one-click gain adjustment if a car clips or feels light. Saved per-car multipliers appear in the **Forces** card, where **Clear** removes individual overrides.
-- **Connection:** Toggle **Browser connection** and configure **Rev lights** (supported on Logitech G27, G29, and G923 for PlayStation). Disabling **Browser connection**, or using a wheel the browser cannot drive, falls back to the local Windows bridge.
+- **Connection:** Toggle **Browser connection** and **Compatibility mode** (plays browser force feedback from the main page, as before 8 December 2026, for any wheel), and configure **Rev lights** (supported on Logitech G27, G29, and G923 for PlayStation). If more than one granted device takes force feedback (active pedals, a second base), the one bound to steering is set up. Disabling **Browser connection**, or using a wheel the browser cannot drive, falls back to the local Windows bridge.
 
 ## Supported wheels
 
@@ -234,5 +245,5 @@ Once **Force feedback** is on, the **Connection** card, bridge status, and **Dam
 - **Wheel connects with no force:** Check that the centring spring is off in your wheel software, then click **Test**. Next, set **Damping** to `100%` and turn the rim by hand. If the wheel feels heavier, it accepts condition effects and the issue is isolated to constant force; please file a report.
 - **Bridge says the wheel is busy:** Another program holds force feedback: another sim, the wheel's software, or a browser tab with **Force feedback → Connection → Browser connection** enabled. Close it and the bridge reconnects automatically.
 - **"Taken over" status on the bridge:** Another browser tab claimed the wheel. Close that tab, or toggle **Force feedback** off and back on.
-- **Force feedback during a session (WebHID):** While you drive, the game plays a browser-connected wheel's force from a background thread, so a slow frame leaves no gap in it. The Thrustmaster T150 and TMX stay on the main page instead. To compare, add `?hidffb=page` to the address to keep any wheel on the main page, or `?hidffb=worker` to hand any wheel to the background thread. **Copy diagnostics** shows which one plays the force and what the background thread sent to the wheel.
+- **Force feedback during a session (WebHID):** While you drive, the game plays a browser-connected wheel's force from a background thread, so a slow frame leaves no gap in it. The Thrustmaster T150 and TMX stay on the main page instead. If your wheel goes limp or acts up while driving, switch on **Compatibility mode** in the **Connection** card to keep it on the main page. To compare, add `?hidffb=page` to the address to keep any wheel on the main page, or `?hidffb=worker` to hand any wheel to the background thread (either one wins over **Compatibility mode**). **Copy diagnostics** shows which one plays the force and what the background thread sent to the wheel.
 - **Submitting a wheel report:** Click **Copy diagnostics** in the **Connection** card and paste it into a [wheel report issue](https://github.com/librecorsa/librecorsa/issues/new?template=wheel-report.yml). Confirmed reports help move wheels into the tested table.

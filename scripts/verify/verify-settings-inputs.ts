@@ -170,7 +170,9 @@ check("0 % is none: self-steer and yaw damping at 0 reach V4 as nothing", () => 
   assert.equal(none.controller.pad_free_wheel, 0);
   const some = steering(0.05, 0.05);
   assert.ok(Number(some.controller.max_self_steer_angle_deg) > 0 && Number(some.controller.damping_strength) > 0);
-  assert.equal(some.controller.pad_free_wheel, 1);
+  // The free wheel is self-steer in a slide: whole from the default 50 % up, in step with the slider below it
+  const free = [0, 0.05, 0.25, 0.45, 0.5, 0.75, 1].map((s) => steering(s, 0.5).controller.pad_free_wheel);
+  assert.deepEqual(free.map((x) => Number(Number(x).toFixed(9))), [0, 0.1, 0.5, 0.9, 1, 1, 1]);
 });
 
 check("steering assist off: less lock with speed, from the speed alone", () => {

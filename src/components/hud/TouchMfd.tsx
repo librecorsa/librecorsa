@@ -4,7 +4,7 @@
  * The pit stop and the car's dials for a touch player, who has no MFD: a small sheet opened from the Phone HUD's tyre
  * panel. Pit: box this lap, the next tyres, repair. Car: brake bias, TC and ABS. The steps and the rules are the MFD's
  * own (mfd-tabs.ts), and so are the words. It goes where no control, instrument or panel is (touch-mfd.ts) and shuts on
- * a tap elsewhere, a second tap on the tyre panel, or by itself. Shut, it does nothing.
+ * a tap elsewhere, a second tap on the tyre panel, or by itself, and at the start lights. Shut, it does nothing.
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/ui/icons/Icon";
@@ -13,7 +13,7 @@ import { COMPOUNDS } from "@/components/ui/badges/compounds";
 import { carDials, dialStep, pitStep, type CarDialId, type PitRow } from "@/lib/input/mfd-tabs";
 import { PIT_COMPOUNDS } from "@/lib/input/mfd-input";
 import { repairS } from "@/lib/sim/pit/pit-stop";
-import { placeTouchMfd, TOUCH_MFD_CLOSE_MS } from "@/lib/input/touch-mfd";
+import { openTouchMfd, TOUCH_MFD_CLOSE_MS, type NoticePlace } from "@/lib/input/touch-mfd";
 import type { Box } from "@/lib/input/touch-layout";
 import type { CarTelemetry, LiveTunerPatch, PitStrategyState } from "@/types/f1";
 import { useGatedTelemetry } from "./hot-hud";
@@ -30,8 +30,15 @@ const SHEET_DIALS: readonly CarDialId[] = ["bias", "tc", "abs"];
 /** Damage under this is not repaired (pit-stop.ts `repairS`) */
 const DAMAGE_MIN = 0.03;
 
-/** The boxes on screen the sheet keeps off, the touch controls and the HUD's panels, in the HUD frame's own pixels */
-function measure(root: HTMLElement): { box: Box; frameW: number } | null {
+/** Race control's line as the Phone HUD's layout gives it: centred, this wide and tall, this far down */
+interface NoticeLine {
+  width: number;
+  top: number;
+  height: number;
+}
+
+/** Places the sheet among the boxes on screen, the touch controls and the HUD's panels, in the HUD frame's own pixels */
+function measure(root: HTMLElement, line: NoticeLine): { box: Box; notices: NoticePlace } | null {
   const origin = root.getBoundingClientRect();
   const boxOf = (el: Element): Box | null => {
     const r = el.getBoundingClientRect();
@@ -45,13 +52,12 @@ function measure(root: HTMLElement): { box: Box; frameW: number } | null {
     const box = el === panel ? null : boxOf(el);
     if (box) avoid.push(box);
   }
-  const box = placeTouchMfd({ w: origin.width, h: origin.height }, tyres, avoid);
-  return box && { box, frameW: origin.width };
+  return openTouchMfd({ w: origin.width, h: origin.height }, tyres, avoid, { x: (origin.width - line.width) / 2, y: line.top, w: line.width, h: line.height });
 }
 
 /** Whether the sheet is open and where, and which tab it was left on. `offered`: this player, now, can have it */
-export function useTouchMfd(rootRef: React.RefObject<HTMLElement | null>, offered: boolean) {
-  const [at, setAt] = useState<{ box: Box; frameW: number } | null>(null);
+export function useTouchMfd(rootRef: React.RefObject<HTMLElement | null>, offered: boolean, line: NoticeLine | null) {
+  const [at, setAt] = useState<{ box: Box; notices: NoticePlace } | null>(null);
   const [tab, setTab] = useState<TouchMfdTab>("pit");
   /** Counts the presses: each starts the closing time again */
   const [touched, setTouched] = useState(0);
@@ -59,8 +65,8 @@ export function useTouchMfd(rootRef: React.RefObject<HTMLElement | null>, offere
   const keep = useCallback(() => setTouched((n) => n + 1), []);
   const toggle = useCallback(() => {
     keep();
-    setAt(open || !rootRef.current ? null : measure(rootRef.current));
-  }, [keep, open, rootRef]);
+    setAt(!offered || open || !rootRef.current || !line ? null : measure(rootRef.current, line));
+  }, [keep, offered, open, rootRef, line]);
 
   useEffect(() => {
     if (!offered) setAt(null);
@@ -87,7 +93,7 @@ export function useTouchMfd(rootRef: React.RefObject<HTMLElement | null>, offere
     return () => window.clearTimeout(id);
   }, [open, touched]);
 
-  return { box: open ? at.box : null, frameW: at?.frameW ?? 0, tab, setTab, touched, keep, toggle };
+  return { box: open ? at.box : null, notices: open ? at.notices : null, tab, setTab, touched, keep, toggle };
 }
 
 export type TouchMfdState = ReturnType<typeof useTouchMfd>;

@@ -227,7 +227,7 @@ export function useOvertakeCard(t: CarTelemetry, lapLengthM: number, on: boolean
 
 /** The overtake card for the pass `e` (useOvertakeCard's) */
 export const GtOvertakeCard: React.FC<{ e: OvertakeEvent; carId?: CarId; w: GtWords }> = ({ e, carId, w }) => {
-  const car = carFor(e.vehicle, carId);
+  const car = (e.carId ? anyCarById(e.carId as CarId) : undefined) ?? carFor(e.vehicle, carId);
   const driver = driverLabel({ isPlayer: false, name: e.name, driverCode: e.code });
   return (
     <section role="status" aria-label={w.passed(driver)} className={`flex w-[380px] items-stretch text-lc-chalk ${PLATE}`}>

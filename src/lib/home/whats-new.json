@@ -1,5 +1,54 @@
 [
   {
+    "date": "2026-12-30",
+    "title": "30 December: Race A is random again, without qualifying",
+    "items": [
+      "One more update before the New Year. From 00:00 UTC on 31 December, Race A has a random circuit and car at every start again, every 15 minutes. All 96 pairs of circuit and car come up equally often.",
+      "Race A has no qualifying any more. The grid goes by your best lap on the normal leaderboard for that circuit and car. Drivers without a lap there start behind them, in the order they joined.",
+      "The Multiplayer screen lists the next hour of Race A starts, so you can pick one you like. Practise until the start is back in the lobby too, and your clean laps there count on the leaderboard.",
+      "About one Race A start in eight is at dawn, at golden hour, at dusk or at night. The rest are in daylight.",
+      "Race B and Race C stay as they were: the real race weekends, with qualifying.",
+      "In a race with the Legends Car, the other cars look like Legends Cars now. They had the body of the LC26.",
+      "Circuits built for the game by players have a Community badge with their maker's name now: Mugello by A H Z A, and Yas Marina and Madring by AdityaJain. In the circuit list, Show → Community circuits lists only those."
+    ],
+    "commits": 25,
+    "lastSha": "b8602e157d2c830beaf3ce2f72effd170db5d154"
+  },
+  {
+    "date": "2026-12-29",
+    "title": "29 December: happy early New Year, three new circuits, Race A, B and C, dark nights, and new tyres for the GT cars",
+    "items": [
+      "Happy early New Year! This is the last update before 2027. Thank you for driving, for every bug report, circuit, car and livery, and for supporting the game this year.",
+      "Three new circuits: Mugello by A H Z A, and Yas Marina and Madrid's Madring by AdityaJain. The pit lanes and kerbs are measured from the real ones, and so are the run-offs at Yas Marina and Madring.",
+      "New car: the Legends Car, a small '34 coupe by David125_ITA.",
+      "RISE Motordrome is now the same version as my Assetto Corsa release, 0.5, with new ground, kerbs, pits, stands and buildings. The Short layout has a new link, so its leaderboards start again. The times from before stay under Old layout.",
+      "There are now three open races round the clock, each with its own qualifying: Race A every 15 minutes, Race B every half hour, and Race C, 45 minutes long, every two hours. They score points for a weekly championship.",
+      "Race A, B and C follow the real race weekends of 2027: when a series races at a circuit the game has, you can race there too, in the nearest car. There are now three time trials a week too, with target times.",
+      "The GT cars have new tyres, brakes and gears, set from real data, and a slide is easier to hold and catch. Their leaderboards start again: AMG GT3, M4 GT3, LC-GT3, M6 GT3, Vantage GTE, 488 GTE and 911 RSR. The times from before stay under Before the new tyres.",
+      "ABS and traction control hold the car better while you turn, and the automatic gearbox shifts down later under braking. On a controller, the front wheels no longer jump to full lock when the rear slides.",
+      "Force feedback: the steering goes lighter as the front tyres let go, and you feel the downforce and the kerbs. It also runs apart from the picture now, so a slow frame doesn't reach your hands.",
+      "Night is really dark now on circuits without floodlights: you drive by your headlights. Floodlit circuits stay lit, and cars without headlights keep the moonlight. A low sun no longer turns the whole road gold.",
+      "The racing line on the road now comes from the quickest players' laps in each car, on 51 circuits, and the AI drives on it too.",
+      "AI opponents can race different cars of your class. Set AI cars to Same class in the race setup: GT3, GTE, GT1, hypercars, Can-Am and stock cars. New career seasons in those series start with a mixed grid too.",
+      "On a slow phone, AI cars should no longer freeze and jump. I could only test that on a computer I slowed down, so tell me if you still see it.",
+      "Circuits load faster and take less memory. The Nordschleife needs about half as much on a phone as before, and free roam now starts on phones and tablets.",
+      "New under Settings → Controls on Windows: Phone Link sets the game up for SteerLink, a free app by Hyeonwoo Im that turns your phone into a wireless steering wheel.",
+      "More wheels work: Thrustmaster bases in Advanced Mode get their force feedback, and bases from MOZA, Fanatec, Simagic, Asetek, Cammus and Conspit are recognised even when I don't have their model on my list. If yours stays dead, try Compatibility mode under Force feedback → Connection.",
+      "Controllers: choose what they vibrate for under Settings → Controls → Controller, with ABS and TC in the grips if your triggers don't vibrate. A pedal can use a whole stick, pushed in any direction.",
+      "A tow in a race keeps your fuel and your tyres, and you can ask for a stop in the box afterwards. A car out of fuel gets no tow; it can retire. The setup is locked while a race is on, except TC, ABS, brake bias and the other electronics.",
+      "Turning in to the pits or coming out no longer deletes your lap. Restarting a race that needs pit stops no longer starts with a penalty, and Start race in the pause menu runs the qualifying you set up first.",
+      "Corners in the pause menu now puts you on the straight before the corner, already rolling, after a 3, 2, 1.",
+      "The 3, 2, 1 before a flying lap is real driving now: the AI drives your car up to the start and you take over at GO. Nothing is reset, so you keep the speed, tyres and battery the car arrives with.",
+      "Wheels no longer turn into grey see-through discs at speed. You see your own rims spinning, in their own colours, and the MX-5 Cup's rims no longer disappear.",
+      "Touch controls: phones that can vibrate from the browser (Chrome on Android) do it for ABS and lock-ups, and you always get the assisted launch. The pit call no longer covers the controls, and the home page's labels fit in every language. Sliders in Settings and the Garage keep their size while you move them.",
+      "A muted game says so, with a switch to turn the sound back on, and Cmd+M no longer mutes it. The car's sound comes back after your headphones or speakers change.",
+      "Circuits are listed from A to Z, and their makers can get a badge on their profile.",
+      "On 19 circuits, far walls that floated or were buried now stand on the ground. A rewind to a spot beside the road no longer stops the physics, and dark-mode add-ons no longer change the game's colours."
+    ],
+    "commits": 388,
+    "lastSha": "d1d9fb7d3e888b0eabf7c93740832c1747994d64"
+  },
+  {
     "date": "2026-12-26",
     "part": 2,
     "title": "26 December, part 2: the desktop app 0.6.0",

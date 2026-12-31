@@ -12,9 +12,9 @@
 import { MUSIC_TRACKS, musicUrl } from "@/lib/audio/music-catalog";
 import { CARS, carById, carLiveryThumbUrl, carSkinBaseUrl, carSkinThumbUrl, carThumbUrl, type CarDefinition, type CarId } from "@/lib/cars/car-registry";
 import carLiveries from "@/lib/home/car-liveries.json";
-import { ktx2HiresModelUrl, ktx2ModelUrl } from "@/lib/ktx2-models";
+import { ktx2HiresModelUrl, ktx2ModelUrl, ktx2SceneryUrl } from "@/lib/ktx2-models";
 import { LC25_MODEL_URL, LC26_MODEL_URL } from "@/lib/lc26-car-model";
-import { modelBuildUrl } from "@/lib/model-builds";
+import { modelBuildUrl, trackDataUrl } from "@/lib/model-builds";
 import { CIRCUIT_SCREENS } from "@/lib/render/circuit-screens";
 import { GT_TYRE_PACKS } from "@/lib/render/gt-tyre-sidewall";
 import { F1_UNFOLD_ENVELOPE_FILES } from "@/lib/render/livery-envelope-files";
@@ -24,6 +24,7 @@ import { SHARED_DRIVER_URL } from "@/lib/render/shared-driver-hands";
 import { F1_WHEEL_DASH_URLS } from "@/lib/render/simhub-dash/choices";
 import { TYRE_WRAP_FILES } from "@/lib/render/tyre-wrap";
 import { CIRCUIT_VENUES, TRACKS, VENUE_HERO_WIDTHS, venueHeroUrl } from "@/lib/track-registry";
+import { roadBakeUrl } from "@/lib/road-bakes";
 import { venueModelFiles } from "@/lib/venue-models";
 
 /** The site's hosted folders (crates/lc-desktop `HOSTED_FOLDERS`): everything else comes with the pages */
@@ -95,7 +96,7 @@ const circuit = (dataUrl: string): Manifest => ({
   url: dataUrl,
   named: (json) => {
     const mesh = (json as { metadata?: { mesh?: { url?: string; scenery?: string[] } } } | null)?.metadata?.mesh;
-    const out = [...(mesh?.scenery ?? [])];
+    const out = (mesh?.scenery ?? []).map((file) => ktx2SceneryUrl(file) ?? file);
     const url = mesh?.url;
     if (url) {
       const ktx2 = ktx2ModelUrl(url);
@@ -156,13 +157,14 @@ export async function offlineFiles(readJson: ReadJson = fetchJson): Promise<Offl
 
   for (const track of TRACKS) {
     if (track.mod) continue;
-    if (track.dataUrl) read(circuit(track.dataUrl));
+    if (track.dataUrl) read(circuit(trackDataUrl(track.dataUrl)));
     const venue = venueModelFiles(track.id);
     if (venue) {
       const pair = venue.ktx2 ?? venue;
       add(pair.layoutUrl);
       add(pair.sharedUrl);
     }
+    add(roadBakeUrl(track.id));
     for (const screen of CIRCUIT_SCREENS[track.id] ?? []) {
       add(screen.webm);
       add(screen.mp4);
@@ -199,7 +201,7 @@ export async function offlineFiles(readJson: ReadJson = fetchJson): Promise<Offl
   for (const track of TRACKS) {
     if (!venueModelFiles(track.id)) continue;
     for (const url of [...files]) {
-      if (url.startsWith(`/tracks/${track.id}/${track.id}.`) && url.endsWith(".glb") && !url.includes(".layout.") && !url.includes(".shared.")) files.delete(url);
+      if (url.startsWith(`/tracks/${track.id}/${track.id}.`) && url.endsWith(".glb") && !url.includes(".layout.") && !url.includes(".shared.") && !url.includes(".road.")) files.delete(url);
     }
   }
   return { files: [...files], unreadable };

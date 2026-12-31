@@ -33,15 +33,18 @@ use lc_sim::config::builtin::{GarageError, GarageTables};
 use lc_sim::PhysicsModel;
 use lc_sim::serde_json;
 use lc_sim::v4::belt::TyreConstruction;
+use lc_sim::v4::thermal_v4::tread_condition_grip;
 use lc_sim::v4::wake_v4::{LagrangianWakeTrail, WakeEmitterV4, WakeSampleV4, sample_wake_field};
 use lc_sim::config::{CarPhysicsConfig, ConfigError, DamperSettingsUnits};
 use lc_sim::setup_wire::{ChassisSetup, SetupWireError, decode_chassis_setup_wire};
 use lc_sim::sim_realism::{FULL_REALISM, SimRealismFlags};
 use lc_sim::vehicle::contact::WallQuery;
 use lc_sim::vehicle::step::VehicleEnv;
-use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics};
+use lc_sim::vehicle::{CoolingSteps, PerAxle, Vec3, VehicleEvent, VehicleInputs, VehiclePhysics, WheelState};
+use lc_sim::wet_tyres::{SLICK_TRAITS, evaluate_wlf_grip_multiplier};
 use lc_track::asphalt_thermal::{AsphaltEnv, AsphaltParams, AsphaltThermalGrid};
-use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, wetness_from_water};
+use lc_track::evolution::{BASELINE_RUBBER, FLUX_SECTORS, best_grip, project_wheels_to_track_s_lat, wetness_from_water};
+pub use lc_track::ColliderParts;
 use lc_track::{FlatGroundQuery, GroundQuery, SectorFlux64, SurfaceKind, TrackCodecError, TrackColliderQuery, TrackEvolution, TrackEvolutionSample, TrackWallQuery};
 use sha2::{Digest, Sha256};
 
@@ -60,7 +63,7 @@ pub use snapshot::{MAX_SNAPSHOT_SLOTS, SnapshotRing};
 use crate::circuit::{CircuitRules, DEFAULT_PIT_LIMIT_KMH, OvertakingRules};
 use crate::contact_box::{ContactBox, contact_box_of_vehicle};
 use crate::control::{AiCarControl, AiControlCarState, AiControlMode, KNOCK_LATERAL_MS, KNOCK_WALL_MS, KNOCK_YAW_RADS};
-use crate::driver::{AiDriverConfig, AiDriverState, CarProjection};
+use crate::driver::{AiDriverConfig, AiDriverState, CarProjection, ROAD_READ_STEPS};
 use crate::driver_aids::{DriverAids, DriverAidsConfig, DriverDevices};
 use crate::energy_rules::{EnergyButtons, EnergyRules, Lines, RaceControl, judge};
 use crate::lap_clock::LapClock;
@@ -113,6 +116,8 @@ impl Ground {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RoadFrame {
     pub heading_rad: f64,
+    /// The road's direction here (world x and z; both 0 on a road with no AI track).
+    pub tangent: [f64; 2],
     pub curvature: f64,
     pub s_m: f64,
     pub lateral_m: f64,
@@ -122,9 +127,58 @@ pub struct RoadFrame {
     pub line_curvature: Option<f64>,
 }
 
+/// A car's four wheels along the lap and across it (m), as the track evolution orders them: FR, FL, RR, RL.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct WheelsOnRoad {
+    s: [f64; 4],
+    lat: [f64; 4],
+}
+
+/// The vehicle's wheel (LF, RF, LR, RR) in each place of the track evolution's order (FR, FL, RR, RL).
+const EVOLUTION_WHEELS: [usize; 4] = [1, 0, 3, 2];
+
+impl WheelsOnRoad {
+    /// Each wheel where it stands beside the car (`project_wheels_to_track_s_lat`); by the wheelbase and track where the
+    /// road's direction is not known.
+    fn of(v: &VehiclePhysics, road: &RoadFrame, lap_m: f64) -> Self {
+        let mut out = Self::default();
+        let [tx, tz] = road.tangent;
+        let known = tx != 0.0 || tz != 0.0;
+        let wheels = EVOLUTION_WHEELS.map(|i| known.then_some((v.wheels[i].hardpoint_world.x, v.wheels[i].hardpoint_world.z)));
+        let ch = &v.config.chassis;
+        let half_track = 0.25 * (ch.track_width_front + ch.track_width_rear);
+        project_wheels_to_track_s_lat(
+            road.s_m,
+            road.lateral_m,
+            lap_m,
+            (v.position.x, v.position.z),
+            (tx, tz),
+            (-tz, tx),
+            &wheels,
+            v.wheelbase_m,
+            half_track,
+            &mut out.s,
+            &mut out.lat,
+        );
+        out
+    }
+}
+
+/// The share of its grip a V4 tyre has where the track evolution samples `grip` on a road this wet. The cars' dry grip is
+/// fitted to real qualifying laps, driven on a line with its rubber down: that line is the whole of it, and less rubber
+/// and marbles each take from it. In the wet the whole of it is on the road that is best there, with less rubber: a
+/// polished line takes from it.
+pub(crate) fn share_of_best(grip: f64, wetness: f64) -> f64 {
+    crate::js::min(1.0, grip / best_grip(wetness))
+}
+
 /// Steps two cars must be apart before their next touch is a new contact episode (1 s): one incident is logged per
 /// episode, not per step of it. This model's own choice.
 pub const EPISODE_CLEAR_STEPS: u64 = 500;
+
+/// m/s: a V4 car lays no rubber slower than this (track-environment.ts `MIN_ROLLING_MS`): one standing on the grid would
+/// lay a lap's worth a second.
+const ROLLING_MS: f64 = 1.0;
 
 /// m/s: a barrier touch slower than this does not count towards a car's `wall_contact_s` (the TS car's
 /// `WALL_CONTACT_MIN_SPEED_MS`).
@@ -134,6 +188,9 @@ pub const WALL_CONTACT_MIN_SPEED_MS: f64 = 2.0;
 /// 16 ms, the TS field's contact pass at 60 frames a second. At 500 Hz every step of a touch rolled the puncture
 /// dice and added its damage again; V4 only, so V3 stays the TS's bits. This model's own match of the TS cadence.
 pub const CONTACT_FEEL_STEPS: u64 = 8;
+/// From this many cars a step's per-car work goes across the pool; below it, it runs on the calling thread.
+#[cfg(feature = "parallel")]
+const PAR_MIN_CARS: usize = 4;
 
 /// A pair of grid places' contact episode: the last step they touched and the last step the cars felt it (each + 1,
 /// 0 never), and whether the episode is logged.
@@ -224,6 +281,8 @@ pub struct CarSlot {
     /// The last barrier hit of the step (`speed_ms`, `local_x`, `local_z`).
     wall_hit: Option<(f64, f64, f64)>,
     evolution: TrackEvolutionSample,
+    /// Where its wheels were on the road as this step started, for the rubber they take grip from and lay (V4).
+    wheels_at: WheelsOnRoad,
     /// The garage's view of the car: its baseline, its tables and the setup on it.
     garage: Option<SlotGarage>,
     /// The player's driver layer (steering assist, rim-rate limit, TC, ABS) on a car the caller drives; `None`: the
@@ -312,6 +371,7 @@ impl CarSlot {
             lap: LapClock::default(),
             wall_hit: None,
             evolution: TrackEvolutionSample::default(),
+            wheels_at: WheelsOnRoad::default(),
             garage: None,
             aids: None,
             devices: None,
@@ -401,6 +461,17 @@ impl CarSlot {
         true
     }
 
+    /// A car with no flaps that no driver of the sim's has. The page did not always give such a car its place on the lap,
+    /// and the laps on the boards were driven that way: an even road takes it as if it had none.
+    fn unplaced_on_even_road(&self) -> bool {
+        self.driver.is_none() && !self.vehicle.drs_fitted
+    }
+
+    /// How far along the lap an even road is read and warmed by this car (its warmth is all there is to read on it).
+    fn even_road_s(&self) -> f64 {
+        if self.unplaced_on_even_road() { self.odometer_m } else { self.road.s_m }
+    }
+
     /// Phase 1: one fixed step of this car alone.
     #[allow(clippy::too_many_arguments)]
     fn step_alone(
@@ -408,16 +479,41 @@ impl CarSlot {
         input: &VehicleInputs,
         full_2khz: bool,
         env: &VehicleEnv<'_>,
-        evo: Option<(&TrackEvolution, f64, f64)>,
+        evo: Option<EvolvingRoad<'_>>,
         ai: Option<AiView<'_>>,
         pit_lane: Option<&PitLane>,
         pit_limit_ms: f64,
     ) {
         self.contact = false;
         self.vehicle.ai_lite_physics = self.ai_lite && !full_2khz;
-        if let Some((e, wetness, severity)) = evo {
+        if let Some(EvolvingRoad { e, wetness, severity, even }) = evo {
             let r = self.road;
-            e.sample_into(r.s_m, r.lateral_m, r.racing_line_lat_m, wetness, severity, &mut self.evolution);
+            let s = if even { self.even_road_s() } else { r.s_m };
+            e.sample_into(s, r.lateral_m, r.racing_line_lat_m, wetness, severity, &mut self.evolution);
+            if even {
+                // All of its tyres' grip everywhere on it, and no marbles
+                (self.evolution.wheel_grip_multiplier, self.evolution.wheel_marble_level) = ([1.0; 4], [0.0; 4]);
+                if let Some(d) = self.driver.as_mut() {
+                    d.road_grip = Some(1.0);
+                }
+            } else if self.vehicle.model == PhysicsModel::V4 {
+                // V4: each wheel on the rubber, the marbles and the water under it
+                let on = WheelsOnRoad::of(&self.vehicle, &r, e.track_length_m());
+                let water = EVOLUTION_WHEELS.map(|i| self.vehicle.wheel_water_depth_mm(i));
+                // (a dry wheel beside a wet one is dry, as the tyre has it: `VehiclePhysics::wheel_wetness`)
+                let no_film = if water.iter().any(|&mm| mm > 0.0) { 0.0 } else { self.vehicle.wetness };
+                e.sample_wheels_into(&on.s, &on.lat, r.racing_line_lat_m, &water, no_film, severity, &mut self.evolution);
+                for (g, i) in self.evolution.wheel_grip_multiplier.iter_mut().zip(EVOLUTION_WHEELS) {
+                    *g = share_of_best(*g, self.vehicle.wheel_wetness(i));
+                }
+                self.wheels_at = on;
+                // (a driver new or put back on the road reads it at once)
+                if let (Some(d), Some(a)) = (self.driver.as_mut(), ai)
+                    && (a.reads_road || d.road_grip.is_none())
+                {
+                    d.read_road(a.track, e, &self.vehicle, r.s_m, severity);
+                }
+            }
             self.vehicle.set_track_evolution_sample(Some(&self.evolution));
         }
         let mut vin = *input;
@@ -481,7 +577,9 @@ impl CarSlot {
         // The 2026 energy rules this step (V4)
         self.energy.apply(&mut self.vehicle, &vin, ai_energy);
         self.vehicle.step(FIXED_DT, &vin, env);
-        if self.recover_if_lost(env, ai) {
+        // (on an even road back to where it last stood, as before; elsewhere to the middle of the road)
+        let unplaced = evo.is_some_and(|r| r.even) && self.unplaced_on_even_road();
+        if self.recover_if_lost(env, if unplaced { None } else { ai }) {
             return;
         }
         self.observe_track_limits_v4(env.ground, ai.map(|a| a.track));
@@ -619,12 +717,24 @@ fn ai_flap_press(v: &VehiclePhysics, vin: &VehicleInputs) -> bool {
     v.telemetry.drs_available && !v.drs_open && vin.throttle > 0.95
 }
 
+/// The live road as a car finds it in phase 1: its evolution, how wet it is and what that costs, and whether it is even
+/// ([`SimWorld::road_is_even`]).
+#[derive(Clone, Copy)]
+struct EvolvingRoad<'a> {
+    e: &'a TrackEvolution,
+    wetness: f64,
+    severity: f64,
+    even: bool,
+}
+
 /// What a car's driver reads of the field in phase 1: the AI track, every car's place (slot order) and its own slot.
 #[derive(Clone, Copy)]
 struct AiView<'a> {
     track: &'a AiTrack,
     cars: &'a [CarProjection],
     me: usize,
+    /// This is its driver's step to read the road ahead ([`ROAD_READ_STEPS`]).
+    reads_road: bool,
 }
 
 /// The AI track and phase 0's fixed scratch.
@@ -733,6 +843,9 @@ pub struct SimWorld {
     live: [LiveControls; MAX_GRID_CARS],
     /// The page's class lines on the AI track and the plans built on them ([`field`]).
     field_lines: field::FieldLines,
+    /// Each grid place's racing line while no driver of the sim's has its car ([`Self::set_road_line`]): a line's id, 0
+    /// the middle of the road.
+    road_line: [u8; MAX_GRID_CARS],
     /// The circuit's pit lane geometry and pit boxes ([`pit`]), shared cheaply across snapshots.
     pit_lane: Option<Arc<PitLane>>,
     /// The last `FieldCommand` latched, and the record of them when one is kept.
@@ -802,6 +915,7 @@ impl SimWorld {
             damage_levels: [DamageLevel::default(); MAX_GRID_CARS],
             engine_wear: [false; MAX_GRID_CARS],
             field_lines: field::FieldLines::default(),
+            road_line: [0; MAX_GRID_CARS],
             pit_lane: None,
             field_cmd_seq: None,
             field_cmd_log: None,
@@ -959,7 +1073,7 @@ impl SimWorld {
     fn step_cars(&mut self, inputs: &[VehicleInputs; MAX_GRID_CARS]) {
         let ground = &self.ground;
         let walls = self.walls.as_ref();
-        let evo = self.track_evolution.as_ref().map(|e| (e, self.wetness, self.wet_severity));
+        let evo = self.track_evolution.as_ref().map(|e| EvolvingRoad { e, wetness: self.wetness, severity: self.wet_severity, even: self.road_is_even() });
         let full = self.all_full_2khz;
         let n = self.slots.len();
         let field = self.ai.as_deref().map(|f| (&f.track, &f.cars[..n + f.remote_count]));
@@ -967,7 +1081,18 @@ impl SimWorld {
         let circuit = self.circuit.as_deref();
         let pit_limit_ms = circuit.map_or(DEFAULT_PIT_LIMIT_KMH, |c| c.pit_limit_kmh) / 3.6;
         let v4 = self.physics_model == PhysicsModel::V4;
+        let steps = self.steps;
+        let trails = &self.wake_trails[..];
+        let wetness = self.wetness;
         let run = |i: usize, slot: &mut CarSlot| {
+            // V4: each car reads the trails of the others (in slot order, left by `step_wakes_v4`) for its tow, dirty
+            // air and cooling, then steps. It reads no other car's slot, so any thread count gives the same bits.
+            if v4 {
+                let v = &slot.vehicle;
+                let w = sample_wake_field(i, [v.position.x, v.position.z], [v.ez.x, v.ez.z], v.speed_ms(), trails, n, wetness);
+                slot.vehicle.set_v4_wake(w);
+                slot.set_wake(Some(v4_aero_wake(&w)));
+            }
             // A car withdrawn from the race stands where it was parked
             if slot.field.withdrawn {
                 return;
@@ -992,19 +1117,17 @@ impl SimWorld {
                 env.flaps_barred = Some(&barred);
                 env.drs_eligible_at_detection = Some(&eligible);
             }
-            let ai = field.map(|(track, cars)| AiView { track, cars, me: i });
+            let ai = field.map(|(track, cars)| AiView { track, cars, me: i, reads_road: (steps + i as u64) % ROAD_READ_STEPS == 0 });
             slot.step_alone(&inputs[i], full, &env, evo, ai, pit_lane, pit_limit_ms);
         };
         #[cfg(feature = "parallel")]
-        {
+        if n >= PAR_MIN_CARS {
             use rayon::prelude::{IndexedParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
             self.slots.par_iter_mut().enumerate().for_each(|(i, s)| run(i, s));
+            return;
         }
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (i, s) in self.slots.iter_mut().enumerate() {
-                run(i, s);
-            }
+        for (i, s) in self.slots.iter_mut().enumerate() {
+            run(i, s);
         }
     }
 
@@ -1234,6 +1357,8 @@ impl SimWorld {
     /// the autonomous drivers drive. Allocates its scratch once, here.
     pub fn load_ai_track(&mut self, track: AiTrack) {
         self.forget_field_lines();
+        let mut track = track;
+        track.keep_off_barriers(self.walls.as_deref().filter(|_| self.physics_model == PhysicsModel::V4));
         self.ai = Some(Box::new(AiField {
             track: Arc::new(track),
             cars: [CarProjection::default(); MAX_GRID_CARS + MAX_REMOTE_CARS],
@@ -1260,6 +1385,15 @@ impl SimWorld {
     #[must_use]
     pub fn ai_track(&self) -> Option<&AiTrack> {
         self.ai.as_deref().map(|f| &*f.track)
+    }
+
+    /// Where barriers take part of the AI's road ([`AiTrack::keep_off_barriers`]): lap distance, and how much is gone from
+    /// the left and the right edge there (m), at every point of its grid that loses any.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn ai_road_cuts(&self) -> Vec<f64> {
+        let Some(t) = self.ai_track() else { return Vec::new() };
+        (0..t.n).filter(|&i| t.cut_l[i] > 0.0 || t.cut_r[i] > 0.0).flat_map(|i| [i as f64 * t.ds, t.cut_l[i], t.cut_r[i]]).collect()
     }
 
     /// Every car's place on the AI track as phase 0 last took it (slot order); empty without an AI track.
@@ -1346,6 +1480,13 @@ impl SimWorld {
         if model == PhysicsModel::V4 {
             self.auto_track_evolution();
         }
+        self.keep_ai_off_barriers();
+    }
+
+    /// A V4 tyre has the whole of its grip everywhere on the road: a time trial's ([`Self::hold_full_grip`]), or one the
+    /// session has given as even ([`TrackSurface`]).
+    fn road_is_even(&self) -> bool {
+        self.physics_model == PhysicsModel::V4 && (self.full_grip_held || self.track_surface.is_some_and(|t| t.even))
     }
 
     /// Starts the live track evolution (`track_length_m` a lap, the road at `base_track_temp_c`, rubber at its
@@ -1371,8 +1512,8 @@ impl SimWorld {
         self.evolution_auto = false;
     }
 
-    /// The road's rubber at a start and how fast it evolves ([`TrackSurface`]): the rate at once, the preset's rubber
-    /// at the road's next restart ([`Self::reset_track_evolution`], or a new evolution).
+    /// The road's rubber at a start and how fast it evolves ([`TrackSurface`]): the rate, whether it is even and the rain
+    /// on it at once, the preset's rubber at the road's next restart ([`Self::reset_track_evolution`], or a new evolution).
     ///
     /// # Errors
     /// JSON that is not a surface; nothing changes.
@@ -1386,7 +1527,7 @@ impl SimWorld {
     }
 
     /// Time trials: the road held at full grip, rubber 1 everywhere and no marbles, from now and in any new evolution;
-    /// let go, it evolves again from where it is.
+    /// let go, it evolves again from where it is. A V4 tyre has all of its grip everywhere on it.
     pub fn hold_full_grip(&mut self, on: bool) {
         self.full_grip_held = on;
         if let Some(e) = self.track_evolution.as_mut() {
@@ -1441,14 +1582,32 @@ impl SimWorld {
     }
 
     /// Phase 3: each car, in slot order, lays rubber and marbles and heats the road where it is (its sliding power
-    /// at its road frame); in a V4 world the asphalt then steps one fixed step; every car's odometer moves on.
+    /// at its road frame; a V4 car's four wheels each at their own place, as each takes its grip, while it rolls, and only
+    /// what the water under it lets through (its dry share, an estimate), unless the road is even); in a V4 world rain takes
+    /// rubber and marbles off a road that isn't even, and the asphalt steps one fixed step; every car's odometer moves on.
     fn evolve_track(&mut self) {
+        let even = self.road_is_even();
         if let Some(e) = self.track_evolution.as_mut() {
             for slot in &self.slots {
-                let r = slot.road;
-                e.deposit_car_pass(r.s_m, r.lateral_m, r.racing_line_lat_m, sliding_power_w(&slot.vehicle), FIXED_DT);
+                let (r, v) = (slot.road, &slot.vehicle);
+                if even {
+                    e.deposit_car_pass(slot.even_road_s(), r.lateral_m, r.racing_line_lat_m, sliding_power_w(v), FIXED_DT);
+                } else if v.model == PhysicsModel::V4 {
+                    let speed = v.speed_ms();
+                    if speed > ROLLING_MS {
+                        for (k, i) in EVOLUTION_WHEELS.into_iter().enumerate() {
+                            let (s, lat, dry) = (slot.wheels_at.s[k], slot.wheels_at.lat[k], 1.0 - v.wheel_wetness(i));
+                            e.deposit_wheel_pass(s, lat, r.racing_line_lat_m, wheel_sliding_power_w(&v.wheels[i], speed), FIXED_DT * dry);
+                        }
+                    }
+                } else {
+                    e.deposit_car_pass(r.s_m, r.lateral_m, r.racing_line_lat_m, sliding_power_w(v), FIXED_DT);
+                }
             }
             if self.physics_model == PhysicsModel::V4 {
+                if let Some(t) = self.track_surface.filter(|t| !even && t.rain > 0.0) {
+                    e.rain_on(t.rain, FIXED_DT);
+                }
                 let base = e.base_track_temp_c;
                 let wind = lc_math::det64::sqrt(self.wind_xz[0] * self.wind_xz[0] + self.wind_xz[1] * self.wind_xz[1]);
                 let env = match self.sky {
@@ -1515,16 +1674,17 @@ impl SimWorld {
         (i < self.slots.len()).then(|| &self.wake_trails[i])
     }
 
-    /// V4, before the cars step: each car's trail takes the car's pose and sheds its parcels, then each car reads
-    /// the trails of the others (in slot order) for its tow, dirty air and cooling. Each half runs per car, across
-    /// the pool when `parallel` is on.
+    /// V4, before the cars step: each car's trail takes the car's pose and sheds its parcels (one that has left the race
+    /// goes on without it, [`LagrangianWakeTrail::step_left`]). Each car then reads the others' trails as it steps
+    /// (`step_cars`). Too little work to wake the pool for.
     fn step_wakes_v4(&mut self) {
         let n = self.slots.len();
         let wind = self.wind_xz;
-        let wetness = self.wetness;
-        // Each car's trail takes only its own car; each car's sample reads every trail and writes only its own slot.
-        // Both run per car with nothing shared written, so any thread count gives the same bits.
         let emit = |slot: &CarSlot, trail: &mut LagrangianWakeTrail| {
+            if slot.field.withdrawn {
+                trail.step_left(wind, FIXED_DT);
+                return;
+            }
             let v = &slot.vehicle;
             let speed = v.speed_ms();
             let (fx, fz) = (v.ez.x, v.ez.z);
@@ -1542,36 +1702,8 @@ impl SimWorld {
             };
             trail.step(&e, wind, FIXED_DT);
         };
-        let trails = &mut self.wake_trails[..n];
-        let slots = &self.slots[..];
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator};
-            trails.par_iter_mut().zip(slots.par_iter()).for_each(|(t, s)| emit(s, t));
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (t, s) in trails.iter_mut().zip(slots.iter()) {
-                emit(s, t);
-            }
-        }
-        let trails = &self.wake_trails[..];
-        let sample = |i: usize, slot: &mut CarSlot| {
-            let v = &slot.vehicle;
-            let w = sample_wake_field(i, [v.position.x, v.position.z], [v.ez.x, v.ez.z], v.speed_ms(), trails, n, wetness);
-            slot.vehicle.set_v4_wake(w);
-            slot.set_wake(Some(v4_aero_wake(&w)));
-        };
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::{IndexedParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
-            self.slots.par_iter_mut().enumerate().for_each(|(i, s)| sample(i, s));
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (i, s) in self.slots.iter_mut().enumerate() {
-                sample(i, s);
-            }
+        for (t, s) in self.wake_trails[..n].iter_mut().zip(self.slots.iter()) {
+            emit(s, t);
         }
     }
 
@@ -1658,8 +1790,8 @@ impl SimWorld {
         }
     }
 
-    /// Phase 0: every car's place on the lap in slot order, then each car's wake from the cars ahead, road frame and
-    /// `clear_behind`. Sequential, into fixed scratch: no allocation.
+    /// Phase 0: every car's place on the lap in slot order, then its road frame, `clear_behind` and, on V3, its wake
+    /// from the cars ahead (V4 reads the trails' in `step_wakes_v4`). Sequential, into fixed scratch: no allocation.
     fn place_cars(&mut self) {
         let Some(f) = self.ai.as_deref_mut() else { return };
         let n = self.slots.len();
@@ -1671,10 +1803,14 @@ impl SimWorld {
             // A car withdrawn from the race or in the pit lane/box is off the road for the other drivers: nothing
             // beside, ahead or in a lane is ever at an infinite offset (its own road frame below is its real one)
             let seen_lat = if slot.field.withdrawn || slot.pit.skips_contacts() { f64::INFINITY } else { p.lateral_m };
-            f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed };
+            f.cars[i] = CarProjection { s: p.s, lateral_m: seen_lat, speed_ms: speed, across_ms: v.velocity.x * f.track.at(&f.track.rx, p.s) + v.velocity.z * f.track.at(&f.track.rz, p.s) };
             f.emitters[i] = WakeEmitterCar { s_meters: p.s, lateral_offset_m: p.lateral_m, speed_ms: speed };
             f.hinted[i] = true;
-            let line = slot.driver.as_ref().map_or(0.0, |d| crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m);
+            // Its driver's line, or for a car a player has the one it was given
+            let line = match slot.driver.as_ref() {
+                Some(d) => crate::spline::sample_grid(&d.plan.n, p.s, d.plan.ds) + d.cfg.line_offset_m,
+                None => self.field_lines.at(self.road_line[usize::from(slot.car_index)], &f.track, p.s),
+            };
             // A V4 driver on its line turns as the line does, not as the road's centre: through a corner its line
             // cuts, the centre's bend is far tighter (Spielberg's Turn 1, R 20 m on the centre at lap m 325, read as
             // 1.6 rad/s of slide at 39 m/s, a spin each lap). Its control reads against the nearer bend (bend_yaw_rate)
@@ -1682,7 +1818,7 @@ impl SimWorld {
                 Some(d) if slot.vehicle.model == PhysicsModel::V4 => Some(crate::spline::sample_grid(&d.plan.kappa, p.s, d.plan.ds)),
                 _ => None,
             };
-            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line, line_curvature };
+            slot.road = RoadFrame { heading_rad: lc_math::det64::atan2(p.tx, p.tz), tangent: [p.tx, p.tz], curvature: p.kappa, s_m: p.s, lateral_m: p.lateral_m, racing_line_lat_m: line, line_curvature };
         }
         f.remote_count = 0;
         let len = f.track.length_m;
@@ -1698,14 +1834,14 @@ impl SimWorld {
                 let (pos, _) = body.at(t);
                 let p = f.track.project(pos[0], pos[2], None);
                 let speed = crate::js::hypot(body.vel[0], body.vel[2]);
-                f.cars[n + f.remote_count] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed };
+                f.cars[n + f.remote_count] = CarProjection { s: p.s, lateral_m: p.lateral_m, speed_ms: speed, across_ms: body.vel[0] * f.track.at(&f.track.rx, p.s) + body.vel[2] * f.track.at(&f.track.rz, p.s) };
                 f.remote_count += 1;
             }
         }
         let total_cars = n + f.remote_count;
         for i in 0..n {
             let me = f.cars[i];
-            let wake = evaluate_aero_wake_deficit(me.s, f.emitters[i].lateral_offset_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness);
+            let wake = (!v4).then(|| evaluate_aero_wake_deficit(me.s, f.emitters[i].lateral_offset_m, me.speed_ms, &f.emitters[..n], len, Some(i), self.wetness));
             let mut clear = true;
             for (j, o) in f.cars[..total_cars].iter().enumerate() {
                 let d = f.track.delta_s(me.s, o.s);
@@ -1715,7 +1851,7 @@ impl SimWorld {
             }
             let slot = &mut self.slots[i];
             if !v4 {
-                slot.set_wake(Some(wake));
+                slot.set_wake(wake);
             }
             slot.clear_behind = clear;
         }
@@ -2064,6 +2200,12 @@ fn sliding_power_w(v: &VehiclePhysics) -> f64 {
     if p.is_finite() { p } else { 0.0 }
 }
 
+/// One tyre's part of [`sliding_power_w`] (W).
+fn wheel_sliding_power_w(w: &WheelState, speed: f64) -> f64 {
+    let p = (w.fx * w.slip_ratio).abs() * speed + (w.fy * w.slip_angle_rad).abs() * speed;
+    if p.is_finite() { p } else { 0.0 }
+}
+
 /// Forward (`+Z` of the body) of a rotation, in XZ.
 fn forward_xz(v: &VehiclePhysics) -> (f64, f64) {
     let q = &v.quaternion;
@@ -2247,8 +2389,46 @@ fn hud_overtake_state(e: &EnergyRules, v: &VehiclePhysics) -> u8 {
     }
 }
 
+/// `HudFrame.guide_grip`, what the page's braking guide allows for: each tyre's own grip (its tread and pressure, the
+/// rubber and marbles under it, any damage) and on a wet road the wet rubber's temperature term at a corner's slip, the
+/// four's mean. The water film is the guide's own to plan for. Read by nothing that drives a car.
+fn guide_grip(v: &VehiclePhysics) -> f64 {
+    let mut sum = 0.0;
+    for (i, w) in v.wheels.iter().enumerate() {
+        let tyre = v.tyre(usize::from(!w.is_front));
+        let c = &v.v4_heat.corners[i];
+        let cure = tread_condition_grip(c.xi_cure, w.grain_level, w.blister_level, &tyre.v4_cure);
+        let mut g = w.condition_grip * cure * v.wheel_evo_grip[i] * v.damage_grip[i];
+        let wetness = v.wheel_wetness(i);
+        if wetness > 0.0 {
+            let traits = tyre.data.wet_traits.as_ref().unwrap_or(&SLICK_TRAITS);
+            g *= evaluate_wlf_grip_multiplier(traits, w.surface_temp_c, GUIDE_SLIP_MS, w.fz, wetness);
+        }
+        sum += g;
+    }
+    sum / 4.0
+}
+
+/// The slip the guide's wet term is taken at (m/s): a corner's.
+const GUIDE_SLIP_MS: f64 = 2.0;
+
+/// The lap's energy left (J). Under the 2026 rules a lap's recharge is limited and its deployment is not; a car with a
+/// deploy allowance a lap has what is left of that, as far as its store holds it.
+fn write_hud_lap_energy(h: &mut HudFrame, v: &VehiclePhysics) {
+    let cap = v.config.ers.deploy_per_lap_j;
+    let capped = v.ers2026.is_none() && has_battery(v) && cap > 0.0 && cap.is_finite();
+    h.ers_deploy_left_j = if capped { finite32(crate::js::max(0.0, crate::js::min(cap - v.lap_deploy_j, v.ers_energy_j))) } else { -1.0 };
+    if v.ers2026.is_some() && has_battery(v) {
+        // (no limit, behind the safety car in Low Grip: both read as none)
+        let limit = v.ers_recharge_limit_j();
+        h.ers_recharge_limit_j = finite32(limit);
+        h.ers_recharge_left_j = finite32(crate::js::max(0.0, limit - v.lap_harvest_j));
+    }
+}
+
 fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
     let v = &slot.vehicle;
+    h.guide_grip = finite32(guide_grip(v));
     h.chassis_twist_rad = finite32(v.chassis_twist_rad);
     for (i, w) in v.wheels.iter().enumerate() {
         let c = &v.v4_heat.corners[i];
@@ -2260,7 +2440,17 @@ fn write_hud_v4(h: &mut HudFrame, slot: &CarSlot) {
         h.hydroplane_lift_frac[i] = finite32(crate::js::clamp(w.hydroplane_ratio, 0.0, 1.0));
         h.lock_share[i] = finite32(crate::js::clamp(-w.slip_ratio, 0.0, 1.0));
         h.marble_pickup[i] = finite32(crate::js::clamp(v.wheel_marble_level[i], 0.0, 1.0));
+        h.brake_core_temp_c[i] = finite32(w.brake_disc.core_temp_c);
+        h.brake_pad_mu[i] = finite32(w.brake_disc.mu_factor);
+        h.tyre_band_wear[i] = w.band_wear.map(finite32);
     }
+    h.total_power_kw = finite32(v.driveshaft_power_w / 1000.0);
+    write_hud_lap_energy(h, v);
+    let mut kerb_hits = [0.0; 4];
+    let mut kerb_hz = [0.0; 2];
+    v.read_kerb_hits(&mut kerb_hits, &mut kerb_hz);
+    h.wheel_kerb_hit = kerb_hits.map(finite32);
+    h.kerb_hit_hz = kerb_hz.map(finite32);
     let wk = &v.v4_wake;
     h.wake_df_deficit = finite32(1.0 - 0.5 * (wk.front_downforce_multiplier + wk.rear_downforce_multiplier));
     h.wake_cooling_deficit = finite32(1.0 - wk.cooling_airflow_multiplier);
@@ -2354,6 +2544,15 @@ impl SimWorld {
         Ok(())
     }
 
+    /// The circuit's ground from an `LCTG` blob's head and its arrays, taken over without a copy.
+    ///
+    /// # Errors
+    /// [`WorldError::Track`] when they do not make a collider.
+    pub fn load_track_parts(&mut self, head: &[u8], parts: ColliderParts) -> Result<(), WorldError> {
+        self.ground = Ground::Collider(Arc::new(TrackColliderQuery::from_parts(head, parts).map_err(WorldError::Track)?));
+        Ok(())
+    }
+
     /// The circuit's ground, already decoded and shared with other worlds on it.
     pub fn set_collider(&mut self, collider: Arc<TrackColliderQuery>) {
         self.ground = Ground::Collider(collider);
@@ -2362,6 +2561,15 @@ impl SimWorld {
     /// The circuit's barriers, already decoded and shared with other worlds on it.
     pub fn set_walls(&mut self, walls: Option<Arc<TrackWallQuery>>) {
         self.walls = walls;
+        self.keep_ai_off_barriers();
+    }
+
+    /// The AI's road, where the circuit is loaded, short of what these barriers stand on.
+    fn keep_ai_off_barriers(&mut self) {
+        let walls = self.walls.as_deref().filter(|_| self.physics_model == PhysicsModel::V4);
+        if let Some(ai) = self.ai.as_deref_mut() {
+            Arc::make_mut(&mut ai.track).keep_off_barriers(walls);
+        }
     }
 
     /// The circuit's barriers, from an `LCTW` blob.
@@ -2370,6 +2578,7 @@ impl SimWorld {
     /// [`WorldError::Track`] when the blob does not decode.
     pub fn load_walls_lctw(&mut self, bytes: &[u8]) -> Result<(), WorldError> {
         self.walls = Some(Arc::new(TrackWallQuery::from_lctw_bytes(bytes).map_err(WorldError::Track)?));
+        self.keep_ai_off_barriers();
         Ok(())
     }
 
@@ -3013,6 +3222,15 @@ impl SimWorld {
             if has_battery(v) {
                 flags |= hud_flag::HAS_BATTERY;
             }
+            if v.ers_boost {
+                flags |= hud_flag::ERS_BOOST;
+            }
+            if slot.energy.auto_now {
+                flags |= hud_flag::OVERTAKE_AUTO;
+            }
+            if slot.energy.motor_push {
+                flags |= hud_flag::MOTOR_PUSH;
+            }
             h.flag_bits = flags;
             write_hud_damage(&mut h, &slot.damage, &v.engine_health);
             h.downforce_n = [v.aero_front_n as f32, (v.aero_down_n - v.aero_front_n) as f32];
@@ -3464,6 +3682,227 @@ mod pose_frame_tests {
             assert_eq!(h.flag_bits & hud_flag::HAS_BATTERY != 0, battery, "{code}: battery");
             println!("{code}: {:?} N down, {} N drag, coolant {} °C derate {}, bias {}", h.downforce_n, h.drag_n, h.coolant_temp_c, h.power_derate, h.brake_bias_front);
         }
+    }
+
+    #[test]
+    fn the_hud_carries_the_power_the_brakes_the_tread_bands_and_the_laps_energy() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let mut w = SimWorld::on_flat_ground();
+        w.spawn_car(0, VEHICLE_CODE_LC26, 0.0, 0.0, 0.0, 0.0, 30.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 1.0;
+        cmd.steer = 0.2;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        w.step_sab_image(&mut sab, 500).expect("steps");
+        let h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        let v = &w.cars()[0].vehicle;
+        assert_eq!(h.total_power_kw, (v.driveshaft_power_w / 1000.0) as f32);
+        assert!(h.total_power_kw > 100.0, "flat out: {} kW", h.total_power_kw);
+        for (i, wh) in v.wheels.iter().enumerate() {
+            assert_eq!(h.brake_core_temp_c[i], wh.brake_disc.core_temp_c as f32, "corner {i}");
+            assert_eq!(h.brake_pad_mu[i], wh.brake_disc.mu_factor as f32, "corner {i}");
+            assert_eq!(h.tyre_band_wear[i], wh.band_wear.map(|x| x as f32), "corner {i}");
+        }
+        assert!(h.brake_core_temp_c.iter().all(|&t| t > 0.0) && h.tyre_band_wear.iter().flatten().any(|&x| x > 0.0));
+        // The 2026 rules: a limit on the lap's recharge, none on its deployment
+        let limit = v.ers_recharge_limit_j();
+        assert_eq!(h.ers_recharge_limit_j, limit as f32);
+        assert_eq!(h.ers_recharge_left_j, (limit - v.lap_harvest_j) as f32);
+        assert_eq!(h.ers_deploy_left_j, -1.0);
+        // A cap on the lap's deployment: what is left of it, as far as the store holds it
+        let v = &mut w.cars_mut()[0].vehicle;
+        v.ers2026 = None;
+        v.config.ers.deploy_per_lap_j = 4_000_000.0;
+        (v.lap_deploy_j, v.ers_energy_j) = (1_500_000.0, 3_000_000.0);
+        let mut h = HudFrame::zeroed();
+        write_hud_lap_energy(&mut h, v);
+        assert_eq!((h.ers_deploy_left_j, h.ers_recharge_limit_j), (2_500_000.0, 0.0));
+        v.ers_energy_j = 1_000_000.0;
+        write_hud_lap_energy(&mut h, v);
+        assert_eq!(h.ers_deploy_left_j, 1_000_000.0);
+        v.config.ers.deploy_per_lap_j = f64::INFINITY;
+        write_hud_lap_energy(&mut h, v);
+        assert_eq!(h.ers_deploy_left_j, -1.0);
+    }
+
+    /// Minimal LCTG v1 collider for tests: smooth asphalt on `x <= 0`, a ridged kerb (`bump_height_m`, `bump_length_m`)
+    /// on `x >= 0`, for `z in [-10, 200]`.
+    fn ridged_kerb_lctg(bump_height_m: f32, bump_length_m: f32) -> Vec<u8> {
+        use lc_track::codec::{LCTG_MAGIC, LCTG_VERSION, layer_flag as lf};
+        use lc_track::SurfaceKind;
+
+        let mut b = Vec::new();
+        let push_pad8 = |buf: &mut Vec<u8>| {
+            while buf.len() % 8 != 0 {
+                buf.push(0);
+            }
+        };
+        let push_u32 = |buf: &mut Vec<u8>, v: u32| buf.extend_from_slice(&v.to_le_bytes());
+        let push_i32 = |buf: &mut Vec<u8>, v: i32| buf.extend_from_slice(&v.to_le_bytes());
+        let push_f32 = |buf: &mut Vec<u8>, v: f32| buf.extend_from_slice(&v.to_le_bytes());
+        let push_f64 = |buf: &mut Vec<u8>, v: f64| buf.extend_from_slice(&v.to_le_bytes());
+
+        // 2 layers (0: road x in [-10, 0], 1: ridged kerb x in [0, 2]), 4 tris (2 per quad),
+        // grid cells of 4 m covering x in [-12, 12] (nx=6) and z in [-12, 212] (nz=56).
+        let min_x = -12.0_f64;
+        let min_z = -12.0_f64;
+        let nx = 6u32;
+        let nz = 56u32;
+        let cells = (nx * nz) as usize;
+        let z0 = -10.0_f32;
+        let z1 = 210.0_f32;
+        let uv_scale_m = z1 - z0; // 220 m -> u = (z - z0) / 220 -> u * uv_scale_m = z - z0
+
+        // Header (64 B)
+        push_u32(&mut b, LCTG_MAGIC);
+        push_u32(&mut b, LCTG_VERSION);
+        push_f64(&mut b, min_x);
+        push_f64(&mut b, min_z);
+        push_u32(&mut b, nx);
+        push_u32(&mut b, nz);
+        push_u32(&mut b, 0); // flags
+        push_u32(&mut b, 2); // layer_count
+        push_u32(&mut b, 4); // tri_count
+        push_u32(&mut b, 12); // uv_float_count (2 kerb tris * 6 floats)
+        push_u32(&mut b, (cells + 1) as u32); // cell_start_len
+        push_u32(&mut b, (cells * 4) as u32); // cell_tris_len
+        push_u32(&mut b, cells as u32); // cell_split_len
+        push_u32(&mut b, 0); // reserved
+        assert_eq!(b.len(), 64);
+
+        let name0 = b"road";
+        let name1 = b"kerb";
+        let write_layer = |buf: &mut Vec<u8>, surface: SurfaceKind, flags: u8, bh: f32, bl: f32, br: f32, uv_s: f32, noff: u32, nlen: u32| {
+            let start = buf.len();
+            buf.push(surface as u8);
+            buf.push(flags);
+            buf.push(0);
+            buf.push(0);
+            push_f32(buf, 1.0); // grip
+            push_f32(buf, 1.0); // friction
+            push_f32(buf, 0.8); // wet_friction
+            push_f32(buf, 0.015); // rolling_resistance
+            push_f32(buf, bh); // bump_height_m
+            push_f32(buf, bl); // bump_length_m
+            push_f32(buf, br); // bump_rise
+            push_f32(buf, 0.0); // vibration
+            push_f32(buf, 0.5); // max_rise_m
+            push_f32(buf, uv_s); // uv_scale_m
+            push_u32(buf, noff);
+            push_u32(buf, nlen);
+            buf.extend_from_slice(&[0u8; 12]);
+            assert_eq!(buf.len() - start, 64);
+        };
+        write_layer(&mut b, SurfaceKind::Road, lf::IS_ROAD_COLLIDER | lf::TAGGED | lf::DRIVABLE | lf::VALID_TRACK, 0.0, 1.0, 0.0, 0.0, 0, name0.len() as u32);
+        write_layer(&mut b, SurfaceKind::Kerb, lf::TAGGED | lf::DRIVABLE | lf::VALID_TRACK, bump_height_m, bump_length_m, 0.25, uv_scale_m, name0.len() as u32, name1.len() as u32);
+
+        // tris: 4 * 9 f32 (x, y, z)
+        let tri_verts: [[[f32; 3]; 3]; 4] = [
+            // Road quad: x in [-10, 0], z in [z0, z1]
+            [[-10.0, 0.0, z0], [0.0, 0.0, z0], [0.0, 0.0, z1]],
+            [[-10.0, 0.0, z0], [0.0, 0.0, z1], [-10.0, 0.0, z1]],
+            // Kerb quad: x in [0, 2], z in [z0, z1] (raised 2 mm above road so it wins contact; v = x/2 -> ~0.43 at FL/RL)
+            [[0.0, 0.002, z0], [2.0, 0.002, z0], [2.0, 0.002, z1]],
+            [[0.0, 0.002, z0], [2.0, 0.002, z1], [0.0, 0.002, z1]],
+        ];
+        for tri in tri_verts {
+            for v in tri {
+                for c in v {
+                    push_f32(&mut b, c);
+                }
+            }
+        }
+        push_pad8(&mut b);
+        // tri_layer
+        b.extend_from_slice(&[0, 0, 1, 1]);
+        push_pad8(&mut b);
+        // tri_uv_at (-1 for road, 0 and 6 for kerb)
+        for v in [-1, -1, 0, 6] {
+            push_i32(&mut b, v);
+        }
+        push_pad8(&mut b);
+        // tri_uv: [u0, v0, u1, v1, u2, v2] for the 2 kerb tris
+        for uv in [0.0_f32, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0] {
+            push_f32(&mut b, uv);
+        }
+        push_pad8(&mut b);
+        // tri_normal: 4 * [0, 1, 0]
+        for _ in 0..4 {
+            for c in [0.0_f32, 1.0, 0.0] {
+                push_f32(&mut b, c);
+            }
+        }
+        push_pad8(&mut b);
+        // tri_vert_normal: 4 * 3 * [0, 1, 0]
+        for _ in 0..12 {
+            for c in [0.0_f32, 1.0, 0.0] {
+                push_f32(&mut b, c);
+            }
+        }
+        push_pad8(&mut b);
+        // cell_start: [0, 4, 8, ..., cells * 4]
+        for c in 0..=cells {
+            push_u32(&mut b, (c * 4) as u32);
+        }
+        push_pad8(&mut b);
+        // cell_tris: every cell sees all 4 tris
+        for _ in 0..cells {
+            for i in 0..4u32 {
+                push_u32(&mut b, i);
+            }
+        }
+        push_pad8(&mut b);
+        // cell_split: [-1; cells]
+        for _ in 0..cells {
+            push_i32(&mut b, -1);
+        }
+        push_pad8(&mut b);
+        // cell_split_k: [0; cells]
+        b.resize(b.len() + cells, 0);
+        push_pad8(&mut b);
+        // layerNamesUtf8
+        b.extend_from_slice(name0);
+        b.extend_from_slice(name1);
+        push_pad8(&mut b);
+        b
+    }
+
+    #[test]
+    fn the_hud_carries_physical_kerb_hits_and_front_downforce() {
+        use lc_sim::abi::{self, HudFrame, InputCommand, SAB_TOTAL_BYTES};
+        let lctg = ridged_kerb_lctg(0.025, 1.0);
+        let mut w = SimWorld::on_flat_ground();
+        w.load_track_lctg(&lctg).expect("loads ridged kerb collider");
+        // Spawn straddling x = 0 so left wheels (body +X) ride the 1.0 m ridged kerb and right wheels ride smooth asphalt.
+        w.spawn_car(0, VEHICLE_CODE_AMG_GT3, 0.0, 0.0, 0.0, 0.0, 25.0).expect("spawns");
+        let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+        let mut cmd = InputCommand::zeroed();
+        cmd.throttle = 0.35;
+        cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+        // Drive ~1.0 s (500 fixed steps at 500 Hz) across the 1.0 m ridges at ~25 m/s (~25 Hz).
+        let mut max_fl = 0.0_f32;
+        let mut max_hz_l = 0.0_f32;
+        let mut last_h = HudFrame::zeroed();
+        for _ in 0..50 {
+            w.step_sab_image(&mut sab, 10).expect("steps");
+            last_h = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+            max_fl = max_fl.max(last_h.wheel_kerb_hit[0]);
+            max_hz_l = max_hz_l.max(last_h.kerb_hit_hz[0]);
+        }
+        assert!(max_fl > 0.25 && max_fl <= 1.0, "expected live FL kerb hit in (0.25, 1], got {max_fl}");
+        assert!(max_hz_l > 15.0 && max_hz_l < 40.0, "expected ~25 Hz physical kerb rate on left side, got {max_hz_l}");
+        assert_eq!(last_h.wheel_kerb_hit[1], 0.0, "FR on smooth asphalt should have 0 kerb hit");
+        assert_eq!(last_h.kerb_hit_hz[1], 0.0, "right side on smooth asphalt should have 0 Hz");
+        assert!(last_h.downforce_n[0] > 0.0, "expected positive front downforce at speed, got {}", last_h.downforce_n[0]);
+
+        // Move completely onto smooth asphalt (x = -5) and wait > KERB_HIT_RATE_HOLD_S (0.25 s): hits and Hz clear to 0.
+        w.place_car(0, -5.0, 0.0, 10.0, 0.0, 25.0).expect("places on smooth asphalt");
+        w.step_sab_image(&mut sab, 250).expect("steps on asphalt");
+        let clean = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+        assert_eq!(clean.wheel_kerb_hit, [0.0; 4], "kerb hits must clear on asphalt");
+        assert_eq!(clean.kerb_hit_hz, [0.0; 2], "kerb Hz must clear on asphalt");
+        assert!(clean.downforce_n[0] > 0.0, "front downforce stays live on asphalt");
     }
 
     #[test]
@@ -3932,6 +4371,33 @@ mod stuck_car_tests {
 
     /// Under this (m/s) a car has not left the pocket.
     const STUCK_SPEED_MS: f64 = 2.0;
+
+    #[test]
+    fn the_ais_road_ends_short_of_a_barrier_standing_in_it() {
+        let world = |model| SimWorld::on_flat_ground().with_physics_model(model);
+        let mut w = world(PhysicsModel::V4);
+        w.load_walls_lctw(&pocket_lctw(101.5)).expect("barriers");
+        w.load_ai_track(ring());
+        let track = w.ai_track().expect("a track").clone();
+        // The barrier across the road's outside half: from 1.56 m left of its middle to past its edge, 7 m out
+        let at = POCKET_S + 3.5;
+        assert!((track.at(&track.cut_l, at) - 5.64).abs() < 0.05, "{}", track.at(&track.cut_l, at));
+        let (lo, hi) = AiDriverState::road_range(&track, at);
+        assert!((lo + 0.26).abs() < 0.05 && (hi - 5.9).abs() < 0.05, "{lo} to {hi}");
+        // Eased in ahead of it and out behind it, and nothing cut elsewhere: the barrier along the road stands outside it
+        let cuts: Vec<f64> = (3..=60).map(|d| track.at(&track.cut_l, at + f64::from(d))).collect();
+        assert!(cuts.windows(2).all(|c| c[1] <= c[0] && c[0] - c[1] < 0.3) && cuts[42] == 0.0, "{cuts:?}");
+        assert!(track.cut_r.iter().all(|&c| c == 0.0) && track.at(&track.cut_l, at + 200.0) == 0.0);
+        // Whichever is loaded first; and V3's drivers keep the road they had
+        let mut w = world(PhysicsModel::V4);
+        w.load_ai_track(ring());
+        w.load_walls_lctw(&pocket_lctw(101.5)).expect("barriers");
+        assert_eq!(w.ai_track(), Some(&track));
+        let mut v3 = world(PhysicsModel::V3);
+        v3.load_walls_lctw(&pocket_lctw(101.5)).expect("barriers");
+        v3.load_ai_track(ring());
+        assert_eq!(v3.ai_track(), Some(&ring()));
+    }
 
     #[test]
     fn a_car_stuck_against_a_barrier_is_put_back_and_drives_on() {

@@ -28,7 +28,7 @@ import type { PhysicalSkyConditions, SkyQuality } from "./physical-sky-look";
 import type { HdrStage } from "./webgpu/post";
 import type { HeadlightBeam } from "./car-headlights";
 import type { VenueLampLight } from "./venue-night-lighting";
-import { NIGHT_SKY_HORIZON, NIGHT_SKY_TOWN, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
+import { DARK_SKY, NIGHT_SKY_HORIZON, NIGHT_SKY_TOWN, NIGHT_SKY_ZENITH, nightShareOfElevation, nightSkyGlsl, starShare } from "./night-sky";
 import { mobileClassGpu } from "@/lib/vr/headset";
 import { renderSizes, type RenderPlan, type Upscaler } from "./adaptive-quality";
 import { POINT_SCALE } from "./point-scale";
@@ -203,6 +203,13 @@ export interface SkyConditions {
   /** Near-ground wind (m/s) along scene X and Z: the volumetric clouds drift with it */
   windVxMs?: number;
   windVzMs?: number;
+  /**
+   * 0..1: a night without the moon (DARK_NIGHT), for a circuit with no floodlights and a car with headlights. 0 (the
+   * default) is the moonlit night: the only light an F1 car has out there. Day is unchanged
+   */
+  moonless?: number;
+  /** The car's headlights are on: on a moonless night, what they throw back off the road is all that shows the car */
+  headlightsOn?: boolean;
 }
 
 /** How far into the night a sun elevation is: 0 until the sun is 3 deg under the horizon, 1 from 13 deg under */
@@ -274,6 +281,8 @@ export interface GoldenHourEnvironment {
   update(carWorldPos: THREE.Vector3, camera: THREE.Camera): void;
   /** How much a low sun glares into the camera's view, 0..1, eased (sun-glare.ts): for the post chain's bloom */
   readonly sunGlare: number;
+  /** 0..1: the night here has no moon (SkyConditions.moonless as it applies: 0 by day and under floodlights) */
+  readonly moonless: number;
   /** The view's own exposure on top of the conditions' (a closed cabin's lift, camera-modes.ts cabinExposureFor); 1 outside */
   setViewExposure(scale: number): void;
   /** Time of day and weather: moves the sun and sets sky, fill, fog and exposure (cheap; re-bakes the environment only on a visible change) */
@@ -815,11 +824,36 @@ function keyIntensityFor(elevationDeg: number, cloud: number, rain: number, nigh
   );
 }
 
+/**
+ * A night without the moon: black but for the lamps and the cars' own lights, as an onboard film of a night stint shows
+ * it. The key light, the fill and the haze blend to these with the night share; the sky's and the stars' shares are
+ * night-sky.ts DARK_SKY's. What is left of the key and the fill is starlight, just over nothing: the lights off, a car
+ * on an unlit road sees no road. `bounceFill` is the fill with the headlights on, their light back off the road: the
+ * bonnet and the verge beside the car just show
+ */
+export const DARK_NIGHT = {
+  keyIntensity: 0.006,
+  fillIntensity: 0.004,
+  bounceFill: 0.1,
+  fillColor: 0xe8e4dc,
+  fogColor: 0x010102,
+  /**
+   * The exposure against the moonlit night's: set for what the beams light and nothing else, so a barrier in them is
+   * grey rather than white
+   */
+  exposure: 0.8,
+  /** The closed cabin's own lift (setViewExposure), this share of it: the driver's eye is set for the lit road */
+  cabinLift: 0.3,
+  /** A cloudy night opens the exposure up by day's rule for its own glow; with none, by no more than this */
+  overcastExposure: 0.1,
+} as const;
+
 /** Evaluates the core night/day lighting scalars at `(elevationDeg, cloud, rain)` for headless lighting checks */
 export function evaluateSkyLighting(
   elevationDeg: number,
   cloud: number,
-  rain: number
+  rain: number,
+  moonless = 0
 ): {
   nightShare: number;
   keyIntensity: number;
@@ -831,12 +865,14 @@ export function evaluateSkyLighting(
   const cl = THREE.MathUtils.clamp(cloud, 0, 1);
   const rn = THREE.MathUtils.clamp(rain, 0, 1);
   const nightShare = nightShareOf(elevationDeg);
+  const dark = nightShare * THREE.MathUtils.clamp(moonless, 0, 1);
+  const { lerp } = THREE.MathUtils;
   return {
     nightShare,
-    keyIntensity: keyIntensityFor(elevationDeg, cl, rn, nightShare),
-    fillIntensity: curve(FILL_INTENSITY_KEYS, elevationDeg) * (1 + 1.1 * cl) + NIGHT_OVERCAST_FILL * nightShare * cl,
+    keyIntensity: lerp(keyIntensityFor(elevationDeg, cl, rn, nightShare), DARK_NIGHT.keyIntensity, dark),
+    fillIntensity: lerp(curve(FILL_INTENSITY_KEYS, elevationDeg) * (1 + 1.1 * cl) + NIGHT_OVERCAST_FILL * nightShare * cl, DARK_NIGHT.fillIntensity, dark),
     environmentIntensity: curve(ENV_INTENSITY_KEYS, elevationDeg) * (1 - 0.25 * rn),
-    exposure: curve(EXPOSURE_KEYS, elevationDeg) * (1 + 0.3 * cl),
+    exposure: curve(EXPOSURE_KEYS, elevationDeg) * lerp(1, DARK_NIGHT.exposure, dark) * (1 + lerp(0.3, DARK_NIGHT.overcastExposure, dark) * cl),
     gradeContrast: THREE.MathUtils.lerp(GRADE_CONTRAST, GRADE_CONTRAST_NIGHT, nightShare),
   };
 }
@@ -874,7 +910,8 @@ function skyLookFor(c: SkyConditions, out: SkyLook): SkyLook {
   out.cloudCoverage = cloud < 0.02 ? 0 : cloud;
   out.cloudDensity = 0.4 + 0.45 * cloud + 0.15 * rain;
   out.radianceScale = SKY_RADIANCE_SCALE * (1 - 0.35 * rain) * (1 - 0.94 * nightShare);
-  out.nightSky = nightShare * (1 - 0.4 * rain);
+  const dark = nightShare * (c.moonless ?? 0);
+  out.nightSky = nightShare * (1 - 0.4 * rain) * THREE.MathUtils.lerp(1, DARK_SKY.sky, dark);
   out.nightStars = starShare(nightShare, cloud, rain);
   out.rainVeil = Math.min(0.95, 1.1 * rain);
   out.lowSun = (1 - THREE.MathUtils.smoothstep(c.elevationDeg, 16, 40)) * (1 - nightShare) * (1 - rain);
@@ -1147,9 +1184,11 @@ export function createGoldenHourEnvironment(
   let baseExposure = renderer.toneMappingExposure;
   /** The view's own exposure (setViewExposure) */
   let viewExposure = 1;
+  /** How far into a moonless night it is now (DARK_NIGHT) */
+  let darkNow = 0;
   const viewDir = new THREE.Vector3();
   const applyExposure = () => {
-    renderer.toneMappingExposure = baseExposure * sunGlareExposureScale(sunGlare) * viewExposure;
+    renderer.toneMappingExposure = baseExposure * sunGlareExposureScale(sunGlare) * THREE.MathUtils.lerp(viewExposure, 1 + (viewExposure - 1) * DARK_NIGHT.cabinLift, darkNow);
   };
 
   // --- Sky (visible dome) ---------------------------------------------------
@@ -1297,6 +1336,9 @@ export function createGoldenHourEnvironment(
   /** Ultra's sky extras, handed to the physical sky once it is made */
   let ultraSky: UltraSky = { moonlight: false };
   let headsetSky = false;
+  /** The stars' and the night glow's shares now, for the physical sky (PhysicalSkyConditions) */
+  let starlight = 1;
+  let nightGlow = 1;
   let qualityNow: "low" | "medium" | "high" = "high";
   let aerialAllowedNow = true;
   const setQuality = (quality: "low" | "medium" | "high", aerialAllowed = quality === "high") => {
@@ -1319,6 +1361,8 @@ export function createGoldenHourEnvironment(
         rain: current.rain,
         windVxMs: current.windVxMs,
         windVzMs: current.windVzMs,
+        starlight,
+        nightGlow,
       });
     }
     if (!physicalSky) return;
@@ -1372,7 +1416,7 @@ export function createGoldenHourEnvironment(
     const e = c.elevationDeg;
     const cloud = THREE.MathUtils.clamp(c.cloud, 0, 1);
     const rain = THREE.MathUtils.clamp(c.rain, 0, 1);
-    current = { elevationDeg: e, azimuthDeg: c.azimuthDeg, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs };
+    current = { elevationDeg: e, azimuthDeg: c.azimuthDeg, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, moonless: c.moonless };
     applyCascades();
 
     const nightShare = nightShareOf(e);
@@ -1450,21 +1494,40 @@ export function createGoldenHourEnvironment(
       scene.environmentIntensity = THREE.MathUtils.lerp(scene.environmentIntensity, flood.environmentIntensity, nightShare);
       baseExposure = THREE.MathUtils.lerp(baseExposure, flood.exposure, nightShare);
     }
+    // No moon: the lamps and the cars' own lights are all there is (floodlights light their circuit as they do)
+    const dark = floodlit ? 0 : nightShare * THREE.MathUtils.clamp(c.moonless ?? 0, 0, 1);
+    darkNow = dark;
+    if (dark > 0) {
+      sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, DARK_NIGHT.keyIntensity, dark);
+      fillLight.intensity = THREE.MathUtils.lerp(fillLight.intensity, c.headlightsOn ? DARK_NIGHT.bounceFill : DARK_NIGHT.fillIntensity, dark);
+      // (the headlights' own light, not the moon's blue)
+      fillLight.color.lerp(tint.setHex(DARK_NIGHT.fillColor), dark);
+      fillLight.groundColor.lerp(tint.setHex(DARK_NIGHT.fillColor), dark);
+      fog.color.lerp(tint.setHex(DARK_NIGHT.fogColor), dark);
+      baseExposure =
+        curve(EXPOSURE_KEYS, e) *
+        THREE.MathUtils.lerp(1, DARK_NIGHT.exposure, dark) *
+        (1 + THREE.MathUtils.lerp(0.3, DARK_NIGHT.overcastExposure, dark) * cloud);
+    }
+    if (!floodlit) NIGHT_SKY_TOWN.value.set(DARK_SKY.haze[0], DARK_SKY.haze[1], DARK_SKY.haze[2]).multiplyScalar(dark);
+    current.moonless = dark > 0 ? c.moonless : 0;
     applyExposure();
 
     skyLookFor(current, skyLook);
     // The classic sky's overcast was mauve cloud with navy holes: a closed deck is grey, and pale where it is thin
     if (webglLight) skyLook.rainVeil = Math.max(skyLook.rainVeil, 0.9 * THREE.MathUtils.smoothstep(cloud, 0.62, 0.95) * (1 - nightShare));
     applySkyLook(sky, skySunDir, skyLook);
-    const starlight = floodlit?.skyGlow ? TOWN_STARLIGHT : webglLight && floodlit ? FLOODLIT_STARLIGHT : 1;
+    starlight = floodlit?.skyGlow ? TOWN_STARLIGHT : webglLight && floodlit ? FLOODLIT_STARLIGHT : THREE.MathUtils.lerp(1, DARK_SKY.stars, dark);
+    nightGlow = THREE.MathUtils.lerp(1, DARK_SKY.sky, dark);
     if (starlight < 1) sky.material.uniforms.nightStars.value *= starlight;
-    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight });
+    physicalSky?.setConditions({ sunDirection: skySunDir, cloud, rain, windVxMs: c.windVxMs, windVzMs: c.windVzMs, starlight, nightGlow });
     const dElev = Math.abs(e - baked.elevationDeg);
     const dCloud = Math.abs(cloud - baked.cloud);
     const dRain = Math.abs(rain - baked.rain);
-    if (dElev > 1 || Math.abs(c.azimuthDeg - baked.azimuthDeg) > 2 || dCloud > 0.05 || dRain > 0.05) pendingBake = true;
+    const dMoon = Math.abs((current.moonless ?? 0) - (baked.moonless ?? 0)) * nightShare;
+    if (dMoon > 0.05 || dElev > 1 || Math.abs(c.azimuthDeg - baked.azimuthDeg) > 2 || dCloud > 0.05 || dRain > 0.05) pendingBake = true;
     // A big jump (a new session) re-bakes at once; a slow drift waits for the minimum interval
-    const big = dElev > 8 || dCloud > 0.3 || dRain > 0.3;
+    const big = dMoon > 0.3 || dElev > 8 || dCloud > 0.3 || dRain > 0.3;
     if (pendingBake && (big || performance.now() - lastBakeMs > REBAKE_MIN_S * 1000)) rebake();
   };
 
@@ -1507,6 +1570,9 @@ export function createGoldenHourEnvironment(
     },
     get sunGlare(): number {
       return sunGlare;
+    },
+    get moonless(): number {
+      return current.moonless ?? 0;
     },
     setViewExposure(scale: number): void {
       if (disposed || !Number.isFinite(scale) || scale <= 0 || scale === viewExposure) return;

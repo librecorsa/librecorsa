@@ -16,7 +16,7 @@ import {
 } from '@/lib/sim/track-evolution';
 import { aiLineOffsetM } from '@/lib/sim/speed-profile';
 import type { InterpolatedPeerState } from '@/lib/sim/multiplayer-sync';
-import type { SimulatorCar } from '@/lib/sim/simulator-car';
+import type { FieldSim } from '@/lib/sim/simulator-car';
 import type { TireCompound } from '@/types/f1';
 import {
   DEFAULT_SESSION_CONDITIONS,
@@ -65,11 +65,11 @@ export class TrackEnvironment {
   /** Every car's state before any is updated, simulated cars first (reused: no per-frame allocation) */
   private readonly emitters: WakeEmitterCar[] = [];
   /** Per simulated car: its weather and track-evolution samples (reused) and its AI's tyre call (`aiTyreCall`) */
-  private readonly weatherSamples = new WeakMap<SimulatorCar, WeatherContactSample>();
-  private readonly evoSamples = new WeakMap<SimulatorCar, TrackEvolutionSample>();
-  private readonly tyreCalls = new WeakMap<SimulatorCar, AiTyreCall>();
+  private readonly weatherSamples = new WeakMap<FieldSim, WeatherContactSample>();
+  private readonly evoSamples = new WeakMap<FieldSim, TrackEvolutionSample>();
+  private readonly tyreCalls = new WeakMap<FieldSim, AiTyreCall>();
   /** Cars read somewhere other than their own place (`placeAt`) */
-  private readonly places = new WeakMap<SimulatorCar, CarPlace>();
+  private readonly places = new WeakMap<FieldSim, CarPlace>();
   private readonly wheelS: [number, number, number, number] = [0, 0, 0, 0];
   private readonly wheelLat: [number, number, number, number] = [0, 0, 0, 0];
   private readonly wheelEvoTmp: TrackEvolutionSample = { ...DEFAULT_TRACK_EVOLUTION_SAMPLE };
@@ -81,7 +81,7 @@ export class TrackEnvironment {
   private restarts = 0;
   /** Simulation realism for every car on the track (the player's choice applies to the AI field too) */
   private realism: Readonly<SimRealismFlags> = FULL_REALISM;
-  private readonly realismApplied = new WeakMap<SimulatorCar, Readonly<SimRealismFlags>>();
+  private readonly realismApplied = new WeakMap<FieldSim, Readonly<SimRealismFlags>>();
   private readonly sampleBuf = createTrackSampleBuffer();
 
   constructor(
@@ -154,14 +154,14 @@ export class TrackEnvironment {
    * (pit/ai-weather-tyres.ts, the stop: pit/ai-pit.ts): true for a car whose calls the field makes. Unset or false, the
    * change is made here, at once, once the weather has called for it `AI_TYRE_CHANGE_S`
    */
-  public aiTyresByField: ((sim: SimulatorCar) => boolean) | null = null;
+  public aiTyresByField: ((sim: FieldSim) => boolean) | null = null;
 
   /**
    * An AI car's tyres (an instant change, standing in for a pit stop where there is no pit lane): on a dry track it keeps its own slick; rain tyres
    * go on, or come off again, once the weather has called for them for `AI_TYRE_CHANGE_S`. A new session, or a car
    * new to the track, starts on the right tyre at once.
    */
-  private aiTyreCall(sim: SimulatorCar, calledFor: TireCompound, fresh: boolean, dt: number): void {
+  private aiTyreCall(sim: FieldSim, calledFor: TireCompound, fresh: boolean, dt: number): void {
     const current = sim.tireCompound;
     const onRain = isRainTyre(current);
     let call = this.tyreCalls.get(sim);
@@ -198,30 +198,31 @@ export class TrackEnvironment {
   }
 
   /** `sim` read at `place` from the next update on (its water, wake, rubber and samples); null: at its own place again */
-  public placeAt(sim: SimulatorCar, place: CarPlace | null): void {
+  public placeAt(sim: FieldSim, place: CarPlace | null): void {
     if (place) this.places.set(sim, place);
     else this.places.delete(sim);
   }
 
   /** What the last update found under `sim` (its water, wetness and spray), or null before its first update */
-  public weatherSampleFor(sim: SimulatorCar): Readonly<WeatherContactSample> | null {
+  public weatherSampleFor(sim: FieldSim): Readonly<WeatherContactSample> | null {
     return this.weatherSamples.get(sim) ?? null;
   }
 
   /** Water depth (mm) under `sim`, or `offLineM` off the racing line where deeper */
-  private waterFor(sim: SimulatorCar, offLineM = 0): number {
+  private waterFor(sim: FieldSim, offLineM = 0): number {
     const w = this.weather;
-    const sample = this.track.getSampleAtDistance(sim.sMeters);
+    const p = this.places.get(sim) ?? sim;
+    const sample = this.track.getSampleAtDistance(p.sMeters);
     const lineM = aiLineOffsetM(sample);
-    const under = w.waterAt(sim.sMeters, sim.lateralOffsetM, lineM);
-    return offLineM > 0 ? Math.max(under, w.waterAt(sim.sMeters, lineM + offLineM, lineM)) : under;
+    const under = w.waterAt(p.sMeters, p.lateralOffsetM, lineM);
+    return offLineM > 0 ? Math.max(under, w.waterAt(p.sMeters, lineM + offLineM, lineM)) : under;
   }
 
   /**
    * Residual wet pace margin (1 in the dry): the small extra margin for surface wetness and standing water applied on
    * top of a car's own wet-adapted `aiPlanGrip()` speed profile when it drives without an active `aiPlan`.
    */
-  public weatherPaceMargin(sim: SimulatorCar, offLineM = 0): number {
+  public weatherPaceMargin(sim: FieldSim, offLineM = 0): number {
     if (!(this.weather.waterMm > 0)) return 1;
     const water = this.waterFor(sim, offLineM);
     const wet = wetnessFromWater(water);
@@ -236,7 +237,7 @@ export class TrackEnvironment {
    * `offLineM`: the water this far off the racing line counts too where it is deeper than under the car (the field's
    * drive plans: a car never holds the swept line exactly)
    */
-  public weatherPaceScale(sim: SimulatorCar, offLineM = 0): number {
+  public weatherPaceScale(sim: FieldSim, offLineM = 0): number {
     const w = this.weather;
     if (!(w.waterMm > 0) && sim.tireCompound !== 'intermediate' && sim.tireCompound !== 'wet') return 1;
     const water = this.waterFor(sim, offLineM);
@@ -254,7 +255,7 @@ export class TrackEnvironment {
    * Deposits rubber for and samples the road under each simulated car, then hands each the wake of every other car:
    * the other simulated cars plus `others` (cars driven elsewhere, e.g. remote players, as wake emitters only).
    */
-  public update(dt: number, cars: readonly SimulatorCar[], others: readonly WakeEmitterCar[] = []): void {
+  public update(dt: number, cars: readonly FieldSim[], others: readonly WakeEmitterCar[] = []): void {
     const L = this.track.totalLengthM;
     const emitters = this.emitters;
     const n = cars.length + others.length;

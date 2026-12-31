@@ -87,6 +87,7 @@ import {
   Road,
   RotateCcw,
   RotateCw,
+  Route,
   ScrollText,
   Search,
   Settings,
@@ -318,11 +319,13 @@ export const ICONS = {
   podium: Podium,
   chequered: Chequered,
 
-  // Driver badges (DriverBadges.tsx): a weekly challenge medal, an idea that went into the game, the game's maker, and
+  // Driver badges (DriverBadges.tsx): a weekly challenge medal, an idea that went into the game, the game's maker, the
+  // maker of a circuit in it (a route, not `circuit`: that one means a circuit, this one who made it), and
   // the GOAT at the top of the Hall of Fame (its own rosette: the crown is the room's host, the trophy the challenge)
   medal: Medal,
   idea: Lightbulb,
   creator: CodeXml,
+  circuitCreator: Route,
   goat: Award,
 
   // Weather and time of day

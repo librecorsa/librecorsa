@@ -51,7 +51,7 @@ const jsonLd = {
     {
       "@type": "TechArticle",
       "@id": `${SITE_URL}/guides/2026-f1-rules#article`,
-      headline: "2026 F1 Active Aero & Hybrid Rules in LibreCorsa",
+      headline: "2026 F1-Style Active Aero & Hybrid Rules in LibreCorsa",
       description: DESCRIPTION,
       url: `${SITE_URL}/guides/2026-f1-rules`,
       inLanguage: "en",

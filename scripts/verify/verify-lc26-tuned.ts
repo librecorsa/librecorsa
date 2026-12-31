@@ -8,8 +8,9 @@
  * `verify-lc26-fold.ts` compares the two engines on the untouched data; this is the tuned car on its own bands.
  */
 import '../lib/needs-rise';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { getActiveTrackData } from '../../src/lib/track-data';
+import { getActiveTrackData, getActiveTrackSource, setActiveTrack } from '../../src/lib/track-data';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
@@ -605,9 +606,6 @@ console.log('\n== Laps of Rwanda (autopilot)');
   let lapCoreC = coreSum;
   let lapPsi = psiSum;
   let samples = 0;
-  // The discs each time the pedal goes down on the last lap: the coolest and hottest front and rear (°C)
-  const discC = { front: [Infinity, 0], rear: [Infinity, 0] };
-  let offPedalS = 9;
   // The store (%) across each crossing of the line, the frame before and the most in the three after (the run-up's
   // top-up lands at the physics' own lap wrap, within a step of the timer's line). Found by the lap distance's wrap:
   // the hot lap is lap 1 from its placement, so the lap count moves first at the end of the timed lap
@@ -628,18 +626,6 @@ console.log('\n== Laps of Rwanda (autopilot)');
     }
     socBefore = soc;
     prevS = sim.sMeters;
-    const onPedal = sim.vehicle.telemetry.brake > 0.3;
-    if (onPedal && offPedalS > 1 && sim.telemetry.lapCount === lap0 + LAPS) {
-      const W = sim.vehicle.wheels;
-      for (const [axle, c] of [
-        ['front', W[0].brakeDisc.surfaceTempC],
-        ['rear', W[2].brakeDisc.surfaceTempC],
-      ] as const) {
-        discC[axle][0] = Math.min(discC[axle][0], c);
-        discC[axle][1] = Math.max(discC[axle][1], c);
-      }
-    }
-    offPedalS = onPedal ? 0 : offPedalS + 1 / 60;
     if (sim.telemetry.lapCount >= lap0 + 1) {
       maxSlipDeg = Math.max(maxSlipDeg, (Math.abs(Math.atan2(sim.vyMs, Math.max(5, Math.abs(sim.vxMs)))) * 180) / Math.PI);
       pastEdgeM = Math.max(pastEdgeM, Math.abs(sim.lateralOffsetM) - track.getSampleAtDistance(sim.sMeters).width / 2);
@@ -721,6 +707,34 @@ console.log('\n== Laps of Rwanda (autopilot)');
   check(`Carcasses within 5 °C of the ${lo}–${hi} °C window over lap ${LAPS}`, lapCoreC.every((c) => c >= lo - 5 && c <= hi + 5), lapCoreC.map((c) => f(c, 0)).join(' / '));
   check(`Pressures within 1.5 psi of ${optF} / ${optR}`, lapPsi.every((p, i) => Math.abs(p - (i < 2 ? optF : optR)) <= 1.5), lapPsi.map((p) => f(p, 1)).join(' / '));
   check('No graining or blistering', grain < 0.1 && blister === 0, `grain ${f(grain)}, blister ${f(blister)}`);
+  // The discs each time the pedal goes down on the last lap: the coolest and hottest front and rear (°C). Driven on the
+  // full lap (`rwanda_official`): the short lap's new link (RISE 0.5) has fewer and lighter stops. Measured 2026-12-30:
+  // the coolest rear 146 °C on the short lap (155 before the new link), 150 on the full one
+  const discC = { front: [Infinity, 0], rear: [Infinity, 0] };
+  const short = getActiveTrackSource();
+  setActiveTrack('rwanda_official', JSON.parse(readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
+  const full = createLc26Sim(getActiveTrackData());
+  full.resetToStartGrid(true);
+  full.aiAutopilot = true;
+  full.aiPaceScale = 1;
+  const fullLap0 = full.telemetry.lapCount;
+  let offPedalS = 9;
+  for (let t = 0; t < 750 && full.telemetry.lapCount < fullLap0 + LAPS + 1; t += 1 / 60) {
+    full.step(1 / 60, {});
+    const onPedal = full.vehicle.telemetry.brake > 0.3;
+    if (onPedal && offPedalS > 1 && full.telemetry.lapCount === fullLap0 + LAPS) {
+      const W = full.vehicle.wheels;
+      for (const [axle, c] of [
+        ['front', W[0].brakeDisc.surfaceTempC],
+        ['rear', W[2].brakeDisc.surfaceTempC],
+      ] as const) {
+        discC[axle][0] = Math.min(discC[axle][0], c);
+        discC[axle][1] = Math.max(discC[axle][1], c);
+      }
+    }
+    offPedalS = onPedal ? 0 : offPedalS + 1 / 60;
+  }
+  setActiveTrack(short.id, short.raw);
   // At 200 °C the pads have 80 % of their grip; the rear discs, which the MGU-K leaves little to do, are the test. The
   // rears at 150 °C or more (75 % of the pads' grip) since the own driver trail-brakes (11 Dec 2026): it holds the pedal
   // at 0.6 to 0.9 into a corner where it pumped it to the floor (1.0 → 0.3 → 1.0), and on a part pedal the MGU-K takes

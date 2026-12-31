@@ -22,6 +22,8 @@
  * Pure: no React, no DOM besides the save.
  */
 import type { CarId } from "@/lib/cars/car-registry";
+import { CAR_META_BY_ID } from "@/lib/cars/car-names";
+import { dealRaceCars, raceClassOf } from "@/lib/cars/race-groups";
 import type { DamageLevel } from "@/lib/sim/car-damage";
 import type { QualifyingMinutes } from "@/lib/sim/qualifying";
 import type { RaceSetup } from "@/lib/sim/race-setup";
@@ -29,6 +31,7 @@ import type { SimRealism } from "@/lib/sim/sim-realism";
 import type { TimeOfDayId, WeatherPresetId } from "@/lib/sim/weather";
 import { aiSkillModifiers } from "@/lib/sim/ai-tuning";
 import { aiQualifyingMs } from "@/lib/sim/qualifying";
+import { v4LapRatio } from "@/lib/sim/v4-lap-times";
 import {
   CAREER_DISCIPLINES,
   CAREER_SERIES,
@@ -154,6 +157,11 @@ export interface SeasonState {
   race: RaceSettings;
   /** The rivals on the grid (ids) */
   grid: string[];
+  /**
+   * The car each rival races all season (by id), dealt as the season starts in a series with several cars of a class
+   * (`dealSeasonCars`). Absent: every one in the player's (a series with one car, and seasons started before it was kept)
+   */
+  cars?: Record<string, CarId>;
   /** One per circuit: null until raced */
   rounds: (RoundResult | null)[];
   mulligansUsed: number;
@@ -703,6 +711,29 @@ export function updateRaceSettings(saved: CareerRun, patch: RaceSettingsPatch): 
 }
 
 /**
+ * The season's cars: its rivals spread over the series' cars that can share a grid with the player's (race-groups.ts),
+ * the player's among them, the same each time for the same season; null where only the player's can
+ */
+function dealSeasonCars(run: CareerRun, season: SeasonState, series: CareerSeries): Record<string, CarId> | null {
+  const models = raceClassOf(season.settings.car).filter((id) => (series.cars as readonly string[]).includes(id));
+  if (models.length < 2) return null;
+  const rng = careerRng(run.seed ^ (run.history.length * 6151) ^ (season.attempt * 3079));
+  const cars = dealRaceCars(models, season.grid.length, Math.floor(rng() * models.length));
+  // The grid is in the order it was drawn: shuffled, so a car goes by no rival's place in it
+  for (let i = cars.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [cars[i], cars[j]] = [cars[j], cars[i]];
+  }
+  return Object.fromEntries(season.grid.map((id, i) => [id, cars[i]]));
+}
+
+/** The car a rival races in this season, in this build: its own, else the player's */
+function rivalCar(season: SeasonState, cars: Record<string, CarId> | null | undefined, id: string): CarId {
+  const car = cars?.[id];
+  return car && raceClassOf(season.settings.car).includes(car) ? car : season.settings.car;
+}
+
+/**
  * Start the season: its settings locked, its rounds and objectives set. `lapM` is each circuit's lap in metres, so the
  * objectives' targets fit the laps the season really has; without it each round counts as a mid-length lap
  */
@@ -724,13 +755,14 @@ export function startSeason(run: CareerRun, lapM?: (trackId: string) => number):
     Boolean(series.final),
     { qualifying: season.race.qualifying > 0, seasonLaps }
   );
+  const cars = dealSeasonCars(run, season, series);
   return touch({
     ...run,
     // The choice of series is made now
     choices: [],
     raced: [...new Set([...(run.raced ?? []), ...season.grid])],
     // Scored on version 2 from its first round to its last (score-v2.ts): a season started before stays on version 1
-    season: { ...season, started: true, rounds: season.settings.circuits.map(() => null), objectives, mulligansUsed: 0, scoring: 2 },
+    season: { ...season, started: true, rounds: season.settings.circuits.map(() => null), objectives, mulligansUsed: 0, scoring: 2, ...(cars ? { cars } : {}) },
   });
 }
 
@@ -965,7 +997,8 @@ export function seasonCalibration(season: SeasonState): SeasonCalibration | null
  * The lap a test day aims at (ms): the qualifying lap the season's field would do here at the pace of its last
  * promotion place (the AI car the player must beat to finish inside the places), from a reference lap of the car on
  * the circuit (`refLapMs` at `refBase`, as qualifying takes the AI cars' laps from it: qualifying.ts). The field's
- * pace as the race sets it (ai-opponents.ts): each rival's own, spread and scaled by the series' AI level
+ * pace as the race sets it (ai-opponents.ts): each rival's own, spread and scaled by the series' AI level, in the car
+ * they race
  */
 export function testTargetMs(run: CareerRun, refLapMs: number, refBase: number): number | null {
   return testTarget(run, refLapMs, refBase)?.ms ?? null;
@@ -978,14 +1011,21 @@ export function testTarget(run: CareerRun, refLapMs: number, refBase: number): {
   if (!season || !series || !(refLapMs > 0) || !(refBase > 0)) return null;
   const skill = fieldSkillOf(series, season.race, season.adaptiveSkill);
   const mods = aiSkillModifiers(skill);
-  const paces = season.grid
+  // (before the season starts, the cars it will deal)
+  const cars = season.started ? season.cars : dealSeasonCars(run, season, series);
+  const trackId = testCircuit(season)?.trackId;
+  const modelOf = (car: CarId): string => (CAR_META_BY_ID as Readonly<Record<string, { physics: string } | undefined>>)[car]?.physics ?? car;
+  const laps = season.grid
     .map((id) => run.rivals.find((r) => r.id === id))
     .filter((r): r is CareerRival => Boolean(r))
-    .map((r) => Math.min(0.999, (1 - (1 - rivalPace(r)) * mods.spread) * mods.paceMult))
-    .sort((a, b) => b - a);
-  if (!paces.length) return null;
+    .map((r) => {
+      const pace = Math.min(0.999, (1 - (1 - rivalPace(r)) * mods.spread) * mods.paceMult);
+      return aiQualifyingMs(refLapMs * v4LapRatio(trackId, modelOf(rivalCar(season, cars, r.id)), modelOf(season.settings.car)), refBase, pace);
+    })
+    .sort((a, b) => a - b);
+  if (!laps.length) return null;
   const places = promotionPlaces(series, season.race.gridSize);
-  return { ms: aiQualifyingMs(refLapMs, refBase, paces[Math.min(paces.length - 1, Math.max(0, places - 1))]), skill };
+  return { ms: laps[Math.min(laps.length - 1, Math.max(0, places - 1))], skill };
 }
 
 /** Why a career can't be driven on this build (a round or a test day); null when it can */
@@ -1013,8 +1053,8 @@ export interface CareerRacePlan {
   damage: DamageLevel;
   qualifying: QualifyingMinutes;
   car: CarId;
-  /** The rivals in grid order (ids), and the codes they race under */
-  drivers: { id: string; code: string }[];
+  /** The rivals in grid order (ids), the codes they race under, and their cars where the season has several */
+  drivers: { id: string; code: string; car?: CarId }[];
 }
 
 export function racePlan(saved: CareerRun, lapLengthM: (trackId: string) => number, playerCode: string): CareerRacePlan | null {
@@ -1039,7 +1079,7 @@ export function racePlan(saved: CareerRun, lapLengthM: (trackId: string) => numb
     car: season.settings.car,
     drivers: season.grid.map((id) => {
       const r = run.rivals.find((x) => x.id === id)!;
-      return { id, code: rivalCode(r, playerCode) };
+      return { id, code: rivalCode(r, playerCode), ...(season.cars ? { car: rivalCar(season, season.cars, id) } : {}) };
     }),
   };
 }
@@ -1064,8 +1104,10 @@ export function careerRoundSetup(base: RaceSetup, plan: Pick<CareerRacePlan, "la
     trackLimits: "auto",
     qualifying: plan.qualifying,
     pitStops: plan.pitStops,
-    // A round's rules are the career's: its cars on their fixed fuel loads (race-fuel.ts)
+    // A round's rules are the career's: its cars on their fixed fuel loads (race-fuel.ts), each rival in the season's
+    // car for them (`CareerRacePlan.drivers`)
     fuelUse: false,
+    aiCars: "same",
   };
 }
 

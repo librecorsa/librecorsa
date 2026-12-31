@@ -10,12 +10,13 @@ import { type CarSimProfile, F12026CarSim } from '../f12026-car/F12026CarSim';
 import { PORSCHE_934_RSR_CONFIG, PORSCHE_934_RSR_ELECTRONICS as E } from './Porsche934RsrConfig';
 import type { CarSoundSource } from '../CarAudio';
 import type { SpeedProfileCarModel } from '../speed-profile';
+import { V4_REDLINE_RPM } from '../v4-revs';
 
 /** Its own engine, turbo, gearbox and tyre sounds, ported from the Assetto Corsa car's sound bank */
 export const PORSCHE_934_RSR_SOUND: CarSoundSource = {
   id: 'porsche-934-rsr',
   assetDir: '/cars/porsche-934-rsr/audio/',
-  limiterRpm: PORSCHE_934_RSR_CONFIG.gearbox.gears.redline_rpm,
+  limiterRpm: V4_REDLINE_RPM['porsche-934-rsr'],
 };
 
 const C = PORSCHE_934_RSR_CONFIG;

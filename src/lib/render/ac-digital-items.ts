@@ -87,6 +87,8 @@ export function fontMetrics(font: string): FontMetrics {
 const SMALL_IN_CELL: Readonly<Record<string, { digitH: number; lift: number; inset: number }>> = {
   // The Formula Renault 3.5's: 47 px digits at the top of a 256 px cell. Its boxes end 1-2 mm inside their POSITIONs
   formularenault35font: { digitH: 0.184, lift: 0.773, inset: 0.16 },
+  // The Vanwall Vandervell 680's (#480): 144 px digits at the top of an 800 px cell. None of its texts is right-aligned
+  arial_hd: { digitH: 0.18, lift: 0.778, inset: 0 },
 };
 
 /**

@@ -315,12 +315,14 @@ export function runBarrierCrash(track: BuiltTrackData, walls: WallQuery, car: Cr
  * Outside barriers of the default circuit's Turn 8 (Lakeside, a right-hander: the barrier on the left) and Turn 12
  * (in the esses, a left-hander: on the right), each at the end of a paved run-off, where it runs along the lap for
  * over 100 m beyond the impact point: a car sliding along it stays on one face. Track distance of the impact point.
+ * (Turn 8's was at 3,800 m until RISE 0.5 moved the barrier out to 72 m there: the wall lines of the track data, a
+ * point every 5 m of road, miss its bend by 2 m. From 3,740 to 3,770 m it runs straight.)
  * (The gravel outside The Bowl and the hairpins holds a crashed car, as it should: there it never drives away. And
  * off a head-on hit into a barrier that stands 6 m of grass from the road, as along the back straight, the F1 car
  * cannot turn round between the two.)
  */
 export const BARRIER_CRASH_CORNERS = [
-  { name: 'T8', sHit: 3800, side: -1 },
+  { name: 'T8', sHit: 3755, side: -1 },
   { name: 'T12', sHit: 4400, side: 1 },
 ] as const;
 

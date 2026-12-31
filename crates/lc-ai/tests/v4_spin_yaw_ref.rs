@@ -18,9 +18,11 @@
 use std::path::{Path, PathBuf};
 
 use lc_ai::control::AiControlMode;
+use lc_ai::obb::ObbCarState;
 use lc_ai::world::FieldTargets;
 use lc_ai::{MAX_GRID_CARS, SimWorld};
 use lc_ai::spline::{circuit_air_density_at, sample_grid};
+use lc_math::det64;
 use lc_sim::abi::SAB_TOTAL_BYTES;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -99,6 +101,7 @@ fn lc26_on_pole(f: &[Vec<u8>; 3], cfg: &str) -> SimWorld {
     let g = &td["spawnGrid"][0];
     let p: Vec<f64> = g["position"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
     w.spawn_car(0, CODE, p[0], p[1], p[2], g["yawRad"].as_f64().unwrap(), 0.0).unwrap();
+    w.set_field_car(0, true).unwrap();
     w.enable_ai_driver_on_line(0, 1, &format!(r#"{{"skill":1.0,"aggression":0.5,"gripScale":{PLAN_GRIP}}}"#)).unwrap();
     w.set_car_hold(0, 1, 0).unwrap();
     w.start_race(7, 1);
@@ -193,12 +196,10 @@ fn a_lone_lc26_held_wide_of_its_line_through_spielbergs_last_corner_is_not_read_
     assert!(spun.is_none(), "the control read a spin (lap, lap m, m/s) {spun:?}");
 }
 
-/// A car that really rotates is still read as a spin on its line: the same LC26 on the run to Turn 1, kicked to
-/// 3 rad/s of yaw with the line nearly straight under it.
-#[test]
-fn a_car_rotating_on_its_line_at_spielberg_still_spins() {
-    let Some((f, cfg)) = files() else { return };
-    let mut w = lc26_on_pole(&f, &cfg);
+/// The LC26 on the run to Turn 1, on its line at lap m 150 with the line nearly straight under it, then kicked by `yaw`
+/// rad/s of yaw. With the world and its image: the lap m, speed (m/s) and distance off its line (m) at the kick.
+fn kicked_on_its_line(f: &[Vec<u8>; 3], cfg: &str, yaw: f64) -> (SimWorld, Vec<u8>, f64, f64, f64) {
+    let mut w = lc26_on_pole(f, cfg);
     let mut sab = vec![0u8; SAB_TOTAL_BYTES];
     lights_out(&mut w, &mut sab);
     while w.cars()[0].road.s_m < 150.0 || w.cars()[0].road.s_m > 1000.0 {
@@ -207,15 +208,41 @@ fn a_car_rotating_on_its_line_at_spielberg_still_spins() {
     }
     let (s, v, gap) = (w.cars()[0].road.s_m, w.cars()[0].vehicle.speed_ms(), off_line(&w));
     assert!(!spinning(&w) && gap < 1.0, "not on its line before the kick ({gap:.2} m off)");
-    w.cars_mut()[0].vehicle.angular_velocity.y += 3.0;
-    let mut caught = None;
-    for k in 0..50 {
-        w.step_sab_image(&mut sab, 1).unwrap();
-        if spinning(&w) {
-            caught = Some(k);
-            break;
-        }
-    }
-    eprintln!("kicked at lap m {s:.0}, {v:.1} m/s, {gap:.2} m off its line: read as a spin after {caught:?} steps");
-    assert!(caught.is_some(), "3 rad/s of yaw on its line was not read as a spin");
+    w.cars_mut()[0].vehicle.angular_velocity.y += yaw;
+    (w, sab, s, v, gap)
+}
+
+/// The step, of the next `steps`, at which the control reads a spin, if it does.
+fn read_as_spin_within(w: &mut SimWorld, sab: &mut [u8], steps: usize) -> Option<usize> {
+    (0..steps).find(|_| {
+        w.step_sab_image(sab, 1).unwrap();
+        spinning(w)
+    })
+}
+
+/// A car that really rotates is still read as a spin on its line: kicked by 6 rad/s of yaw, this LC26 slides past
+/// 0.5 rad and does not come back, even with its driver left to catch it. The kick was 3 rad/s while yaw alone was a
+/// spin; since 3dbccfe50c a V4 car's spin needs a slip over 0.2 rad that is still growing, and after 3 rad/s this
+/// car's peaks at 0.10.
+#[test]
+fn a_car_rotating_on_its_line_at_spielberg_still_spins() {
+    let Some((f, cfg)) = files() else { return };
+    let (mut w, mut sab, s, v, gap) = kicked_on_its_line(&f, &cfg, 6.0);
+    let caught = read_as_spin_within(&mut w, &mut sab, 50);
+    eprintln!("6 rad/s at lap m {s:.0}, {v:.1} m/s, {gap:.2} m off its line: read as a spin after {caught:?} steps");
+    assert!(caught.is_some(), "6 rad/s of yaw on its line was not read as a spin");
+}
+
+/// The other half of that rule: 3 rad/s of yaw is the driver's to catch. No spin is read in the half second after the
+/// kick, and the car is straight again.
+#[test]
+fn a_yaw_kick_the_driver_catches_at_spielberg_is_not_read_as_a_spin() {
+    let Some((f, cfg)) = files() else { return };
+    let (mut w, mut sab, s, v, gap) = kicked_on_its_line(&f, &cfg, 3.0);
+    let caught = read_as_spin_within(&mut w, &mut sab, 250);
+    let car = ObbCarState::of(&w.cars()[0].vehicle);
+    let (slip, yaw) = (det64::atan2(car.vy_ms, car.vx_ms).abs(), car.yaw_rate_rad_s);
+    eprintln!("3 rad/s at lap m {s:.0}, {v:.1} m/s, {gap:.2} m off its line: spin {caught:?}; then slip {slip:.3} rad, yaw {yaw:.2} rad/s");
+    assert!(caught.is_none(), "3 rad/s of yaw, which the driver catches, was read as a spin after {caught:?} steps");
+    assert!(slip < 0.05 && yaw.abs() < 0.3, "not straight again after 3 rad/s: slip {slip:.3} rad, yaw {yaw:.2} rad/s");
 }

@@ -10,6 +10,7 @@ import {
   PAD_PEDALS,
   PAD_THROTTLE_BUTTON,
   pedalOnButton,
+  pedalStick,
   type PadAction,
   type PadButtonBindings,
   type PadPedalSources,
@@ -32,6 +33,8 @@ type Row = {
   action: (b: PadButtonBindings) => string | null;
   /** A stick axis the row is about: lit while it moves */
   axis?: number;
+  /** A whole stick the row is about, as its x axis: lit while it is pushed */
+  stick?: number;
 };
 
 /** What a button does: a fixed control, or the action bound to it */
@@ -82,6 +85,13 @@ const rows = (sources: PadPedalSources, steer: PadSteerStick | null | undefined)
     const glyph: PadButtonName = `${axis < 2 ? "ls" : "rs"}-${vertical ? "vertical" : "horizontal"}`;
     return [{ key: `axis${axis}`, buttons: [], glyph, action: text, axis }];
   };
+  // A pedal that has a whole stick
+  const stickRow = (side: PadSteerStick): Row[] => {
+    const pedal = PAD_PEDALS.find((p) => sources[p]?.kind === "stick" && pedalStick(sources[p]) === side);
+    if (!pedal) return [];
+    const x = side === "left" ? 0 : 2;
+    return [{ key: `stick${x}`, buttons: [], glyph: side === "left" ? "ls" : "rs", action: () => t("setup.padMap.anyDirectionPedal", { pedal }), stick: x }];
+  };
   return {
     left: [
       button(PAD_BRAKE_BUTTON),
@@ -90,6 +100,7 @@ const rows = (sources: PadPedalSources, steer: PadSteerStick | null | undefined)
       ...(steer === "right" || steer === null ? [] : [{ key: "steer", buttons: [], glyph: "ls" as const, action: () => t("setup.padMap.steer") }]),
       ...axisRow(0),
       ...axisRow(1),
+      ...stickRow("left"),
       button(10),
       { key: "dpad-x", buttons: [14, 15], glyph: "dpad-horizontal", action: dpadPair(14, 15, "mfdPrev", "mfdNext", () => t("setup.padMap.mfdValue")) },
       { key: "dpad-y", buttons: [12, 13], glyph: "dpad-vertical", action: dpadPair(12, 13, "mfdUp", "mfdDown", () => t("setup.padMap.mfdDial")) },
@@ -105,6 +116,7 @@ const rows = (sources: PadPedalSources, steer: PadSteerStick | null | undefined)
       ...(steer === "right" ? [{ key: "steer", buttons: [], glyph: "rs" as const, action: () => t("setup.padMap.steer") }] : []),
       ...axisRow(2),
       ...axisRow(3),
+      ...stickRow("right"),
       button(11),
     ],
   };
@@ -302,7 +314,13 @@ export const PadMap: React.FC<{
       {rows.map((r) => {
         const action = r.action(bindings);
         const lit =
-          r.key === "steer" ? steerMoved : r.axis !== undefined ? Math.abs(pad?.axes[r.axis] ?? 0) > 0.2 : r.buttons.some(pressed);
+          r.key === "steer"
+            ? steerMoved
+            : r.stick !== undefined
+              ? Math.hypot(pad?.axes[r.stick] ?? 0, pad?.axes[r.stick + 1] ?? 0) > 0.2
+              : r.axis !== undefined
+                ? Math.abs(pad?.axes[r.axis] ?? 0) > 0.2
+                : r.buttons.some(pressed);
         return (
           <li
             key={r.key}

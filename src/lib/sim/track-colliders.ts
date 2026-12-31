@@ -15,6 +15,7 @@ import {
 } from './f12026-car/TrackColliderQuery';
 import { applyDrawnSurfaceRules } from './drawn-surfaces';
 import { groundCorrections } from './ground-corrections';
+import { keepOwnLapParts } from './lap-parts';
 import { wallCorrection } from './wall-corrections';
 
 export interface TrackColliders {
@@ -1393,6 +1394,8 @@ function invisiblePitWalls(
 export function trackColliders(root: THREE.Object3D): TrackColliders {
   let colliders = cache.get(root);
   if (!colliders) {
+    // A model two laps share: this lap's own barriers and signs, not the other's
+    keepOwnLapParts(root, getActiveTrackSource().id);
     const mesh = getActiveTrackMetadata().mesh;
     const conformSurfaces = mesh?.conformSurfaces === true;
     const track = getActiveTrackData(1200);
@@ -1442,7 +1445,7 @@ export function trackColliders(root: THREE.Object3D): TrackColliders {
     }
     // With the pit lane's bridge and road and the filled holes included, in the root's space
     if (added.length) root.add(...added);
-    const ground = draft ? draft.withAdded(added) : null;
+    const ground = draft ? draft.withAdded(added, true) : null;
     if (added.length) root.remove(...added);
     colliders = { ground, walls, conformSurfaces };
     cache.set(root, colliders);

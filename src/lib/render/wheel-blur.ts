@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { whenNodePatchesStart } from "./node-patches";
+import { behindRim, rimLook, rimReach, type RimLook, type RimOptions, type RimPart } from "./wheel-blur-rim";
 
 /*
  * Wheels at speed. A wheel turns about 200° per frame at 250 km/h, so its spokes strobe: they stand still, crawl or
@@ -7,8 +8,8 @@ import { whenNodePatchesStart } from "./node-patches";
  *  - the spin drawn each frame is capped (SPIN_CAP_RAD, under half the spacing of a seven-spoke wheel), so spokes
  *    never jump far enough to read as turning backwards;
  *  - above about 30 km/h the solid rim gives way to a blurred one: the car's own blurred rim where its model has one
- *    (`WHEEL_xx_RIMBLUR`, ported from the mod's RIM_BLUR meshes, which the mod shows above 30 km/h), else a disc of the
- *    rim's mean colour over the rim's face, the spokes' radial-blurred average.
+ *    (`WHEEL_xx_RIMBLUR`, ported from the mod's RIM_BLUR meshes, which the mod shows above 30 km/h), else one worked
+ *    out from the rim itself, averaged round its axle (wheel-blur-rim.ts).
  * The player's car (and any car with its own materials) crossfades: the blurred rim fades in from BLUR_ON_MS to
  * BLUR_FULL_MS, and the solid rim goes once it is half in. The AI field's cars share their materials (one instanced
  * draw for all of them), so they switch at the middle of that range, with a little hysteresis.
@@ -22,8 +23,8 @@ export const BLUR_FULL_MS = 10.5;
 export const SPIN_CAP_RAD = 0.4;
 /** What stays when the rim blurs (discs, callipers, hubs but not hubcaps, nuts) */
 const KEEP_RE = /disc|disk|brake|rotor|calip|(^|[^a-z])hub(?!cap)|nut|bolt|valve|upright|susp/i;
-/** The fallback disc's opacity, at full blur */
-const DISC_OPACITY = 0.82;
+/** A blurred rim whose pictures are no larger than this (px) has only flat colour on it: the MX-5 Cup's are 16 */
+const FLAT_PICTURE_PX = 16;
 
 export function wheelBlurRequested(): boolean {
   return typeof window === "undefined" || new URLSearchParams(window.location.search).get("wheelblur") !== "off";
@@ -32,14 +33,19 @@ export function wheelBlurRequested(): boolean {
 export interface WheelBlur {
   /** The rim parts that go at speed (a group made for them in the spin group) */
   solid: THREE.Object3D;
-  /** The blurred rim: the model's own, or the fallback disc */
+  /** The blurred rim: the model's own, or the one worked out from the rim */
   blurred: THREE.Object3D;
-  /** Materials whose opacity follows the blur (the car's own copies), with their own opacity; empty: switched whole */
-  fade: { material: THREE.Material; opacity: number }[];
+  /**
+   * Materials whose opacity follows the blur (the car's own copies), with their own opacity, and the amount of blur at
+   * which they reach it (1 where not given); empty: switched whole
+   */
+  fade: { material: THREE.Material; opacity: number; fullAt?: number }[];
   /** The blurred rim's opaque layers (its base and lip, under the blended spokes): switched with the solid rim */
   switched: THREE.Object3D[];
-  /** The solid rim goes at speed (under the model's own blurred rim); under the fallback disc it stays, faint */
+  /** The solid rim goes at speed: the blurred one stands in for it */
   hideSolid: boolean;
+  /** The rim the blurred one was worked out from (absent: the model's own), to work it out again in another livery */
+  rim?: { parts: RimPart[]; options: RimOptions };
   /** Shown now (the switched kind's state, for its hysteresis) */
   on: boolean;
 }
@@ -49,54 +55,60 @@ const names = (o: THREE.Object3D) => {
   return [o.name, ...(Array.isArray(m) ? m : m ? [m] : []).map((x) => x.name ?? "")].join(" ");
 };
 
-/** The fallback discs' geometry, one per size (to the millimetre) and side: the AI field's pool instances them */
-const discGeometries = new Map<string, THREE.BufferGeometry>();
-
-function discGeometry(radiusM: number, isLeft: boolean): THREE.BufferGeometry {
-  const key = `${Math.round(radiusM * 1000)}:${isLeft ? "L" : "R"}`;
-  let g = discGeometries.get(key);
-  if (!g) {
-    g = new THREE.CircleGeometry(Math.round(radiusM * 1000) / 1000, 32).rotateY(isLeft ? Math.PI / 2 : -Math.PI / 2);
-    discGeometries.set(key, g);
-  }
-  return g;
-}
-
-/** Shared fallback disc materials for cars that share their materials, by colour */
-const sharedDiscs = new Map<number, THREE.MeshStandardMaterial>();
+/** Shared materials of the worked-out rims for cars that share their materials, by finish */
+const sharedRims = new Map<string, THREE.MeshStandardMaterial>();
 // Those made before a WebGPU session carry none of its patches: made again for it
-whenNodePatchesStart(() => sharedDiscs.clear());
+whenNodePatchesStart(() => sharedRims.clear());
 
-function discMaterial(colour: THREE.Color, own: boolean): THREE.MeshStandardMaterial {
-  const key = colour.getHex();
-  const cached = own ? null : sharedDiscs.get(key);
+function rimMaterial(look: RimLook, own: boolean): THREE.MeshStandardMaterial {
+  const key = `${look.metalness}:${look.roughness}`;
+  const cached = own ? null : sharedRims.get(key);
   if (cached) return cached;
+  // Colour and opacity are the geometry's, so one material serves every rim of a finish. It writes depth and is drawn
+  // ahead of the other see-through things (RIM_RENDER_ORDER), which then lie over it where they are nearer
   const m = new THREE.MeshStandardMaterial({
-    color: colour,
-    metalness: 0.55,
-    roughness: 0.45,
+    vertexColors: true,
+    metalness: look.metalness,
+    roughness: look.roughness,
     transparent: true,
-    opacity: own ? 0 : DISC_OPACITY,
-    depthWrite: false,
+    opacity: own ? 0 : 1,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   m.name = "lc-wheel-blur-disc";
-  if (!own) sharedDiscs.set(key, m);
+  if (!own) sharedRims.set(key, m);
   return m;
+}
+
+/** After the ground's contact shadows (-1), before glass, smoke, spray and the lines drawn on the road */
+const RIM_RENDER_ORDER = -0.5;
+
+/** Whether a model's blurred rim has a picture on it, not only flat colour */
+function pictured(node: THREE.Object3D): boolean {
+  let found = false;
+  node.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[]) {
+      const image = m.map?.image as { width?: number; height?: number } | undefined;
+      if (m.map && !(image && (image.width ?? 0) <= FLAT_PICTURE_PX && (image.height ?? 0) <= FLAT_PICTURE_PX)) found = true;
+    }
+  });
+  return found;
 }
 
 /**
  * Sets up a corner's blur: the solid rim's parts are gathered into a group of their own inside `spin`, and the blurred
- * rim is the model's `<wheelName>_RIMBLUR` or a disc made over the rim's outer face. `ownMaterials`: the car's
- * materials are its own (not shared with the AI field's pool), so the blur can fade. `colour`: the disc's colour where
- * the car's file gives it (a rim whose colours lie on one picture has none to take a mean of). Null: nothing to blur.
+ * rim is the model's `<wheelName>_RIMBLUR` or one worked out from those parts. `ownMaterials`: the car's materials are
+ * its own (not shared with the AI field's pool), so the blur can fade. `colour`: the rim's colour where the car's file
+ * gives it, for a picture that can't be read. Null: nothing to blur.
  */
 export function attachWheelBlur(
   spin: THREE.Object3D,
   wheelName: string,
-  opts: { isLeft: boolean; tyreRadiusM: number; ownMaterials: boolean; colour?: readonly [number, number, number] }
+  opts: { isLeft: boolean; tyreRadiusM: number; ownMaterials: boolean; colour?: readonly [number, number, number]; ownBlur?: boolean }
 ): WheelBlur | null {
-  const blurNode = spin.getObjectByName(`${wheelName}_RIMBLUR`) ?? null;
+  let blurNode = spin.getObjectByName(`${wheelName}_RIMBLUR`) ?? null;
   // The model's blurred rim never draws at rest, nor at all with the blur off
   if (blurNode) blurNode.visible = false;
   if (!wheelBlurRequested()) return null;
@@ -105,7 +117,13 @@ export function attachWheelBlur(
   // without the list, every rim part but the discs, callipers and hubs
   const hides = blurNode?.userData?.hides as string[] | undefined;
   const hidden = Array.isArray(hides) && hides.length > 0 ? new Set(hides) : null;
+  // A flat disc is not this rim spinning: worked out from the rim instead, over the same parts
+  if (blurNode && (opts.ownBlur === false || !pictured(blurNode))) {
+    blurNode.removeFromParent();
+    blurNode = null;
+  }
   const solidMeshes: THREE.Mesh[] = [];
+  const kept: THREE.Mesh[] = [];
   spin.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || o.name.endsWith("_TYRE")) return;
@@ -113,10 +131,25 @@ export function attachWheelBlur(
     if (hidden) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (!mats.every((m) => hidden.has(m.name))) return;
-    } else if (KEEP_RE.test(names(o))) return;
+    } else if (KEEP_RE.test(names(o))) {
+      kept.push(mesh);
+      return;
+    }
     solidMeshes.push(mesh);
   });
+  const toSpin = new THREE.Matrix4().copy(spin.matrixWorld).invert();
+  const partOf = (mesh: THREE.Mesh): RimPart => ({ mesh, toSpin: new THREE.Matrix4().multiplyMatrices(toSpin, mesh.matrixWorld) });
+  // A rim that goes by a hub's name is all there is (the BMW M4 GT3's `Tire_Hub`): what reaches as far as a rim does
+  if (solidMeshes.length === 0 && !hidden) {
+    solidMeshes.push(...kept.filter((m) => !/disc|disk|brake|rotor|calip/i.test(names(m)) && rimReach([partOf(m)]) > 0.55 * opts.tyreRadiusM));
+  }
   if (solidMeshes.length === 0) return null;
+  // Without the model's own list, a brake disc it doesn't name is told by its shape
+  if (!blurNode && !hidden) {
+    const parts = solidMeshes.map(partOf);
+    const behind = behindRim(parts, opts.isLeft);
+    if (behind.size) solidMeshes.splice(0, solidMeshes.length, ...parts.filter((p) => !behind.has(p)).map((p) => p.mesh));
+  }
   const solid = new THREE.Group();
   solid.name = `${wheelName}_SOLID`;
   spin.add(solid);
@@ -126,6 +159,7 @@ export function attachWheelBlur(
   const fade: WheelBlur["fade"] = [];
   const switched: THREE.Object3D[] = [];
   let blurred: THREE.Object3D;
+  let rim: WheelBlur["rim"];
   if (blurNode) {
     blurred = blurNode;
     blurNode.traverse((o) => {
@@ -146,55 +180,38 @@ export function attachWheelBlur(
       mesh.material = Array.isArray(mesh.material) ? own : own[0];
     });
   } else {
-    // The rim's extent in the spin group's frame: its radius (under the tyre's bead) and its outer face
-    const toSpin = new THREE.Matrix4().copy(spin.matrixWorld).invert();
-    const v = new THREE.Vector3();
-    const m4 = new THREE.Matrix4();
-    let r = 0;
-    let face = opts.isLeft ? -Infinity : Infinity;
-    const colour = new THREE.Color(0, 0, 0);
-    let weight = 0;
-    for (const mesh of solidMeshes) {
-      const p = mesh.geometry.getAttribute("position");
-      if (!p) continue;
-      m4.multiplyMatrices(toSpin, mesh.matrixWorld);
-      const step = Math.max(1, Math.floor(p.count / 2000));
-      for (let i = 0; i < p.count; i += step) {
-        v.fromBufferAttribute(p, i).applyMatrix4(m4);
-        r = Math.max(r, Math.hypot(v.y, v.z));
-        face = opts.isLeft ? Math.max(face, v.x) : Math.min(face, v.x);
-      }
-      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        const std = mat as THREE.MeshStandardMaterial;
-        if (!std.color) continue;
-        // A textured rim's colour is mostly its map's: taken as a mid-dark metal
-        colour.add(std.map ? new THREE.Color(0.18, 0.18, 0.19) : std.color);
-        weight++;
-      }
-    }
-    if (!(r > 0.05) || !Number.isFinite(face)) {
+    const parts = solidMeshes.map(partOf);
+    const options: RimOptions = { isLeft: opts.isLeft, limitM: 0.9 * opts.tyreRadiusM, colour: opts.colour };
+    const look = rimLook(parts, options);
+    if (!look) {
       solid.parent?.remove(solid);
       for (const m of solidMeshes) spin.attach(m);
       return null;
     }
-    r = Math.min(r, 0.85 * opts.tyreRadiusM);
-    if (weight > 0) colour.multiplyScalar(1 / weight);
-    if (opts.colour) colour.setRGB(...opts.colour);
-    const geometry = discGeometry(r * 0.97, opts.isLeft);
-    const material = discMaterial(colour, opts.ownMaterials);
-    const disc = new THREE.Mesh(geometry, material);
+    const material = rimMaterial(look, opts.ownMaterials);
+    const disc = new THREE.Mesh(look.geometry, material);
     disc.name = `${wheelName}_BLURDISC`;
-    disc.position.x = face + (opts.isLeft ? 0.002 : -0.002);
-    disc.renderOrder = 2;
+    disc.renderOrder = RIM_RENDER_ORDER;
+    // Shaded as the rim it stands in for: without it the disc stayed sunlit in another car's shadow
+    disc.receiveShadow = true;
     spin.add(disc);
     blurred = disc;
-    if (opts.ownMaterials) fade.push({ material, opacity: DISC_OPACITY });
+    // Fully in by the time the solid rim goes, or the wheel would be see-through between the two
+    if (opts.ownMaterials) fade.push({ material, opacity: 1, fullAt: 0.5 });
+    rim = { parts, options };
   }
   blurred.visible = false;
-  return { solid, blurred, fade, switched, hideSolid: blurNode !== null, on: false };
+  return { solid, blurred, fade, switched, hideSolid: true, rim, on: false };
 }
 
-/** Releases what the blur made for this car alone (its own materials; the shared discs and their geometry stay) */
+/** Works the blurred rim out again where the car's own rim has been repainted (a livery put on) */
+export function recolourWheelBlur(blur: WheelBlur): void {
+  if (!blur.rim) return;
+  const look = rimLook(blur.rim.parts, blur.rim.options);
+  if (look) (blur.blurred as THREE.Mesh).geometry = look.geometry;
+}
+
+/** Releases what the blur made for this car alone (its own materials; the shared ones and the rims' geometry stay) */
 export function disposeWheelBlur(blur: WheelBlur): void {
   for (const f of blur.fade) f.material.dispose();
 }
@@ -206,7 +223,7 @@ export function updateWheelBlur(blur: WheelBlur, amount: number): void {
     blur.blurred.visible = amount > 0.01;
     blur.solid.visible = !blur.hideSolid || !half;
     for (const s of blur.switched) s.visible = half;
-    for (const f of blur.fade) f.material.opacity = f.opacity * amount;
+    for (const f of blur.fade) f.material.opacity = f.opacity * Math.min(1, amount / (f.fullAt ?? 1));
     return;
   }
   const on = blur.on ? amount > 0.4 : amount > 0.6;

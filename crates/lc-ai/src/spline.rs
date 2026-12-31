@@ -9,6 +9,8 @@
 
 use lc_math::det64;
 
+use lc_track::{TrackWallQuery, WALL_SEGMENT_STRIDE};
+
 use crate::js;
 
 /// `AI_TRACK_DS`: the grid's spacing aimed for (m).
@@ -16,6 +18,13 @@ pub const AI_TRACK_DS: f64 = 2.0;
 
 /// The reference ambient the circuits' air density is quoted at (°C), as the TS field's `AMBIENT_C`.
 pub const REFERENCE_AMBIENT_C: f64 = 27.0;
+
+/// How far short of a barrier standing in the road the road ends for the AI (m).
+const BARRIER_ROOM_M: f64 = 0.2;
+/// The height above the road a car would hit a barrier at (m).
+const BUMPER_M: f64 = 0.3;
+/// A cut is eased in and out over this much lap either way (m).
+const CUT_EASE_M: f64 = 20.0;
 
 /// One centreline sample of a circuit, as its track data gives it: the samples are evenly spaced round the lap, the
 /// first at the start line.
@@ -58,6 +67,10 @@ pub struct AiTrack {
     /// Kerb on the left / right edge (0/1).
     pub kerb_l: Vec<u8>,
     pub kerb_r: Vec<u8>,
+    /// How much of the width a barrier takes from the left / right edge (m, 0 where none does), eased along the lap:
+    /// [`AiTrack::keep_off_barriers`].
+    pub cut_l: Vec<f64>,
+    pub cut_r: Vec<f64>,
 }
 
 /// Where a point is on the track ([`AiTrack::project`]): its lap distance and offset across the road (m, + right),
@@ -128,6 +141,20 @@ fn smooth_circular(a: &[f64], half: usize) -> Vec<f64> {
             sum / w
         })
         .collect()
+}
+
+/// `v` round the loop, eased: its running maximum over ±`reach` points, averaged under a raised cosine as wide, so it is
+/// nowhere below `v` and 0 beyond twice that.
+#[allow(clippy::cast_precision_loss)]
+fn eased_over(v: &[f64], reach: usize) -> Vec<f64> {
+    let n = v.len();
+    if reach == 0 || 4 * reach >= n || v.iter().all(|&x| x == 0.0) {
+        return v.to_vec();
+    }
+    let peak: Vec<f64> = (0..n).map(|i| (0..=2 * reach).fold(0.0, |m, k| js::max(m, v[(i + n + k - reach) % n]))).collect();
+    let weight: Vec<f64> = (0..=2 * reach).map(|k| 1.0 + det64::cos(core::f64::consts::PI * (k as f64 - reach as f64) / (reach as f64 + 1.0))).collect();
+    let sum: f64 = weight.iter().sum();
+    (0..n).map(|i| weight.iter().enumerate().map(|(k, w)| w * peak[(i + n + k - reach) % n]).sum::<f64>() / sum).collect()
 }
 
 /// `Math.sign(x) || 1`.
@@ -235,7 +262,55 @@ impl AiTrack {
             vcurv_raw[i] = (ys[b5] - 2.0 * ys[i] + ys[a5]) / (25.0 * ds * ds);
         }
         let vcurv = smooth_circular(&vcurv_raw, 3);
-        Some(Self { length_m, ds, n, x, y, z, tx, tz, rx, rz, kappa, width, bank, slope, vcurv, kerb_l, kerb_r })
+        Some(Self { length_m, ds, n, x, y, z, tx, tz, rx, rz, kappa, width, bank, slope, vcurv, kerb_l, kerb_r, cut_l: vec![0.0; n], cut_r: vec![0.0; n] })
+    }
+
+    /// Takes out of the road what `walls` stands on: a barrier's end inside the track data's width (Monaco's chicane has
+    /// one 3.3 m in) leaves its drivers and the marshals the rest. Each side is cut to [`BARRIER_ROOM_M`] short of the
+    /// nearest barrier a car would hit, eased over [`CUT_EASE_M`] either way so that a car off its line is back by then.
+    /// A barrier across the middle of the road is no side of it and cuts nothing.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    pub fn keep_off_barriers(&mut self, walls: Option<&TrackWallQuery>) {
+        let n = self.n;
+        let (mut l, mut r) = (vec![0.0f64; n], vec![0.0f64; n]);
+        if let Some(walls) = walls {
+            let mut ids = vec![0i32; 1024];
+            for i in 0..n {
+                let half = 0.5 * self.width[i];
+                let count = walls.near(self.x[i], self.z[i], half + self.ds, &mut ids);
+                for &id in &ids[..count] {
+                    let o = id as usize * WALL_SEGMENT_STRIDE;
+                    let w = |k: usize| f64::from(walls.segments()[o + k]);
+                    if w(4) > self.y[i] + BUMPER_M || w(5) < self.y[i] + BUMPER_M {
+                        continue;
+                    }
+                    let Some((a, b)) = self.across(i, (w(0), w(1)), (w(2), w(3))) else { continue };
+                    if a > 0.0 && b > 0.0 {
+                        r[i] = js::max(r[i], half - js::min(a, b) + BARRIER_ROOM_M);
+                    } else if a < 0.0 && b < 0.0 {
+                        l[i] = js::max(l[i], half + js::max(a, b) + BARRIER_ROOM_M);
+                    }
+                }
+            }
+        }
+        let ease = js_round(CUT_EASE_M / self.ds) as usize;
+        (self.cut_l, self.cut_r) = (eased_over(&l, ease), eased_over(&r, ease));
+    }
+
+    /// How far right of grid point `i` (m) the ends of the part of the segment `p`–`q` are that is level with it along
+    /// the lap (half the grid's spacing either way); `None` where no part of it is.
+    fn across(&self, i: usize, p: (f64, f64), q: (f64, f64)) -> Option<(f64, f64)> {
+        let to = |(x, z): (f64, f64)| {
+            let (dx, dz) = (x - self.x[i], z - self.z[i]);
+            (dx * self.tx[i] + dz * self.tz[i], dx * self.rx[i] + dz * self.rz[i])
+        };
+        let ((sp, np), (sq, nq)) = (to(p), to(q));
+        let reach = 0.5 * self.ds + 0.05;
+        if js::max(sp, sq) < -reach || js::min(sp, sq) > reach {
+            return None;
+        }
+        let at = |s: f64| if sp == sq { nq } else { np + (nq - np) * (js::clamp(s, js::min(sp, sq), js::max(sp, sq)) - sp) / (sq - sp) };
+        if sp == sq { Some((np, nq)) } else { Some((at(-reach), at(reach))) }
     }
 
     /// Lap distance wrapped into `[0, length_m)`.

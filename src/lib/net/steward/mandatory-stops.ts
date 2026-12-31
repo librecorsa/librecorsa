@@ -1,14 +1,15 @@
 /**
- * A private room's mandatory pit stops (MpRaceRules `pitStops`), judged by the room's host from what every car's packets
- * say, as drive-throughs and stop-gos are (penalty-serving.ts):
+ * An online race's mandatory pit stops, judged from what every car's packets say, as drive-throughs and stop-gos are
+ * (penalty-serving.ts): a private room's (MpRaceRules `pitStops`) by its host, Race C's by the race server
+ * (race-steward.ts):
  *
  *  - A stop is a visit to the pit lane with the car standing still for MIN_STOP_S at least, then out of the lane again.
  *  - A visit that served a drive-through or a stop-go is no stop: a car serving a penalty isn't worked on.
  *  - A car put in its pit box (sent back to the pits, back in the race after a reload) has to leave the lane first.
- *  - At the flag, each stop not made is MISSED_STOP_S on the car's time (as an AI race's are). A car out of the race
- *    owes nothing.
+ *  - At the flag, each stop not made is MISSED_STOP_S on the car's time (as an AI race's are), or what the race says
+ *    (`missedS`). A car out of the race owes nothing.
  *
- * The host keeps this; nothing of it runs on a server. No three.js and no DOM.
+ * No three.js and no DOM: the race server imports this file.
  */
 import { STANDSTILL_MS, type ServingCar } from './penalty-serving';
 
@@ -46,11 +47,30 @@ export class MandatoryStops {
   /** Cars judged at the flag (or out) */
   private readonly done = new Set<string>();
 
-  constructor(readonly required: number) {}
+  constructor(
+    readonly required: number,
+    /** Each stop not made by the flag (s) */
+    readonly missedS = MISSED_STOP_S,
+  ) {}
 
   /** Stops the car has made */
   stopsOf(peer: string): number {
     return this.made.get(peer) ?? 0;
+  }
+
+  /** The stops of the cars that made any, for a keeper that may be put to sleep */
+  counts(): Record<string, number> {
+    return Object.fromEntries(this.made);
+  }
+
+  /** The counts as they were kept */
+  restore(counts: Readonly<Record<string, number>>): void {
+    for (const [peer, made] of Object.entries(counts)) this.made.set(peer, made);
+  }
+
+  /** The car was in the pit lane when last seen */
+  inPitLane(peer: string): boolean {
+    return this.lastIn.get(peer) === true;
   }
 
   /** A car was put in its pit box: its standstill there is no stop */
@@ -76,7 +96,7 @@ export class MandatoryStops {
       if (car.finished) {
         this.done.add(car.id);
         const missing = this.required - this.stopsOf(car.id);
-        if (missing > 0) events.push({ kind: 'missed', peer: car.id, missing, seconds: missing * MISSED_STOP_S });
+        if (missing > 0) events.push({ kind: 'missed', peer: car.id, missing, seconds: missing * this.missedS });
         continue;
       }
       const wasIn = this.lastIn.get(car.id) === true;

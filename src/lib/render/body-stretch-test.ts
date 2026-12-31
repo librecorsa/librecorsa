@@ -341,11 +341,11 @@ async function checkCar(what: string, url: string, real: boolean): Promise<void>
 }
 
 async function main(): Promise<void> {
-  console.log("V4's longer cars");
+  console.log("V4's cars of another wheelbase");
   installPage();
-  check("the GT-R GT1 alone, at 2.780 m", JSON.stringify(V4_WHEELBASE_M) === JSON.stringify({ [CAR]: 2.78 }));
+  check("the GT-R GT1 at 2.780 m and the 934 at 2.270 m alone", JSON.stringify(V4_WHEELBASE_M) === JSON.stringify({ [CAR]: 2.78, "porsche-934-rsr": 2.27 }));
   for (const id of Object.keys(VEHICLE_MODELS) as VehicleModelId[]) {
-    if (id === CAR) continue;
+    if (id in V4_WHEELBASE_M) continue;
     const config = VEHICLE_MODELS[id].rigConfig;
     if (v4RigConfig(id, config) !== config || v4BodyLength(id, config.chassis) !== 1) check(`${id} is drawn as it is`, false);
   }

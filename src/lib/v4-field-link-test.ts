@@ -8,8 +8,9 @@
  */
 import { readFileSync } from "node:fs";
 import { getActiveTrackData, planCheckFor, setActiveTrack, type AiPlanCheck, type RawTrackJson } from "./track-data";
+import { readPlayerLines, type PlayerLines, type PlayerLinesFile } from "./sim/player-lines";
 import type { V4FieldCar } from "./sim/v4-field-car";
-import { OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
+import { DEFAULT_PLAN_GRIP, OWN_PHYSICS_PLAN_GRIP, v4PlanGrip } from "./sim/v4-plan-grip";
 import type { V4DriveController } from "./v4-drive-controller";
 import { aiTrackJson, fieldLine, fieldTrackJson, V4FieldLink, type V4FieldSession } from "./v4-field-link";
 import { CONE_LANE_EDGES, coneLaneRangeAt } from "./sim/cone-lanes";
@@ -41,12 +42,12 @@ setActiveTrack(id, JSON.parse(readFileSync(new URL(`../../public/tracks/${id}/tr
 const track = getActiveTrackData(1200);
 
 /** A fake V4 session: `has` lists the world calls this sim has; every call is logged in order */
-function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | string | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track, backend?: SimBackend) {
+function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(), results: Record<string, number | string | Float32Array | Float64Array> = {}, session0: Partial<V4FieldSession> & { drawnLeadS?: number } = {}, circuit = track, backend?: SimBackend, playerLines: Promise<PlayerLines | null> | null = null, lineOf: V4FieldCar | null = null, models: VehicleModelId[] = []) {
   const calls: string[] = [];
   /** `settle_ahead`'s places, a call each, and what V4 answers (how many are still to settle) */
   const ahead: number[][] = [];
   /** Where each spawn put its car */
-  const poses: { slot: number; x: number; z: number; yawRad: number; speedMs: number }[] = [];
+  const poses: { slot: number; x: number; y: number; z: number; yawRad: number; speedMs: number }[] = [];
   /** `ai_plan_limits` asks, kept apart (the call orders below are the field's own) */
   const limitAsks: number[] = [];
   /** `tyre_radii_m` asks, kept apart too: every sim here has the call, unless `has` names "!tyre_radii_m" */
@@ -56,6 +57,8 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   /** What happens in V4 on the way: as a spawn is asked for, once V4 has the new car, as its driver goes on */
   const during: { asked?: (slot: number) => void; spawned?: (slot: number) => void; driver?: (slot: number) => void; ahead?: (places: number[]) => number } = {};
   const warned: string[] = [];
+  /** Each AI line V4 was given, by its id */
+  const lines = new Map<number, Float64Array>();
   /** The cars registered (code, envelope), and the code each grid place's car was last spawned by */
   const registered = new Map<number, string>();
   const spawnCodes: number[] = [];
@@ -99,6 +102,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
         return has.has(name) ? { applied: true, result: during.ahead?.(places) ?? 0 } : { applied: false, result: null };
       }
       if (name === "enable_ai_driver") during.driver?.(args[0] as number);
+      if (name === "load_ai_line") lines.set(args[0] as number, args[1] as Float64Array);
       if (name === "enable_ai_driver" || name === "set_ai_driver_json") drivers.push([args[0] as number, args[args.length - 1] as string]);
       // The first number given (a grid place, a line id), else how many arguments
       calls.push(`${name}(${typeof args[0] === "number" ? args[0] : args.length})`);
@@ -116,10 +120,10 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
       if (refuses.has(`register(${code})`)) throw new Error("bad config");
       registered.set(code, json);
     },
-    async spawnCar(slot: number, code: number, pose: { x: number; z: number; yawRad: number; speedMs: number }) {
+    async spawnCar(slot: number, code: number, pose: { x: number; y: number; z: number; yawRad: number; speedMs: number }) {
       calls.push(`spawn(${slot})`);
       spawnCodes[slot] = code;
-      poses.push({ slot, x: pose.x, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
+      poses.push({ slot, x: pose.x, y: pose.y, z: pose.z, yawRad: pose.yawRad, speedMs: pose.speedMs });
       during.asked?.(slot);
       await Promise.resolve();
       during.spawned?.(slot);
@@ -127,7 +131,7 @@ function rig(has: ReadonlySet<string>, refuses: ReadonlySet<string> = new Set(),
   };
   const session: V4FieldSession = { controller: controller as unknown as V4DriveController, ready: true, polledLeadS: () => 0, carPoseLive: true, ...session0 };
   const quiet = { info: () => undefined, warn: (...a: unknown[]) => void warned.push(a.map(String).join(" ")) };
-  return { calls, registered, spawnCodes, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, ahead, poses, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet) };
+  return { calls, lines, registered, spawnCodes, drivers, inputs, warned, view, limitAsks, radiusAsks, fuelCalls, ahead, poses, during, commands: () => commands, link: new V4FieldLink(() => session, circuit, quiet, playerLines, lineOf, models) };
 }
 /** What `place` reads of a field car */
 const car = (s: number) => {
@@ -172,6 +176,64 @@ async function main(): Promise<void> {
     check("4. each spawned car taken out, by both calls in this order", calls.slice(-4).join() === "withdraw_car(3),retire_car(3),withdraw_car(4),retire_car(4)", calls.join());
   }
 
+  // 4a. The lines out of the quickest players' laps (player-lines.ts): the field drives its first car's, the Autopilot its
+  // own car's, each as its own line, so the rubber under the player's hands stays on the circuit's, and each on the share
+  // of grip its file gives. The circuit's own line for a car better on that, without a file, or while it isn't in
+  {
+    const raw = JSON.parse(readFileSync(new URL(`../../public/racing-lines/${id}.json`, import.meta.url), "utf8")) as PlayerLinesFile;
+    raw.cars["amg-gt3"].ai = 1.01;
+    raw.cars["bmw-m6-gt3"].ai = 0.92;
+    raw.cars.lc26.ai = 0.99;
+    delete raw.cars["lc-gt3"].ai;
+    const file = readPlayerLines(raw, track);
+    const own = file?.lineFor("amg-gt3", "gt3") ?? null;
+    const has = new Set([...ALL, "disable_ai_driver"]);
+    const grips = (drivers: [number, string][]) => drivers.map(([slot, json]) => `${slot}:${(JSON.parse(json) as { gripScale?: number }).gripScale}`).join();
+    const { lines, calls, drivers, link } = rig(has, new Set(), {}, {}, track, undefined, Promise.resolve(file));
+    check("4a. none before V4 has it", link.playersPath === null);
+    link.place(1, car(100));
+    for (let k = 0; k < 4; k++) await settle();
+    const sent = lines.get(1) ?? new Float64Array();
+    let off = 0;
+    for (let i = 0; i < sent.length; i += 2) off = Math.max(off, Math.abs(sent[i + 1] - (own?.offsetM({ s: sent[i] }) ?? NaN)));
+    check("4a. the field's line is the players' of its first car", own !== null && link.playersPath === own && sent.length > 32 && off < 1e-9, `${off} m off it`);
+    link.drivePlayer({ vehicle: "lc26", line: "f1", coolDownCapMs: null }, 1);
+    for (let k = 0; k < 4; k++) await settle();
+    check("4a. the Autopilot's is its own car's", lines.get(3) === fieldLine(track, "f1", file?.lineFor("lc26", "f1")) && link.drivesPlayer(1), calls.join());
+    check("4a. each on its share of grip", grips(drivers) === "1:1.01,0:0.99", grips(drivers));
+    link.dispose();
+    const none = async (what: string, playerLines: Promise<PlayerLines | null>, waitMs: number, vehicleId = "amg-gt3") => {
+      const r = rig(has, new Set(), {}, {}, track, undefined, playerLines);
+      r.link.place(1, Object.assign(car(100), { vehicleId }));
+      await new Promise((done) => setTimeout(done, waitMs));
+      const grip = v4PlanGrip(vehicleId as VehicleModelId, track.id, planCheckFor(vehicleId as VehicleModelId, "gt3"));
+      check(`4a. ${what}: the circuit's own line, on its share`, r.lines.get(1) === fieldLine(track, "gt3") && r.link.playersPath === null && r.link.recoverable(1) && grips(r.drivers) === `1:${grip}`, grips(r.drivers));
+      r.link.dispose();
+    };
+    await none("a car better on it", Promise.resolve(file), 20, "lc-gt3");
+    await none("a circuit without a file", Promise.resolve(null), 20);
+    await none("a file that doesn't come", new Promise(() => undefined), 2100);
+
+    // A field of several cars: all of it on the line of the car named, whichever car is placed first, and each car on
+    // its own share, or the lower of that line's and its own on the circuit's line where it has none on the players'.
+    // On the circuit's where the named car is better on that, or has a low share on the players' and another car none
+    const mixed = async (what: string, lineOf: VehicleModelId, other: VehicleModelId, line: Float64Array | undefined, want: string) => {
+      const as = (vehicleId: string, s: number) => Object.assign(car(s), { vehicleId });
+      const r = rig(has, new Set(), {}, {}, track, undefined, Promise.resolve(file), as(lineOf, 0), [other, lineOf]);
+      r.link.place(1, as(other, 100));
+      r.link.place(2, as(lineOf, 120));
+      for (let k = 0; k < 6; k++) await settle();
+      check(`4a. several cars, ${what}`, line !== undefined && r.lines.get(1) === line && grips(r.drivers) === want, `${grips(r.drivers)}, not ${want}`);
+      r.link.dispose();
+    };
+    const circuits = (vehicle: VehicleModelId) => v4PlanGrip(vehicle, track.id, planCheckFor(vehicle, "gt3"));
+    await mixed("all better on the players' line: the one of the player's car", "amg-gt3", "bmw-m6-gt3", fieldLine(track, "gt3", own), "1:0.92,2:1.01");
+    await mixed("an AI's better on the circuit's line, the player's with its full share on the players': that one", "amg-gt3", "lc-gt3", fieldLine(track, "gt3", own), `1:${Math.min(1.01, circuits("lc-gt3") ?? DEFAULT_PLAN_GRIP)},2:1.01`);
+    await mixed("... the player's with a low share on the players': the circuit's", "bmw-m6-gt3", "lc-gt3", fieldLine(track, "gt3"), `1:${circuits("lc-gt3")},2:${circuits("bmw-m6-gt3")}`);
+    await mixed("all better on the players' line, the player's with a low share: still that one", "bmw-m6-gt3", "amg-gt3", fieldLine(track, "gt3", file?.lineFor("bmw-m6-gt3", "gt3")), "1:1.01,2:0.92");
+    await mixed("the player's better on the circuit's line: that one", "lc-gt3", "amg-gt3", fieldLine(track, "gt3"), `1:${circuits("amg-gt3")},2:${circuits("lc-gt3")}`);
+  }
+
   // 4b. The field's cars are drawn at the frame's time: their poses' lead is worked out in the field's frame, for the
   // poses they read then (`polledLeadS`), not car 0's drawn lead (that of the last draw's pose to the last draw's time,
   // which drew every field car a frame behind: each frame moved on by the frame before's length, back and forth)
@@ -197,6 +259,25 @@ async function main(): Promise<void> {
     const without = rig(ALL);
     check("4c. none without one", without.link.playerDamage() === null);
     without.link.dispose();
+  }
+
+  // 4d. Where barriers stand in the road, as the engine answers the AI track: its points are 2 m apart, each edge its own
+  {
+    const { link } = rig(ALL, new Set(), { load_ai_track_json: new Float64Array([100, 1.5, 0, 102, 3.5, 0.25]) });
+    check("4d. none before the engine has the circuit", link.roadCutAt(100) === null);
+    link.place(3, car(100));
+    await settle();
+    await settle();
+    const at = (s: number) => JSON.stringify(link.roadCutAt(s));
+    check("4d. what the nearest point loses at each edge", at(100.9) === '{"left":1.5,"right":0}' && at(101.9) === '{"left":3.5,"right":0.25}', `${at(100.9)} ${at(101.9)}`);
+    check("4d. none away from it", link.roadCutAt(98) === null && link.roadCutAt(104) === null, `${at(98)} ${at(104)}`);
+    link.dispose();
+    const older = rig(ALL);
+    older.link.place(3, car(100));
+    await settle();
+    await settle();
+    check("4d. an engine that answers nothing cuts nothing, and its cars are driven", older.link.roadCutAt(100) === null && older.link.recoverable(3));
+    older.link.dispose();
   }
 
   // 5. A sim without the field's AI line (build 8): cars spawned, no driver, none put back; the missing call told once
@@ -377,6 +458,8 @@ async function main(): Promise<void> {
     let ok = line.length === j.samples.length * 2;
     for (let i = 1; ok && i < line.length / 2; i++) ok = line[i * 2] > line[i * 2 - 2] && Number.isFinite(line[i * 2 + 1]);
     check("6. the line: [s, n] pairs, s rising, n finite", ok);
+    const elsewhere = Object.assign(Object.create(track) as typeof track, { id: "elsewhere" });
+    check("6. the line is worked out once for each circuit and line", fieldLine(track, "gt3") === line && fieldLine(track, "f1") !== line && fieldLine(elsewhere, "gt3") !== line);
   }
 
   // 6b. A line V4's driver is moved off (v4-line-moves.ts): each circuit's own stretches alone, each on its own line
@@ -846,7 +929,7 @@ async function main(): Promise<void> {
     link.drivePlayer(auto, 1);
     link.drivePlayer(auto, 1);
     for (let k = 0; k < 4; k++) await settle();
-    check("13. the autopilot: the AI track once, the car's own line, its driver on car 0", calls.join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1),load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(1), calls.join());
+    check("13. the autopilot: the AI track once, the car's own line, its driver on car 0", calls.join() === "load_ai_track_json(1),load_ai_line(1),load_pit_lane_json(1),load_ai_line(3),enable_ai_driver(0)" && link.drivesPlayer(1), calls.join());
     link.drivePlayer(auto, 1);
     await settle();
     check("13. nothing sent twice, no pace cap", calls.length === 5 && Number.isNaN(cap()), `${calls.join()} ${cap()}`);
@@ -871,7 +954,7 @@ async function main(): Promise<void> {
     check("13. a car spawned since has no driver yet", !link.drivesPlayer(2));
     link.drivePlayer(auto, 2);
     for (let k = 0; k < 3; k++) await settle();
-    check("13. ... and gets it", calls.slice(6).join() === "load_ai_line(2),enable_ai_driver(0)" && link.drivesPlayer(2), calls.join());
+    check("13. ... and gets it", calls.slice(6).join() === "load_ai_line(3),enable_ai_driver(0)" && link.drivesPlayer(2), calls.join());
     link.drivePlayer(null, 2);
     await settle();
     link.drivePlayer(null, 2);
@@ -1192,26 +1275,33 @@ async function main(): Promise<void> {
     check("21. left meanwhile: not asked again, no car goes in", gone.ahead.length === 1 && !gone.calls.some((c) => c.startsWith("spawn")), gone.calls.join());
   }
 
-  // 22. A car put on the same spot again goes where it first went there: the TS car's own few µm between two starts are
-  // not V4's to settle again. Another spot, or a car that came to rest elsewhere, goes where it is
+  // 22. A car goes into V4 on the spot it was put on: V4 settles it itself, so where its TS car came to rest (the old
+  // model settles a car down a slope, up to millimetres off) is not V4's car's
   {
     const { poses, link } = rig(ALL);
-    const on = (spot: number, x: number, z: number, speedMs = 0) => ({ ...car(100), worldPosition: { x, y: 0, z }, placedOn: { x: spot, z: 50, yawRad: 0, speedMs } }) as unknown as V4FieldCar;
+    const on = (spot: number, x: number, z: number, speedMs = 0, extra: object = {}) =>
+      ({ ...car(100), worldPosition: { x, y: 0, z }, placedOn: { x: spot, z: 50, yawRad: 0, speedMs }, ...extra }) as unknown as V4FieldCar;
     const put = async (slot: number, c: V4FieldCar) => {
       link.place(slot, c);
       for (let k = 0; k < 6; k++) await settle();
       return poses.at(-1)!;
     };
     const first = await put(1, on(10, 10.000012, 50.000003));
-    check("22. first where the TS car settled", first.x === 10.000012 && first.z === 50.000003, JSON.stringify(first));
+    check("22. goes in on the spot it was put on, not where its TS car came to rest", first.x === 10 && first.z === 50 && first.yawRad === 0, JSON.stringify(first));
     const again = await put(1, on(10, 10.000004, 49.999995));
     check("22. the same spot again: the same place, bit for bit", again.x === first.x && again.z === first.z && again.yawRad === first.yawRad, JSON.stringify(again));
     const other = await put(2, on(10, 9.99999, 50.000001));
     check("22. ...for any car of the field", other.slot === 2 && other.x === first.x && other.z === first.z, JSON.stringify(other));
     const next = await put(1, on(14, 14.00001, 50.00001));
-    check("22. another spot is its own", next.x === 14.00001 && next.z === 50.00001, JSON.stringify(next));
-    const moved = await put(1, on(10, 10.004, 50));
-    check("22. a car that came to rest millimetres off is put where it is", moved.x === 10.004 && moved.z === 50, JSON.stringify(moved));
+    check("22. another spot is its own", next.x === 14 && next.z === 50, JSON.stringify(next));
+    const rolled = await put(1, on(10, 10.004, 50));
+    check("22. however far its TS car rolled, still the spot", rolled.x === 10 && rolled.z === 50, JSON.stringify(rolled));
+    // (the ground's height depends on where it is asked, so a query where the car came to rest shows)
+    const groundQuery = { query: (x: number, z: number, _y: number, hit: { height: number }) => ((hit.height = x + z / 100), true) };
+    const grounded = await put(1, on(10, 10.004, 50.002, 0, { groundQuery }));
+    check("22. its height is the ground's at the spot", grounded.y === 10.5, JSON.stringify(grounded));
+    const rolling = await put(1, on(10, 10.3, 50, 16.5, { vxMs: 16.45 }));
+    check("22. a rolling spot's speed is the one asked, not the TS car's by then", rolling.speedMs === 16.5 && rolling.x === 10, JSON.stringify(rolling));
     const plain = await put(3, car(100));
     check("22. a car that says no spot is put where it is", plain.x === track.getSampleAtDistance(100).position.x, JSON.stringify(plain));
     link.dispose();
@@ -1256,14 +1346,19 @@ async function main(): Promise<void> {
     check("23. a mod's driver takes a careful share of what was measured, not its base's figure", grip.get(1) === OWN_PHYSICS_PLAN_GRIP && grip.get(2) === OWN_PHYSICS_PLAN_GRIP && grip.get(3) === model && model !== OWN_PHYSICS_PLAN_GRIP, JSON.stringify([...grip]));
     link.dispose();
 
-    // Put on one spot, a mod does not take over its base's first place there, nor another mod's
+    // Put on one spot, a mod, another mod and their base each go in on the spot itself (check 22's rule: no place is kept
+    // from one car for the next), each as its own car
     const spots = rig(has, new Set(), lim);
     const at = (own: CarSimProfile | null, x: number) => ({ ...on(100, own), worldPosition: { x, y: 0, z: 50 }, placedOn: { x: 10, z: 50, yawRad: 0, speedMs: 0 } }) as unknown as V4FieldCar;
     for (const [slot, own, x] of [[1, a, 10.00001], [2, b, 10.00002], [3, null, 10.00003]] as const) {
       spots.link.place(slot, at(own, x));
       for (let k = 0; k < 20; k++) await settle();
     }
-    check("23. a spot is remembered for each car on its own", spots.poses.map((p) => p.x).join() === "10.00001,10.00002,10.00003", JSON.stringify(spots.poses));
+    check(
+      "23. on one spot, each goes in on the spot itself and as its own car",
+      spots.poses.map((p) => `${p.slot}:${p.x},${p.z},${p.yawRad},${p.speedMs}`).join(" ") === "1:10,50,0,0 2:10,50,0,0 3:10,50,0,0" && spots.spawnCodes.slice(1).join() === [codes.a, codes.b, codes.base].join(),
+      `${JSON.stringify(spots.poses)} ${spots.spawnCodes.join()}`
+    );
     spots.link.dispose();
 
     // Settled ahead of the spawns under the codes they are spawned by

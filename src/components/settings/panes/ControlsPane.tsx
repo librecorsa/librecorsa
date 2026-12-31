@@ -27,6 +27,8 @@ import {
   touchPreset,
   touchSize,
   touchSteerSensitivity,
+  touchVibrate,
+  touchVibrationKinds,
 } from "../defs";
 import { useSettingsEnv } from "../env";
 import { SettingsCard } from "../fields";
@@ -71,6 +73,7 @@ export const ControllerTab = ControllerSetup;
 export const WheelTab = () => <WheelSetup first />;
 
 export const TOUCH_ROWS = [touchLayout, touchSteerSensitivity, touchAutoThrottle, touchAutoBrake];
+export const TOUCH_VIBRATION_ROWS = [touchVibrate, ...touchVibrationKinds];
 export const TILT_ROWS = [tiltSteer, tiltRange, tiltLinearity, tiltDeadZone, tiltInvert];
 export const PLACEMENT_ROWS = [touchSize, touchInset, touchLift, touchOpacity];
 
@@ -95,6 +98,7 @@ export function TouchTab() {
         ) : null}
       </SettingsCard>
       <SettingsCard title={screen("steeringPedals")} rows={TOUCH_ROWS} />
+      <SettingsCard title={tx("vibration")} rows={TOUCH_VIBRATION_ROWS} />
       <SettingsCard
         title={tx("tilt.title")}
         rows={TILT_ROWS}

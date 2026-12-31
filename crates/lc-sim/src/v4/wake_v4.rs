@@ -186,6 +186,16 @@ impl LagrangianWakeTrail {
         }
         self.steps = self.steps.wrapping_add(1);
     }
+
+    /// [`Self::step`] for a car that has left the race: its trail goes on from where the car was last seen, standing.
+    /// The parcels it left drift and age as ever, and standing ones, which shed no wake, push them out. The pose the car
+    /// is parked in has no part: retiring one seats it a hair from where withdrawing it leaves it.
+    pub fn step_left(&mut self, wind: [f64; 2], dt: f64) {
+        if self.live {
+            let last = WakeEmitterV4 { speed_ms: 0.0, cd_a: 0.0, cl_a: 0.0, ..self.emitter };
+            self.step(&last, wind, dt);
+        }
+    }
 }
 
 /// The wake a car meets.

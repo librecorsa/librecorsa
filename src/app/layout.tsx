@@ -93,10 +93,12 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
   // The deployed build's commit (src/lib/build-id.ts), read from the page by the usage counter and the update check
   // rather than built into the game's script, so a deploy doesn't change the game's cached files.
-  // Also carries the static FoundPlay listing verification meta tag (zero JS / cookies / tracking).
+  // Also carries the static FoundPlay listing verification meta tag (zero JS / cookies / tracking) and Dark Reader's
+  // official opt-out (Next drops empty strings in `other`, and Dark Reader matches `meta[name="darkreader-lock"]`).
   other: {
     ...(BUILD_ID ? { "lc-build": BUILD_ID } : {}),
     "foundplay-verify": "foundplay-verify-60258591c2f56076",
+    "darkreader-lock": "true",
   },
   // Metadata URLs don't get a base path on their own
   // The SVG emblem draws its small version under 32 px; the PNG and ICO frames are for browsers without SVG icons
@@ -114,6 +116,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   // ui-allow: hex-in-style the browser chrome's colour is metadata, which cannot read a CSS token (lc-void)
   themeColor: "#08090D",
+  // Permanently dark: declares dark-only support before CSS loads so browser auto-darkening backs off and native
+  // controls stay dark in both OS themes (`only dark` is layered behind @supports in globals.css)
   colorScheme: "dark",
   // Draw under the notch, Dynamic Island and home indicator: the scene runs edge to edge and the UI keeps
   // to the safe area by itself (.lc-safe-frame, env(safe-area-inset-*); docs/DESIGN.md §9)
@@ -206,7 +210,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${geist.variable} ${geistMono.variable} ${chakraPetch.variable}`}
+      className={`dark bg-lc-void text-lc-chalk ${geist.variable} ${geistMono.variable} ${chakraPetch.variable}`}
     >
       <body className="bg-lc-void text-lc-chalk antialiased">
         {/* Old links to "/" go on to the game at /play before the home page is drawn (forward-to-game.ts) */}

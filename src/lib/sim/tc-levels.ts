@@ -15,6 +15,10 @@
  * slip, less the slip angle it already runs (`tcCombinedShare`), so each level asks for less wheelspin in the rain too
  * and TC 8–10 hold a GT3 floored out of a wet corner.
  *
+ * On V4 (crates/lc-ai `driver_aids`) that holds on a dry road too, at every level: the shares are the same, of V4's own
+ * live peak, less what the corner uses of the tyre. The cars' tables here are built on V3's peak and V4 doesn't aim by
+ * them: its tyres peak at up to 1.6 times less slip.
+ *
  * Pure, no DOM and no three.js: the setup codes and the lap checks read it.
  */
 import type { VehicleModelId } from "@/types/f1";

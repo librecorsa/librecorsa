@@ -6,9 +6,11 @@
  * Motordrome's track data (public/, hosted: `npm run fetch-dev-content`).
  */
 import { readFileSync } from "node:fs";
+import * as THREE from "three";
 import { createTrackSampleBuffer, getActiveTrackData, setActiveTrack, type RawTrackJson } from "../track-data";
 import { createLc26Sim } from "./f12026-car/Lc26Sim";
-import { createAmgGt3Sim } from "./gt3/AmgGt3Sim";
+import { compoundData, compoundForSlot } from "./f12026-car/F12026CarConfig";
+import { AMG_GT3_SIM_PROFILE, createAmgGt3Sim } from "./gt3/AmgGt3Sim";
 import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
 import type { SimulatorCar } from "./simulator-car";
 import { createRemoteCar } from "./runtime/remote-car";
@@ -373,8 +375,15 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
 {
   const amg = V4FieldCar.of(createAmgGt3Sim(track, null), 4, port);
   amg.resetToStartGrid(false, 2, 12, true);
-  const v = amg.vehicle;
-  const r0Of = (w: (typeof v.wheels)[number]) => (v as unknown as { tyreRadiusOf(w: unknown): number }).tyreRadiusOf(w);
+  // The car's own corners and tyre radii, from its data (FL, FR, RL, RR, as a pose counts; + x the car's left)
+  const { config } = AMG_GT3_SIM_PROFILE;
+  const ch = config.chassis;
+  const tyres = compoundData(config, compoundForSlot(config.compoundSlots, amg.tireCompound));
+  const corners = [0, 1, 2, 3].map((i) => ({
+    x: ((i % 2 === 0 ? 1 : -1) * (i < 2 ? ch.trackWidthFront : ch.trackWidthRear)) / 2,
+    z: ch.wheelbase * (i < 2 ? 1 - ch.frontWeightFraction : -ch.frontWeightFraction),
+    r0: (i < 2 ? tyres.front : tyres.rear).radius,
+  }));
   given = pose;
   const frames = [
     [0.33, 0.33, 0.34, 0.34],
@@ -391,15 +400,15 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
     for (let i = 0; i < 4; i++) (pose.wheelHubY as Float32Array)[i] = pose.pos[1] + hubs[i];
     amg.step(DT, NO_INPUT);
     for (let i = 0; i < 4; i++) {
-      const w = v.wheels[i];
-      const vis = amg.tyreVisuals.find((t) => t.hubInCar && Math.abs(t.hubInCar.x - w.hardpoint.x) < 1e-9 && Math.abs(t.hubInCar.z - w.hardpoint.z) < 1e-9);
+      const w = corners[i];
+      const vis = amg.tyreVisuals.find((t) => t.hubInCar && Math.abs(t.hubInCar.x - w.x) < 1e-9 && Math.abs(t.hubInCar.z - w.z) < 1e-9);
       if (!vis?.hubInCar || !vis.contactInCar) {
         worst = Infinity;
         continue;
       }
       worst = Math.max(worst, Math.abs(vis.hubInCar.y - ((pose.wheelHubY as Float32Array)[i] - pose.pos[1])));
       worstContact = Math.max(worstContact, Math.abs(vis.contactInCar.y - (vis.hubInCar.y - vis.loadedRadiusM)));
-      worstRadius = Math.max(worstRadius, Math.abs(vis.loadedRadiusM + vis.verticalDeflectionM - r0Of(w)));
+      worstRadius = Math.max(worstRadius, Math.abs(vis.loadedRadiusM + vis.verticalDeflectionM - w.r0));
     }
   }
   check("13. each drawn hub is V4's, frame after frame (< 0.1 mm off)", worst < 1e-4, `${(worst * 1000).toFixed(3)} mm`);
@@ -461,6 +470,47 @@ check("6. a teleport places V4's car", places.length === 2 && places[1] === 3);
   check("15. each contact is under its hub by that loaded radius", amg.tyreVisuals.every((t) => Math.abs(t.contactInCar!.y - (t.hubInCar!.y - t.loadedRadiusM)) < 1e-12));
   (port as { tyreR0?: unknown }).tyreR0 = undefined;
   given = null;
+}
+
+// 16. A frame in which the car is not stepped (V4's clock did not move): the drawn car goes on from the newest pose, the
+// car itself and what V4 is told stay as they were
+{
+  const lc = V4FieldCar.of(createLc26Sim(track, null), 7, port);
+  const mport = port as { leadS: number };
+  mport.leadS = 0.02;
+  const drawn = { position: new THREE.Vector3(1, 2, 3), quaternion: new THREE.Quaternion() };
+  const drawnVel = new THREE.Vector3();
+  const untouched = () => drawn.position.x === 1 && drawn.position.y === 2 && drawn.position.z === 3;
+  lc.teleportToDistance(600, 30);
+  given = pose;
+  poseAt(700, 0, 40);
+  lc.drawnAt(drawn.position, drawn.quaternion, drawnVel);
+  check("16. before its first step since a placement: not drawn on", untouched());
+  lc.step(DT, NO_INPUT);
+  poseAt(701, 0, 40);
+  pose.yawRate = 0.5;
+  const state = () => [lc.worldPosition.x, lc.worldPosition.z, lc.sMeters, lc.renderLeadS, lc.telemetry.speedKmh, lc.telemetry.currentLapTimeMs, port.capMs[7], places.length].join();
+  const before = state();
+  lc.drawnAt(drawn.position, drawn.quaternion, drawnVel);
+  const at = pose.pos, v = pose.vel;
+  check(
+    "16. drawn at the newest pose, carried on by the field's lead",
+    Math.hypot(drawn.position.x - (at[0] + v[0] * 0.02), drawn.position.y - (at[1] + v[1] * 0.02), drawn.position.z - (at[2] + v[2] * 0.02)) < 1e-9,
+    drawn.position.toArray().join()
+  );
+  const turned = new THREE.Quaternion(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5 * 0.02));
+  check("16. its heading turned by that pose's yaw rate over the lead", drawn.quaternion.angleTo(turned) < 1e-6, `${drawn.quaternion.angleTo(turned)}`);
+  check("16. the car itself is as its last step left it", state() === before, `${before} → ${state()}`);
+  lc.teleportToDistance(900, 30);
+  drawn.position.set(1, 2, 3);
+  lc.drawnAt(drawn.position, drawn.quaternion, drawnVel);
+  check("16. put somewhere else: not drawn on until it has stepped there", untouched());
+  lc.step(DT, NO_INPUT);
+  given = null;
+  lc.drawnAt(drawn.position, drawn.quaternion, drawnVel);
+  check("16. no pose: not drawn on", untouched());
+  pose.yawRate = 0;
+  mport.leadS = 0.012;
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks failed.` : `\nAll ${checks} V4 field car checks passed.`);

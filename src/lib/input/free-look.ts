@@ -6,7 +6,7 @@
  * The stick is read as one 2D deflection with a round dead zone, so every direction turns the head (no snapping to
  * the four axes), and the deflection sets the angle: full left looks over the left shoulder, letting go comes back.
  */
-import { PAD_PEDALS, type PadPedalSources } from "./bindings";
+import { PAD_PEDALS, pedalStick, type PadPedalSources } from "./bindings";
 import { isLikelyWheel, type ButtonBinding, type PadLike, type WheelSettings } from "./device-input";
 import { shapeStick } from "./stick-shape";
 
@@ -87,7 +87,7 @@ function wheelOnRightStick(wheel: Pick<WheelSettings, "steer" | "throttle" | "br
 
 /**
  * Whether the right stick already has a job, so looking around stays off: a pedal on it (the right-stick pedals, a
- * clutch on half of it), or a wheel binding that reads this pad's right-stick axes. The stick's click (R3) is a
+ * clutch on half of it, a pedal that has the whole stick), or a wheel binding that reads this pad's right-stick axes. The stick's click (R3) is a
  * button, not the stick: a button bound there leaves the stick free, as GT7 has nitro on R3 and the view on the stick.
  */
 export function rightStickBusy(
@@ -95,10 +95,7 @@ export function rightStickBusy(
   wheel?: Pick<WheelSettings, "steer" | "throttle" | "brake" | "clutch" | "handbrake" | "buttons">,
   padId?: string
 ): boolean {
-  for (const p of PAD_PEDALS) {
-    const src = pedalSources[p];
-    if (src?.kind === "axis" && onRightStick(src.axis)) return true;
-  }
+  for (const p of PAD_PEDALS) if (pedalStick(pedalSources[p]) === "right") return true;
   return wheel !== undefined && padId !== undefined && wheelOnRightStick(wheel, padId);
 }
 

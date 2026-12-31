@@ -1,8 +1,9 @@
 //! The road's surface from the session (`SimWorld::set_track_surface_json`, `hold_full_grip`, `reset_track_evolution`):
 //! the preset's rubber at a restart, the rate at once, time trials held at full grip, and a restart that clears the
-//! marbles and the road's heat. Each JSON is checked whole.
+//! marbles and the road's heat, and rain that takes the rubber and the marbles off. Each JSON is checked whole.
 
 use lc_ai::{MAX_GRID_CARS, SimWorld};
+use lc_math::det64;
 use lc_sim::vehicle::VehicleInputs;
 use lc_track::TrackEvolution;
 use lc_track::evolution::{BASELINE_RUBBER, SurfaceGripPreset};
@@ -97,6 +98,39 @@ fn a_time_trial_holds_full_grip() {
 }
 
 #[test]
+fn rain_takes_rubber_and_marbles_off_a_road_that_is_not_even() {
+    // Ten seconds of rain at 60 times the road's rate, over marbles half as deep as they get
+    let after = |preset: &str, rest: &str, held: bool| {
+        let mut w = SimWorld::on_flat_ground();
+        w.init_track_evolution(LAP_M, BASE_C);
+        w.set_track_surface_json(&format!(r#"{{"preset": "{preset}", "timeScale": 60{rest}}}"#)).unwrap();
+        w.reset_track_evolution().unwrap();
+        w.hold_full_grip(held);
+        w.track_evolution_mut().unwrap().lane_marbles.fill(0.5);
+        for _ in 0..5000 {
+            w.step_500hz(&[VehicleInputs::default(); MAX_GRID_CARS]);
+        }
+        let e = w.track_evolution().unwrap();
+        (line_rubber(e), f64::from(e.lane_marbles[2]), e.clone())
+    };
+    // Heavy rain: toward 0.35 with a 20 min time constant, the marbles three times as fast; half as hard, half as fast
+    for (rain, minutes) in [(1.0, 10.0), (0.5, 5.0)] {
+        let (rubber, marbles, _) = after("saturated", &format!(r#", "rain": {rain}"#), false);
+        let left = |rate: f64| det64::exp(-rate * minutes / 20.0);
+        println!("rain {rain}: rubber 0.95 -> {rubber:.4}, marbles 0.5 -> {marbles:.4}");
+        assert!((rubber - (0.35 + 0.6 * left(1.0))).abs() < 1e-3 && (marbles - 0.5 * left(3.0)).abs() < 2e-3, "{rubber} {marbles}");
+    }
+    // It lays no rubber on a road with less than it leaves
+    let green = SurfaceGripPreset::Green.rubber();
+    assert!(after("green", r#", "rain": 1"#, false).2.racing_line_rubber.iter().all(|r| (r - green).abs() < 1e-7));
+    // An even road, one held at full grip and a dry one are what they were
+    for (rest, held) in [(r#", "even": true"#, false), ("", true), ("", false)] {
+        let rain = if held || !rest.is_empty() { 1.0 } else { 0.0 };
+        assert!(after("heavy", &format!(r#"{rest}, "rain": {rain}"#), held).2 == after("heavy", rest, held).2, "{rest} held {held}");
+    }
+}
+
+#[test]
 fn each_json_is_checked_and_a_restart_needs_a_road() {
     let mut w = SimWorld::on_flat_ground();
     assert!(w.reset_track_evolution().is_err(), "no evolution running");
@@ -107,6 +141,10 @@ fn each_json_is_checked_and_a_restart_needs_a_road() {
         r#"{"preset": "natural", "timeScale": -1}"#,
         r#"{"preset": "natural", "timeScale": "fast"}"#,
         r#"{"preset": "natural", "timeScale": 1, "marbles": 0}"#,
+        r#"{"preset": "natural", "timeScale": 1, "even": 1}"#,
+        r#"{"preset": "natural", "timeScale": 1, "rain": 1.1}"#,
+        r#"{"preset": "natural", "timeScale": 1, "rain": -0.1}"#,
+        r#"{"preset": "natural", "timeScale": 1, "rain": "hard"}"#,
         "null",
     ] {
         assert!(w.set_track_surface_json(bad).is_err(), "{bad}");

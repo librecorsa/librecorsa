@@ -178,6 +178,12 @@
     "again": "Nhấn lần nữa để xác nhận",
     "spoken": "Nhấn giữ để xác nhận, hoặc nhấn hai lần."
   },
+  "mute": {
+    "muted": "Đã tắt tiếng",
+    "undo": "Đã tắt tiếng, {key} để bật lại",
+    "soundOn": "Đã bật tiếng",
+    "turnOn": "Bật tiếng"
+  },
   "holiday": {
     "holidays": "Chúc mừng mùa lễ hội",
     "christmas": "Giáng sinh vui vẻ",

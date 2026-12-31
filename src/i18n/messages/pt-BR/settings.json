@@ -25,7 +25,8 @@
         "keyboard": "Teclado",
         "controller": "Controle",
         "wheel": "Volante",
-        "touch": "Toque"
+        "touch": "Toque",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "Force feedback"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "Exige pedais nos gatilhos",
+    "vibration": "Exige Vibração",
     "touchScreen": "Exige tela de toque",
     "mouseSteer": "Exige direção com mouse",
     "mousePedals": "Exige pedais com mouse",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "Vibração"
     },
+    "vibrationKinds": {
+      "brakes": "ABS e travamentos",
+      "traction": "TC e patinação",
+      "slides": "Derrapagens em curva",
+      "ground": "Zebras, grama e ondulações",
+      "hits": "Batidas e aterrissagens"
+    },
+    "aidsInGrips": {
+      "label": "ABS e TC nas empunhaduras",
+      "hint": "Para controles cujos gatilhos não vibram"
+    },
     "steeringRate": {
       "label": "Velocidade da direção"
     },
@@ -427,6 +440,11 @@
         "high": "Alto"
       }
     },
+    "touchVibrate": {
+      "label": "Vibrar o celular",
+      "hint": "A vibração também precisa estar ligada nos ajustes do celular",
+      "off": "Este navegador não consegue vibrar o aparelho"
+    },
     "tiltSteer": {
       "label": "Inclinar para esterçar"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "Luzes de rotação"
+    },
+    "hidFfbOnPage": {
+      "label": "Modo de compatibilidade",
+      "hint": "O force feedback pelo navegador funciona como antes de 8 de dezembro. Experimente se o volante ficar sem força ou agir de forma estranha"
     },
     "quality": {
       "label": "Qualidade",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "Executar assistente de configuração",
     "runSetup": "Executar",
     "touch": "Toque",
+    "vibration": "Vibração",
     "tilt": {
       "title": "Direção por inclinação",
       "resetWhat": "a direção por inclinação",
@@ -1343,6 +1366,28 @@
       "title": "Ajuda de pilotagem",
       "resetWhat": "a ajuda de pilotagem"
     }
+  },
+  "phoneLink": {
+    "description": "Use o celular como volante sem fio com o SteerLink, um app gratuito para Windows de Hyeonwoo Im.",
+    "get": "Obter o SteerLink",
+    "getHint": "Instale neste PC e siga os passos do app para parear o celular.",
+    "open": "Abrir site",
+    "controls": "Controles",
+    "layout": "Controles do SteerLink",
+    "layoutHint": "O analógico esquerdo esterça, os gatilhos são os pedais e os bumpers trocam de marcha. Substitui o layout do seu controle.",
+    "layoutReady": "Direção, pedais e marchas combinam com o SteerLink.",
+    "applied": "Aplicado",
+    "apply": "Aplicar",
+    "undo": "Desfazer",
+    "gearboxHint": "Desligado, você troca de marcha pelo celular.",
+    "shiftCues": "Luzes e som de troca",
+    "telemetryHint": "Envia telemetria ao vivo ao SteerLink para o celular mostrar e tocar o ponto de troca.",
+    "portHint": "A telemetria vai para a porta {port}. O SteerLink escuta na {steerLinkPort}.",
+    "usePort": "Usar {port}",
+    "relayReady": "A telemetria é enviada enquanto você dirige.",
+    "relayTaken": "Outra aba do LibreCorsa está enviando telemetria. Feche-a e recarregue esta página.",
+    "relayOff": "Sem bridge",
+    "relayOffLine": "A telemetria precisa de um bridge rodando neste PC. O <link>app de desktop</link> do LibreCorsa inclui um."
   },
   "display": {
     "layout": {

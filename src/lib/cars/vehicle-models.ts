@@ -41,6 +41,7 @@ import { CHAPARRAL_2D_67_SIM_PROFILE, CHAPARRAL_2D_SIM_PROFILE, createChaparral2
 import { CHAPARRAL_2D_67_CONFIG, CHAPARRAL_2D_CONFIG } from "@/lib/sim/classic/Chaparral2dConfig";
 import { PORSCHE_934_RSR_SIM_PROFILE, createPorsche934RsrSim } from "@/lib/sim/classic/Porsche934RsrSim";
 import { PORSCHE_934_RSR_CONFIG } from "@/lib/sim/classic/Porsche934RsrConfig";
+import { V4_REDLINE_RPM } from "@/lib/sim/v4-revs";
 import { COPA_MONTANA_SIM_PROFILE, createCopaMontanaSim } from "@/lib/sim/stock/CopaMontanaSim";
 import { COPA_MONTANA_CONFIG } from "@/lib/sim/stock/CopaMontanaConfig";
 import { EURO_NASCAR_SIM_PROFILE, createEuroNascarSim } from "@/lib/sim/stock/EuroNascarSim";
@@ -394,7 +395,7 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     id: "porsche-934-rsr",
     classId: "classic",
     createSim: (track, trackRoot) => createPorsche934RsrSim(track, trackRoot),
-    limiterRpm: PORSCHE_934_RSR_CONFIG.gearbox.gears.redline_rpm,
+    limiterRpm: V4_REDLINE_RPM["porsche-934-rsr"],
     telemetryMaxRpm: 9000,
     tyreSetupRanges: PORSCHE_934_RSR_SIM_PROFILE,
     simProfile: PORSCHE_934_RSR_SIM_PROFILE,

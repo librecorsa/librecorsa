@@ -161,6 +161,14 @@ impl TrackColliderQuery {
         codec::decode_lctg(bytes)
     }
 
+    /// The same collider from a blob's head and its arrays, taken over without a copy ([`codec::decode_parts`]).
+    ///
+    /// # Errors
+    /// What `from_lctg_bytes` refuses, and an array of another length than the head says.
+    pub fn from_parts(head: &[u8], parts: codec::ColliderParts) -> Result<Self, TrackCodecError> {
+        codec::decode_parts(head, parts)
+    }
+
     #[must_use]
     pub fn triangle_count(&self) -> usize {
         self.tri_layer.len()

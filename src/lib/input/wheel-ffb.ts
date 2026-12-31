@@ -12,9 +12,9 @@
  * frame on a 2 ms timer (as fast as the browser's timers and the wheel's writes allow), with the vibrations
  * synthesised on that clock rather than at the frame rate.
  *
- * With the simulation worker driving a steering wheel's car (`sim/runtime/worker-ffb.ts`), the worker works the force
- * out on its car, with the same code (`ffb-shaper.ts`), and sends it to the bridge on a socket of its own, so a page
- * that stalls leaves no gap in it. The page still reaches the bridge first (the browser asks the player there before a
+ * The wheel worker shapes V4 frames directly. In a TS simulation the simulation worker shapes each step instead.
+ * Both use `sim/runtime/worker-ffb.ts` and send to the bridge on a socket of their own.
+ * The page still reaches the bridge first (the browser asks the player there before a
  * page may reach this computer's ports) and then hands the socket to the worker; its own messages (the zero force in
  * the menus, the direction test, telemetry) go on the worker's socket, and the worker's status comes back here. A
  * worker that cannot open it leaves the socket with the page, which then sends what the worker works out.
@@ -177,15 +177,18 @@ export function hidFfbHostFlag(search: string | null = typeof window !== "undefi
  * Whether a paired WebHID wheel is handed to the simulation worker, and why. The Thrustmaster T150 and TMX stay on the
  * page (#144): handed to the worker, a T150 was left limp, with the worker setting it up again right after the page's
  * teardown, while every force the page has sent it shows in Copy diagnostics. `?hidffb=page` keeps any wheel on the
- * page, `?hidffb=worker` hands any wheel over (the T150 too, to compare)
+ * page, `?hidffb=worker` hands any wheel over (the T150 too, to compare). Without either, `onPage` (the wheel setup's
+ * Compatibility mode, WheelSettings.hidFfbOnPage) keeps any wheel on the page
  */
 export function hidWorkerRoute(
   vendorId: number | undefined,
   productId: number | undefined,
-  flag: HidFfbHostFlag = hidFfbHostFlag()
+  flag: HidFfbHostFlag = hidFfbHostFlag(),
+  onPage = false
 ): { worker: boolean; reason: string } {
   if (flag === "page") return { worker: false, reason: "?hidffb=page" };
   if (flag === "worker") return { worker: true, reason: "?hidffb=worker" };
+  if (onPage) return { worker: false, reason: "Compatibility mode" };
   if (vendorId !== undefined && productId !== undefined && isThrustmasterPidWheel(vendorId, productId)) {
     return { worker: false, reason: "Thrustmaster T150 / TMX stay on the page (#144)" };
   }
@@ -197,7 +200,7 @@ const METER_WINDOW = 4800;
 /** Histogram bins for the meter's percentile: 0.01 wide, the last one catching everything from 2 up */
 const METER_BINS = 201;
 
-/** The simulation worker as the force feedback reaches it (`sim/runtime/worker-sim-host.ts`'s transport) */
+/** The wheel or simulation worker as the force feedback reaches it (`sim/runtime/worker-sim-host.ts`'s transport) */
 export interface FfbWorkerLink {
   post(command: FfbCommand): void;
   /** Calls `listener` with every event from the worker; returns the unsubscribe */
@@ -289,6 +292,8 @@ export class WheelFfbClient {
   private workerBlocked = false;
   /** Worker-side WebHID ownership: mirrors bridge handover, falling back cleanly to the page on `hidFallback` */
   private hidLinked: WebHidFfb | null = null;
+  /** The wheel setup's Compatibility mode (WheelSettings.hidFfbOnPage): WebHID force feedback is not handed to the worker */
+  private hidOnPagePref = false;
   private hidOwner: "page" | "worker" = "page";
   private hidWorkerBlocked = false;
   private hidWorkerDevice: string | null = null;
@@ -367,7 +372,7 @@ export class WheelFfbClient {
     nowMs: number,
     driving: boolean,
     vehicle?: string,
-    /** The simulation worker stepped the car this frame in lockstep (`beforeStep` told it the frame): it worked the force out */
+    /** The worker played this frame from V4 or from its own lockstep car */
     workerDrove = false
   ): void {
     this.hidFfbOn = wheelSettings.hidFfb;
@@ -376,6 +381,17 @@ export class WheelFfbClient {
     if ((!wheelSettings.hidFfb || !wheelSettings.ffbEnabled) && this.hidOwner === "worker") {
       this.worker?.post({ type: "ffb", op: "hidDisconnect" });
       this.releaseHidFromWorker(false);
+    }
+    const onPagePref = wheelSettings.hidFfbOnPage === true;
+    if (onPagePref !== this.hidOnPagePref) {
+      this.hidOnPagePref = onPagePref;
+      if (onPagePref && this.hidOwner === "worker" && hidFfbHostFlag() !== "worker") {
+        // Compatibility mode switched on while the worker plays the force: the page takes the wheel back for the session
+        this.logRoute("Compatibility mode: the page takes the wheel back");
+        this.worker?.post({ type: "ffb", op: "hidDisconnect" });
+        this.hidWorkerBlocked = true;
+        this.releaseHidFromWorker(true);
+      }
     }
     const useHidOnPage = this.usesHid();
     const useHidInWorker = this.hidFfbOn && this.hidOwner === "worker";
@@ -544,9 +560,9 @@ export class WheelFfbClient {
   }
 
   /**
-   * Before a driving frame's step, with the simulation worker attached: what the worker works this frame's force out
+   * Before a driving frame's step, with a worker attached: what the worker works this frame's force out
    * with (the settings when they changed, the rim as read now, the time since the last frame as `update` counts it).
-   * `driving` as for `update`. The worker uses it only when it steps the car in lockstep; sent every frame regardless
+   * `driving` as for `update`. The wheel worker plays V4 frames immediately. The simulation worker waits for the step.
    */
   beforeStep(wheelSettings: WheelSettings, pads: readonly PadLike[], nowMs: number, driving: boolean, vehicle?: string, v4?: V4FfbFrame): void {
     const f = this.prepareStep(wheelSettings, pads, nowMs, driving, vehicle, v4);
@@ -554,7 +570,7 @@ export class WheelFfbClient {
   }
 
   /**
-   * The session's simulation worker (null: none, or it is gone). While one is attached, the bridge connection and
+   * The worker handling wheel output (null when the page handles it). While one is attached, the bridge connection and
    * paired WebHID wheel the page opens are handed to it once ready.
    */
   attachWorker(link: FfbWorkerLink | null): void {
@@ -563,7 +579,7 @@ export class WheelFfbClient {
     this.unlistenWorker = null;
     if (this.owner === "worker") {
       this.worker?.post({ type: "ffb", op: "connect", on: false });
-      this.releaseFromWorker(false);
+      this.releaseFromWorker(link !== null);
     }
     if (this.hidOwner === "worker") {
       this.worker?.post({ type: "ffb", op: "hidDisconnect" });
@@ -600,6 +616,10 @@ export class WheelFfbClient {
       if (this.owner === "worker") this.releaseFromWorker(true);
       if (this.hidOwner === "worker") this.releaseHidFromWorker(true);
     } else if (event.type === "ffb") {
+      if ("ffbMeter" in event) {
+        this.workerMeter = event.ffbMeter;
+        return;
+      }
       if ("out" in event) {
         // The worker's force, while the page's socket is the open one
         if (this.owner === "page") this.pageSend(event.out);
@@ -653,7 +673,7 @@ export class WheelFfbClient {
     const rawDev = (hid as unknown as { device?: HidDeviceLike | null }).device ?? null;
     const vendorId = rawDev?.vendorId ?? hid.lastVendorId() ?? undefined;
     const productId = rawDev?.productId ?? undefined;
-    const route = hidWorkerRoute(vendorId, productId);
+    const route = hidWorkerRoute(vendorId, productId, hidFfbHostFlag(), this.hidOnPagePref);
     if (!route.worker) {
       // Kept on the page for this worker: the page plays the force, as when the worker cannot open WebHID
       this.logRoute(`kept on the page: ${route.reason}`);
@@ -730,7 +750,8 @@ export class WheelFfbClient {
     out.push(
       `  force played by: ${this.hidOwner}${this.hidOwner === "page" && this.hidWorkerBlocked ? " (kept there for this session)" : ""}; ` +
         `simulation worker ${this.worker ? "attached" : "none"}; Browser connection ${this.hidFfbOn ? "on" : "off"}` +
-        (flag ? `; ?hidffb=${flag}` : "")
+        (flag ? `; ?hidffb=${flag}` : "") +
+        (this.hidOnPagePref ? "; Compatibility mode on" : "")
     );
     out.push(`  Handover log (last ${HID_ROUTE_LOG_SIZE} lines):`);
     out.push(...(this.hidRouteLog.length > 0 ? this.hidRouteLog.map((l) => `    ${l}`) : ["    (none yet)"]));
@@ -898,6 +919,7 @@ export class WheelFfbClient {
     // here after frames out of the car)
     this.resetDriving(fadeIn);
     this.zeroOutput();
+    this.workerMeter = null;
     this.hidSink?.(0);
     // Straight to the wheel, past the writer's 2 ms spacing and any older queued value
     this.hidDriver?.stop();

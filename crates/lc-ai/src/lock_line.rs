@@ -90,7 +90,7 @@ pub fn line_within(t: &AiTrack, line: &[f64], limits: &CarLimits) -> Option<Lock
             (0..=2 * half).fold((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi), d| {
                 let q = (knot(k) + n + d - half) % n;
                 let w = 0.5 * t.width[q] - EDGE_M;
-                (js::max(lo, js::min(0.0, -w - line[q])), js::min(hi, js::max(0.0, w - line[q])))
+                (js::max(lo, js::min(0.0, t.cut_l[q] - w - line[q])), js::min(hi, js::max(0.0, w - t.cut_r[q] - line[q])))
             })
         })
         .collect();

@@ -5,7 +5,7 @@
  *   npx tsx scripts/verify/verify-wheel-sim-worker.ts
  *
  * The boards must not move: for the same wheel's controls, frame by frame, the worker's car is the car the page steps
- * itself (`?sim=main`), to the bit, for every car model, a timed lap and an AI race, whether the page shares memory
+ * itself (`?sim=main`), to the bit, for every car model and a timed lap, whether the page shares memory
  * with the worker (`sim-shared.ts`: an isolated page, the desktop app) or only sends it messages. Then the force
  * feedback the worker sends the bridge: the page's packets, the same to the last digit; it goes on while a frame is
  * late, and the late frame steps only what is left of its time. A worker that falls behind is sent no more than a few
@@ -19,19 +19,14 @@ import { setLc26OnRigidBody } from '../../src/lib/cars/lc26-engine';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { DEFAULT_WHEEL_SETTINGS, type PadLike, type WheelSettings } from '../../src/lib/input/device-input';
 import { WheelFfbClient } from '../../src/lib/input/wheel-ffb';
-import { AiOpponentField, aiDriversFor } from '../../src/lib/sim/ai-opponents';
 import { createSimHost, loopbackTransport, type SimTransport } from '../../src/lib/sim/runtime/sim-host';
 import { commandTransfer, eventTransfer, SIM_TICK_S, type SimCommand, type SimEvent } from '../../src/lib/sim/runtime/sim-protocol';
 import { SimRuntime } from '../../src/lib/sim/runtime/sim-runtime';
 import { createSharedWords } from '../../src/lib/sim/runtime/sim-shared';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
 import type { FfbSocketLike } from '../../src/lib/sim/runtime/worker-ffb';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
-import { TrackEnvironment } from '../../src/lib/sim/track-environment';
-import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData } from '../../src/lib/track-data';
 import type { ControlInputs, VehicleModelId } from '../../src/types/f1';
-import { loadGlbGeometry } from '../lib/glb-geometry';
 import * as THREE from 'three';
 
 const failures: string[] = [];
@@ -448,71 +443,6 @@ for (const [name, vehicle] of [
     client.dispose();
   }
   ref.client.dispose();
-}
-
-// ------------------------------------------------------------------------------------------------------------------
-console.log('\n== An AI race on the wheel: the page\'s race against the worker\'s, frame by frame');
-{
-  const vehicle: VehicleModelId = 'amg-gt3';
-  const OPPONENTS = 3;
-  const SKILL = 80;
-  const SEED = 4242;
-  const conditions = { ...DEFAULT_SESSION_CONDITIONS, weather: 'clear' as const };
-  const root = loadGlbGeometry(`public${track.meshUrl}`);
-  const setUpRace = (field: { raceLaps: number; gridOrder: string; playerGrid: string; damageLevel: string; aggressionAdd: number }) => {
-    field.raceLaps = 3;
-    field.gridOrder = 'qualifying';
-    field.playerGrid = 'middle';
-    field.damageLevel = 'full';
-    field.aggressionAdd = 0.1;
-  };
-  // The race on the page (`?sim=main`), stepped as drive-session steps a frame: the road, the player's car (held on
-  // the grid until the lights go out), the field
-  const pagePlayer = vehicleModelSpec(vehicle).createSim(track, root);
-  setUp(pagePlayer, false);
-  const pageEnv = new TrackEnvironment(track, conditions);
-  const pageField = new AiOpponentField(track, pagePlayer, aiDriversFor(OPPONENTS), pageEnv, { skill: SKILL, seed: SEED });
-  setUpRace(pageField as never);
-  pageField.startRace(true);
-  const recorded: { dt: number; inputs: ControlInputs }[] = [];
-  let raceS = 0;
-  for (let f = 0; raceS < 40; f++) {
-    const dt = frameDt(f);
-    raceS += dt;
-    const inputs = driver(pagePlayer);
-    recorded.push({ dt, inputs });
-    pageEnv.update(dt, pageField.sims());
-    const gridHeld = pageField.playerFrozen && pageField.manualStart && !pageField.gridStanding;
-    pagePlayer.gridHold = gridHeld;
-    if (!pageField.playerFrozen || gridHeld) pagePlayer.step(dt, inputs);
-    pageField.update(dt);
-  }
-
-  for (const path of PATHS) {
-    // The same race in the worker, the car in lockstep
-    const r = rig(vehicle, false, true, root, null, path);
-    const link = r.host.raceLink();
-    const env = new TrackEnvironment(track, conditions);
-    const race = new WorkerAiField(link!, env, r.car, OPPONENTS, SKILL, () => r.car.groundQuery ?? null);
-    race.seed = SEED;
-    setUpRace(race as never);
-    race.startRace(true);
-    for (const { dt, inputs } of recorded) {
-      frame(r, dt, inputs);
-      race.update();
-    }
-    const workerField = r.loop.runtime.raceField!;
-    const sim = r.loop.runtime.simulatedCar!;
-    const pageReport = JSON.stringify(pageField.report());
-    const workerReport = JSON.stringify(workerField.report());
-    check(
-      `the worker's race reports exactly what the page's does (${path})`,
-      pageReport === workerReport && race.phase === 'racing',
-      pageReport === workerReport ? `${raceS.toFixed(0)} s, ${OPPONENTS + 1} cars, P${race.status().position}` : 'reports differ'
-    );
-    const worst = worstDifference(poseOf(sim), poseOf(pagePlayer));
-    check(`the player's car ends where the page's does, to the bit (${path})`, worst === 0, `${(sim.vxMs * 3.6).toFixed(0)} km/h at ${sim.sMeters.toFixed(0)} m, largest difference ${worst}`);
-  }
 }
 
 // ------------------------------------------------------------------------------------------------------------------

@@ -23,7 +23,7 @@
  *                         -> { ok: true, name: string | null, code: string | null, nameKey: string | null }
  *
  * One board per circuit, car and revision (lap-types.ts `lapPhysicsVersion`: the physics version, the circuit's own
- * restarts, the LC26's engine): every driver appears once, with their fastest lap and what it
+ * restarts, the car's own, the LC26's engine): every driver appears once, with their fastest lap and what it
  * was driven with (assists, realism, dry or wet). A driver keeps one stored lap per such class, so the board can be
  * narrowed ("no assists only") and still show everyone's best of that kind. A weekly challenge (`event`) has its own
  * board with the same rules. Laps go up on the board of the physics and the circuit as they are now only: older boards
@@ -41,7 +41,8 @@ import { ASSIST_PRESETS, boardChoices, currentBoardBase, isCurrentLapPhysics, MA
 import { SIM_REALISM_LEVELS, type SimRealism } from "../../src/lib/sim/sim-realism";
 import { isVehicleModelId, VEHICLE_MODEL_IDS, type VehicleModelId } from "../../src/types/f1";
 import { nameProblem } from "../../src/lib/net/name-filter";
-import { isPermanentChallengeId } from "../../src/lib/net/weekly-challenge";
+import { isPermanentChallengeId, isSideTrialId } from "../../src/lib/net/weekly-challenge";
+import { isQualifyingId, qualifyingOf } from "../../src/lib/net/race-series";
 import { checkLap, OLDER_PHYSICS, TRACK_ID_RE, type CheckedLap } from "./lap-check";
 import { invalidateAutoWeeklyAwards, invalidateAutoWeeklyAwardsForDriver, moveDriverAwards } from "./awards";
 import { accountOfKey, KEY_USE_REFRESH_MS, keyProvesName, type KeyAccount, type NameOwner } from "./name-proof";
@@ -57,8 +58,10 @@ const CLAIM_LAPSES_MS = 183 * 24 * 3600 * 1000;
 const DRIVER_KEY_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const LAP_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const EVENT_ID_RE = /^\d{4}-W\d{2}$/;
-/** Any event id that may hold a board: a weekly ISO id, or a permanent trial (e.g. "middle-gear") */
-export const isBoardEventId = (event: string): boolean => EVENT_ID_RE.test(event) || isPermanentChallengeId(event);
+/** One of a week's three time trials: the race cars' ("2027-W01"), or a side one ("2027-W01-classic", "2027-W01-stage") */
+export const isWeekTrialId = (event: string): boolean => EVENT_ID_RE.test(event) || isSideTrialId(event);
+/** Any event id that may hold a board: a week's time trial, a permanent one ("middle-gear"), or a race's qualifying ("race-a-2027-01-04") */
+export const isBoardEventId = (event: string): boolean => isWeekTrialId(event) || isPermanentChallengeId(event) || isQualifyingId(event);
 /** `vehicle` for the board of every car on a circuit */
 export const ALL_CARS = "all";
 
@@ -174,6 +177,35 @@ export async function deleteLaps(
   }
   // The shared records and podiums may hold a lap taken off by hand
   if (opts.refreshAutoAwards && deleted > 0) await forgetSharedRows(deps.db);
+  return deleted;
+}
+
+/** A race's qualifying board is taken down this long after its last race (ms): its times are in the results by then */
+export const QUALIFYING_KEPT_MS = 7 * 86_400_000;
+/** Laps one hourly run takes down at most */
+const PRUNE_LAPS = 500;
+
+/** Takes down the laps and ghosts of the qualifying boards that ended QUALIFYING_KEPT_MS ago; how many went */
+export async function pruneQualifying(deps: { db: D1Database; ghosts?: R2Bucket }, nowMs: number): Promise<number> {
+  const boards = (
+    await deps.db.prepare("SELECT track_id, vehicle, physics, event FROM board_counts WHERE event >= 'race-' AND event < 'race.' AND drivers > 0").all<{
+      track_id: string;
+      vehicle: string;
+      physics: number;
+      event: string;
+    }>()
+  ).results;
+  let deleted = 0;
+  for (const b of boards) {
+    const run = qualifyingOf(b.event);
+    if (run && nowMs < run.toMs + QUALIFYING_KEPT_MS) continue;
+    const rows = await deps.db
+      .prepare("SELECT id FROM laps WHERE track_id = ? AND vehicle = ? AND physics = ? AND event = ? LIMIT ?")
+      .bind(b.track_id, b.vehicle, b.physics, b.event, PRUNE_LAPS - deleted)
+      .all<{ id: string }>();
+    deleted += await deleteLaps(deps, rows.results.map((r) => r.id));
+    if (deleted >= PRUNE_LAPS) break;
+  }
   return deleted;
 }
 

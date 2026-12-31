@@ -7,6 +7,7 @@
  * the race distance, which a tow never adds to. One real car is put down with `restorePose`, as the tow moves it.
  * The page's frame loop, the keys and buttons themselves and the HUD prompt are not run here.
  */
+import { readFileSync } from "node:fs";
 import { createFlatTestTrack } from "../lib/flat-track";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
 import { HoldToConfirm, TOW_HOLD_S, TOW_PACE_MS, TOW_S, TowToPit, towPlan } from "../../src/lib/sim/car-recovery";
@@ -200,6 +201,70 @@ const lane = {
   reset.holdForTow(20, 20);
   reset.reset();
   check("a restart under the tow lets the car go", !reset.controlsLocked);
+}
+
+console.log("\n== A race's tow leaves the old set on: a stop can be asked for from the box");
+{
+  const inBox = { laneM: 120, offsetM: 3, inLimitZone: true };
+  const make = () => {
+    const pit = new PitStopManager(lane, "soft");
+    pit.stopAfterTow = true;
+    return pit;
+  };
+  const stand = (pit: PitStopManager, seconds: number) => {
+    let last = pit.update({ dtS: DT, lane: inBox, trackS: 0, speedMs: 0, damage: 0, punctures: 0, canService: true });
+    let serviced = last.serviced ? 1 : 0;
+    let workedS = last.telemetry.phase === "servicing" ? DT : 0;
+    for (let i = 1; i < Math.round(seconds / DT); i++) {
+      last = pit.update({ dtS: DT, lane: inBox, trackS: 0, speedMs: 0, damage: 0, punctures: 0, canService: true });
+      if (last.serviced) serviced++;
+      if (last.telemetry.phase === "servicing") workedS += DT;
+    }
+    return { ...last.telemetry, served: serviced, workedS };
+  };
+  const towed = (pit: PitStopManager, during?: () => void) => {
+    pit.holdForTow(20, 20);
+    stand(pit, 0.5);
+    during?.();
+    pit.holdForTow(10, 20);
+    stand(pit, 0.5);
+    pit.endTow();
+  };
+
+  let pit = make();
+  pit.setStrategy({ boxRequested: true });
+  towed(pit);
+  let after = stand(pit, 10);
+  check("a stop asked for before the tow is dropped: the crew starts nothing", after.served === 0 && after.stopsMade === 0 && !after.strategy.boxRequested, after.phase);
+  check("... and one is offered to the car standing in its box", after.askStop === true);
+
+  pit.setStrategy({ boxRequested: true, nextCompound: "hard" });
+  const started = stand(pit, 0.1);
+  check("asked for in the box: the crew starts, and the offer is gone", started.phase === "servicing" && !started.askStop, started.phase);
+  after = stand(pit, 20);
+  check("... it takes a stop's time and counts, on the tyre picked", after.served === 1 && after.stopsMade === 1 && started.serviceTotalS >= 2 && after.workedS > 1.5 && after.compoundsUsed?.includes("hard") === true, `${after.workedS.toFixed(1)} s of ${started.serviceTotalS}`);
+  pit.setStrategy({ boxRequested: true });
+  after = stand(pit, 10);
+  check("... one a visit, as ever", after.served === 0 && after.stopsMade === 1 && !after.askStop);
+
+  pit = make();
+  towed(pit, () => pit.setStrategy({ boxRequested: true }));
+  after = stand(pit, 20);
+  check("asked for while the car is under tow: made when the tow is over", after.served === 1 && after.stopsMade === 1);
+
+  pit = make();
+  towed(pit);
+  pit.update({ dtS: DT, lane: null, trackS: 0, speedMs: 40, damage: 0, punctures: 0, canService: true });
+  after = stand(pit, 20);
+  check("out of the lane and back: nothing offered, an ordinary stop with no asking", !after.askStop && after.served === 1 && after.stopsMade === 1);
+
+  const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
+  check("the session does this in races only", session.includes('pitStop.stopAfterTow = raceNow().kind !== "practice";'));
+  check("... and moves the towed car as it is in races only (practice gets a new one)", session.includes('const inRace = raceNow().kind !== "practice";') && session.includes("if (asItIs) v4Play?.putBack();"));
+  const ask = /stopAsk\.update\(dtSeconds, stopOffered[^\n]*\{\n([^}]*?)pitStop\.setStrategy\(\{ boxRequested: true \}\)/.exec(session);
+  check("the offer's control, held or pressed, asks for the stop", ask !== null);
+  // (without it, letting go of the pad's Restart button after the hold restarted the race)
+  check("... and a hold on the Restart button that asked is no tap on it", ask?.[1].includes("padRestartHeldSinceMs = null;") === true);
 }
 
 console.log("\n== A wrecked car in an online race, towed and repaired");

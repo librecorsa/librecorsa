@@ -11,6 +11,7 @@ import trackIndex from "../../public/tracks/index.json";
 import { checkAwardInput, grantAward, listAwards, revokeAward, type AdminAward } from "./awards";
 import { deleteDriverLaps, deleteLaps, driverNameKey } from "./board";
 import { deleteBannedCareers } from "./career-board";
+import { takeCupMedals } from "./championship";
 import { rollUpUsage, utcDay } from "./usage";
 import type { D1Database, R2Bucket } from "./types";
 
@@ -752,6 +753,7 @@ export async function adminBanDriver(db: D1Database, ghosts: R2Bucket | undefine
     .bind(nameKey, keyHash, accountId, reason, nowMs)
     .run();
   const deleted = await deleteDriverLaps({ db, ghosts }, nameKey);
+  await takeCupMedals(db, nameKey);
   // Their careers off the career board too (under the name, and any their key or account sent under another)
   await deleteBannedCareers(db, nameKey, keyHash, accountId);
   return { status: 200, body: { ok: true, nameKey, key: keyHash !== null, account: accountId !== null, deleted } };

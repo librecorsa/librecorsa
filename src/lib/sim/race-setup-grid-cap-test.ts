@@ -172,7 +172,7 @@ function check(name: string, ok: boolean, detail = ""): void {
       careerKept[5].name === "Career Six",
   );
 
-  // Confirm drive-session.ts actually wires driversNow, prepareAiField, takeAiField and applySettingsNow through the cap
+  // Confirm drive-session.ts actually wires driversNow, the V4 grid's builder and applySettingsNow through the cap
   const driveSrc = readFileSync(path.join(here, "../drive-session.ts"), "utf8");
   check(
     "drive-session.ts preserves raceOverride?.drivers before quickRaceOpponentsNow",
@@ -182,14 +182,19 @@ function check(name: string, ok: boolean, detail = ""): void {
     "drive-session.ts passes v4Play?.gridCap ?? v4ReportedGridCap() into activeGridCap",
     driveSrc.includes("activeGridCap(mobileClassGpu(), v4Play?.gridCap ?? v4ReportedGridCap())"),
   );
+  // The settings' opponents to the V4 grid: the race setup, the cap, the builder, the one way a race takes its field
+  const builder = driveSrc.slice(driveSrc.indexOf("const buildV4Field ="), driveSrc.indexOf("this.takeAiField ="));
   check(
-    "drive-session.ts caps prepareAiField opponents",
-    driveSrc.includes("const opponents = quickRaceOpponentsNow(settings.race.opponents);"),
+    "drive-session.ts builds the V4 grid of the race setup's opponents, capped",
+    driveSrc.includes("raceSetupFor(raceOverride?.setup ?? settings.race, this.currentRace)") &&
+      driveSrc.includes("Math.max(1, Math.min(opponents, quickRaceCapNow()))") &&
+      builder.includes("const drivers = driversNow(raceSetupNow().opponents, aiCars);") &&
+      builder.includes("new V4AiField(link, track, player, drivers, ") &&
+      driveSrc.includes("this.takeAiField = () => buildV4Field(physics);"),
   );
   check(
-    "drive-session.ts checks capped opponents in takeAiField spare reuse and applySettingsNow restart",
-    driveSrc.includes("spare.opponents === quickRaceOpponentsNow(settings.race.opponents)") &&
-      driveSrc.includes("quickRaceOpponentsNow(next.race.opponents) !== quickRaceOpponentsNow(prev.race.opponents)"),
+    "drive-session.ts checks capped opponents in applySettingsNow's restart",
+    driveSrc.includes("quickRaceOpponentsNow(next.race.opponents) !== quickRaceOpponentsNow(prev.race.opponents)"),
   );
   const rulesSrc = readFileSync(path.join(here, "../../components/menu/RaceRules.tsx"), "utf8");
   check(

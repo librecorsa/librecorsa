@@ -848,10 +848,10 @@ async function main(): Promise<void> {
     check("6a. a pit stop's work goes to V4 too (servicePitStop)", /v4Play\?\.servicePit\(\{ newSet: true, compound, repair \}\)/.test(body(/const servicePitStop = /, /\n {4}\};\n/)));
     const stateBody = body(/state: \(out\) => \{/, /\n {14}\},\n/);
     // What they are told as is v4-page-session.ts's, which the headless lap tools take too
-    const envBody = /export function v4EnvironmentState\(out: V4SessionState, env: TrackEnvironment\): void \{[\s\S]*?\n\}/.exec(readFileSync(path.join(here, "v4-page-session.ts"), "utf8"))?.[0] ?? "";
+    const envBody = /export function v4EnvironmentState\(out: V4SessionState, env: TrackEnvironment, practice: boolean\): void \{[\s\S]*?\n\}/.exec(readFileSync(path.join(here, "v4-page-session.ts"), "utf8"))?.[0] ?? "";
     check(
       "6a. V4 is told the sky and the road's surface as the TS track evolution has them",
-      /v4EnvironmentState\(out, getTrackEnv\(\)\);/.test(stateBody) && /const w = env\.weather;/.test(envBody) && /out\.hasSky = true/.test(envBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(envBody) && /out\.humidity = w\.humidityPct \/ 100/.test(envBody) && /out\.surfacePreset = /.test(envBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(envBody) && /out\.roadRestarts = env\.weatherRestarts/.test(envBody),
+      /v4EnvironmentState\(out, getTrackEnv\(\), raceNow\(\)\.kind === "practice" && !quali\);/.test(stateBody) && /const w = env\.weather;/.test(envBody) && /out\.hasSky = true/.test(envBody) && /solarIrradianceWm2\(sunElevationDeg\(w\.clockH\), w\.cloudCover\)/.test(envBody) && /out\.humidity = w\.humidityPct \/ 100/.test(envBody) && /out\.surfacePreset = /.test(envBody) && /out\.rain = w\.rainIntensity/.test(envBody) && /out\.fullGripHeld = env\.trackEvolution\.fullGrip/.test(envBody) && /out\.roadRestarts = env\.weatherRestarts/.test(envBody) && /out\.roadEven = evenRoad\(practice, out\.surfacePreset\)/.test(envBody),
       stateBody.slice(0, 120)
     );
     check("6a. practice damage is not judged on the TS shadow while V4 draws the car (V4 judges its own)", /const soloDamage = soloDamageOn\(\) && !v4Reads\(\) \? practiceDamage : null;/.test(session) && /v4DamageLevel = aiField \? aiField\.damageLevel : mpRace \? \(mpRace\.start\.rules\?\.damage \?\? "off"\) : soloDamageOn\(\) \? soloDamageLevel\(\) : "off";/.test(session) && /const soloDamageLevel = \(\): DamageLevel => \(freeRoam \? freeRoamDamage\(\) : settings\.practiceDamage\);/.test(session));

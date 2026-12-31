@@ -12,7 +12,8 @@
  */
 import type { VehicleModelId } from "@/types/f1";
 import { lapGoesOnBoards, type LapRecording } from "@/lib/sim/lap-types";
-import { activeChallenges, fitsChallenge } from "./weekly-challenge";
+import { qualifyingEventById } from "./qualifying-events";
+import { activeChallenges, fitsChallenge, trialOpen } from "./weekly-challenge";
 import {
   BOARD_UNREACHABLE_GAVE_UP,
   boardKeyOf,
@@ -52,13 +53,14 @@ const tries = new Map<string, number>();
 
 /**
  * The active challenge (this week's rotating challenge or a permanent trial such as Middle Gear) that a lap fits.
- * When `preferredEventId` is given and fits, it wins (for weeks whose rotating circuit matches a permanent trial).
+ * When `preferredEventId` is given and fits, it wins (for weeks whose rotating circuit matches a permanent trial). A lap
+ * goes on the qualifying board of Race A, B or C only this way: driven in that qualifying.
  */
 export function challengeOf(rec: LapRecording, nowMs = Date.now(), preferredEventId?: string): string | undefined {
   const active = activeChallenges(nowMs);
   if (preferredEventId) {
-    const preferred = active.find((c) => c.id === preferredEventId);
-    if (preferred && fitsChallenge(rec, preferred)) return preferred.id;
+    const preferred = active.find((c) => c.id === preferredEventId) ?? qualifyingEventById(preferredEventId);
+    if (preferred && trialOpen(preferred, nowMs) && fitsChallenge(rec, preferred)) return preferred.id;
   }
   return active.find((c) => fitsChallenge(rec, c))?.id;
 }

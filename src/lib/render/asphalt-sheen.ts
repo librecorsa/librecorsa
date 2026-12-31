@@ -53,6 +53,12 @@ const DRY_ROUGHNESS = 0.86;
  * times over the bloom threshold, a white streak down the road. 0.6 keeps a bright sheen into the sun.
  */
 const RUBBER_ROUGHNESS = 0.6;
+/**
+ * The share of a lamp's highlight a dry road keeps (the sun's above all). The highlight's Fresnel climbs to a full
+ * mirror toward grazing, as a smooth surface's does; dry asphalt is open stone, whose hollows swallow most of that
+ * light. Into a low sun the whole road ahead was one sheet of gold, lighter than the sky's edge. Water brings it back
+ */
+const DRY_SHEEN = 0.35;
 /** The rubbered line's albedo against the bare asphalt's */
 const RUBBER_ALBEDO = 0.85;
 
@@ -546,6 +552,7 @@ export function applyAsphaltSheen(material: THREE.MeshStandardMaterial, mask: Ra
       dryRoughness: DRY_ROUGHNESS,
       rubberRoughness: RUBBER_ROUGHNESS,
       rubberAlbedo: RUBBER_ALBEDO,
+      drySheen: DRY_SHEEN,
       wetAlbedo: WET_ALBEDO,
       dryingLine: { lighten: DRYING_LINE_LIGHTEN, dull: DRYING_LINE_DULL, gap: DRYING_LINE_GAP },
       dampRoughness: DAMP_ROUGHNESS,
@@ -755,7 +762,7 @@ const BEAM_SHEEN_FILM_ROUGHNESS = 0.42;
 const BEAM_SHEEN_PUDDLE_ROUGHNESS = 0.3;
 const BEAM_SHEEN_RAIN_ROUGHNESS = 0.08;
 const BEAM_SHEEN_STRETCH = 3;
-const BEAM_SHEEN_SHARE = 0.12;
+const BEAM_SHEEN_SHARE = 0.012;
 const BEAM_SHEEN_COLOR: readonly [number, number, number] = [0.92, 0.95, 1.0];
 /** The film's cover for the sheen: base, broad noise's share and size (m), fine noise's share and size (m) */
 const BEAM_SHEEN_COVER: readonly [number, number, number, number, number] = [0.85, 0.25, 2.4, 0.15, 0.55];
@@ -763,9 +770,11 @@ const BEAM_SHEEN_COVER: readonly [number, number, number, number, number] = [0.8
 const BEAM_SHEEN_NEAR_M: readonly [number, number] = [3, 12];
 /**
  * The most the sheen adds (radiance): toward grazing its Fresnel and 1 / (4 N.V) climb together, and from the cockpit's
- * low eye the pool ahead filled with flat white, brighter than the lamps' own streaks. It eases towards this instead
+ * low eye the pool ahead filled with flat white, brighter than the lamps' own streaks. It eases towards this instead.
+ * With ten times the share and a limit of 0.32, the whole lit road sat at the limit, one flat pale grey, where a wet
+ * road in a car's own beams is the darkest thing in them: most of the light goes on ahead, away from the driver
  */
-const BEAM_SHEEN_MAX = 0.32;
+const BEAM_SHEEN_MAX = 0.12;
 /** The cone's soft edge: from the cone's outer angle in to this share of it */
 const BEAM_SHEEN_CONE_SOFT = 0.7;
 /**
@@ -994,6 +1003,8 @@ if ( uAsphaltDetail > 0.5 ) {
 	[
 		"#include <lights_fragment_end>",
 		/* glsl */ `
+// A dry road is open stone, not a mirror: it keeps a share of a low lamp's highlight
+reflectedLight.directSpecular *= mix( ${DRY_SHEEN.toFixed(2)}, 1.0, lc26Mirror );
 #if defined( RE_IndirectSpecular )
 	// Lamps in the wet road: a glossy highlight per lamp, stretched along the view (a grazing wet road draws a lamp out
 	// into a streak toward the viewer), widened and dimmed by the lamp's size as a sphere light's is, with water's

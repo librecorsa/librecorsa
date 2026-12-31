@@ -25,7 +25,8 @@
         "keyboard": "鍵盤",
         "controller": "控制器",
         "wheel": "方向盤",
-        "touch": "觸控"
+        "touch": "觸控",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "力回饋"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "需要將踏板設於扳機鍵",
+    "vibration": "需要開啟「震動回饋」",
     "touchScreen": "需要觸控螢幕",
     "mouseSteer": "需要啟用滑鼠轉向",
     "mousePedals": "需要啟用滑鼠踏板",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "震動回饋"
     },
+    "vibrationKinds": {
+      "brakes": "ABS 與車輪鎖死",
+      "traction": "TC 與車輪空轉",
+      "slides": "彎中滑動",
+      "ground": "路緣石、草地與顛簸",
+      "hits": "碰撞與落地"
+    },
+    "aidsInGrips": {
+      "label": "握把傳達 ABS 與 TC",
+      "hint": "適用於扳機不會震動的控制器"
+    },
     "steeringRate": {
       "label": "轉向速度"
     },
@@ -427,6 +440,11 @@
         "high": "高"
       }
     },
+    "touchVibrate": {
+      "label": "手機震動",
+      "hint": "手機本身設定中的震動也需要開啟",
+      "off": "此瀏覽器無法讓裝置震動"
+    },
     "tiltSteer": {
       "label": "傾斜轉向"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "轉速燈"
+    },
+    "hidFfbOnPage": {
+      "label": "相容模式",
+      "hint": "瀏覽器力回饋以 12 月 8 日之前的方式運作。方向盤沒有力或表現異常時可以試試"
     },
     "quality": {
       "label": "畫質",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "執行設定精靈",
     "runSetup": "開始設定",
     "touch": "觸控",
+    "vibration": "震動",
     "tilt": {
       "title": "傾斜轉向",
       "resetWhat": "傾斜轉向",
@@ -1343,6 +1366,28 @@
       "title": "駕駛輔助",
       "resetWhat": "駕駛輔助"
     }
+  },
+  "phoneLink": {
+    "description": "使用 Hyeonwoo Im 開發的免費 Windows 應用程式 SteerLink，將手機變成無線方向盤。",
+    "get": "取得 SteerLink",
+    "getHint": "安裝在這台電腦上，再依照其步驟配對手機。",
+    "open": "開啟網站",
+    "controls": "操作",
+    "layout": "SteerLink 操作",
+    "layoutHint": "左搖桿轉向，扳機為踏板，肩鍵換檔。會取代目前的控制器配置。",
+    "layoutReady": "轉向、踏板與換檔皆符合 SteerLink。",
+    "applied": "已套用",
+    "apply": "套用",
+    "undo": "復原",
+    "gearboxHint": "關閉時，用手機換檔。",
+    "shiftCues": "換檔燈與提示音",
+    "telemetryHint": "將即時遙測傳送至 SteerLink，讓手機以燈光和聲音提示換檔時機。",
+    "portHint": "遙測目前傳送至連接埠 {port}，SteerLink 使用 {steerLinkPort}。",
+    "usePort": "使用 {port}",
+    "relayReady": "駕駛時會傳送遙測。",
+    "relayTaken": "另一個 LibreCorsa 分頁正在傳送遙測。請關閉該分頁，再重新載入此頁面。",
+    "relayOff": "沒有 bridge",
+    "relayOffLine": "遙測需要在這台電腦上執行 bridge。LibreCorsa <link>桌面應用程式</link>已內建。"
   },
   "display": {
     "layout": {

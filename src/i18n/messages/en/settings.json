@@ -25,7 +25,8 @@
         "keyboard": "Keyboard",
         "controller": "Controller",
         "wheel": "Wheel",
-        "touch": "Touch"
+        "touch": "Touch",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "Force feedback"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "Requires trigger pedals",
+    "vibration": "Requires Vibration",
     "touchScreen": "Requires a touch screen",
     "mouseSteer": "Requires Mouse steering",
     "mousePedals": "Requires Mouse pedals",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "Vibration"
     },
+    "vibrationKinds": {
+      "brakes": "ABS and lock-ups",
+      "traction": "TC and wheelspin",
+      "slides": "Sliding in corners",
+      "ground": "Kerbs, grass and bumps",
+      "hits": "Hits and landings"
+    },
+    "aidsInGrips": {
+      "label": "ABS and TC in the grips",
+      "hint": "For controllers whose triggers don't vibrate"
+    },
     "steeringRate": {
       "label": "Steering speed"
     },
@@ -427,6 +440,11 @@
         "high": "High"
       }
     },
+    "touchVibrate": {
+      "label": "Vibrate the phone",
+      "hint": "Also needs vibration on in the phone's own settings",
+      "off": "This browser can't vibrate the device"
+    },
     "tiltSteer": {
       "label": "Tilt to steer"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "Rev lights"
+    },
+    "hidFfbOnPage": {
+      "label": "Compatibility mode",
+      "hint": "Runs browser force feedback the way it did before 8 December. Try it if your wheel goes limp or acts up"
     },
     "quality": {
       "label": "Quality",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "Run setup wizard",
     "runSetup": "Run setup",
     "touch": "Touch",
+    "vibration": "Vibration",
     "tilt": {
       "title": "Tilt steering",
       "resetWhat": "tilt steering",
@@ -1343,6 +1366,28 @@
       "title": "Driving help",
       "resetWhat": "the driving help"
     }
+  },
+  "phoneLink": {
+    "description": "Use your phone as a wireless steering wheel with SteerLink, a free Windows app by Hyeonwoo Im.",
+    "get": "Get SteerLink",
+    "getHint": "Install it on this PC and follow its steps to pair your phone.",
+    "open": "Open website",
+    "controls": "Controls",
+    "layout": "SteerLink controls",
+    "layoutHint": "Left stick steers, triggers are the pedals, bumpers change gear. Replaces your controller layout.",
+    "layoutReady": "Steering, pedals and gears match SteerLink.",
+    "applied": "Applied",
+    "apply": "Apply",
+    "undo": "Undo",
+    "gearboxHint": "When off, you change gear on your phone.",
+    "shiftCues": "Shift lights and sound",
+    "telemetryHint": "Sends live telemetry to SteerLink for the shift lights and shift sound on your phone.",
+    "portHint": "Telemetry goes to port {port}. SteerLink listens on {steerLinkPort}.",
+    "usePort": "Use {port}",
+    "relayReady": "Telemetry is sent while you drive.",
+    "relayTaken": "Another LibreCorsa tab is sending telemetry. Close it, then reload this page.",
+    "relayOff": "No relay",
+    "relayOffLine": "Telemetry needs a relay running on this PC. The LibreCorsa <link>desktop app</link> includes one."
   },
   "display": {
     "layout": {

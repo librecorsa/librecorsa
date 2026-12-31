@@ -191,7 +191,7 @@ pub struct WheelState {
     /// lag's and the scrub's reading of how far the tyre slides.
     pub combined_slip: f64,
     /// Combined slip over the slip where the tyre's force is highest (1 at the most grip), what an aid or a driver aims
-    /// at: `combined_slip` under V3 and on a tyre without a fullness, more of it on one with (`force_peak_share`).
+    /// at: `combined_slip`, for no tyre has its peak short of its data's (V4 reads no fullness, V3 aims at the data's).
     pub slip_of_peak: f64,
     pub circle_fraction: f64,
     /// V4: the aligning moment's lever behind the patch centre (m); 0 under V3.
@@ -462,6 +462,8 @@ pub struct V4DriveState {
     pub diff_cache: SalisburyCache,
     /// An automatic's down-shift is on ([`VehiclePhysics::auto_request_shift`]): the clutch waits for the engine.
     pub rev_match: bool,
+    /// An up-shift is on and its clutch slips ([`VehiclePhysics::v4_upshift_clutch_nm`]) until the engine meets the gear.
+    pub upshift_slips: bool,
     /// The engine's inertia in a brake-by-wire car's rear brakes.
     pub engine_spin: crate::v4::brake_by_wire_v4::EngineSpin,
 }
@@ -719,6 +721,8 @@ pub struct VehiclePhysics {
     pub v4_tyre_construction: crate::v4::belt::TyreConstruction,
     /// V4: how far above their drawn position each axle's wheels stand at static ride (m; [`Self::set_v4_ride_offset_m`]).
     pub v4_ride_offset_m: [f64; 2],
+    /// V4: camber added to each axle's wheels, front and rear (°, + top out; [`Self::set_v4_camber_trim_deg`]).
+    pub v4_camber_trim_deg: [f64; 2],
     /// V4: the rear axle is solid, and how far out its springs sit ([`Self::set_v4_solid_rear_axle`]).
     pub v4_solid_rear_axle: Option<f64>,
     /// V4: where the ends of the car's underside meet the road ([`Self::set_v4_underside`]).
@@ -727,6 +731,19 @@ pub struct VehiclePhysics {
     pub v4_dirty_air: Option<crate::v4::wake_v4::DirtyAirV4>,
     /// V4: the car's rules ban inerters ([`Self::ban_v4_inerters`]).
     pub v4_inerters_banned: bool,
+    /// V4: what the control unit lets the clutch pass on an up-shift until the engine turns with the new gear (N·m);
+    /// `None` keeps it home. V3 ignores it.
+    pub v4_upshift_clutch_nm: Option<f64>,
+    /// V4: when the control unit starts letting the clutch out after an up-shift and when it is home (s after the
+    /// paddle), in place of the config's `upshiftClutch`; `None` keeps the config's. V3 ignores it.
+    pub v4_upshift_clutch_s: Option<[f64; 2]>,
+    /// V4: how long a dog box's control unit takes to give the drive back after an up-shift's cut (s;
+    /// [`crate::v4::driveline_v4::UPSHIFT_RAMP_S`]). V3 ignores it.
+    pub v4_upshift_ramp_s: f64,
+    /// V4: the engine's swept volume (L), which sets its drag with the throttle open and the spark cut
+    /// ([`crate::v4::driveline_v4::open_throttle_drag_nm`]) in a car with a dog box; `None` where it isn't known. V3
+    /// ignores it.
+    pub v4_engine_size_l: Option<f64>,
     /// V4: the differential's ramps' and preload's share of the config's ([`Self::set_v4_diff_share`]).
     pub v4_diff_share: [f64; 2],
     /// V4: what the config's balance and inertias are of.
@@ -831,6 +848,29 @@ pub struct VehiclePhysics {
 /// `lutPeakPowerW`'s `new Lut` and the others: a validated config's table.
 fn lut(points: &[[f64; 2]]) -> Lut {
     Lut::new(points).expect("a config table is a valid Lut")
+}
+
+/// A compound's runtimes, front and rear. V4 puts the tyre's peak at the slip its data gives for it: it reads no
+/// `curve_fullness`, which would move the peak short of that; V3 keeps it, as the TS car. When a compound authors a
+/// valid V4-only single-law thermal curve (`v4_thermal_performance_curve`), V4 reads it in place of
+/// `thermal_performance_curve` while V3 ignores it; an empty or invalid optional curve falls back to the base curve.
+fn tyre_pair_of(data: &TyresCompoundData, model: PhysicsModel) -> [TyreRuntime; 2] {
+    let mut pair = [create_tyre_runtime(data, false), create_tyre_runtime(data, true)];
+    if model == PhysicsModel::V4 {
+        for rt in &mut pair {
+            if let Some(brush) = rt.brush.as_mut() {
+                brush.fullness = 0.0;
+            }
+            if let Some(curve) = rt.data.thermal_data.v4_thermal_performance_curve.as_deref()
+                && curve.iter().all(|p| p[0].is_finite() && p[1].is_finite() && p[1] > 0.0)
+                && let Ok(thermal) = Lut::new(curve)
+            {
+                rt.thermal = thermal;
+                rt.peak_window_c = grip_curve_peak_window_c(curve);
+            }
+        }
+    }
+    pair
 }
 
 /// `mkWheel` before the blanket state and static geometry run.
@@ -1152,7 +1192,7 @@ impl VehiclePhysics {
             make_wheel(i, &cfg, cg_to_front_m, cg_to_rear_m, ffb_mechanical_trail_m, (brake_start_temp_c, brake_compound))
         });
         let soft = cfg.compound_data(compound).expect("the car has its compound");
-        let tyre_pair = [create_tyre_runtime(soft, false), create_tyre_runtime(soft, true)];
+        let tyre_pair = tyre_pair_of(soft, model);
         let py = cfg.aero.floor_offset_y + 0.2;
         let outline: Vec<OutlinePoint> = body_outline(&cfg, &tyre_pair[0].data, body_plan.as_deref().or(ch.body_plan.as_deref()));
         let wall_probe_points: Vec<Vec3> = outline.iter().map(|p| Vec3::new(p.x, py, p.z)).collect();
@@ -1362,10 +1402,15 @@ impl VehiclePhysics {
             v4_tyre_mass_kg: None,
             v4_tyre_construction: crate::v4::belt::TyreConstruction::RadialSlick,
             v4_ride_offset_m: [0.0; 2],
+            v4_camber_trim_deg: [0.0; 2],
             v4_solid_rear_axle: None,
             v4_underside: None,
             v4_dirty_air: None,
             v4_inerters_banned: false,
+            v4_upshift_clutch_nm: None,
+            v4_upshift_clutch_s: None,
+            v4_upshift_ramp_s: crate::v4::driveline_v4::UPSHIFT_RAMP_S,
+            v4_engine_size_l: None,
             v4_diff_share: [1.0; 2],
             v4_mass_figures: MassFigures::default(),
             v4_mass: MassV4::default(),
@@ -1564,7 +1609,7 @@ impl VehiclePhysics {
             return i;
         }
         let data = self.config.compound_data(compound).expect("the car has the compound");
-        let mut pair = [create_tyre_runtime(data, false), create_tyre_runtime(data, true)];
+        let mut pair = tyre_pair_of(data, self.model);
         if let Some((_, cure)) = self.v4_cure_by_compound.iter().find(|(c, _)| *c == compound) {
             pair[0].v4_cure = *cure;
             pair[1].v4_cure = *cure;
@@ -1688,6 +1733,9 @@ impl VehiclePhysics {
 
     /// V4: opens a leak in `wheel`'s tyre (`leak_per_s` ≈ 0.02 a slow puncture, ≈ 2 a blow-out). The gas bleeds
     /// out through the next heat steps and the belt's stiffness falls with the pressure. No effect under V3.
+    ///
+    /// Automatic puncture triggers are intentionally deferred: no production callers invoke this yet (currently
+    /// exercised only by tests), and fitting a new set via [`Self::fit_new_tyre_set`] clears any active leak.
     pub fn puncture_tyre(&mut self, wheel: usize, leak_per_s: f64) {
         if wheel < 4 {
             self.v4_heat.corners[wheel].puncture(leak_per_s);
@@ -1977,6 +2025,13 @@ impl VehiclePhysics {
     pub fn set_v4_ride_offset_m(&mut self, offset_m: [f64; 2]) {
         self.v4_ride_offset_m = offset_m;
         self.v4_susp.params = None;
+    }
+
+    /// V4: camber each axle's wheels have on top of the suspension's own (°, + top out, front and rear), for a car whose
+    /// alignment at rest a document gives in place of its data's. The garage's camber and its changes stay under it. V3
+    /// ignores it.
+    pub fn set_v4_camber_trim_deg(&mut self, trim_deg: [f64; 2]) {
+        self.v4_camber_trim_deg = trim_deg;
     }
 
     /// V4: the rear wheels sit on a solid axle, whose springs and dampers stand `spring_base` of the way from the car's

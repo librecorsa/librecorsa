@@ -5,7 +5,8 @@
  * retiring from the race:
  *
  * - `damage`: the car's damage is terminal (`CarDamage.terminal`, with its reason).
- * - `fuel`: the tank is empty, on a car that burns fuel.
+ * - `fuel`: the tank is empty, on a car that burns fuel. It is named before anything else that is wrong: no crew fuels
+ *   a car here, so a dry car is offered no tow, only to retire.
  * - `stalled`: the engine has stalled (a manual clutch). The prompt gives the restart first; the two ways out are
  *   offered once it has stayed stalled for `STALL_OFFER_S`.
  * - `stuck`: under `STOPPED_KMH` for `STUCK_S` with the throttle down, the engine running, in gear, and nothing of the
@@ -40,7 +41,7 @@ const STOPPED_OFFER_S = 0.5;
 
 /** The window event the HUD's prompt asks the session with (its buttons, for the pointer and the touch screen) */
 export const RECOVERY_EVENT = "lc:recovery";
-export type RecoveryAction = "tow" | "retire" | "road";
+export type RecoveryAction = "tow" | "retire" | "road" | "stop";
 
 export type ImmobileCause = "damage" | "fuel" | "stalled" | "stuck" | "off_road";
 
@@ -127,9 +128,11 @@ export class ImmobileCarDetector {
     }
 
     const standing = this.stoppedS >= STOPPED_OFFER_S;
+    // An empty tank first, whatever else is wrong: a tow would only move the car (a car spared an empty tank keeps firing:
+    // only one that has stopped, or would be offered a tow, is out of fuel)
+    const cannotGo = standing || this.stuck || this.offRoadS >= OFF_ROAD_S;
+    if (f.fuelEmpty && (cannotGo || f.terminal)) return { cause: "fuel", actions: cannotGo };
     if (f.terminal) return { cause: "damage", reason: f.terminalReason ?? undefined, actions: standing };
-    // (a car spared an empty tank keeps firing: only one that has stopped is out of fuel)
-    if (f.fuelEmpty && standing) return { cause: "fuel", actions: true };
     if (f.engineStalled) return { cause: "stalled", actions: standing && this.stalledS >= STALL_OFFER_S };
     if (this.stuck) return { cause: "stuck", actions: true };
     if (this.offRoadS >= OFF_ROAD_S) return { cause: "off_road", actions: true };

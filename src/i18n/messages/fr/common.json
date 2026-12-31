@@ -178,6 +178,12 @@
     "again": "Appuyez à nouveau pour confirmer",
     "spoken": "Maintenez pour confirmer, ou appuyez deux fois."
   },
+  "mute": {
+    "muted": "Son coupé",
+    "undo": "Son coupé, {key} pour le rétablir",
+    "soundOn": "Son activé",
+    "turnOn": "Activer le son"
+  },
   "holiday": {
     "holidays": "Joyeuses fêtes",
     "christmas": "Joyeux Noël",

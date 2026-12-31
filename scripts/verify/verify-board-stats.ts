@@ -720,19 +720,19 @@ async function main(): Promise<void> {
     const RESETS = CIRCUIT_BOARD_RESETS as Record<string, CircuitBoardReset[]>;
     await lap(db, { name: 'Pre Fix', vehicle: 'lc26', ms: 70_000, track: ON });
     await lap(db, { name: 'Pre Fix Two', vehicle: 'lc26', ms: 70_500, track: ON });
-    await lap(db, { name: 'Pre Fix Gt3', vehicle: 'amg-gt3', ms: 75_000, track: ON });
+    await lap(db, { name: 'Pre Fix Mx5', vehicle: 'mx5-cup', ms: 75_000, track: ON });
     RESETS[ON] = [{ physics: PHYSICS_VERSION, oldBoard: 'Old kerbs', why: 'a check' }];
     try {
       // Laps after the restart, on the revision the game now gives them there
       await lap(db, { name: 'Post Fix', vehicle: 'lc26', ms: 71_000, track: ON });
-      await lap(db, { name: 'Post Fix Gt3', vehicle: 'amg-gt3', ms: 76_000, track: ON });
+      await lap(db, { name: 'Post Fix Mx5', vehicle: 'mx5-cup', ms: 76_000, track: ON });
       const read = async (query: string) => (await listLaps(deps, new URL(`https://librecorsa.org/api/laps?track=${ON}&vehicle=all${query}`))).body as ListAnswer;
       const now = await read('');
       const before = await read(`&version=${PHYSICS_VERSION}`);
       check(
         'restart: every car\'s board is the restarted one, the board before it kept',
-        now.laps.map((r) => r.name).join() === 'Post Fix,Post Fix Gt3' && now.current?.lc26 === 1540 && now.current?.['amg-gt3'] === 1010 &&
-          before.laps.map((r) => r.name).join() === 'Pre Fix,Pre Fix Two,Pre Fix Gt3' && before.current?.lc26 === LC26,
+        now.laps.map((r) => r.name).join() === 'Post Fix,Post Fix Mx5' && now.current?.lc26 === 1540 && now.current?.['mx5-cup'] === 1010 &&
+          before.laps.map((r) => r.name).join() === 'Pre Fix,Pre Fix Two,Pre Fix Mx5' && before.current?.lc26 === LC26,
         `${now.laps.map((r) => r.name).join()} | ${before.laps.map((r) => r.name).join()}`
       );
       const unsaid = (b: ListAnswer) => ({ ...b, current: undefined });
@@ -757,6 +757,25 @@ async function main(): Promise<void> {
     } finally {
       delete RESETS[ON];
     }
+  }
+
+  // 10b. A car whose boards started again on their own (src/lib/car-board-resets.ts): the GT cars, for their new tyres
+  {
+    const ON = 'chang';
+    await lap(db, { name: 'Old Tyres', vehicle: 'amg-gt3', ms: 70_000, physics: PHYSICS_VERSION, track: ON });
+    await lap(db, { name: 'New Tyres', vehicle: 'amg-gt3', ms: 76_000, track: ON });
+    await lap(db, { name: 'Not A Gt', vehicle: 'mx5-cup', ms: 90_000, track: ON });
+    const read = async (query: string) => (await listLaps(deps, new URL(`https://librecorsa.org/api/laps?track=${ON}${query}`))).body as ListAnswer;
+    const all = await read('&vehicle=all');
+    check(
+      'car restart: every car\'s board takes a GT car\'s laps of the new tyres only',
+      all.laps.map((r) => r.name).join() === 'New Tyres,Not A Gt' && all.current?.['amg-gt3'] === 20 && all.current?.['mx5-cup'] === PHYSICS_VERSION,
+      all.laps.map((r) => r.name).join()
+    );
+    const closed = await read(`&vehicle=amg-gt3&physics=${PHYSICS_VERSION}`);
+    check('car restart: the board from before them is read as it was', closed.laps.map((r) => r.name).join() === 'Old Tyres' && closed.physics.join() === `20,${PHYSICS_VERSION}`, closed.physics.join());
+    const totals = [await circuitTotals(db, ON, ALL_CARS), await circuitTotals(db, ON, 'amg-gt3'), await circuitTotals(db, ON, 'amg-gt3', PHYSICS_VERSION)];
+    check('car restart: totals count each board\'s drivers', totals.map((t) => t.drivers).join() === '2,1,1', totals.map((t) => t.drivers).join());
   }
 
   // 11. Public stats page API (GET /api/stats/public) -----------------------------------------------------------------

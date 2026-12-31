@@ -13,6 +13,7 @@
 import type { AeroSetupPreset, RacingLineId, TrackSamplePoint } from '@/types/f1';
 import { estimateAeroCoefficients } from './lc26-aero';
 import { LC26_BRAKES, LC26_CHASSIS, LC26_TYRES } from './lc26-data';
+import type { PlayersLine } from './player-lines';
 
 const G = 9.81;
 
@@ -70,6 +71,8 @@ export interface SpeedProfileOptions {
    * profile brakes to a stop there and accelerates away from it
    */
   standingStartAt?: number;
+  /** Where the line lies at a sample (m, + right), instead of the circuit's own (`aiLineOffsetM`): shown-line.ts */
+  offsetM?: (sample: TrackSamplePoint) => number;
 }
 
 export interface SpeedProfile {
@@ -95,7 +98,9 @@ export interface SpeedProfile {
 /**
  * Width scale of the normalised `racingLineOffset`. track-data stores the exported racing line
  * (`ro`, metres) divided by width·scale, so `aiLineOffsetM` returns that line exactly: the AI,
- * the drawn line, the speed profile and the braking markers all use the same path.
+ * the drawn line, the speed profile and the braking markers all use the same path. Not so on V4: the drawn line, the
+ * guide shown with it and most AI cars follow the quickest players' laps (player-lines.ts), or on a circuit without
+ * them this path moved a few metres here and there (v4-line-moves.ts).
  */
 export const AI_LINE_WIDTH_SCALE = 0.3;
 
@@ -239,7 +244,7 @@ export function computeSpeedProfile(
   const pz = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const sp = samples[i];
-    const lat = aiLineOffsetM(sp, line);
+    const lat = opts.offsetM ? opts.offsetM(sp) : aiLineOffsetM(sp, line);
     lineOffsetM[i] = lat;
     px[i] = sp.position.x + sp.binormal.x * lat;
     pz[i] = sp.position.z + sp.binormal.z * lat;
@@ -485,6 +490,8 @@ export function brakingZoneLevel(speedMs: ArrayLike<number>, i: number): number 
 export interface BrakingGuide {
   /** The racing line the guide (and the car) follows */
   line: RacingLineId;
+  /** Where the guide's line lies when it isn't the circuit's `line`: out of players' laps (player-lines.ts) */
+  path?: PlayersLine | null;
   /** Target speed (m/s) */
   speedMs: Float64Array;
   /** Braking envelope (m/s), see `SpeedProfile.brakeEnvelopeMs` */
@@ -507,6 +514,30 @@ export interface BrakingGuide {
 const BRAKING_ZONE_RED = 0.52;
 const BRAKING_ZONE_AMBER = 0.2;
 
+/** Solves a car's braking guide along `line`, or along `offsetM` where the line shown is not the circuit's */
+export function solveBrakingGuide(
+  samples: ReadonlyArray<TrackSamplePoint>,
+  car: SpeedProfileCarModel,
+  line: RacingLineId,
+  offsetM?: SpeedProfileOptions['offsetM']
+): BrakingGuide {
+  const profile = computeSpeedProfile(samples, car, line, { crests: true, offsetM });
+  const n = samples.length;
+  const brakingZone = new Float32Array(n);
+  const slopeSin = new Float64Array(n);
+  for (let i = 0; i < n; i++) slopeSin[i] = samples[i].slopeSin ?? 0;
+  gradeBrakingZones(profile.speedMs, profile.segLenM, slopeSin, car, brakingZone);
+  return {
+    line,
+    speedMs: profile.speedMs,
+    brakeEnvelopeMs: profile.brakeEnvelopeMs,
+    brakingZone,
+    car,
+    segLenM: profile.segLenM,
+    slopeSin,
+  };
+}
+
 const brakingGuides = new WeakMap<ReadonlyArray<TrackSamplePoint>, Map<string, BrakingGuide>>();
 
 /** The braking guide of a car (cached per track and car id) */
@@ -520,24 +551,7 @@ export function brakingGuideFor(
   if (!perCar) brakingGuides.set(samples, (perCar = new Map()));
   const key = `${carId}:${line}`;
   let guide = perCar.get(key);
-  if (!guide) {
-    const profile = computeSpeedProfile(samples, car, line, { crests: true });
-    const n = samples.length;
-    const brakingZone = new Float32Array(n);
-    const slopeSin = new Float64Array(n);
-    for (let i = 0; i < n; i++) slopeSin[i] = samples[i].slopeSin ?? 0;
-    gradeBrakingZones(profile.speedMs, profile.segLenM, slopeSin, car, brakingZone);
-    guide = {
-      line,
-      speedMs: profile.speedMs,
-      brakeEnvelopeMs: profile.brakeEnvelopeMs,
-      brakingZone,
-      car,
-      segLenM: profile.segLenM,
-      slopeSin,
-    };
-    perCar.set(key, guide);
-  }
+  if (!guide) perCar.set(key, (guide = solveBrakingGuide(samples, car, line)));
   return guide;
 }
 

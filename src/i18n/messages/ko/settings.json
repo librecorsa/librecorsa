@@ -25,7 +25,8 @@
         "keyboard": "키보드",
         "controller": "컨트롤러",
         "wheel": "휠",
-        "touch": "터치"
+        "touch": "터치",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "포스 피드백"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "트리거 페달 필요",
+    "vibration": "진동 필요",
     "touchScreen": "터치스크린 필요",
     "mouseSteer": "마우스 조향 필요",
     "mousePedals": "마우스 페달 필요",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "진동"
     },
+    "vibrationKinds": {
+      "brakes": "ABS 및 록업",
+      "traction": "TC 및 휠스핀",
+      "slides": "코너에서의 미끄러짐",
+      "ground": "연석, 잔디 및 요철",
+      "hits": "충돌 및 착지"
+    },
+    "aidsInGrips": {
+      "label": "그립으로 ABS 및 TC 전달",
+      "hint": "트리거가 진동하지 않는 컨트롤러용"
+    },
     "steeringRate": {
       "label": "조향 속도"
     },
@@ -427,6 +440,11 @@
         "high": "높음"
       }
     },
+    "touchVibrate": {
+      "label": "휴대폰 진동",
+      "hint": "휴대폰 자체 설정에서도 진동이 켜져 있어야 합니다",
+      "off": "이 브라우저는 기기를 진동시킬 수 없습니다"
+    },
     "tiltSteer": {
       "label": "기울여 조향"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "RPM 라이트"
+    },
+    "hidFfbOnPage": {
+      "label": "호환 모드",
+      "hint": "브라우저 포스 피드백을 12월 8일 이전 방식으로 실행합니다. 휠에 힘이 빠지거나 이상하게 움직이면 켜 보세요"
     },
     "quality": {
       "label": "품질",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "설정 마법사 실행",
     "runSetup": "설정 실행",
     "touch": "터치",
+    "vibration": "진동",
     "tilt": {
       "title": "기울기 조향",
       "resetWhat": "기울기 조향",
@@ -1343,6 +1366,28 @@
       "title": "주행 보조",
       "resetWhat": "주행 보조"
     }
+  },
+  "phoneLink": {
+    "description": "Hyeonwoo Im이 만든 무료 Windows 앱 SteerLink로 휴대폰을 무선 휠로 사용하십시오.",
+    "get": "SteerLink 받기",
+    "getHint": "이 PC에 설치한 뒤 앱의 안내에 따라 휴대폰을 페어링하십시오.",
+    "open": "웹사이트 열기",
+    "controls": "조작",
+    "layout": "SteerLink 조작",
+    "layoutHint": "왼쪽 스틱으로 조향, 트리거는 페달, 범퍼로 변속합니다. 현재 컨트롤러 배치를 대체합니다.",
+    "layoutReady": "조향, 페달, 변속이 SteerLink와 맞습니다.",
+    "applied": "적용됨",
+    "apply": "적용",
+    "undo": "실행 취소",
+    "gearboxHint": "끄면 휴대폰에서 변속합니다.",
+    "shiftCues": "시프트 라이트와 변속음",
+    "telemetryHint": "SteerLink로 실시간 텔레메트리를 보내 휴대폰이 변속 시점을 빛과 소리로 알려 줍니다.",
+    "portHint": "텔레메트리가 {port} 포트로 전송됩니다. SteerLink는 {steerLinkPort} 포트에서 수신합니다.",
+    "usePort": "{port} 사용",
+    "relayReady": "주행하는 동안 텔레메트리를 전송합니다.",
+    "relayTaken": "다른 LibreCorsa 탭이 텔레메트리를 전송하고 있습니다. 해당 탭을 닫고 이 페이지를 새로 고치십시오.",
+    "relayOff": "브리지 없음",
+    "relayOffLine": "텔레메트리를 보내려면 이 PC에서 브리지가 실행 중이어야 합니다. LibreCorsa <link>데스크톱 앱</link>에 포함되어 있습니다."
   },
   "display": {
     "layout": {

@@ -178,6 +178,12 @@
     "again": "Pressione de novo para confirmar",
     "spoken": "Segure para confirmar ou pressione duas vezes."
   },
+  "mute": {
+    "muted": "Som desligado",
+    "undo": "Som desligado, {key} para religar",
+    "soundOn": "Som ligado",
+    "turnOn": "Ligar o som"
+  },
   "holiday": {
     "holidays": "Boas festas",
     "christmas": "Feliz Natal",

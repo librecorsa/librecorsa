@@ -18,6 +18,11 @@ interface TrackNameEntry {
 const idWords = (id: string): string =>
   id.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** Every circuit's name in index.json, each once: what /admin offers for the Circuit creator badge */
+export const CIRCUIT_VENUE_NAMES: readonly string[] = [...new Set((trackIndex as TrackNameEntry[]).map((t) => t.name))].sort((a, b) =>
+  a.localeCompare(b, "en"),
+);
+
 const LISTED_TRACK_ENTRIES: readonly TrackNameEntry[] = (trackIndex as TrackNameEntry[]).filter((t) =>
   trackListed(t.id),
 );

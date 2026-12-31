@@ -147,13 +147,15 @@ export function railFuelThrottle(gaining: boolean, braking: boolean, powerShare:
  * gear and power are a model of the car's, and each car's differs from its physics in its own way (its engine speed in
  * the gears, its traction off the corners, a hybrid's share of electric power). Measured 2026-12-10 with
  * scripts/ai/measure-rail-fuel.ts, the most over Spielberg, Monaco, Sebring, the Norisring and the SpeedVegas kart
- * track; a car without one burns as its rail does
+ * track; a car without one burns as its rail does. The AMG GT3's and the Skyline R33's measured again on 2026-12-29,
+ * the most over those circuits and RISE Motordrome's full lap, Istanbul Park, VIR, Watkins Glen and Road America (the
+ * kart track's lap of both went off its line: left out)
  */
 export const RAIL_FUEL_TRIM: Partial<Record<VehicleModelId, number>> = {
   lc26: 1.14,
   lc25: 0.98,
   "f12026-car": 1.06,
-  "amg-gt3": 1.00,
+  "amg-gt3": 1.06,
   "lc-gt3": 1.05,
   liana: 1.31,
   "mtr-496r": 0.99,
@@ -163,7 +165,7 @@ export const RAIL_FUEL_TRIM: Partial<Record<VehicleModelId, number>> = {
   "oreca-07": 0.98,
   "vanwall-680": 0.92,
   "lc-lmdh": 0.85,
-  "nissan-r33-jgtc": 0.97,
+  "nissan-r33-jgtc": 1.02,
   "nissan-r32-jtcc": 1.02,
   "bmw-m1-procar": 0.96,
   "vw-scirocco-gtx": 1.08,

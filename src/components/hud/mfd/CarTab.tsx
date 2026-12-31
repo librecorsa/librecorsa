@@ -168,14 +168,17 @@ const DialRow: React.FC<{
     >
       <div className="flex items-center gap-1.5">
         <span className={`min-w-0 flex-1 truncate text-[12px] font-semibold ${dial.rare ? look.soft : look.ink}`}>{title}</span>
-        {selected ? (
-          <button type="button" className={`inline-flex items-center px-0.5 ${look.dim}`} onClick={(e) => {
-              e.stopPropagation();
-              onStep(-1);
-            }} aria-label={`${title} −`}>
-            <Icon name="previous" size="xs" className="size-3" />
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className={`inline-flex items-center px-0.5 transition-opacity ${look.dim} ${selected ? "opacity-100" : "opacity-45 hover:opacity-100"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onStep(-1);
+          }}
+          aria-label={`${title} −`}
+        >
+          <Icon name="previous" size="xs" className="size-3" />
+        </button>
         <span
           className={`lc-data max-w-[132px] truncate text-end text-[13px] ${active ? look.caution : off ? look.dim : look.ink}`}
           onClick={
@@ -190,14 +193,17 @@ const DialRow: React.FC<{
         >
           {value}
         </span>
-        {selected ? (
-          <button type="button" className={`inline-flex items-center px-0.5 ${look.dim}`} onClick={(e) => {
-              e.stopPropagation();
-              onStep(1);
-            }} aria-label={`${title} +`}>
-            <Icon name="next" size="xs" className="size-3" />
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className={`inline-flex items-center px-0.5 transition-opacity ${look.dim} ${selected ? "opacity-100" : "opacity-45 hover:opacity-100"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onStep(1);
+          }}
+          aria-label={`${title} +`}
+        >
+          <Icon name="next" size="xs" className="size-3" />
+        </button>
       </div>
       {selected && fill.segments > 1 ? (
         <span aria-hidden className="flex h-0.75 gap-0.5">

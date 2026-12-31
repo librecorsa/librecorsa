@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Lock Tailwind's dark: variant to <html class="dark"> so OS light/dark changes never shift utility styles */
+@custom-variant dark (&:where(.dark, .dark *));
 @import "./palette.css";
 
 /*
@@ -372,23 +374,57 @@
     env(safe-area-inset-left, 0px);
 }
 
+/*
+ * Permanently dark: keep browser chrome, scrollbars, form controls and the canvas backdrop dark regardless of OS
+ * appearance, and opt out of browser auto-darkening (Chrome/Edge Auto Dark, Opera Force Dark, Samsung Internet,
+ * Android WebView, Safari/Noir). `only dark` sits behind @supports so engines that reject it keep `dark` and no
+ * CSS minifier drops the fallback; the prefers-color-scheme block satisfies browsers and extensions that scan
+ * stylesheets for a native dark-theme rule.
+ */
 :root {
   color-scheme: dark;
 }
+@supports (color-scheme: only dark) {
+  :root {
+    color-scheme: only dark;
+  }
+}
 
-/* No pull-to-refresh or rubber-band: a pull at the top of a menu would reload the game */
+/* No pull-to-refresh or rubber-band: a pull at the top of a menu would reload the game.
+   Both <html> and <body> carry the dark surface so root-luminance detectors never see a transparent canvas */
 html,
 body {
   overscroll-behavior: none;
+  background-color: var(--color-lc-void);
+  color: var(--color-lc-chalk);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+  }
+  @supports (color-scheme: only dark) {
+    :root {
+      color-scheme: only dark;
+    }
+  }
+  html,
+  body {
+    background-color: var(--color-lc-void);
+    color: var(--color-lc-chalk);
+  }
 }
 
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--color-lc-void);
-  color: var(--color-lc-chalk);
   font-family: "LC Geist Ext", var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   overflow: hidden;
+}
+
+/* Keep Windows High Contrast / forced-colors off the 3D and telemetry canvases while leaving UI text accessible */
+canvas {
+  forced-color-adjust: none;
 }
 
 /* ---- LibreCorsa In-Race Telemetry HUD ---- */

@@ -1,30 +1,29 @@
 /**
  * An AI car of a race run on the V4 physics (`?sim=v4&v4field=1`), as the race's field (`AiOpponentField`) holds it:
- * a TS car of the same profile whose pose, speeds, wheels and pedals are V4's for its grid place, read each frame from
- * the pose frames (`CarPoseFrame`), so the field's race (its lights, timing, standings, race control, results) runs on
- * where V4 has the car. It is never integrated here:
+ * a car of the same profile that follows V4's (`followed-car.ts`), its pose, speeds, wheels and pedals V4's for its grid
+ * place, read each frame from the pose frames (`CarPoseFrame`), so the field's race (its lights, timing, standings,
+ * race control, results) runs on where V4 has the car:
  *
  * - its step follows V4's pose (`followExternalPose`) and hands the field's racecraft for the car (the speed cap and
  *   the lateral bias it set this frame) to V4's driver (`V4FieldPort.capMs` / `biasM`);
- * - a placement (the grid, a teleport, a recovery) places the TS car as ever and V4's car there (`V4FieldPort.place`);
+ * - a placement (the grid, a teleport, a recovery) places it and V4's car there (`V4FieldPort.place`);
+ * - what the session tells it goes to V4's car (`v4SessionState`);
  * - contact and its damage are V4's: the field's push between cars does nothing here.
- *
- * No DOM; three.js only through the TS car.
  */
 import type { AiErsIntent } from "./ai-racecraft";
 import type { RaceFuelLoad } from "./race-fuel";
-import type * as THREE from "three";
-import type { BuiltTrackData } from "@/lib/track-data";
+import * as THREE from "three";
 import type { CarTelemetry, ControlInputs } from "@/types/f1";
-import { type CarSimProfile, F12026CarSim } from "./f12026-car/F12026CarSim";
-import type { SimulatorCar } from "./simulator-car";
-import { followedCar } from "./f12026-car/settle-memo";
-import type { FollowedPose } from "./f12026-car/VehiclePhysics";
+import type { V4SessionState } from "@/lib/v4-session-inputs";
+import type { F12026CarSim } from "./f12026-car/F12026CarSim";
+import { defaultColdPressurePsi, type FollowedPose } from "./f12026-car/VehiclePhysics";
+import { placeFollowed } from "./f12026-car/settle-memo";
+import { FollowedCar, type RestoredPose } from "./followed-car";
+import { FULL_REALISM } from "./sim-realism";
+import type { FieldSim, SimulatorCar } from "./simulator-car";
 import { v4CapToSend, v4PlanBrakingMs2 } from "./v4-cap-limits";
+import { fieldTyreGrip } from "./v4-field-tyre";
 import { isRainCompound } from "./wet-tyres";
-
-/** What `restorePose` takes (simulator-car.ts) */
-type RestoredPose = Parameters<NonNullable<SimulatorCar["restorePose"]>>[0];
 
 /** A pose of a grid place, as the V4 pose bridge reads it (`CarPoseSlot`) */
 export interface V4FieldPose extends FollowedPose {
@@ -72,10 +71,13 @@ export interface V4FieldPort {
   setCarFuel?(slot: number, kg: number, burns: boolean): void;
 }
 
+/** The turn a drawn car's heading takes over its lead (scratch) */
+const _drawnTurn = new THREE.Quaternion();
+
 /** The most a car is drawn ahead of a pose it has not been given a newer one after (s; as the player's, POSE_LEAD_MAX_S) */
 const DRAWN_LEAD_MAX_S = 0.05;
 
-export class V4FieldCar extends F12026CarSim {
+export class V4FieldCar extends FollowedCar {
   private readonly inPitLane = { laneM: 0, offsetM: 0, inLimitZone: true };
   /** The speed cap last handed to V4's driver (m/s; Infinity: none since the car was last placed) */
   private capSentMs = Infinity;
@@ -87,18 +89,20 @@ export class V4FieldCar extends F12026CarSim {
   private drawnLeadS = 0;
   /** Its last pose's yaw rate (rad/s, + left), for the drawn heading over `drawnLeadS` */
   private poseYawRate = 0;
+  private tyreGrip: ReturnType<typeof fieldTyreGrip> | null = null;
+  /** It has followed a pose since it was last placed: until then it is drawn where it was put */
+  private posed = false;
+  /** The times the field has placed it: a drawn car goes to a new place at once (v4-drawn-ease.ts) */
+  placements = 0;
 
   constructor(
-    track: BuiltTrackData,
-    root: THREE.Object3D | null,
-    profile: CarSimProfile,
+    source: F12026CarSim,
     /** Its grid place in V4 (1..19; 0 is the player's) */
     readonly slot: number,
     private readonly port: V4FieldPort
   ) {
-    super(track, root, profile, { aiLite: true });
-    // V4 drives it: put on the grid again, it is given the rest it came to there before
-    followedCar(this.vehicle);
+    super(source);
+    this.aiAutoTyres = true;
     this.toStartCompound();
   }
 
@@ -108,17 +112,36 @@ export class V4FieldCar extends F12026CarSim {
     if (!isRainCompound(this.tireCompound) && this.tireCompound !== start) this.tireCompound = start;
   }
 
-  /** The TS car of `base`'s profile and colliders, placed in V4 at grid place `slot` */
+  /** The car of `base`'s profile and colliders, placed in V4 at grid place `slot` */
   static of(base: F12026CarSim, slot: number, port: V4FieldPort): V4FieldCar {
-    return base.createAiPeerCarOf((track, root, profile) => new V4FieldCar(track, root, profile, slot, port));
+    return new V4FieldCar(base, slot, port);
   }
 
-  override get renderLeadS(): number {
+  /**
+   * Where the newest pose puts the drawn car at the frame's time: its place, heading and velocity (world), carried
+   * forward as the player's own V4 car is. Drawing only: nothing of the car is read or changed. False: no pose to
+   * follow, or it has not followed one since it was last placed, and is drawn where it was put
+   */
+  drawnAt(pos: THREE.Vector3, quat: THREE.Quaternion, vel: THREE.Vector3): boolean {
+    if (!this.posed) return false;
+    const p = this.port.pose(this.slot);
+    if (p === null || !p.valid) return false;
+    const lead = Math.max(0, this.port.leadS);
+    vel.set(p.vel[0], p.vel[1], p.vel[2]);
+    pos.set(p.pos[0], p.pos[1], p.pos[2]).addScaledVector(vel, lead);
+    quat.set(p.quat[0], p.quat[1], p.quat[2], p.quat[3]);
+    const turn = Number.isFinite(p.yawRate) ? p.yawRate * lead : 0;
+    if (turn) quat.multiply(_drawnTurn.set(0, Math.sin(0.5 * turn), 0, Math.cos(0.5 * turn)));
+    return true;
+  }
+
+  get renderLeadS(): number {
     return this.drawnLeadS;
   }
 
   /** Its tyres' unloaded radius as V4 runs them (front or rear, m; NaN until V4 has said) */
   protected override followedTyreR0(front: boolean): number {
+    // (also asked by the placement the car is built with, before it has its port)
     const r = this.port?.tyreR0?.[this.slot];
     return r ? r[front ? 0 : 1] : Number.NaN;
   }
@@ -150,9 +173,10 @@ export class V4FieldCar extends F12026CarSim {
       return this.telemetry;
     }
     this.followExternalPose(p, dtSeconds);
+    this.posed = true;
     this.drawnLeadS = Math.max(0, port.leadS);
     this.poseYawRate = Number.isFinite(p.yawRate) ? p.yawRate : 0;
-    // Its own store, not the TS car's, which V4 never empties: what the racecraft asks of it goes by how full it is
+    // Its own store, not the full one a car is put down with: what the racecraft asks of it goes by how full it is
     const store = port.battery?.[this.slot] ?? -1;
     if (store >= 0) this.telemetry.ersBatteryPercent = 100 * store;
     // In V4's pit lane: where along it is V4's to say (not yet in the frame), so only that it is
@@ -162,7 +186,7 @@ export class V4FieldCar extends F12026CarSim {
 
   /** How hard the car brakes at `speedMs` as its V4 driver plans (m/s²); null where V4 has not said (no driver yet) */
   planBrakingMs2(speedMs: number): number | null {
-    return v4PlanBrakingMs2(this.port?.planLimits?.[this.slot], speedMs);
+    return v4PlanBrakingMs2(this.port.planLimits?.[this.slot], speedMs);
   }
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
@@ -171,25 +195,30 @@ export class V4FieldCar extends F12026CarSim {
     if (raceStart) this.toStartCompound();
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
-    // (not from the TS car's own constructor, which places it before this car has its port)
-    // A new run starts on the garage's load, as the TS car's just has: an earlier race's fuel is not carried into one
+    this.posed = false;
+    this.placements++;
+    // A new run starts on the garage's load, as the page's car just has: an earlier race's fuel is not carried into one
     // that burns none
-    if (this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg, false);
-    this.port?.place(this.slot, this);
+    if (this.slot > 0) this.port.setCarFuel?.(this.slot, this.telemetry.fuelKg, false);
+    this.port.place(this.slot, this);
   }
 
   override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
     super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
-    this.port?.place(this.slot, this);
+    this.posed = false;
+    this.placements++;
+    this.port.place(this.slot, this);
   }
 
   override teleportToTurn(turnNumber: number): void {
     super.teleportToTurn(turnNumber);
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
-    this.port?.place(this.slot, this);
+    this.posed = false;
+    this.placements++;
+    this.port.place(this.slot, this);
   }
 
   /** Put back at a recorded pose (a rewind, a recovery): V4's car goes there too */
@@ -197,26 +226,73 @@ export class V4FieldCar extends F12026CarSim {
     super.restorePose(pose);
     this.capSentMs = Infinity;
     this.drawnLeadS = 0;
-    this.port?.place(this.slot, this);
+    this.posed = false;
+    this.placements++;
+    this.port.place(this.slot, this);
   }
 
-  /** A race's fuel: the TS car's load, and V4's car given the same (the player's goes as its session's: see V4FieldPlayerCar) */
+  /** A race's fuel: the page's load, and V4's car given the same (the player's goes as its session's: see V4FieldPlayerCar) */
   override setRaceFuel(load: RaceFuelLoad | null): void {
     super.setRaceFuel(load);
     // (taken out: the garage's load back in, burning none)
-    if (this.slot > 0) this.port?.setCarFuel?.(this.slot, this.telemetry.fuelKg, load !== null);
+    if (this.slot > 0) this.port.setCarFuel?.(this.slot, this.telemetry.fuelKg, load !== null);
   }
 
-  /** V4 wears the tyres: the most worn over the cliff of this car's compound (as the TS car's own), for the AI's stops */
-  override tyreWearToCliff(): number {
+  /** What the session has told the car, for V4 (as `F12026CarSim.v4SessionState` tells the session car's) */
+  v4SessionState(out: V4SessionState): void {
+    out.rules = this.overtakingRules ?? "none";
+    out.burnsFuel = this.burnsFuel;
+    out.raceFuelNeedKg = this.raceFuelLoad?.needKg ?? NaN;
+    out.raceFuelOwnOffset = this.raceFuelLoad?.ownOffset ?? false;
+    out.compound = this.compound;
+    // V4 runs full realism whatever the session's (v4-session-inputs.ts): its cold start, at a place that has one
+    out.coldGarageStart = FULL_REALISM.coldGarageStart && this.coldStartPlace;
+    // An AI car's pressures are the tyres' own
+    const [front, rear] = this.tyreRuntimes();
+    out.coldPsi[0] = out.coldPsi[1] = defaultColdPressurePsi(front.data);
+    out.coldPsi[2] = out.coldPsi[3] = defaultColdPressurePsi(rear.data);
+    const susp = this.config.suspensions;
+    out.camberDeg[0] = susp.front.staticCamber;
+    out.camberDeg[1] = susp.rear.staticCamber;
+    const pkg = this.profile.aeroPackagesDeg[this.aeroPreset];
+    out.aeroPackageDeg[0] = pkg?.[0] ?? 0;
+    out.aeroPackageDeg[1] = pkg?.[1] ?? 0;
+    out.inRace = this.inRace || !!this.raceControl?.racing;
+    out.timeTrial = false;
+    out.aidsLocked = !!this.raceControl?.racing && !!this.raceControl.aidsLocked;
+    // (the gap and lap rules as of now, at every zone alike; only a car with flaps or Overtake is judged)
+    out.detectionOk = this.raceControl?.racing && this.overtakingRules ? this.raceControl.earnedAtDetection("") : null;
+    out.autoOvertake = this.autoOvertake;
+    out.putBack = this.timesPutBack;
+    const w = this.lastWeather;
+    out.hasWeather = w !== null;
+    if (w) {
+      out.waterMm = w.waterMm;
+      out.wetness = w.wetness;
+      out.ambientC = w.ambientC;
+      const ww = w.wheelWaterMm;
+      for (let i = 0; i < 4; i++) out.wheelWaterMm[i] = ww ? (ww[i] ?? NaN) : NaN;
+      out.windVxMs = w.windVxMs ?? 0;
+      out.windVzMs = w.windVzMs ?? 0;
+      out.lowGrip = w.lowGrip === true;
+    }
+  }
+
+  /** V4 wears the tyres: the most worn over the cliff of this car's compound on its axle, for the AI's stops */
+  tyreWearToCliff(): number {
     const wear = this.port.carTyreWear;
     if (!wear) return 0;
+    const tyres = this.tyreRuntimes();
     const at = this.slot * 4;
-    return this.vehicle.tyreWearToCliffOf((i) => wear[at + i] / 255);
+    let most = 0;
+    for (let i = 0; i < 4; i++) most = Math.max(most, wear[at + i] / 255 / tyres[i < 2 ? 0 : 1].wearCliff);
+    return most;
   }
 
-  /** Contact between cars is V4's */
-  override applyRigidBodyCollision(_posDeltaX: number, _posDeltaZ: number, _velDeltaX: number, _velDeltaZ: number, _yawRateDeltaRadS: number): void {}
+  aiTyreGrip(): number {
+    this.tyreGrip ??= fieldTyreGrip(this.config);
+    return this.tyreGrip(this.tireCompound, this.tyreConditions);
+  }
 }
 
 /**
@@ -227,31 +303,34 @@ export class V4FieldCar extends F12026CarSim {
  */
 export class V4FieldPlayerCar extends V4FieldCar {
   constructor(
-    track: BuiltTrackData,
-    root: THREE.Object3D | null,
-    profile: CarSimProfile,
+    source: F12026CarSim,
     port: V4FieldPort,
     private readonly player: SimulatorCar,
-    private readonly respawn: () => void
+    private readonly respawn: () => void,
+    /** `player`'s physics, to be given its first rest again by a race run again (`placeFollowed`); absent: it settles */
+    private readonly playerPhysics?: object
   ) {
-    super(track, root, profile, 0, port);
+    super(source, 0, port);
   }
 
   /** Whether this is the stand-in for `sim` */
-  standsFor(sim: SimulatorCar): boolean {
+  standsFor(sim: FieldSim): boolean {
     return sim === this.player;
   }
 
   /** The stand-in for `player` (whose profile `base` has) on the field's port */
-  static ofPlayer(base: F12026CarSim, port: V4FieldPort, player: SimulatorCar, respawn: () => void): V4FieldPlayerCar {
-    return base.createAiPeerCarOf((track, root, profile) => new V4FieldPlayerCar(track, root, profile, port, player, respawn));
+  static ofPlayer(base: F12026CarSim, port: V4FieldPort, player: SimulatorCar, respawn: () => void, playerPhysics?: object): V4FieldPlayerCar {
+    return new V4FieldPlayerCar(base, port, player, respawn, playerPhysics);
   }
 
   /**
    * On the autopilot when the session's car is: the field then races it by its own rules (following, room), and hands
-   * its cap and line to V4's driver as it does for its own cars. Off it, neither is left over from the last time
+   * its cap and line to V4's driver as it does for its own cars. Off it, neither is left over from the last time.
+   * On the session's car's tyres: the garage and the crew change that car's, and what the field says of the player (the
+   * standings, the results) is read from this one
    */
   override step(dtSeconds: number, raw: Partial<ControlInputs>): CarTelemetry {
+    if (this.tireCompound !== this.player.tireCompound) this.tireCompound = this.player.tireCompound;
     this.aiAutopilot = this.player.aiAutopilot === true;
     if (!this.aiAutopilot) {
       this.aiSpeedCapMs = Infinity;
@@ -262,15 +341,16 @@ export class V4FieldPlayerCar extends V4FieldCar {
 
   override resetToStartGrid(flyingStart = false, gridSlot = 0, fieldSize?: number, raceStart = false, fairStart = false): void {
     super.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
-    // (not from the TS car's constructor, before this car has the player's)
-    if (!this.player) return;
-    this.player.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    const place = () => this.player.resetToStartGrid(flyingStart, gridSlot, fieldSize, raceStart, fairStart);
+    if (raceStart && this.playerPhysics) {
+      const { fl, fr, rl, rr } = this.player.getTyreSetup().coldPressurePsi;
+      placeFollowed(this.playerPhysics, [fl, fr, rl, rr], place);
+    } else place();
     this.respawn();
   }
 
   override teleportToDistance(sMeters: number, speedMs = 0, lateral = 0, keepTyres = false): void {
     super.teleportToDistance(sMeters, speedMs, lateral, keepTyres);
-    if (!this.player) return;
     this.player.teleportToDistance?.(sMeters, speedMs, lateral, keepTyres);
     this.respawn();
   }
@@ -278,19 +358,17 @@ export class V4FieldPlayerCar extends V4FieldCar {
   /** The race's fuel is the player's car's: V4's car 0 is given it as the session's (`setRaceFuel`, with the garage's offset) */
   override setRaceFuel(load: RaceFuelLoad | null): void {
     super.setRaceFuel(load);
-    this.player?.setRaceFuel?.(load);
+    this.player.setRaceFuel?.(load);
   }
 
   override teleportToTurn(turnNumber: number): void {
     super.teleportToTurn(turnNumber);
-    if (!this.player) return;
     this.player.teleportToTurn?.(turnNumber);
     this.respawn();
   }
 
   override restorePose(pose: RestoredPose): void {
     super.restorePose(pose);
-    if (!this.player) return;
     if (this.player.restorePose) this.player.restorePose(pose);
     else this.player.teleportToDistance(pose.s ?? this.player.sMeters, pose.speedMs);
     this.respawn();
@@ -304,7 +382,7 @@ export class V4FieldPlayerCar extends V4FieldCar {
  * (a pits order with no pit lane, a tow with no grid slot) and `teleportToTurn`. Not while `quiet()` (a flashback that
  * brings V4's whole world back, car 0 with it). A placement the car does not have is left as it is
  */
-export function followPlacements(car: SimulatorCar, placed: () => void, quiet: () => boolean = () => false): void {
+export function followPlacements(car: SimulatorCar, placed: () => void, quiet: () => boolean = () => false): () => void {
   const own = car.restorePose;
   if (own) {
     car.restorePose = (pose) => {
@@ -333,4 +411,11 @@ export function followPlacements(car: SimulatorCar, placed: () => void, quiet: (
       if (!quiet()) placed();
     };
   }
+  // On late adoption the game follows the stand-in. Internal moves of its twin stay local.
+  return () => {
+    if (own) car.restorePose = own;
+    if (grid) car.resetToStartGrid = grid;
+    if (toDistance) car.teleportToDistance = toDistance;
+    if (toTurn) car.teleportToTurn = toTurn;
+  };
 }

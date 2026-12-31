@@ -48,6 +48,9 @@
     "testVibrationHint": "Ein kurzes Brummen über alle verbundenen Controller",
     "test": "Test"
   },
+  "vibrationKinds": {
+    "title": "Was vibriert"
+  },
   "padButtons": {
     "title": "Tasten",
     "descriptionStick": "Rechter Stick oben Gas, unten Bremse, linker Stick lenkt",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} ist {pedal, select, throttle {das Gas} brake {die Bremse} other {die Kupplung}}. Drücke eine andere Taste oder lege die Pedale auf den linken Stick",
     "capturing": "Drücke eine Controller-Taste. Esc bricht ab; endet nach {seconds} s",
     "moveOrPress": "Stick bewegen oder Taste drücken",
-    "pressForPedal": "Bewege einen Stick oder drücke eine Taste für {pedal}",
+    "pressForPedal": "Bewege oder drehe einen Stick oder drücke eine Taste für {pedal}",
     "pedalAria": "{pedal}: {source}. Ändern",
-    "capturingPedal": "Bewege einen Stick oder drücke eine Controller-Taste. Esc bricht ab; endet nach {seconds} s",
+    "capturingPedal": "Stick bewegen, für jede Richtung im Kreis drehen oder Taste drücken. Esc bricht ab; endet nach {seconds} s",
     "refusedSteerLeft": "Der linke Stick lenkt. Nimm den rechten Stick oder eine Taste",
     "refusedSteerRight": "Der rechte Stick lenkt. Nimm den linken Stick oder eine Taste",
     "refusedPedal": "Das ist {pedal, select, throttle {das Gas} other {die Bremse}}. Wähle eine andere Eingabe",
+    "anyDirection": "{pedal, select, throttle {Gas} brake {Bremse} other {Kupplung}}: jede Richtung",
+    "anyDirectionHint": "Drücke den Stick in eine beliebige Richtung; je weiter, desto mehr Pedal",
+    "pedalMoved": "{pedal, select, throttle {Gas} brake {Bremse} other {Kupplung}} liegt jetzt auf {source}: ein Stick kann nicht zwei Pedale bedienen",
+    "clutchTakenOff": "Kupplung nicht mehr belegt: ein Stick kann nicht zwei Pedale bedienen",
     "hint": "Wähle einen Slot, dann die gewünschte Taste. Hochschalten und Runterschalten zusammen wählen den Leerlauf.",
     "buttonMap": "Tastenbelegung",
     "hideMap": "Belegung ausblenden",
@@ -129,7 +136,8 @@
     "mfdValue": "MFD-Wert",
     "notUsed": "Nicht belegt",
     "axisPedal": "{pedal, select, throttle {Gas} brake {Bremse} other {Kupplung}} {direction, select, up {oben} down {unten} left {links} other {rechts}}",
-    "axisPedals": "{first, select, throttle {Gas} brake {Bremse} other {Kupplung}} {firstDirection, select, up {oben} down {unten} left {links} other {rechts}}, {second, select, throttle {Gas} brake {Bremse} other {Kupplung}} {secondDirection, select, up {oben} down {unten} left {links} other {rechts}}"
+    "axisPedals": "{first, select, throttle {Gas} brake {Bremse} other {Kupplung}} {firstDirection, select, up {oben} down {unten} left {links} other {rechts}}, {second, select, throttle {Gas} brake {Bremse} other {Kupplung}} {secondDirection, select, up {oben} down {unten} left {links} other {rechts}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Gas} brake {Bremse} other {Kupplung}}, jede Richtung"
   },
   "keyBindings": {
     "title": "Tastenbelegung",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Trigger-Härte",
     "brakeThresholdWall": "Bremsschwelle",
     "brakeThresholdWallHint": "Fügt bei etwa 70 % Pedalweg einen festen Widerstand hinzu, um ohne ABS besser zu dosieren",
+    "gearEffects": "Schaltvorgänge und Limiter",
+    "gearEffectsHint": "In den Triggern und der HD-Haptik spürbar",
     "rumbleStrength": "Vibrationsstärke",
     "hapticStrength": "Haptikstärke",
     "engineVibration": "Motorvibration",

@@ -146,7 +146,7 @@ const frameOf = (t: CarTelemetry): V4FfbFrame => ({
 });
 
 /** A page's client with its wheel handed to a worker, and that worker */
-async function rig() {
+async function rig(standalone = false) {
   const clock = makeClock();
   const forces: number[] = [];
   const pageHid = new WebHidFfb(hidApi(g29([])), clock.deps);
@@ -165,7 +165,8 @@ async function rig() {
   client.attachWorker({
     post: (command) => {
       posted.push(command);
-      if (command.type === "ffb") worker.handle(command);
+      if (standalone) worker.handleStandalone(command);
+      else worker.handle(command);
     },
     listen: (l) => {
       listeners.add(l);
@@ -192,8 +193,8 @@ async function rig() {
   /** A frame of a car the page steps (an AI race: V4's field); `stepped` false: held still */
   const pageFrame = async (i: number, stepped = true) => {
     const car = v4Car(i);
-    client.beforeStep(cfg, [], clock.now(), true, VEHICLE, frameOf(car));
-    client.update(car, cfg, [], clock.now(), stepped, VEHICLE, false);
+    client.beforeStep(cfg, [], clock.now(), standalone ? stepped : true, VEHICLE, frameOf(car));
+    client.update(car, cfg, [], clock.now(), stepped, VEHICLE, standalone);
     await clock.advance(FRAME_MS);
   };
   const done = async () => {
@@ -202,7 +203,7 @@ async function rig() {
     await pageHid.dispose();
     worker.dispose();
   };
-  return { clock, client, forces, posted, workerFrame, pageFrame, done };
+  return { clock, client, forces, posted, worker, workerFrame, pageFrame, done };
 }
 
 const failures: string[] = [];
@@ -218,6 +219,27 @@ async function check(name: string, fn: () => Promise<void>): Promise<void> {
 
 async function main(): Promise<void> {
   const FRAMES = 60;
+
+  await check("the standalone worker plays each V4 frame once and releases WebHID on shutdown", async () => {
+    const wheel = await rig(true);
+    const practice = await rig();
+    for (let i = 0; i < FRAMES; i++) {
+      await practice.workerFrame(i);
+      await wheel.pageFrame(i);
+    }
+    assert.deepEqual(wheel.forces, practice.forces);
+    assert.ok(Math.abs(wheel.client.meter.force) > 0);
+    assert.ok(!wheel.posted.some((c) => c.type === "ffb" && c.op === "pageStep"));
+    await wheel.pageFrame(FRAMES, false);
+    assert.equal(wheel.forces.at(-1), 0);
+    await wheel.pageFrame(FRAMES + 1);
+    wheel.worker.handleStandalone({ type: "ffb", op: "emergencyStop" });
+    await wheel.clock.advance(20);
+    assert.equal(wheel.forces.at(-1), 0);
+    await wheel.done();
+    assert.equal(wheel.worker.hidActive, false);
+    await practice.done();
+  });
 
   await check("a race the page steps plays on the wheel the worker holds, command for command as practice does", async () => {
     const practice = await rig();

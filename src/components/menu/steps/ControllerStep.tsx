@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import {
   activePadSteerStick,
+  anyDirectionSource,
   clearPadButton,
   freePedalButtons,
   matchPadLayout,
@@ -13,20 +14,25 @@ import {
   PAD_LAYOUT_IDS,
   PAD_LAYOUTS,
   PAD_PEDAL_LABELS,
+  PAD_PEDALS,
   PAD_THROTTLE_BUTTON,
   padButtonLabel,
   padSteerAxis,
   pedalOnButton,
+  pedalsMovedForStick,
   pedalSourceText,
+  pedalStick,
   pedalStickClicks,
   rebindPadButton,
   rebindPadPedal,
+  samePedalSource,
   withPedalSet,
   type PadAction,
   type PadLayout,
   type PadPedal,
   type PadPedalSet,
   type PadPedalSource,
+  type PadPedalSources,
   type RebindPadPedalResult,
 } from "@/lib/input/bindings";
 import { quickMenuButton } from "@/lib/quick-menu/pad";
@@ -34,12 +40,13 @@ import { padButtonIsGearForNeutral } from "@/lib/input/wheel-setup";
 import { connectedPads, PAD_SENSITIVITY, padDisplayName, padPedals, type PadSensitivity } from "@/lib/input/device-input";
 import { padBrakePedal } from "@/lib/input/pad-brake";
 import { v4BrakeTrial } from "@/lib/input/v4-brake-trial";
-import { Button, IconButton, SettingRow } from "@/components/ui";
+import { Button, IconButton, SettingRow, Toggle } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
 import { useSettingsEnv } from "@/components/settings/env";
 import { choice, SettingsCard, type RowDef } from "@/components/settings/fields";
 import {
+  aidsInGrips,
   controllerFineTuning,
   freeLookRows,
   gamepadEvents,
@@ -48,6 +55,7 @@ import {
   triggerRumble,
   triggerSlip,
   vibration,
+  vibrationKinds,
 } from "@/components/settings/defs";
 import { DEFAULT_PLAYER_SETTINGS, type DualSenseSettings } from "@/lib/settings/player-settings";
 import { dualSenseHid } from "@/lib/input/webhid-dualsense";
@@ -159,6 +167,12 @@ export function SteeringFeelCard({ first }: { first?: boolean }) {
   );
 }
 
+/** What the vibration is for, a switch for each kind (not in first-run setup) */
+export function VibrationKindsCard() {
+  const tx = useTranslations("setup.vibrationKinds");
+  return <SettingsCard title={tx("title")} rows={[...vibrationKinds, aidsInGrips]} />;
+}
+
 type CaptureTarget = { kind: "action"; action: PadAction } | { kind: "pedal"; pedal: PadPedal } | null;
 
 /** Button layout and the action on every button: press a slot, then the controller button or stick */
@@ -177,6 +191,8 @@ export function ControllerButtonsCard() {
   const [gearRefused, setGearRefused] = useState<number | null>(null);
   /** A stick or button refused while capturing a pedal (steering stick, or throttle/brake when binding clutch) */
   const [pedalRefused, setPedalRefused] = useState<Exclude<RebindPadPedalResult, { kind: "bound" }> | null>(null);
+  /** Pedals the last binding moved (or took off) because one stick can't hold them and the one bound */
+  const [moved, setMoved] = useState<{ pedals: PadPedal[]; after: PadPedalSources } | null>(null);
   const [showMap, setShowMap] = useState(false);
   const sources = settings.padTuning.pedalSources;
   // The stick pedals are on the stick that doesn't steer (#342); with phone tilt steering, both sticks are free
@@ -190,6 +206,7 @@ export function ControllerButtonsCard() {
     setRefused(null);
     setGearRefused(null);
     setPedalRefused(null);
+    setMoved(null);
     setCapturing(target);
   }, []);
   const onActionButton = React.useCallback(
@@ -209,10 +226,8 @@ export function ControllerButtonsCard() {
     },
     [capturing, sources, update, capture, settings.padButtons],
   );
-  const onPedalSource = React.useCallback(
-    (source: PadPedalSource) => {
-      if (capturing?.kind !== "pedal") return;
-      const pedal = capturing.pedal;
+  const bindPedal = React.useCallback(
+    (pedal: PadPedal, source: PadPedalSource) => {
       const result = rebindPadPedal(sources, settings.padButtons, pedal, source, activeSteer);
       if (result.kind !== "bound") {
         setPedalRefused(result);
@@ -231,8 +246,15 @@ export function ControllerButtonsCard() {
           : s;
       });
       capture(null);
+      setMoved({ pedals: pedalsMovedForStick(sources, result.pedalSources, pedal), after: result.pedalSources });
     },
-    [capturing, sources, settings.padButtons, activeSteer, update, capture],
+    [sources, settings.padButtons, activeSteer, update, capture],
+  );
+  const onPedalSource = React.useCallback(
+    (source: PadPedalSource) => {
+      if (capturing?.kind === "pedal") bindPedal(capturing.pedal, source);
+    },
+    [capturing, bindPedal],
   );
   const refusedPedal = refused === null ? null : pedalOnButton(sources, refused);
   const clutchListening = capturing?.kind === "pedal" && capturing.pedal === "clutch";
@@ -253,6 +275,37 @@ export function ControllerButtonsCard() {
     if (source.kind === "button") return source.button < GLYPH.length ? name(source.button) : padButtonLabel(source.button);
     const label = pedalSourceText(source);
     return label.charAt(0).toUpperCase() + label.slice(1);
+  };
+  const movedText = (pedal: PadPedal): string | undefined => {
+    // Said only while the pedals are still as that binding left them
+    if (!moved?.pedals.includes(pedal) || !PAD_PEDALS.every((p) => samePedalSource(sources[p], moved.after[p]))) return undefined;
+    const source = sources[pedal];
+    return source ? tx("pedalMoved", { pedal, source: pedalChipLabel(source) }) : tx("clutchTakenOff");
+  };
+  // Under a pedal that is on a stick (not the steering one): the whole stick, or one way of it
+  const anyDirectionRow = (pedal: PadPedal) => {
+    const source = sources[pedal];
+    const stick = pedalStick(source);
+    if (stick === null || stick === activeSteer) return null;
+    // A clutch can't take a whole stick the throttle or the brake is on
+    const whole = anyDirectionSource(pedal, source, true);
+    const taken = whole ? rebindPadPedal(sources, settings.padButtons, pedal, whole, activeSteer) : null;
+    return (
+      <SettingRow
+        label={tx("anyDirection", { pedal })}
+        hint={tx("anyDirectionHint")}
+        disabled={taken?.kind === "pedal"}
+        disabledReason={taken?.kind === "pedal" ? tx("refusedPedal", { pedal: taken.pedal }) : undefined}
+      >
+        <Toggle
+          checked={source?.kind === "stick"}
+          onChange={(on) => {
+            const next = anyDirectionSource(pedal, source, on);
+            if (next) bindPedal(pedal, next);
+          }}
+        />
+      </SettingRow>
+    );
   };
   // Gears with no button (the pedals moved back onto the triggers they shifted on, say): the manual box can't shift
   const noGearUp = settings.padButtons.shiftUp === null;
@@ -338,32 +391,34 @@ export function ControllerButtonsCard() {
           const listening = capturing?.kind === "pedal" && capturing.pedal === pedal;
           const sourceText = pedalChipLabel(sources[pedal]);
           return (
-            <SettingRow
-              key={pedal}
-              label={PAD_PEDAL_LABELS[pedal]}
-              hint={listening ? pedalCaptureText : undefined}
-              hintLive="polite"
-              className={listening ? LISTENING_ROW : undefined}
-            >
-              <Button
-                size="sm"
-                variant={listening ? "primary" : "secondary"}
-                className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
-                aria-label={
-                  listening
-                    ? tx("pressForPedal", { pedal: PAD_PEDAL_LABELS[pedal] })
-                    : tx("pedalAria", { pedal: PAD_PEDAL_LABELS[pedal], source: sourceText })
-                }
-                onClick={() => capture(listening ? null : { kind: "pedal", pedal })}
+            <React.Fragment key={pedal}>
+              <SettingRow
+                label={PAD_PEDAL_LABELS[pedal]}
+                hint={listening ? pedalCaptureText : movedText(pedal)}
+                hintLive="polite"
+                className={listening ? LISTENING_ROW : undefined}
               >
-                {listening ? tx("moveOrPress") : sourceText}
-              </Button>
-            </SettingRow>
+                <Button
+                  size="sm"
+                  variant={listening ? "primary" : "secondary"}
+                  className={listening ? `min-w-28 ${LISTENING}` : "min-w-28"}
+                  aria-label={
+                    listening
+                      ? tx("pressForPedal", { pedal: PAD_PEDAL_LABELS[pedal] })
+                      : tx("pedalAria", { pedal: PAD_PEDAL_LABELS[pedal], source: sourceText })
+                  }
+                  onClick={() => capture(listening ? null : { kind: "pedal", pedal })}
+                >
+                  {listening ? tx("moveOrPress") : sourceText}
+                </Button>
+              </SettingRow>
+              {anyDirectionRow(pedal)}
+            </React.Fragment>
           );
         })}
         <SettingRow
           label={tx("clutch")}
-          hint={clutchListening ? pedalCaptureText : sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset")}
+          hint={clutchListening ? pedalCaptureText : movedText("clutch") ?? (sources.clutch ? tx("clutchHintSet") : tx("clutchHintUnset"))}
           hintLive="polite"
           className={clutchListening ? LISTENING_ROW : undefined}
         >
@@ -394,6 +449,7 @@ export function ControllerButtonsCard() {
             </Button>
           ) : null}
         </SettingRow>
+        {anyDirectionRow("clutch")}
       </div>
       <div className="grid gap-x-8 gap-y-1 xl:grid-cols-2">
       {PAD_ACTIONS.map(({ id, label }) => {
@@ -492,6 +548,7 @@ export function ControllerSetup() {
   return (
     <>
       <SteeringFeelCard first />
+      <VibrationKindsCard />
       <InputCheckCard />
       <DualSenseCard />
       <GyroSteeringCard />

@@ -1,16 +1,18 @@
 /**
- * Scheduled races: one starts every slot (15 minutes by default), for whoever has joined by then. The slots follow from
- * the clock alone; which circuit and car each race is on, the server decides and says (race-rotation.ts). No three.js,
- * no DOM: the Worker imports this file.
+ * Scheduled races: the numbers and times of their slots, for whoever has joined by then. Race A, B and C start on
+ * five-minute ticks (race-series.ts); a server without them (RACE_SERIES off, or its day still to come) runs one race a
+ * slot, 15 minutes long unless RACE_SLOT_S says otherwise. The slots follow from the clock alone; which circuit and car each race
+ * is on, the server decides and says (series-rotation.ts, race-rotation.ts). No three.js, no DOM: the Worker imports
+ * this file.
  */
 
 export const DEFAULT_RACE_SLOT_S = 15 * 60;
 /**
- * The schedule the game follows: the server's pairs, 15-minute slots (race-rotation.ts). The game sends it with its race
- * socket (`sched`); a game without it (one from before, on 20-minute slots that took the week's pair from its own clock)
- * is told to reload, never taken into a race it would show as another
+ * The schedule the game follows: it knows Race A, B and C (race-series.ts) and one race a slot. The game sends it with its race socket (`sched`); a
+ * game on another (version 2 raced a pair every 15 minutes, the ones before it a pair every 20 from their own clock) is
+ * told to reload, never taken into a race it would show as another
  */
-export const RACE_SCHEDULE_VERSION = 2;
+export const RACE_SCHEDULE_VERSION = 3;
 /**
  * The grid phase of an online race (ms), as ACC runs it: this long before the lights everyone in the race is put on
  * their grid slot and held there, with the countdown running, so nobody is caught mid-lap by the start (issue #222).
@@ -42,5 +44,6 @@ export function nextRaceSlot(nowMs: number, slotS: number = DEFAULT_RACE_SLOT_S)
 /** "12:34" until `startsMs` (never negative) */
 export function countdownLabel(startsMs: number, nowMs: number): string {
   const s = Math.max(0, Math.ceil((startsMs - nowMs) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }

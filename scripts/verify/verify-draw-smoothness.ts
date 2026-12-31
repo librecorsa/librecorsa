@@ -12,20 +12,16 @@
  *    50 ms after its lap time: played back, the ghost lurched along the track 20 times a second. `steadyGhostData`
  *    moves each pose to its own time; a clean lap must come through as it was.
  * 3. An AI race on the page (a steering wheel's): each AI car is drawn carried forward by its own unstepped time. Its
- *    drawn distance each frame must match its speed times the frame's time. The same for a race in the worker, its
- *    wakes 8 ms apart and late by up to 3 ms.
+ *    drawn distance each frame must match its speed times the frame's time.
  *
  *   npx tsx scripts/verify/verify-draw-smoothness.ts
  */
 import '../lib/needs-rise';
-import * as THREE from 'three';
 import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { AiOpponentField, aiDriversFor } from '../../src/lib/sim/ai-opponents';
 import { steadyGhostData } from '../../src/lib/sim/lap-recorder';
 import type { LapRecording } from '../../src/lib/sim/lap-types';
-import { createSimHost, loopbackTransport, type SimTransport } from '../../src/lib/sim/runtime/sim-host';
-import type { SimEvent } from '../../src/lib/sim/runtime/sim-protocol';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
+import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
 import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { getActiveTrackData } from '../../src/lib/track-data';
@@ -251,100 +247,6 @@ for (const hz of RATES) {
     field.phase === 'racing' && counted > hz * 10 && drawnWorst < 0.05,
     `worst ${(drawnWorst * 100).toFixed(1)} % off (the last whole step: ${(rawWorst * 100).toFixed(0)} %), ${counted} car-frames above 30 m/s`
   );
-}
-
-console.log('\n== The AI cars in a race in the worker');
-for (const hz of RATES) {
-  const loop = loopbackTransport();
-  let frameWallMs = 0;
-  let wakeMs = 0;
-  // In a race the worker wakes every 8 ms, late by up to 3 ms, and its states reach the page 4-11 ms after the wake
-  // (the field's work, then the message)
-  let seed = 3;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const inbox: { atMs: number; event: SimEvent }[] = [];
-  let deliver: ((event: SimEvent) => void) | null = null;
-  const transport: SimTransport = {
-    post: (command) => loop.transport.post(command),
-    listen: (listener) => {
-      deliver = listener;
-      return loop.transport.listen((event) => inbox.push({ atMs: wakeMs + 4 + 7 * rand(), event }));
-    },
-    dispose: () => loop.transport.dispose(),
-  };
-  const arrive = () => {
-    inbox.sort((a, b) => a.atMs - b.atMs);
-    while (inbox.length && inbox[0].atMs <= frameWallMs) deliver?.(inbox.shift()!.event);
-  };
-  const host = createSimHost(transport, () => frameWallMs);
-  const car = host.adopt(vehicleModelSpec('f12026-car').createSim(track, null), 'f12026-car');
-  setUp(car);
-  frameWallMs = 20;
-  arrive();
-  host.endFrame(true);
-  const link = host.raceLink();
-  if (!link) {
-    check(`${hz} Hz: the worker has the car ready for a race`, false);
-    continue;
-  }
-  const env = new TrackEnvironment(track);
-  const race = new WorkerAiField(link, env, car, 3, 80, () => car.groundQuery ?? null);
-  race.seed = 11;
-  race.startRace(true);
-  car.aiAutopilot = true;
-  const dt = 1 / hz;
-  let nextWakeMs = 8;
-  const last = new Map<string, THREE.Vector3[]>();
-  const playerLast: THREE.Vector3[] = [];
-  /** The change of a car's drawn step from the frame before (m): its jolt, sideways and up as well as along */
-  const jolt = (h: THREE.Vector3[]) => (h.length < 3 ? null : h[2].clone().sub(h[1]).sub(h[1].clone().sub(h[0])).length());
-  const remember = (h: THREE.Vector3[], p: THREE.Vector3) => {
-    h.push(p.clone());
-    if (h.length > 3) h.shift();
-  };
-  const aiJolts: number[] = [];
-  const playerJolts: number[] = [];
-  let worst = 0;
-  let counted = 0;
-  for (let f = 1; f <= hz * 22; f++) {
-    frameWallMs = 20 + f * dt * 1000;
-    while (nextWakeMs <= frameWallMs) {
-      loop.advance((nextWakeMs - wakeMs) / 1000);
-      wakeMs = nextWakeMs;
-      nextWakeMs = wakeMs + 8 + 3 * rand();
-    }
-    arrive();
-    car.step(dt, {});
-    host.endFrame(true);
-    race.update();
-    const racing = race.phase === 'racing';
-    remember(playerLast, car.worldPosition);
-    const pj = jolt(playerLast);
-    if (racing && pj !== null && car.vxMs > 30) playerJolts.push(pj);
-    for (const p of race.peers()) {
-      const h = last.get(p.peerId) ?? [];
-      last.set(p.peerId, h);
-      remember(h, p.position);
-      const speed = p.linearVelocity.length();
-      if (h.length < 2 || !racing || speed < 30 || p.contact) continue;
-      counted++;
-      worst = Math.max(worst, Math.abs(h[h.length - 1].distanceTo(h[h.length - 2]) / (speed * dt) - 1));
-      const j = jolt(h);
-      if (j !== null) aiJolts.push(j);
-    }
-  }
-  const p99 = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(0.99 * (a.length - 1))] ?? NaN;
-  check(
-    `${hz} Hz: each AI car is drawn moving its speed times the frame's time`,
-    race.phase === 'racing' && counted > hz * 10 && worst < 0.05,
-    `worst ${(worst * 100).toFixed(1)} % off, ${counted} car-frames above 30 m/s`
-  );
-  check(
-    `${hz} Hz: the AI cars jolt no more than the player's car`,
-    p99(aiJolts) <= 1.75 * p99(playerJolts),
-    `99th percentile ${(p99(aiJolts) * 1000).toFixed(2)} mm a frame (the player's car: ${(p99(playerJolts) * 1000).toFixed(2)} mm)`
-  );
-  race.dispose();
 }
 
 if (failures.length) {

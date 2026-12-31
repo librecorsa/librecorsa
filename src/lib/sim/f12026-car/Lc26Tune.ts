@@ -189,6 +189,24 @@ const COLD_SIDE: LutPoints = [
   [80, 0.985],
 ];
 
+/**
+ * V4-only single-law hot tail for the LC26 soft slick (`v4ThermalPerformanceCurve`) [est]: preserves the 0–110 °C
+ * curve exactly (86–100 °C peak window, 0.988 at 110 °C = −1.2 %) and folds the WLF bulk viscoelastic drop past
+ * 110 °C (window top + 10 °C, C1 = 8.86, C2 = 101.6, k = 0.0102, F1 slick sensitivity 1.05) into the compound's own
+ * single curve (0.938 at 130 °C, 0.891 at 150 °C, 0.842 at 170 °C, 0.691 at 230 °C, 0.468 at 290 °C). No published
+ * 130 °C force-drop figure exists for Pirelli 18-inch F1 slicks; estimated so V4 keeps one temperature-grip law
+ * without stacking a second overheat penalty, while leaving V3, wet tyres, and every other compound/car untouched.
+ */
+const V4_SOFT_HOT_TAIL: LutPoints = [
+  [110, 0.988],
+  [120, 0.967],
+  [130, 0.938],
+  [150, 0.891],
+  [170, 0.842],
+  [230, 0.691],
+  [290, 0.468],
+];
+
 function tyre(spec: Lc26TyreSpec, a: 'front' | 'rear'): Lc26TyreSpec {
   const front = a === 'front';
   return {
@@ -291,6 +309,7 @@ export const LC26_TUNE: Lc26Overrides = {
   // temperature: after 60 s at 2 g the loaded front's carcass was at 87 °C whatever the pressure; now 93 °C set
   // 4 psi under and 86 °C set 4 psi over [measured on flat ground at 150 km/h]
   tyreHeat: { pressureHeat: { slipGain: 0.5, crownGain: 0.05 }, pressureRollingGain: 1.3 },
+  v4SoftHotTail: V4_SOFT_HOT_TAIL,
   // Every aero element drags at its own height [data: the rear wing 0.55 m over the centre of gravity and its flap
   // 0.59 m, the body 0.15 m, the front wing 0.09 m under it and the floor 0.23 m], not all of them at the 0.25 m they
   // give together at rest with the flaps shut. Shut, the drag still acts at 0.24 m. Open, the rear wing sheds its

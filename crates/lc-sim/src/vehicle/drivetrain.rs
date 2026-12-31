@@ -22,7 +22,7 @@ use crate::lut::Lut;
 use crate::stall_controller::{StallStepInput, clutch_pedal_engagement, stall_speed_rpm};
 use crate::v4::PhysicsModel;
 use crate::v4::brake_by_wire_v4::{SpinInput, abs_hold, rear_disc_nm};
-use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, solve as solve_driveline_v4_rows};
+use crate::v4::driveline_v4::{DrivelineV4Input, DrivelineV4Params, open_throttle_drag_nm, solve as solve_driveline_v4_rows};
 use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 
 /// The longest an automatic's clutch waits for the engine to meet a lower gear (s) [est]: a turbo engine off its boost
@@ -69,6 +69,25 @@ impl VehiclePhysics {
     pub fn driven_omega(&self) -> f64 {
         let [dl, dr] = self.driven_wheels;
         0.5 * (self.wheels[dl].omega + self.wheels[dr].omega)
+    }
+
+    /// V4: the car shifts up through a gap between its gears with the pedal down, its control unit cutting the spark. Not
+    /// a seamless box, which has no gap, nor a car whose driver lifts, whose shut throttle drags already.
+    #[must_use]
+    pub fn v4_dog_box(&self) -> bool {
+        let gb = &self.config.gearbox;
+        self.model == PhysicsModel::V4 && gb.upshift_neutral_s.is_some() && gb.upshift_cut_lift != Some(true)
+    }
+
+    /// The share of the drive a dog box's control unit gives on an up-shift: none until the cut is over and the gear is
+    /// in, then all of it over [`Self::v4_upshift_ramp_s`]. 1 in every other car, out of neutral and after a down-shift.
+    fn v4_upshift_share(&self) -> f64 {
+        if !self.v4_dog_box() || self.gear < 2 || self.since_downshift_s < self.since_upshift_s {
+            return 1.0;
+        }
+        let gb = &self.config.gearbox;
+        let from_s = js::max(gb.upshift_cut_s.unwrap_or(0.0), gb.upshift_neutral_s.unwrap_or(0.0));
+        clamp((self.since_upshift_s - from_s) / js::max(1e-6, self.v4_upshift_ramp_s), 0.0, 1.0)
     }
 
     /// `gearForSpeed`: the lowest gear that keeps the road rpm under the upshift point.
@@ -370,11 +389,12 @@ impl VehiclePhysics {
                     engage = 1.0;
                 }
                 // The control unit's clutch on an up-shift: let out over its release
-                if let Some(uc) = gb.upshift_clutch.clone()
+                let v4_clutch_s = self.v4_upshift_clutch_s.filter(|_| self.model == PhysicsModel::V4);
+                if let Some([release_s, home_s]) = v4_clutch_s.or(gb.upshift_clutch.as_ref().map(|uc| [uc.release_s, uc.home_s]))
                     && !self.electric_only
-                    && self.since_upshift_s < uc.home_s
+                    && self.since_upshift_s < home_s
                 {
-                    engage = js::min(engage, clamp((self.since_upshift_s - uc.release_s) / js::max(1e-6, uc.home_s - uc.release_s), 0.0, 1.0));
+                    engage = js::min(engage, clamp((self.since_upshift_s - release_s) / js::max(1e-6, home_s - release_s), 0.0, 1.0));
                 }
             }
         }
@@ -493,6 +513,10 @@ impl VehiclePhysics {
             };
             motor_share = self.mgu_share_filtered;
         }
+        // V4: after an up-shift a dog box's drive comes back over a ramp, the engine's and the motor's together
+        let back = self.v4_upshift_share();
+        spark_share = js::min(spark_share, back);
+        motor_share = js::min(motor_share, back);
         // Turbo lag
         let mut boost_share = 1.0;
         let mut lag_share = 0.0;
@@ -586,14 +610,21 @@ impl VehiclePhysics {
         let t_combustion = t_combustion_full * spark_share;
         let coast_spin_scale = if stalled { clamp(self.engine_omega / 30.0, 0.0, 1.0) } else { 1.0 };
         let mode = self.config.performance_modes.get(self.performance_mode);
-        let t_coast = js::max(1.0 - plate, limiter_overrun)
-            * self.luts.coast.evaluate(rpm)
-            * mode.coast_torque_scale
-            * self.engine_braking_scale
-            * coast_spin_scale;
-        let mut t_ice = t_combustion * boost_share - t_coast;
+        let coast_nm = self.luts.coast.evaluate(rpm);
+        let t_coast =
+            js::max(1.0 - plate, limiter_overrun) * coast_nm * mode.coast_torque_scale * self.engine_braking_scale * coast_spin_scale;
+        // V4's dog boxes: the open plate's cylinders that don't fire (a shift's or the traction control's cut, the
+        // limiter's) drag too, past what the overrun over the limiter already takes. The power curve holds the firing
+        // ones' drag. No mode or dial changes it: those work on a shut throttle
+        let unfired_nm = if self.v4_dog_box() {
+            let overrun_nm = (js::max(1.0 - plate, limiter_overrun) - (1.0 - plate)) * coast_nm;
+            js::max(0.0, plate * open_throttle_drag_nm(coast_nm, self.v4_engine_size_l) - overrun_nm) * coast_spin_scale
+        } else {
+            0.0
+        };
+        let mut t_ice = t_combustion * boost_share - t_coast - unfired_nm * (1.0 - limiter_share * spark_share);
         // The same at the full spark, for the next step's spark-first split
-        let mut t_ice_uncut = t_combustion_full * boost_share - t_coast;
+        let mut t_ice_uncut = t_combustion_full * boost_share - t_coast - unfired_nm * (1.0 - limiter_share);
         // Crank torque the lag costs, which the MGU-K may fill below
         let mut turbo_deficit = t_combustion * lag_share;
         let shift_torque_fraction = self.config.gearbox.shift_torque_fraction;
@@ -638,7 +669,18 @@ impl VehiclePhysics {
         } else {
             0.0
         };
-        let clutch_cap = self.config.clutch.max_torque_nm * engage;
+        let mut clutch_cap = self.config.clutch.max_torque_nm * engage;
+        // V4: a control unit that slips the clutch on an up-shift, until the engine turns with the new gear
+        if self.v4_drive.upshift_slips
+            && let Some(nm) = self.v4_upshift_clutch_nm
+        {
+            let between = self.config.gearbox.upshift_neutral_s.is_some_and(|n| self.since_upshift_s < n);
+            if !between && rpm <= (1.0 + REV_MATCH_NEAR) * wheel_side_rpm {
+                self.v4_drive.upshift_slips = false;
+            } else {
+                clutch_cap = js::min(clutch_cap, nm);
+            }
+        }
 
         // ---- MGU-K (crank torque, + deploy / − harvest) & MGU-H
         let ers_max_charge = self.config.ers.ers_max_charge;
@@ -1623,16 +1665,25 @@ impl VehiclePhysics {
     #[allow(clippy::too_many_arguments)]
     fn solve_driveline_v4(&mut self, h: f64, ratio: f64, clutch_cap: f64, t_eng: f64, tyre_torque: &[f64; 4], w_w: &[f64; 4], iw: &[f64; 4], coeff: [f64; 2]) {
         let [dl, dr] = self.driven_wheels;
-        let params = if let Some(p) = self.v4_drive.params {
+        let whole = |i: usize| self.axles[if self.wheels[i].is_front { 0 } else { 1 }].wheel_inertia;
+        // Bound the flange share by physical rim inertia (excluding step rim damping) so both driven wheels keep a
+        // positive remainder with `wheel_inertia[d] + i_flange == iw[d]` and normal wheels stay unchanged.
+        let max_flange = 0.5 * js::min(whole(dl) - self.v4.belt_spin_inertia[dl], whole(dr) - self.v4.belt_spin_inertia[dr]);
+        let mut params = if let Some(p) = self.v4_drive.params {
             p
         } else {
             let shaft = self.config.differential.halfshaft.as_ref().map(|s| (s.stiffness_nm_per_rad, s.damping_nms_per_rad));
             // On the whole wheel's inertia (the config's), not the step's
-            let whole = |i: usize| self.axles[if self.wheels[i].is_front { 0 } else { 1 }].wheel_inertia;
-            let p = DrivelineV4Params::for_car(self.config.engine.inertia, self.total_mass_kg, 0.5 * (whole(dl) + whole(dr)), shaft);
+            let mut p = DrivelineV4Params::for_car(self.config.engine.inertia, self.total_mass_kg, 0.5 * (whole(dl) + whole(dr)), shaft);
+            if max_flange > 0.0 {
+                p.i_flange = js::min(p.i_flange, max_flange);
+            }
             self.v4_drive.params = Some(p);
             p
         };
+        if max_flange > 0.0 {
+            params.i_flange = js::min(params.i_flange, max_flange);
+        }
         let ds = &self.config.differential.settings;
         let delta = self.v4_drive.ramp_delta_deg;
         let preload = ds.preload * self.v4_diff_share[1];

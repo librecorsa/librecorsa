@@ -2,7 +2,9 @@ import type { CarTelemetry } from "@/types/f1";
 import type { DualSenseSettings } from "@/lib/settings/player-settings";
 import { slopeZones, TRIGGER_OFF, type DualSenseOutput, type LedBrightness, type MicLed, type TriggerEffect } from "@/lib/input/dualsense-protocol";
 import { SILENT_HAPTICS, type HapticParams } from "@/lib/input/dualsense-audio-haptics";
+import { ALL_VIBRATION_KINDS, type VibrationKinds } from "@/lib/input/vibration-kinds";
 import {
+  aidPulses,
   createRumbleCues,
   createRumbleMixState,
   hapticMagnitudes,
@@ -24,6 +26,9 @@ import { revRangeFor } from "./rev-range";
  * a buzz while the rears spin or traction control cuts, and a faint one nearing the limit with traction control off.
  * The HD haptics play each cue on the side it happens (left wheels in the left grip). The lightbar follows the revs
  * and the player LEDs are rev lights; the mic LED shows the overtake boost.
+ *
+ * The player picks which kinds of cue vibrate (input/vibration-kinds.ts), triggers and grips alike; the triggers'
+ * resistance stays. Gear changes and the two limiters have a switch of their own (`gearEffects`).
  */
 
 const clamp01 = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -82,6 +87,10 @@ export interface DualSenseFrameInput {
   brakePeaks?: readonly [number, number];
   /** The warning's strength where it starts, on such a car (`TriggerCueOptions.brakeWarnFrom`) */
   brakeWarnFrom?: number;
+  /** The kinds of cue the player wants (without them: all) */
+  kinds?: VibrationKinds;
+  /** ABS and traction control pulse in the grips while the triggers have no effects */
+  aidsInGrips?: boolean;
   /** False when the pedals are on the right stick: L2 / R2 shift gears then, so they get no resistance or buzz */
   triggerPedals?: boolean;
   /** The driver colour (#RRGGBB) */
@@ -304,8 +313,9 @@ export class DualSenseFeedback {
     }
 
     const range = revRangeFor(t.f12026?.carId ?? input.vehicle);
-    const { weak, strong } = hapticMagnitudes(t, this.timeS, this.mix, this.cues);
-    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn, brakePeaks: input.brakePeaks, brakeWarnFrom: input.brakeWarnFrom });
+    const kinds = input.kinds ?? ALL_VIBRATION_KINDS;
+    const { weak, strong } = hapticMagnitudes(t, this.timeS, this.mix, this.cues, kinds);
+    const tc = triggerCues(t, { triggerSlipAlwaysOn: input.triggerSlipAlwaysOn, brakePeaks: input.brakePeaks, brakeWarnFrom: input.brakeWarnFrom, kinds });
 
     // Directional kerb climb / drop lip impulses: even a brief 1-wheel apex clip kicks the grip on that side
     let kerbEdgeL = 0;
@@ -315,7 +325,7 @@ export class DualSenseFeedback {
       const now = wheelOnKerb(t, i);
       const prev = this.prevWheelKerb[i]!;
       this.prevWheelKerb[i] = now;
-      if (now !== prev && edgeSpeed > 0) {
+      if (now !== prev && edgeSpeed > 0 && kinds.ground) {
         const strength = (now ? 0.9 : 0.55) * (0.45 + 0.55 * edgeSpeed);
         if (i === 0 || i === 2) {
           if (this.timeS >= this.kerbEdgeNextL) {
@@ -329,16 +339,19 @@ export class DualSenseFeedback {
       }
     }
 
+    const triggers = settings.adaptiveTriggers && input.triggerPedals !== false;
+    const aids = input.aidsInGrips && !triggers ? aidPulses(t, this.timeS, kinds) : { abs: 0, tc: 0 };
     const rumbleGain = input.rumbleOn ? settings.rumbleStrength : 0;
     // The weak motor's kerb pulse, in step with it (hapticMagnitudes moved its phase on this frame)
     const kerbHit = this.cues.kerb > 0 && this.mix.kerbPhase < 0.5 ? this.cues.kerb : 0;
     const kerbEdgePeak = Math.max(kerbEdgeL, kerbEdgeR);
     const low = layerRumble(strong, Math.max(KERB_LOW_MOTOR * kerbHit, 0.7 * kerbEdgePeak));
-    const rumble = input.hdHaptics ? null : { low: clamp01(low * rumbleGain), high: clamp01(weak * rumbleGain) };
+    const high = layerRumble(layerRumble(weak, aids.abs), aids.tc);
+    const rumble = input.hdHaptics ? null : { low: clamp01(low * rumbleGain), high: clamp01(high * rumbleGain) };
 
     const gear = t.gear;
     const shift = Number.isFinite(this.lastGear) && gear !== this.lastGear && t.speedKmh > 2;
-    if (shift && gear >= 1 && this.lastGear >= 1 && t.speedKmh > 10) {
+    if (settings.gearEffects && shift && gear >= 1 && this.lastGear >= 1 && t.speedKmh > 10) {
       this.shiftKickUntilS = this.timeS + SHIFT_KICK_S;
       this.shiftKickDown = gear < this.lastGear;
     }
@@ -347,10 +360,9 @@ export class DualSenseFeedback {
     if (t.throttle > 0.2 && gear >= 1 && t.rpm >= range[1]) {
       this.revBuzzUntilS = this.timeS + REV_BUZZ_HOLD_S;
     }
-    const revLimiter = this.timeS < this.revBuzzUntilS && t.throttle > 0.15;
-    const speedLimiter = Boolean(t.pit?.limiterOn) && t.throttle > 0.4 && t.speedKmh > 15;
+    const revLimiter = settings.gearEffects && this.timeS < this.revBuzzUntilS && t.throttle > 0.15;
+    const speedLimiter = settings.gearEffects && Boolean(t.pit?.limiterOn) && t.throttle > 0.4 && t.speedKmh > 15;
 
-    const triggers = settings.adaptiveTriggers && input.triggerPedals !== false;
     const s = clamp01(settings.triggerStrength);
     let leftTrigger: TriggerEffect = triggers
       ? this.hold("left", brakeTriggerEffect(t, s, tc, { thresholdWall: settings.brakeThresholdWall }))
@@ -387,8 +399,8 @@ export class DualSenseFeedback {
     if (input.hdHaptics && input.rumbleOn) {
       const c = this.cues;
       const slip = t.wheelSlipRatios;
-      const lockAt = (i: number) => (t.speedKmh > 30 ? 0.8 * smoothstep(0.12, 0.45, -(slip[i] ?? 0)) : 0);
-      const spinAt = (i: number) => 0.6 * smoothstep(0.12, 0.5, slip[i] ?? 0);
+      const lockAt = (i: number) => (kinds.brakes && t.speedKmh > 30 ? 0.8 * smoothstep(0.12, 0.45, -(slip[i] ?? 0)) : 0);
+      const spinAt = (i: number) => (kinds.traction ? 0.6 * smoothstep(0.12, 0.5, slip[i] ?? 0) : 0);
       const rough = c.roughWheels;
       const speedMs = Math.max(0, t.speedKmh / 3.6);
       const engineOn = t.rpm > 500 ? 1 : 0;
@@ -401,14 +413,14 @@ export class DualSenseFeedback {
         kerbL: shareTop > 0 ? (c.kerb * shareL) / shareTop : 0,
         kerbR: shareTop > 0 ? (c.kerb * shareR) / shareTop : 0,
         kerbHz: Math.min(55, Math.max(6, hitHz > 0 ? hitHz : speedMs / KERB_RIDGE_SPACING_M)),
-        bumpL: sideSuspensionBump(t, 0, 2),
-        bumpR: sideSuspensionBump(t, 1, 3),
+        bumpL: kinds.ground ? sideSuspensionBump(t, 0, 2) : 0,
+        bumpR: kinds.ground ? sideSuspensionBump(t, 1, 3) : 0,
         roughL: clamp01(((rough[0] + rough[2]) / 2) * 1.5 + c.texture * 0.6),
         roughR: clamp01(((rough[1] + rough[3]) / 2) * 1.5 + c.texture * 0.6),
-        lockL: lockAt(0),
-        lockR: lockAt(1),
-        spinL: spinAt(2),
-        spinR: spinAt(3),
+        lockL: Math.max(lockAt(0), aids.abs),
+        lockR: Math.max(lockAt(1), aids.abs),
+        spinL: Math.max(spinAt(2), aids.tc),
+        spinR: Math.max(spinAt(3), aids.tc),
         scrub: c.scrub,
         slide: c.rearSlide,
         impact: c.impact,
@@ -421,7 +433,7 @@ export class DualSenseFeedback {
     return {
       output: { rumble, leftTrigger, rightTrigger, lightbar, playerLeds, ledBrightness, micLed },
       haptics,
-      shift: shift && hdOn,
+      shift: shift && hdOn && settings.gearEffects,
       kerbEdgeL: hdOn ? kerbEdgeL : 0,
       kerbEdgeR: hdOn ? kerbEdgeR : 0,
     };

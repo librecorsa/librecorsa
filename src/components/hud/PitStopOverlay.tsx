@@ -16,7 +16,12 @@ import { useUnits } from "@/lib/settings/ui-prefs";
 import { HEIGHT_LABEL, heightIn, SPEED_LABEL, speedIn } from "@/lib/settings/units";
 import { HUD_GLASS } from "./hud-format";
 
-export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: string }> = ({ telemetry, limiterKey }) => {
+export const PitStopOverlay: React.FC<{
+  telemetry: CarTelemetry;
+  limiterKey?: string;
+  /** A phone's: the words wrap inside the notice column, which is narrow there, and the lane's limit goes under them */
+  compact?: boolean;
+}> = ({ telemetry, limiterKey, compact = false }) => {
   const tx = useTranslations("hud.pit");
   const units = useUnits();
   const L = useMemo(
@@ -32,6 +37,7 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
   const pit = telemetry.pit;
   if (!pit || telemetry.race?.phase === "finished") return null;
   const speedKmh = Math.round(Math.abs(telemetry.speedKmh || 0));
+  const words = compact ? "min-w-28 leading-tight text-balance" : "leading-none whitespace-nowrap";
   const limiterBadge = (
     <Badge tone={pit.overLimit ? "bad" : "info"} variant="solid" size="sm" icon="pitLane">
       {L.limiter} {pit.limitKmh}
@@ -40,7 +46,7 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
   const pill = (ring: string, children: React.ReactNode, role: "status" | "alert" = "status") => (
     <div
       role={role}
-      className={`mt-1 flex min-w-60 items-center gap-3 rounded-lc-row px-2.5 py-1.5 text-lc-chalk inset-ring ${ring} ${HUD_GLASS}`}
+      className={`mt-1 flex items-center rounded-lc-row px-2.5 py-1.5 text-lc-chalk inset-ring ${compact ? "max-w-full flex-wrap gap-x-2 gap-y-1" : "min-w-60 gap-3"} ${ring} ${HUD_GLASS}`}
     >
       {children}
     </div>
@@ -52,13 +58,13 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
     return (
       <div
         role="status"
-        className={`mt-1 flex min-w-64 flex-col gap-1.5 rounded-lc-row px-2.5 pt-1.5 pb-2 text-lc-chalk inset-ring inset-ring-lc-loss/60 ${HUD_GLASS}`}
+        className={`mt-1 flex ${compact ? "w-64 max-w-full" : "min-w-64"} flex-col gap-1.5 rounded-lc-row px-2.5 pt-1.5 pb-2 text-lc-chalk inset-ring inset-ring-lc-loss/60 ${HUD_GLASS}`}
       >
-        <div className="flex items-center gap-3">
+        <div className={`flex items-center ${compact ? "flex-wrap gap-x-2 gap-y-1" : "gap-3"}`}>
           <Badge tone="bad" variant="solid" size="sm" icon="pitLane">
             {L.crew}
           </Badge>
-          <span className="lc-disp flex flex-1 items-center gap-1.5 text-[15px] leading-none whitespace-nowrap">
+          <span className={`lc-disp flex flex-1 items-center gap-1.5 text-[15px] ${words}`}>
             <CompoundGlyph compound={c} size={15} decorative />
             {pit.repairS > 0 && pit.strategy.repairDamage ? tx("fittingRepairing", { compound: COMPOUNDS[c].name }) : tx("fitting", { compound: COMPOUNDS[c].name })}
           </span>
@@ -80,7 +86,7 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
         <Badge tone="good" variant="solid" size="sm" icon="success">
           {L.go}
         </Badge>
-        <span className="lc-disp text-[15px] leading-none whitespace-nowrap">{tx("stopTime", { seconds: pit.serviceTotalS.toFixed(1) })}</span>
+        <span className={`lc-disp text-[15px] ${words}`}>{tx("stopTime", { seconds: pit.serviceTotalS.toFixed(1) })}</span>
       </>
     );
   }
@@ -91,7 +97,7 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
         <Badge tone="good" variant="solid" size="sm" icon="pitLane">
           {L.stop}
         </Badge>
-        <span className="lc-disp text-[15px] leading-none whitespace-nowrap">{tx("inBox", { box: pit.boxIndex + 1 })}</span>
+        <span className={`lc-disp text-[15px] ${words}`}>{tx("inBox", { box: pit.boxIndex + 1 })}</span>
       </>
     );
   }
@@ -108,7 +114,7 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
             {tx("lane")}
           </Badge>
         )}
-        <span className="lc-disp flex-1 text-[15px] leading-none whitespace-nowrap">
+        <span className={`lc-disp flex-1 text-[15px] ${words}`}>
           {to === null
             ? pit.limiterOn
               ? tx("lane")
@@ -134,16 +140,16 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
           {L.boxBox}
         </Badge>
         {side ? (
-          <>
-            <span className="lc-disp flex-1 text-[15px] leading-none whitespace-nowrap">
+          <span className={compact ? "flex min-w-28 flex-1 flex-col gap-0.5" : "contents"}>
+            <span className={`lc-disp flex-1 text-[15px] ${words}`}>
               {ahead > 0 ? tx("approachIn", { side, distance: `${ahead} ${HEIGHT_LABEL[units.speed]}` }) : tx("approachSide", { side })}
             </span>
             <span className="lc-data text-[11px] whitespace-nowrap text-lc-fog">
               {tx("approachLimit", { limit: Math.round(speedIn(pit.limitKmh, units.speed)), unit: SPEED_LABEL[units.speed] })}
             </span>
-          </>
+          </span>
         ) : (
-          <span className="lc-disp flex-1 text-[15px] leading-none whitespace-nowrap">{tx("approach", { limit: pit.limitKmh })}</span>
+          <span className={`lc-disp flex-1 text-[15px] ${words}`}>{tx("approach", { limit: pit.limitKmh })}</span>
         )}
         {limiterKey ? <span className="lc-data text-[11px] whitespace-nowrap text-lc-fog">{tx("limiterKey", { key: limiterKey })}</span> : null}
       </>
@@ -161,12 +167,12 @@ export const PitStopOverlay: React.FC<{ telemetry: CarTelemetry; limiterKey?: st
       return (
         <div
           role="alert"
-          className={`mt-1 inline-flex items-center gap-2 rounded-lc-row px-2.5 py-1.5 text-lc-chalk inset-ring inset-ring-lc-caution/70 ${HUD_GLASS}`}
+          className={`mt-1 inline-flex items-center gap-2 rounded-lc-row px-2.5 py-1.5 text-lc-chalk inset-ring inset-ring-lc-caution/70 ${compact ? "max-w-full flex-wrap justify-center" : ""} ${HUD_GLASS}`}
         >
           <Badge tone="warn" variant="solid" size="sm" icon="pitLane">
             {tx("stopsPill", { made: pit.stopsMade, required: pit.stopsRequired })}
           </Badge>
-          <span className="lc-disp text-[13px] leading-none whitespace-nowrap text-lc-caution">
+          <span className={`lc-disp text-[13px] text-lc-caution ${words}`}>
             {tx("stopRequired", { remaining })}
           </span>
         </div>

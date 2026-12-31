@@ -42,6 +42,8 @@ export interface PhysicalSkyConditions {
   windVzMs?: number;
   /** How much of the stars shows through the circuit's own light, 0..1 (WebGL; 1 without it) */
   starlight?: number;
+  /** How much of the moonlit night's glow is left in the sky and the clouds, 0..1 (night-sky.ts DARK_SKY; 1 without it) */
+  nightGlow?: number;
 }
 
 /**
@@ -172,6 +174,8 @@ export interface SkyLookInput {
   aerialActive: boolean;
   /** The clouds' ray-march jitter is loaded (their ground shadows wait for it) */
   jitterReady: boolean;
+  /** PhysicalSkyConditions.nightGlow */
+  nightGlow?: number;
 }
 
 /** Every value the weather and the time of day set on the sky, its bake, the clouds and the haze */
@@ -200,7 +204,7 @@ export interface SkyLook {
   cloudShadowStrength: number;
 }
 
-export function skyLookFor({ cloud, rain, sunElevationSin, volumetric, aerialActive, jitterReady }: SkyLookInput): SkyLook {
+export function skyLookFor({ cloud, rain, sunElevationSin, volumetric, aerialActive, jitterReady, nightGlow = 1 }: SkyLookInput): SkyLook {
   const { smoothstep } = THREE.MathUtils;
   // Rain clouds dark and grey (the visible sky with them, so the horizon below the deck matches); a dry overcast
   // keeps some of the low sun's colour
@@ -221,13 +225,13 @@ export function skyLookFor({ cloud, rain, sunElevationSin, volumetric, aerialAct
     // probe and the mirrors film, without the clouds (dry: 0, the shader skips it)
     rainDeck: smoothstep(gloom, 0, 0.35),
     rainDeckScale: cloudsScale,
-    nightSky: night * (1 - 0.5 * gloom),
+    nightSky: night * (1 - 0.5 * gloom) * nightGlow,
     nightStars: starShare(night, cloud, rain),
     // (over a city its light on them besides)
     cloudsNightGlow: [
-      (NIGHT_CLOUD_GLOW[0] + 0.8 * NIGHT_SKY_TOWN.value.x) * night,
-      (NIGHT_CLOUD_GLOW[1] + 0.8 * NIGHT_SKY_TOWN.value.y) * night,
-      (NIGHT_CLOUD_GLOW[2] + 0.8 * NIGHT_SKY_TOWN.value.z) * night,
+      (NIGHT_CLOUD_GLOW[0] * nightGlow + 0.8 * NIGHT_SKY_TOWN.value.x) * night,
+      (NIGHT_CLOUD_GLOW[1] * nightGlow + 0.8 * NIGHT_SKY_TOWN.value.y) * night,
+      (NIGHT_CLOUD_GLOW[2] * nightGlow + 0.8 * NIGHT_SKY_TOWN.value.z) * night,
     ],
     showSunDisc: 1 - smoothstep(cloud, 0.55, 0.9),
     aerialRadianceScale: SKY_RADIANCE_SCALE * (1 - 0.4 * gloom),

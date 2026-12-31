@@ -122,7 +122,7 @@ export function fitVisualRoad(
   /** Moves a layer's vertices the fit reaches; `place` gives a vertex's new height from its own and its ground's */
   const fit = (layer: (typeof layers)[number], place: (x: number, y: number, z: number, groundY: number) => number) => {
     const o = layer.mesh;
-    const pos = o.geometry.getAttribute("position");
+    let pos = o.geometry.getAttribute("position");
     const under = layer.overlay ? null : base;
     inv.copy(o.matrixWorld).invert();
     if (heights.length < pos.count) heights = new Float32Array(pos.count);
@@ -138,6 +138,7 @@ export function fitVisualRoad(
       heights[i] = v.y - hit.height;
       highest = Math.max(highest, heights[i]);
       v.applyMatrix4(inv);
+      if (pos.normalized && Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) > QUANTIZED_REACH) pos = widenPositions(o.geometry);
       pos.setXYZ(i, v.x, v.y, v.z);
       fitted++;
     }
@@ -277,6 +278,21 @@ export function fitVisualRoad(
       return y + dy + (laid - (y + dy)) * w;
     });
   }
+}
+
+/**
+ * How far a 16-bit position reaches, in the mesh's own space: its box as modelled. A vertex moved past it (the foot of a
+ * cone or a post lowered onto the road) came out at the other end of the box
+ */
+const QUANTIZED_REACH = 1 + 0.5 / 32767;
+
+/** Turns a geometry's 16-bit positions into floats, which reach past the box it was modelled in */
+function widenPositions(geometry: THREE.BufferGeometry): THREE.BufferAttribute {
+  const pos = geometry.getAttribute("position");
+  const wide = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+  for (let i = 0; i < pos.count; i++) wide.setXYZ(i, pos.getX(i), pos.getY(i), pos.getZ(i));
+  geometry.setAttribute("position", wide);
+  return wide;
 }
 
 /** A mesh's vertex positions in world space */

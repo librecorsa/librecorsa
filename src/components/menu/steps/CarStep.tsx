@@ -8,7 +8,7 @@ import { CAMERA_MODES, STARTING_CAMERAS } from "@/lib/render/camera-modes";
 import { Card } from "@/components/ui";
 import { SettingsCard, SettingField } from "@/components/settings/fields";
 import { defaultView } from "@/components/settings/defs";
-import { CarThumb } from "../CarBrowser";
+import { CarThumb } from "../CarThumb";
 import { CarPicker } from "../CarPicker";
 import { CarSkinPicker, LiveryPicker } from "../menu-content-ui";
 import { Hint } from "./setup-ui";

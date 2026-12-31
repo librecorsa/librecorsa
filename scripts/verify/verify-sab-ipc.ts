@@ -6,8 +6,7 @@
  * 1. Seqlock `CarState` round-trip bit-exact fidelity (every scalar, 4×WheelState, 4×TyreVisualState, ffbMeter, metadata,
  *    and odd-seq torn-write protection).
  * 2. Wait-free SPSC FFB subframe ring buffer (wrap-around across 256-sample boundary, overflow handling, exact FIFO order).
- * 3. Double-buffered AI field poses SAB write/read (zero Transferables, cached zero-copy views, > MAX_SAB_AI_CARS fallback,
- *    and full WorkerAiField race bit-exact parity vs non-SAB path).
+ * 3. Double-buffered AI field poses SAB write/read (cached zero-copy views, > MAX_SAB_AI_CARS fallback).
  * 4. `simHost.syncShared()` direct SAB pull before `onmessage` delivery (eliminating `onlineTail` late-state skips) and
  *    inline `ffbFrame` coalescing on `inputs` (1 message per frame instead of 2).
  * 5. `WorkerFfb` WebHID handoff with a mock `HidApiLike` (connect handover, `hidOnPage` state, 500 Hz force streaming,
@@ -31,7 +30,7 @@ import { hidWorkerRoute, linkHidSink, WheelFfbClient } from "../../src/lib/input
 import { blankCarState, type CarState } from "../../src/lib/sim/runtime/car-state";
 import { FIELD_POSE_STRIDE, packFieldPoses, type FieldSlot } from "../../src/lib/sim/runtime/field-frame";
 import { createSimHost, loopbackTransport, type SimTransport } from "../../src/lib/sim/runtime/sim-host";
-import { commandTransfer, eventTransfer, SIM_TICK_S, type SimCommand, type SimEvent, type WorkerFfbMeter } from "../../src/lib/sim/runtime/sim-protocol";
+import { commandTransfer, eventTransfer, type SimCommand, type SimEvent, type WorkerFfbMeter } from "../../src/lib/sim/runtime/sim-protocol";
 import { SimRuntime } from "../../src/lib/sim/runtime/sim-runtime";
 import {
   attachSharedSimMemory,
@@ -41,12 +40,9 @@ import {
   MAX_SAB_AI_CARS,
   SHARED_STATE_SEQ,
 } from "../../src/lib/sim/runtime/sim-shared";
-import { WorkerAiField } from "../../src/lib/sim/runtime/worker-ai-field";
 import { WorkerFfb } from "../../src/lib/sim/runtime/worker-ffb";
 import type { PacedTimer } from "../../src/lib/sim/runtime/worker-pacer";
 import type { SimulatorCar } from "../../src/lib/sim/simulator-car";
-import { TrackEnvironment } from "../../src/lib/sim/track-environment";
-import { DEFAULT_SESSION_CONDITIONS } from "../../src/lib/sim/weather";
 import { getActiveTrackData } from "../../src/lib/track-data";
 import type { CarTelemetry, ControlInputs } from "../../src/types/f1";
 
@@ -228,7 +224,7 @@ async function testFfbRingBuffer(): Promise<void> {
 }
 
 // ============================================================================================================
-// 3. Double-buffered AI field poses SAB & full WorkerAiField parity
+// 3. Double-buffered AI field poses SAB & fallback
 // ============================================================================================================
 function makeMockSlots(count: number, seed: number): FieldSlot[] {
   const slots: FieldSlot[] = [];
@@ -294,64 +290,6 @@ async function testDoubleBufferedFieldPoses(): Promise<void> {
     // 32 cars fits; 33 cars falls back transparently (-1)
     assert.equal(mem.writeFieldPoses(makeMockSlots(MAX_SAB_AI_CARS, 3)), 0);
     assert.equal(mem.writeFieldPoses(makeMockSlots(MAX_SAB_AI_CARS + 1, 4)), -1);
-  });
-
-  await check("zero-copy SAB AI race matches non-SAB postMessage race bit-for-bit with zero Transferable churn", () => {
-    const track = getActiveTrackData(1200);
-    const OPPONENTS = 4;
-    const runRace = (zeroCopy: boolean) => {
-      const loop = loopbackTransport(null, { shared: zeroCopy, zeroCopy });
-      let sabStates = 0;
-      let clonedStates = 0;
-      let recycles = 0;
-      let transfers = 0;
-      const origHandle = loop.runtime.handle.bind(loop.runtime);
-      loop.runtime.handle = (cmd: SimCommand) => {
-        if (cmd.type === "recycle") recycles++;
-        origHandle(cmd);
-      };
-      loop.transport.listen((e) => {
-        if (e.type === "sabState") sabStates++;
-        if (e.type === "state") clonedStates++;
-        if (eventTransfer(e)) transfers++;
-      });
-      const host = createSimHost(loop.transport, loop.wallNowMs);
-      const twin = vehicleModelSpec("amg-gt3").createSim(track, null);
-      const car = host.adopt(twin, "amg-gt3");
-      car.aiAutopilot = false;
-      car.assistPreset = "semi_pro";
-      car.autoGearbox = true;
-      car.aeroPreset = "balanced";
-      car.tireCompound = "medium";
-      car.resetToStartGrid(false);
-      host.endFrame(true);
-      const env = new TrackEnvironment(track, DEFAULT_SESSION_CONDITIONS);
-      const race = new WorkerAiField(host.raceLink()!, env, car, OPPONENTS, 75, () => car.groundQuery ?? null);
-      race.seed = 1337;
-      race.startRace(false);
-      car.aiAutopilot = true;
-      for (let i = 0; i < 300; i++) {
-        car.step(SIM_TICK_S, {});
-        loop.advance(SIM_TICK_S);
-        host.endFrame(true);
-        race.update();
-      }
-      const peers = race.peers().map((p) => [p.position.x, p.position.y, p.position.z, p.speedKmh]);
-      const playerPose = [car.worldPosition.x, car.worldPosition.y, car.worldPosition.z, car.vxMs, car.sMeters];
-      race.dispose();
-      host.dispose();
-      return { peers, playerPose, sabStates, clonedStates, recycles, transfers };
-    };
-
-    const msg = runRace(false);
-    const sab = runRace(true);
-    assert.ok(sab.sabStates > 100, `expected > 100 sabState events, got ${sab.sabStates}`);
-    assert.equal(sab.clonedStates, 0, "zero cloned state events in zeroCopy SAB mode");
-    assert.equal(sab.transfers, 0, "zero Transferable pose arrays in zeroCopy SAB mode");
-    assert.equal(sab.recycles, 0, "zero recycle commands in zeroCopy SAB mode");
-    assert.equal(sab.peers.length, OPPONENTS);
-    assert.deepEqual(sab.playerPose, msg.playerPose);
-    assert.deepEqual(sab.peers, msg.peers);
   });
 }
 

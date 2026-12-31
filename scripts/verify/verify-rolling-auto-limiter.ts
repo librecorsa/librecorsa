@@ -10,6 +10,7 @@
  */
 import { createFlatTestTrack } from "../lib/flat-track";
 import { vehicleModelSpec } from "../../src/lib/cars/vehicle-models";
+import { startLaunch } from "../../src/lib/sim/start-reminder";
 import { launchAssisted, rollingAutoLimiterMs, rollingStartLimitMs, RollingStartSpeedWatch } from "../../src/lib/sim/race-start";
 import type { PitLaneModel } from "../../src/lib/sim/pit/pit-lane";
 import { MultiplayerRace } from "../../src/lib/sim/race-session";
@@ -28,6 +29,10 @@ console.log("== Which launch is assisted");
   check("manual gearbox, own launch assisted, no room setting (a scheduled race)", launchAssisted({ autoGearbox: false, ownLaunch: "assisted" }));
   check("manual gearbox, own launch manual, no room setting: not assisted", !launchAssisted({ autoGearbox: false, ownLaunch: "manual" }));
   check("the room's Launch setting decides over the player's own", launchAssisted({ autoGearbox: false, ownLaunch: "manual", roomManualStart: false }) && !launchAssisted({ autoGearbox: false, ownLaunch: "assisted", roomManualStart: true }));
+  // (the on-screen controls have nothing to hold as the clutch)
+  check("touch controls: always assisted, whatever the player's or the room's Launch says", launchAssisted({ autoGearbox: false, touch: true, ownLaunch: "manual" }) && launchAssisted({ autoGearbox: false, touch: true, ownLaunch: "manual", roomManualStart: true }));
+  const own = { autoGearbox: false, ownLaunch: "manual" } as const;
+  check("... and on the grid no manual start's hold or tip, back with a controller; a rolling start stays one", startLaunch({ ...own, touch: true }) === "assisted" && startLaunch({ ...own, touch: true, manualStart: true }) === "assisted" && startLaunch({ ...own, touch: false }) === "manual" && startLaunch({ ...own, touch: true, startType: "rolling" }) === "rolling");
 }
 
 console.log("\n== The limiter's rule");

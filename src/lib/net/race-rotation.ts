@@ -18,7 +18,9 @@
 import { CARS_ON_HOLD } from "../cars/cars-on-hold";
 import { CIRCUITS_ON_HOLD } from "../circuits-on-hold";
 import { DEFAULT_RACE_SLOT_S, raceSlot } from "./race-schedule";
+import type { RaceSeriesId } from "./race-series";
 import { timedRaceLapEstimate } from "../sim/race-length";
+import type { TimeOfDayId } from "../sim/weather";
 import { challengeAt, challengeRaceLapS, WEEKLY_FIXED_SETUP_FROM_MS } from "./weekly-challenge";
 import type { VehicleModelId } from "@/types/f1";
 
@@ -69,6 +71,16 @@ export interface ScheduledRace {
    * pair stored before the rule)
    */
   fixedSetup?: true;
+  /** Race A, B or C (race-series.ts); absent for a race of the clock before them */
+  series?: RaceSeriesId;
+  /** Its qualifying board (`qualifyingId`), which the grid is set by; absent: the pair's open board */
+  combo?: string;
+  /** Pit stops every car has to make (`RACE_SERIES`); absent: none */
+  pitStops?: number;
+  /** The race's clock runs this much faster than real time; absent: it stands still */
+  timeScale?: number;
+  /** Another time of day than the circuit's usual one (some of Race A's, race-a-deal.ts) */
+  timeOfDay?: TimeOfDayId;
 }
 
 /**
@@ -166,11 +178,11 @@ export const RACE_PAIRS_2026_W51: readonly RacePair[] = [
   // Single-seaters: the 2026 prototype, the 2025 car and the 2007 grid
   { trackId: "grobnik", vehicle: "lc26", lapS: 64.9 },
   { trackId: "riverside", vehicle: "lc26", lapS: 77.7 },
-  { trackId: "rwanda_official_short", vehicle: "lc26", lapS: 93.3 },
+  { trackId: "rwanda_official_short", vehicle: "lc26", lapS: 91.3 },
   { trackId: "willow_springs", vehicle: "lc26", lapS: 57.5 },
   { trackId: "monaco", vehicle: "lc26", lapS: 78.4 },
   { trackId: "qiddiya", vehicle: "lc26", lapS: 145.4, ownDriver: true },
-  { trackId: "rwanda_official", vehicle: "lc26", lapS: 107.9 },
+  { trackId: "rwanda_official", vehicle: "lc26", lapS: 106.5 },
   { trackId: "las_vegas", vehicle: "lc25", lapS: 98.2, ownDriver: true },
   { trackId: "valencia", vehicle: "lc25", lapS: 98.1, ownDriver: true },
   { trackId: "oschersleben", vehicle: "lc25", lapS: 66.3, ownDriver: true },
@@ -232,17 +244,19 @@ export const RACE_PAIRS_ALL: readonly RacePair[] = [
   { trackId: "vir_north", vehicle: "mx5-cup", lapS: 104.4, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "mclaren-mp4-13", lapS: 42.1, ownDriver: true },
   { trackId: "spielberg_south", vehicle: "fr35-2014", lapS: 44.2, ownDriver: true },
-  // LibreCorsa's own GT3: at the Norisring, where the DTM races its GT3s, and at home (24 Dec 2026)
+  // LibreCorsa's own GT3: at the Norisring, where the DTM races its GT3s (24 Dec 2026)
   { trackId: "norisring", vehicle: "lc-gt3", lapS: 51.1, ownDriver: true },
-  { trackId: "rwanda_official", vehicle: "lc-gt3", lapS: 131.9, ownDriver: true },
-  { trackId: "rwanda_official_short", vehicle: "lc-gt3", lapS: 111.0, ownDriver: true },
+  // Mugello: the Ferrari Challenge's, in the 488 (the best lap of seven AI cars in 20 minutes there, 29 Dec 2026)
+  { trackId: "mugello", vehicle: "ferrari-488-gte", lapS: 106.8, ownDriver: true },
+  // The Legends Car on a short, tight course (29 Dec 2026)
+  { trackId: "sachsenring_short", vehicle: "legends-car", lapS: 43.6, ownDriver: true },
 ];
 
 /**
  * The pairs the races are dealt from as the list stands (from RACE_PAIRS_FROM_2027_W02_MS): RACE_PAIRS_2026_W51 and the
- * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 to 24
+ * cars and circuits added since, each on its own driver (scripts/ai/check-lines.ts --own on the track files, 21 to 29
  * Dec 2026: 0 barrier hits, 0 off-track frames). Each pair is where the car's series raced, or the closest there is.
- * Not on it yet: the Diablo SE30 Jota and the Legends Car. A car on hold (cars/cars-on-hold.ts) or a circuit on hold
+ * Not on it yet: the Diablo SE30 Jota. A car on hold (cars/cars-on-hold.ts) or a circuit on hold
  * (circuits-on-hold.ts) is dealt no race: one let back in after that Monday deals the week it returns in again
  */
 export const RACE_PAIRS: readonly RacePair[] = RACE_PAIRS_ALL.filter((p) => !CARS_ON_HOLD.has(p.vehicle) && !CIRCUITS_ON_HOLD.has(p.trackId));
@@ -274,13 +288,16 @@ export const WEEKLY_PAIRS_WITHOUT_PLAN: ReadonlySet<string> = new Set([
   "chang|mtr-496r",
   "grobnik|mtr-496r",
   "le_mans_82|mtr-496r",
+  "madring|lc26",
   "monaco|liana",
+  "mugello|amg-gt3",
   "norisring|nissan-r33-jgtc",
   "oschersleben|mtr-496r",
   "oschersleben|nissan-r33-jgtc",
   "spielberg_south|liana",
   "spielberg_south|nissan-r32-jtcc",
   "vir|lc-lmdh",
+  "yas_marina_gp|lc26",
 ]);
 
 /** The key of a pair in WEEKLY_PAIRS_WITHOUT_PLAN */
@@ -423,14 +440,15 @@ export const LONG_RACE_PAIRS: readonly RacePair[] = [
   { trackId: "istanbul_park", vehicle: "lc-lmdh", lapS: 106.2, ownDriver: true },
   { trackId: "valencia", vehicle: "mtr-496r", lapS: 122.4, ownDriver: true },
   { trackId: "okayama", vehicle: "nissan-r33-jgtc", lapS: 95.7 },
-  { trackId: "rwanda_official", vehicle: "lc26", lapS: 107.9 },
+  { trackId: "rwanda_official", vehicle: "lc26", lapS: 106.5 },
   { trackId: "valencia", vehicle: "lc25", lapS: 98.1, ownDriver: true },
   { trackId: "riverside", vehicle: "lc26", lapS: 77.7 },
 ];
 
 /** The long-race pool used before RACE_PAIRS_FROM_MS (frozen so pre-W51 races stay unchanged) */
 export const LONG_RACE_PAIRS_BEFORE_2026_W51: readonly RacePair[] = [
-  ...LONG_RACE_PAIRS,
+  // (RISE's lap on the circuit as it was then)
+  ...LONG_RACE_PAIRS.map((p) => (p.trackId === "rwanda_official" ? { ...p, lapS: 107.9 } : p)),
   { trackId: "riverside", vehicle: "nissan-r33-jgtc", lapS: 100.8, ownDriver: true },
   { trackId: "grobnik", vehicle: "nissan-r33-jgtc", lapS: 89.9, ownDriver: true },
 ];
@@ -479,7 +497,7 @@ export function weeklyRaceRuns(startsMs: number): boolean {
 }
 
 /** A seeded random number generator (mulberry32): the same seed, the same numbers, on the server and in the checks */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

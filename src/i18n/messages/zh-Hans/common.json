@@ -178,6 +178,12 @@
     "again": "再按一次以确认",
     "spoken": "长按以确认，或按两次。"
   },
+  "mute": {
+    "muted": "已静音",
+    "undo": "已静音，按 {key} 恢复",
+    "soundOn": "声音已开启",
+    "turnOn": "开启声音"
+  },
   "holiday": {
     "holidays": "节日快乐",
     "christmas": "圣诞快乐",

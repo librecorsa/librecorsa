@@ -34,6 +34,8 @@ const BOX_ALONG_M = 2.6;
 const BOX_ACROSS_M = 2.0;
 /** Called in: from this far before the lane leaves the road, the HUD shows the way in (m) */
 const APPROACH_M = 600;
+/** Each required stop not made by the player's flag in a race against the AI, and a broken two-compound rule (s) */
+const MISSED_AT_FLAG_S = 30;
 /** The released car's green light (s) */
 const RELEASE_S = 2.5;
 
@@ -59,6 +61,14 @@ export interface PitStepResult {
   speeding: boolean;
   /** The crew finished this frame: fit `compound`, repair when `repair` */
   serviced: { compound: TireCompound; repair: boolean } | null;
+}
+
+/** What the player's flag costs a race that broke its stop rules: time added, for stops not made or one compound only */
+export interface MissedAtFlag {
+  reason: "pit_stop_missed" | "compound_rule_missed";
+  seconds: number;
+  /** Stops not made (0 for the compound rule) */
+  stops: number;
 }
 
 /** A tyre change: most stops clean, some with a sticky wheel nut (s) */
@@ -104,8 +114,13 @@ export class PitStopManager {
   private speedingCount = 0;
   private stopsMade = 0;
   private servicedThisVisit = false;
+  /** Towed to the box in a race, this visit: a stop the player asks for there is made */
+  private towedIn = false;
   /** Under tow (car-recovery.ts): the seconds left of it, of how many. The car is held as while the crew works */
   private tow: { leftS: number; totalS: number } | null = null;
+  /** The race of this run has been seen under way (`judgeAtFlag`) */
+  private raceSeen = false;
+  private judged = false;
   private readonly compoundsUsed = new Set<TireCompound>();
   private readonly strategy: PitStrategyState;
   /** The player's box (index into `lane.boxes`) */
@@ -116,6 +131,11 @@ export class PitStopManager {
   twoDryCompoundsRequired = false;
   /** Pit stops are part of this session (every session now: practice, an AI race, a room's race, a scheduled race) */
   enabled = true;
+  /**
+   * A race: a tow drops the stop asked for before it, and from the box after it one can be asked for (the car is towed
+   * on the tyres it has). The crew never starts it by itself. Practice has neither: its towed car is a new one
+   */
+  stopAfterTow = false;
 
   constructor(
     readonly lane: PitLaneModel | null,
@@ -150,12 +170,14 @@ export class PitStopManager {
    * the crew at work once it is in the lane. No stop begins meanwhile: the tow's time is the whole of it
    */
   holdForTow(leftS: number, totalS: number): void {
+    if (!this.tow && this.stopAfterTow) this.strategy.boxRequested = false;
     this.tow = { leftS: Math.max(0, leftS), totalS: Math.max(0, totalS) };
   }
 
   /**
    * The tow is over: the car is released from its box as after a stop. Not a pit stop of the race's (none counted, no
-   * tyres fitted), and the crew does not start one on the car as it stands there
+   * tyres fitted), and the crew does not start one on the car as it stands there unless a race's player asks
+   * (`stopAfterTow`)
    */
   endTow(): void {
     if (!this.tow) return;
@@ -165,6 +187,7 @@ export class PitStopManager {
       this.phase = "released";
       this.releaseS = RELEASE_S;
       this.servicedThisVisit = true;
+      this.towedIn = this.stopAfterTow;
     } else this.phase = "track";
   }
 
@@ -198,11 +221,12 @@ export class PitStopManager {
     this.phase = "track";
     this.manualLimiter = this.autoLimiter = false;
     this.overS = 0;
-    this.calledThisVisit = this.wasInLane = this.servicedThisVisit = false;
+    this.calledThisVisit = this.wasInLane = this.servicedThisVisit = this.towedIn = false;
     this.releaseS = this.serviceLeftS = this.serviceTotalS = this.tyreSNow = this.repairSNow = 0;
     this.tow = null;
     this.speedingCount = 0;
     this.stopsMade = 0;
+    this.raceSeen = this.judged = false;
     this.compoundsUsed.clear();
     this.strategy.boxRequested = false;
     if (compound) {
@@ -211,6 +235,26 @@ export class PitStopManager {
     } else {
       this.compoundsUsed.add(this.strategy.nextCompound);
     }
+  }
+
+  /**
+   * The race's stop rules at the player's flag, told once a run: every required stop not made is time added, and so is
+   * an open-wheel dry race run on one compound. `race` is the race's standing as the last frame left it. On a restart
+   * that is still the finished race before this one, with this run's stops already back at none, so a result counts
+   * only once the run's own race has been seen on its lights or under way (#709: +60 s as the next race started).
+   */
+  judgeAtFlag(race: { phase: "lights" | "racing" | "finished"; results?: readonly { isPlayer: boolean }[] } | undefined): MissedAtFlag | null {
+    if (!race) return null;
+    if (race.phase !== "finished") {
+      this.raceSeen = true;
+      return null;
+    }
+    if (!this.raceSeen || this.judged || !race.results?.some((r) => r.isPlayer)) return null;
+    this.judged = true;
+    const stops = this.stopsRequired - this.stopsMade;
+    if (stops > 0) return { reason: "pit_stop_missed", seconds: MISSED_AT_FLAG_S * stops, stops };
+    if (this.twoDryCompoundsRequired && !twoDryCompoundRuleSatisfied(this.compoundsUsed)) return { reason: "compound_rule_missed", seconds: MISSED_AT_FLAG_S, stops: 0 };
+    return null;
   }
 
   update(f: PitFrame): PitStepResult {
@@ -235,7 +279,7 @@ export class PitStopManager {
     if (!spot) {
       if (this.wasInLane) {
         // Out of the lane: the visit is over
-        this.calledThisVisit = this.servicedThisVisit = false;
+        this.calledThisVisit = this.servicedThisVisit = this.towedIn = false;
         this.wasInLane = false;
         this.manualLimiter = false;
       }
@@ -269,14 +313,13 @@ export class PitStopManager {
         this.phase = "released";
         this.releaseS = RELEASE_S;
         this.servicedThisVisit = true;
+        this.towedIn = false;
         this.strategy.boxRequested = false;
         this.stopsMade++;
         this.compoundsUsed.add(serviced.compound);
       }
-    } else if (box && !this.servicedThisVisit) {
-      const along = Math.abs(spot.laneM - box.laneM);
-      const across = Math.abs(spot.offsetM - box.offsetM);
-      const inBox = along <= BOX_ALONG_M && across <= BOX_ACROSS_M;
+    } else if (box && this.crewWaits()) {
+      const inBox = this.inBox(spot);
       if (inBox && speedKmh <= STOP_SPEED_KMH && f.canService) {
         this.tyreSNow = tyreChangeS();
         this.repairSNow = this.strategy.repairDamage ? repairS(f.damage, f.punctures) : 0;
@@ -325,6 +368,16 @@ export class PitStopManager {
     return { entryM: Math.max(0, Math.round(lane.toEntryM(trackS))), entrySide: lane.entrySide > 0 ? "right" : "left" };
   }
 
+  /** The crew would work on the car in its box: not served this visit, or towed in and asked (`stopAfterTow`) */
+  private crewWaits(): boolean {
+    return !this.servicedThisVisit || (this.towedIn && this.strategy.boxRequested);
+  }
+
+  private inBox(spot: { laneM: number; offsetM: number }): boolean {
+    const box = this.box;
+    return box !== null && Math.abs(spot.laneM - box.laneM) <= BOX_ALONG_M && Math.abs(spot.offsetM - box.offsetM) <= BOX_ACROSS_M;
+  }
+
   private telemetry(
     spot: { laneM: number; offsetM: number } | null,
     speedKmh: number,
@@ -332,7 +385,7 @@ export class PitStopManager {
   ): PitTelemetry {
     const box = this.box;
     const toBoxM =
-      spot && box && !this.servicedThisVisit && this.phase !== "servicing"
+      spot && box && this.crewWaits() && this.phase !== "servicing"
         ? Math.round((box.laneM - spot.laneM) * 10) / 10
         : null;
     return {
@@ -353,6 +406,7 @@ export class PitStopManager {
       damage: f.damage,
       strategy: { ...this.strategy },
       compounds: this.compoundsNow(),
+      askStop: this.towedIn && !this.strategy.boxRequested && f.canService && spot !== null && this.inBox(spot) && speedKmh <= STOP_SPEED_KMH,
       stopsMade: this.stopsMade,
       stopsRequired: this.stopsRequired,
       compoundsUsed: [...this.compoundsUsed],

@@ -258,6 +258,8 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
   private rain = 0;
   /** The share of the stars a town's light leaves (PhysicalSkyConditions.starlight) */
   private starlight = 1;
+  /** The share of the moonlit night's glow left (PhysicalSkyConditions.nightGlow) */
+  private nightGlow = 1;
   private sunElevationSin = 0.25;
   private windX = 0;
   private windZ = 0;
@@ -376,9 +378,15 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
     this.cloud = THREE.MathUtils.clamp(c.cloud, 0, 1);
     this.rain = THREE.MathUtils.clamp(c.rain, 0, 1);
     this.starlight = c.starlight ?? 1;
+    this.nightGlow = c.nightGlow ?? 1;
     this.windX = Number.isFinite(c.windVxMs) ? c.windVxMs! : 0;
     this.windZ = Number.isFinite(c.windVzMs) ? c.windVzMs! : 0;
     this.applyLook();
+  }
+
+  /** The moon's share of its light: gone once most of the night's glow is (PhysicalSkyConditions.nightGlow) */
+  private moonUp(): number {
+    return THREE.MathUtils.smoothstep(this.nightGlow, 0.1, 1);
   }
 
   setUltraSky(extras: UltraSky): void {
@@ -396,7 +404,8 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
     ctx.experimental = { moonlight: x.moonlight, lightning };
     if (!lightning) ctx.lightning = null;
     ctx.moonDirection.copy(this.sunECEF).negate();
-    ctx.moonGain = this.moonGain;
+    // (a moonless night's clouds hang unlit)
+    ctx.moonGain = this.moonGain * this.moonUp();
     ctx.moonColor.set(...ULTRA_SKY.moonColor);
   }
 
@@ -663,6 +672,7 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
       volumetric: this.cloudsActive,
       aerialActive: this.aerialActive,
       jitterReady: true,
+      nightGlow: this.nightGlow,
     });
     this.u.cloudsScale.value = look.cloudsScale;
     this.u.cloudsGrey.value = look.cloudsGrey;
@@ -682,7 +692,7 @@ class WebGPUPhysicalSky implements NodePhysicalSky {
     sky.nightStars.value = look.nightStars * this.starlight;
     bake.nightStars.value = 0;
     sky.showSunDisc.value = look.showSunDisc;
-    sky.moon.value = this.ultraSky.moonlight ? look.nightSky : 0;
+    sky.moon.value = this.ultraSky.moonlight ? look.nightSky * this.moonUp() : 0;
     this.u.aerialScale.value = look.aerialRadianceScale;
     this.u.aerialGrey.value = look.aerialGrey;
     this.u.aerialStrength.value = look.aerialStrength;

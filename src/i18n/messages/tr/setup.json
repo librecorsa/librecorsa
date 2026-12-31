@@ -48,6 +48,9 @@
     "testVibrationHint": "Bağlı tüm kontrolcülerde kısa bir titreşim",
     "test": "Test et"
   },
+  "vibrationKinds": {
+    "title": "Neler titreşsin"
+  },
   "padButtons": {
     "title": "Tuşlar",
     "descriptionStick": "Sağ analog yukarı: gaz, aşağı: fren. Sol analog: direksiyon",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} zaten {pedal, select, throttle {gaz} brake {fren} other {debriyaj}} olarak atanmış. Başka bir tuşa bas veya pedalları sol analoğa al",
     "capturing": "Bir kontrolcü tuşuna bas. Esc iptal eder; {seconds} s sonra durur",
     "moveOrPress": "Analogu it ya da bas",
-    "pressForPedal": "{pedal} için bir analogu it ya da bir tuşa bas",
+    "pressForPedal": "{pedal} için bir analogu it ya da çevir, ya da bir tuşa bas",
     "pedalAria": "{pedal}: {source}. Değiştir",
-    "capturingPedal": "Bir analogu it ya da bir kontrolcü tuşuna bas. Esc iptal eder; {seconds} s sonra durur",
+    "capturingPedal": "Bir analogu it, her yön için daire çizerek çevir ya da bir tuşa bas. Esc iptal eder; {seconds} s sonra durur",
     "refusedSteerLeft": "Sol analog direksiyona atanmış. Sağ analogu ya da bir tuşu kullan",
     "refusedSteerRight": "Sağ analog direksiyona atanmış. Sol analogu ya da bir tuşu kullan",
     "refusedPedal": "Bu giriş zaten {pedal, select, throttle {gaz} other {fren}} olarak atanmış. Başka bir giriş seç",
+    "anyDirection": "{pedal, select, throttle {Gaz} brake {Fren} other {Debriyaj}}: her yön",
+    "anyDirectionHint": "Analogu herhangi bir yöne it; ne kadar itersen pedala o kadar basılır",
+    "pedalMoved": "{pedal, select, throttle {Gaz} brake {Fren} other {Debriyaj}} artık {source} üzerinde: bir analog iki pedalı çalıştıramaz",
+    "clutchTakenOff": "Debriyaj ataması kaldırıldı: bir analog iki pedalı çalıştıramaz",
     "hint": "Bir yuvaya bas, ardından istediğin tuşa bas. Vites yükselt ve vites düşür birlikte boş vitesi seçer.",
     "buttonMap": "Tuş haritası",
     "hideMap": "Haritayı gizle",
@@ -129,7 +136,8 @@
     "mfdValue": "MFD değeri",
     "notUsed": "Kullanılmıyor",
     "axisPedal": "{pedal, select, throttle {Gaz} brake {Fren} other {Debriyaj}} {direction, select, up {yukarı} down {aşağı} left {sol} other {sağ}}",
-    "axisPedals": "{first, select, throttle {Gaz} brake {Fren} other {Debriyaj}} {firstDirection, select, up {yukarı} down {aşağı} left {sol} other {sağ}}, {second, select, throttle {gaz} brake {fren} other {debriyaj}} {secondDirection, select, up {yukarı} down {aşağı} left {sol} other {sağ}}"
+    "axisPedals": "{first, select, throttle {Gaz} brake {Fren} other {Debriyaj}} {firstDirection, select, up {yukarı} down {aşağı} left {sol} other {sağ}}, {second, select, throttle {gaz} brake {fren} other {debriyaj}} {secondDirection, select, up {yukarı} down {aşağı} left {sol} other {sağ}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Gaz} brake {Fren} other {Debriyaj}}, her yön"
   },
   "keyBindings": {
     "title": "Tuş atamaları",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Tetik sertliği",
     "brakeThresholdWall": "Fren eşiği",
     "brakeThresholdWallHint": "ABS olmadan freni ayarlamayı kolaylaştırmak için fren yolunun %70’ine yakın sert bir kademe ekler",
+    "gearEffects": "Vites geçişleri ve sınırlayıcılar",
+    "gearEffectsHint": "Tetiklerde ve HD dokunsal titreşimde hissedilir",
     "rumbleStrength": "Titreşim gücü",
     "hapticStrength": "Dokunsal titreşim gücü",
     "engineVibration": "Motor titreşimi",

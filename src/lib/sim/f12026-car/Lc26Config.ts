@@ -81,6 +81,13 @@ export interface Lc26Overrides {
    */
   tyreHeat?: Lc26TyreHeat;
   /**
+   * Optional V4-only hot-tail knots (°C → grip multiplier) for the soft slick's single temperature-grip
+   * curve (`TyresThermalPatchData.v4ThermalPerformanceCurve`), spliced in from its first knot upward while
+   * keeping all lower-temperature knots identical to `thermalPerformanceCurve`. Absent: V4 reads
+   * `thermalPerformanceCurve`. Never applied to medium, hard, or rain compounds, and ignored by V3.
+   */
+  v4SoftHotTail?: LutPoints;
+  /**
    * Every aero element's drag at the element's own height, so the drag's line of action moves with the flaps, the ride
    * heights and the yaw; absent: all of it at the one height the elements give at rest with the flaps shut
    */
@@ -648,13 +655,18 @@ function compound(
   slot: 'soft' | 'medium' | 'hard',
   tyreOf: TyreOf,
   heat?: Lc26TyreHeat,
-  rainCarcass = false
+  rainCarcass = false,
+  v4HotTail?: LutPoints
 ): TyresCompoundData {
   const f = tyreOf(slot, 'front');
   const r = tyreOf(slot, 'rear');
   const rear = modelData(r);
   // The rain tyres keep the mod data's medium as it was: its window, heat split and blankets, and its tread life
   const curve = rainCarcass ? f.thermalCurve : slickWindowCurve(f.thermalCurve, LC26_WINDOW_C[slot]);
+  const v4ThermalPerformanceCurve =
+    !rainCarcass && v4HotTail && v4HotTail.length > 0
+      ? [...curve.filter(([t]) => t < v4HotTail[0][0]), ...v4HotTail]
+      : undefined;
   return {
     name,
     shortName,
@@ -665,6 +677,7 @@ function compound(
     modelData: modelData(f),
     thermalData: {
       thermalPerformanceCurve: curve,
+      ...(v4ThermalPerformanceCurve ? { v4ThermalPerformanceCurve } : {}),
       optimalTempC: peakWindow(curve),
       ...(rainCarcass ? {} : { heatHistoryLoss: LC26_HEAT_HISTORY_LOSS }),
       // Slow graining and blistering, as the f12026-car's slick [est]
@@ -714,11 +727,11 @@ function compound(
   };
 }
 
-function tyreCompounds(tyreOf: TyreOf, heat?: Lc26TyreHeat) {
+function tyreCompounds(tyreOf: TyreOf, heat?: Lc26TyreHeat, v4SoftHotTail?: LutPoints) {
   const MEDIUM = compound('PhysicsTyreCompound_F1_Medium', 'Medium', 'M', 'medium', tyreOf, heat);
   const RAIN_CARCASS = compound('PhysicsTyreCompound_F1_Medium', 'Medium', 'M', 'medium', tyreOf, heat, true);
   return {
-    PhysicsTyreCompound_F1_Soft: compound('PhysicsTyreCompound_F1_Soft', 'Soft', 'S', 'soft', tyreOf, heat),
+    PhysicsTyreCompound_F1_Soft: compound('PhysicsTyreCompound_F1_Soft', 'Soft', 'S', 'soft', tyreOf, heat, false, v4SoftHotTail),
     PhysicsTyreCompound_F1_Medium: MEDIUM,
     PhysicsTyreCompound_F1_Hard: compound('PhysicsTyreCompound_F1_Hard', 'Hard', 'H', 'hard', tyreOf, heat),
     // Rain tyres on the medium's carcass, as the data builds its own
@@ -825,7 +838,7 @@ export function buildLc26Config(overrides: Lc26Overrides = {}) {
     },
     suspensions: suspensionData(F, R, softFront.radius, softRear.radius),
     aero: aeroData(F, R, overrides.dragAtElements, overrides.floor, overrides.plankAtRulesSpan, overrides.liftNormalToAir, overrides.elementCdGain),
-    tyreCompounds: tyreCompounds(tyreOf, overrides.tyreHeat),
+    tyreCompounds: tyreCompounds(tyreOf, overrides.tyreHeat, overrides.v4SoftHotTail),
     compoundSlots: {
       soft: 'PhysicsTyreCompound_F1_Soft',
       medium: 'PhysicsTyreCompound_F1_Medium',

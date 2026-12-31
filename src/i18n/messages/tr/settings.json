@@ -25,7 +25,8 @@
         "keyboard": "Klavye",
         "controller": "Kontrolcü",
         "wheel": "Direksiyon",
-        "touch": "Dokunmatik"
+        "touch": "Dokunmatik",
+        "phoneLink": "Phone Link"
       },
       "ffb": {
         "main": "Force feedback"
@@ -82,6 +83,7 @@
   },
   "off": {
     "triggerPedals": "Tetik pedalları gerekir",
+    "vibration": "Titreşim gerekir",
     "touchScreen": "Dokunmatik ekran gerekir",
     "mouseSteer": "Fare ile direksiyon gerekir",
     "mousePedals": "Fare ile pedal gerekir",
@@ -304,6 +306,17 @@
     "rumble": {
       "label": "Titreşim"
     },
+    "vibrationKinds": {
+      "brakes": "ABS ve kilitlenme",
+      "traction": "TC ve patinaj",
+      "slides": "Virajda kayma",
+      "ground": "Kerb, çim ve tümsekler",
+      "hits": "Çarpma ve yere iniş"
+    },
+    "aidsInGrips": {
+      "label": "Tutamaklarda ABS ve TC",
+      "hint": "Tetikleri titreşmeyen kontrolcüler için"
+    },
     "steeringRate": {
       "label": "Direksiyon hızı"
     },
@@ -427,6 +440,11 @@
         "high": "Yüksek"
       }
     },
+    "touchVibrate": {
+      "label": "Telefonu titret",
+      "hint": "Titreşimin telefonun kendi ayarlarında da açık olması gerekir",
+      "off": "Bu tarayıcı cihazı titretemiyor"
+    },
     "tiltSteer": {
       "label": "Eğimle direksiyon"
     },
@@ -529,6 +547,10 @@
     },
     "revLeds": {
       "label": "Devir ışıkları"
+    },
+    "hidFfbOnPage": {
+      "label": "Uyumluluk modu",
+      "hint": "Tarayıcı üzerinden force feedback 8 Aralık öncesindeki gibi çalışır. Direksiyon gevşerse veya tuhaf davranırsa dene"
     },
     "quality": {
       "label": "Kalite",
@@ -1317,6 +1339,7 @@
     "runSetupWizard": "Kurulum sihirbazını çalıştır",
     "runSetup": "Kurulumu başlat",
     "touch": "Dokunmatik",
+    "vibration": "Titreşim",
     "tilt": {
       "title": "Eğimle direksiyon",
       "resetWhat": "eğimle direksiyon",
@@ -1343,6 +1366,28 @@
       "title": "Sürüş yardımı",
       "resetWhat": "sürüş yardımı"
     }
+  },
+  "phoneLink": {
+    "description": "Hyeonwoo Im’in ücretsiz Windows uygulaması SteerLink ile telefonunu kablosuz direksiyon olarak kullan.",
+    "get": "SteerLink’i edin",
+    "getHint": "Bu PC’ye kur ve telefonunu eşleştirmek için uygulamadaki adımları izle.",
+    "open": "Siteyi aç",
+    "controls": "Kontroller",
+    "layout": "SteerLink kontrolleri",
+    "layoutHint": "Sol çubuk direksiyon, tetikler pedal, omuz tuşları vites. Kontrolcü düzeninin yerini alır.",
+    "layoutReady": "Direksiyon, pedallar ve vitesler SteerLink’e uygun.",
+    "applied": "Uygulandı",
+    "apply": "Uygula",
+    "undo": "Geri al",
+    "gearboxHint": "Kapalıyken vitesi telefondan değiştirirsin.",
+    "shiftCues": "Vites ışıkları ve sesi",
+    "telemetryHint": "SteerLink’e canlı telemetri gönderir; telefonun vites değiştirme anını gösterir ve sesle bildirir.",
+    "portHint": "Telemetri {port} portuna gidiyor. SteerLink {steerLinkPort} portunu dinliyor.",
+    "usePort": "{port} kullan",
+    "relayReady": "Telemetri sen sürerken gönderilir.",
+    "relayTaken": "Başka bir LibreCorsa sekmesi telemetri gönderiyor. O sekmeyi kapat, sonra bu sayfayı yenile.",
+    "relayOff": "Bridge yok",
+    "relayOffLine": "Telemetri için bu PC’de bir bridge çalışmalı. LibreCorsa <link>masaüstü uygulamasında</link> bir tane var."
   },
   "display": {
     "layout": {

@@ -19,6 +19,7 @@ import { COMPOUNDS } from "@/components/ui/badges/compounds";
 import { formatLapTime } from "@/components/hud/hud-format";
 import { EngineersGarage } from "./EngineersGarage";
 import { MultiplayerPanel } from "@/components/hud/MultiplayerPanel";
+import { seriesRacesOn } from "@/components/races/useSeriesBoard";
 import { ChallengePanel, type ChallengePanelProps } from "@/components/menu/ChallengePanel";
 import { isPermanentChallenge, timeLeftLabel } from "@/lib/net/weekly-challenge";
 import { LeaderboardPanel } from "@/components/hud/LeaderboardPanel";
@@ -29,7 +30,7 @@ import { CITY_SOUND_CREDITS } from "@/lib/audio/city/credits";
 import { SCENERY_CREDITS } from "@/lib/render/scenery-credits";
 import { isLikelyWheel, padDisplayName } from "@/lib/input/device-input";
 import { isTouchDevice } from "@/lib/input/touch-input";
-import { mobileClassGpu } from "@/lib/vr/headset";
+import { isStandaloneHeadset } from "@/lib/vr/headset";
 import type { SpeedUnit } from "@/lib/settings/player-settings";
 import { HUD_LICENSE_URL, THIRD_PARTY_HUD_LAYOUTS, hudLayout, type HudLayoutCredit } from "@/lib/settings/hud-layouts";
 import { useUnits } from "@/lib/settings/ui-prefs";
@@ -62,7 +63,7 @@ import { SoftwareRenderNotice } from "./SoftwareRenderNotice";
 import { TrackOutline } from "./circuit-outline";
 import { ConditionsPanel } from "./ConditionsPanel";
 import { RaceSetupPanel } from "./RaceSetupPanel";
-import { DEFAULT_RACE_SETUP, raceStartSuffix } from "@/lib/sim/race-setup";
+import { DEFAULT_RACE_SETUP, qualifyingFirstMin, raceStartSuffix } from "@/lib/sim/race-setup";
 import { bestLapForCircuit } from "@/lib/sim/ghost-store";
 import { useBestLapSummaries } from "@/lib/sim/use-best-laps";
 import { TIME_OF_DAY_LABELS, WEATHER_LABELS } from "@/lib/sim/weather";
@@ -128,6 +129,8 @@ const SHEET_WIDTHS: Partial<Record<TitlePanel, string>> = {
   circuit: "lg:max-w-[1480px]",
   car: "lg:max-w-[1480px]",
   challenge: "lg:max-w-[1360px]",
+  // (the open races three abreast; a room's lobby keeps SHEET_WIDTH, below)
+  multiplayer: "lg:max-w-[1480px]",
   leaderboard: "lg:max-w-[1200px]",
   request: "lg:max-w-[1080px]",
   whatsNew: "lg:max-w-[960px]",
@@ -161,6 +164,8 @@ export interface TitleMenuProps extends PauseMenuProps {
   onDrive: () => void;
   /** Starts the AI race (from the race setup panel's Start race) */
   onRaceAi: () => void;
+  /** The race setup has opened: what its race needs can be fetched ahead (the same function until the session changes) */
+  onRaceSetupOpen?: () => void;
   /** Out on a free-roam map, loaded first when it isn't the one loaded; the circuit picked stays the player's next one */
   onFreeRoam?: (trackId: string) => void;
   onControls: () => void;
@@ -1028,7 +1033,7 @@ const InputHint: React.FC<{ pad: PadState | undefined }> = ({ pad }) => {
  * (rail, panel, sliders), LB / RB switch panels and Ⓑ steps back out.
  */
 export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
-  const { firstRun, onDrive, onRaceAi, onControls, trackId = DEFAULT_TRACK_ID, onSelectTrack } = props;
+  const { firstRun, onDrive, onRaceAi, onRaceSetupOpen, onControls, trackId = DEFAULT_TRACK_ID, onSelectTrack } = props;
   const track = getTrackInfo(trackId);
   // Back from Controls or a circuit load: the panel the player was on (read once; a StrictMode re-run must see it too)
   const [resume] = useState(() => (props.initialPanel ? null : peekResume(trackId)));
@@ -1038,12 +1043,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const { mode } = useInputMode();
-  // The music's footer control: once a track has played, or while the music is switched off
-  const musicShown = Boolean(props.onToggleMusicMute) && (Boolean(props.nowPlaying) || props.musicMuted === true);
+  // The music's footer control: once a track has played, or while the music is switched off or the whole game is muted
+  const musicShown = Boolean(props.onToggleMusicMute) && (Boolean(props.nowPlaying) || props.musicMuted === true || props.isMuted);
   const units = useUnits();
   const t = useTranslations("menu.title");
   const tc = useTranslations("menu.career");
   const tp = useTranslations("menu.prompts");
+  const mtx = useTranslations("hud.multiplayerPanel");
   const tn = useTranslations("menu.upNext");
   const th = useTranslations("home.hub");
   const tg = useTranslations("game.circuitType");
@@ -1233,8 +1239,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const modsHere = useSyncExternalStore(noSubscription, modsAvailable, () => false);
   /** An archive dropped on the desktop app's window, for the Mods panel to take */
   const [modsDrop, setModsDrop] = useState<{ file: File; seq: number } | null>(null);
-  // A city is too much for a phone, a tablet or a headset (free-roam.ts freeRoamFits): the entry says so and starts nothing
-  const phoneClass = useSyncExternalStore(noSubscription, mobileClassGpu, () => false);
+  // A city is too much for a headset's browser (free-roam.ts freeRoamFits): the entry says so and starts nothing
+  const onHeadset = useSyncExternalStore(noSubscription, isStandaloneHeadset, () => false);
   const roamMap = FREE_ROAM_VENUES[0]?.layouts[0];
   const careerLine = (status: TitleMenuProps["careerStatus"]): string => {
     const series = status ? seriesById(status.seriesId) : undefined;
@@ -1276,7 +1282,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
           {
             id: "freeRoam",
             label: tg("freeroam"),
-            detail: phoneClass
+            detail: onHeadset
               ? t("freeRoamDevice")
               : roamMap.downloadMb
                 ? t("freeRoamDownload", { map: roamMap.name, mb: roamMap.downloadMb })
@@ -1284,7 +1290,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
             icon: "freeRoam" as const,
             // (the map already loaded, else the first there is)
             run: () =>
-              phoneClass
+              onHeadset
                 ? notify({ id: "free-roam-device", tone: "info", title: tr("game.trackGate.freeRoamDevice") })
                 : props.onFreeRoam?.(freeRoam ? trackId : roamMap.id),
           } satisfies MenuItem,
@@ -1497,6 +1503,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   };
   // Menu / Start is the screen's main action: the race on the race setup, Drive on the title screen
   const raceOpen = panel === "race" && Boolean(props.onChangeRaceSetup);
+  useEffect(() => {
+    if (raceOpen) onRaceSetupOpen?.();
+  }, [raceOpen, onRaceSetupOpen]);
   useFocusNav(rootRef, {
     enabled: !showroomOpen,
     onBack: back,
@@ -1625,6 +1634,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
   const pickClass = cx(styles.pick, "cursor-pointer rounded-lc-row border border-transparent text-start hover:bg-white/6", CURSOR_TILE, MOTION);
   const setupClass = cx("cursor-pointer rounded-lc-row hover:bg-white/6", CURSOR_ROW, MOTION);
 
+  // The pad's Start prompt on the race setup says what its button says (RaceSetupPanel)
+  const titleQualifying = qualifyingFirstMin(raceSetup, { inRoom: false, underWay: false });
+  const raceStartWords = titleQualifying ? mtx("drivers.startQualifying", { minutes: titleQualifying }) : tp("startRace");
   const prompts: Prompt[] = [
     { action: "move", label: tp("move") },
     { action: "select", label: tp("select") },
@@ -1634,7 +1646,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
     // The online board turns its pages with the triggers (Z / C), the shoulders stay the panels
     ...(panel === "leaderboard" && props.leaderboardPanel?.remoteEnabled ? [{ action: "pages" as const, label: tp("page") }] : []),
     // A controller's Menu button has no key: shown with a pad only
-    ...(mode === "pad" && (raceOpen || !panel) ? [{ action: "start" as const, label: raceOpen ? tp("startRace") : tp("drive") }] : []),
+    ...(mode === "pad" && (raceOpen || !panel) ? [{ action: "start" as const, label: raceOpen ? raceStartWords : tp("drive") }] : []),
   ];
   const phonePrompts = prompts.filter((p) => p.action !== "move" && p.action !== "tabs");
   // What reloading the page for an update ends, if anything: a room, or a race joined
@@ -1695,6 +1707,8 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
       musicMuted={props.musicMuted === true}
       onSkip={props.onSkipTrack}
       onToggleMute={props.onToggleMusicMute!}
+      muted={props.isMuted}
+      onUnmute={props.onToggleMute}
     />
   ) : null;
 
@@ -1880,7 +1894,13 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                   subtitle={panelSubtitle[panel]}
                   title={panelTitle}
                   onClose={closePanel}
-                  className={panel === "multiplayer" && !props.lobby && !props.races ? MULTIPLAYER_ALONE : (SHEET_WIDTHS[panel] ?? SHEET_WIDTH)}
+                  className={
+                    panel === "multiplayer" && !(props.races && !props.lobby && seriesRacesOn())
+                      ? props.lobby || props.races
+                        ? SHEET_WIDTH
+                        : MULTIPLAYER_ALONE
+                      : (SHEET_WIDTHS[panel] ?? SHEET_WIDTH)
+                  }
                 >
                   {panel === "race" && props.onChangeRaceSetup ? (
                     <RaceSetupPanel
@@ -1925,7 +1945,7 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
                       }
                       library={props.library}
                       // A room can be a drive about on a free-roam map; a race or a solo drive picks a circuit
-                      venues={returnToRef.current === "multiplayer" && !phoneClass ? ROOM_VENUES : CIRCUIT_VENUES}
+                      venues={returnToRef.current === "multiplayer" && !onHeadset ? ROOM_VENUES : CIRCUIT_VENUES}
                     />
                   ) : null}
                   {panel === "conditions" && props.conditionsPanel ? (
@@ -2120,7 +2140,9 @@ export const TitleMenu: React.FC<TitleMenuProps> = (props) => {
 
         <footer className={styles.footer}>
           <ShellPrompts prompts={prompts} phonePrompts={phonePrompts} />
-          <div className={styles.footerLinks}>{links}</div>
+          {/* Muted, the music's line comes before the links: where the footer wraps, the second row may be below the
+              window's edge. By `order`, so its switch stays the same element and keeps the cursor */}
+          <div className={styles.footerLinks} style={props.isMuted ? { order: 1 } : undefined}>{links}</div>
           {music}
         </footer>
         <Modal title={moreLabel} open={moreOpen} onClose={() => setMoreOpen(false)} size="md">

@@ -141,6 +141,7 @@ import {
 import { surfaceRippleM, type TrackSurfaceKind } from './sim/track-surfaces';
 import { BRAKE_DUCT_STEP, type ChassisSetup, clampChassisSetup, DEFAULT_CHASSIS_SETUP, pctScale, startingFuelKg, WING_CLICK_DEG } from './sim/car-setup';
 import {
+  cornerRunUpPoint,
   FLYING_SLOT_SPACING_M,
   flyingStartPoint,
   hotLapStartPoint,
@@ -150,6 +151,7 @@ import {
   startHandsOffRunM,
   startPose,
   clearLapTimes,
+  type StartPose,
   type TyreVisualState,
 } from './sim/simulator-car';
 import { applySpeedLimiter } from './sim/race-start';
@@ -1097,7 +1099,6 @@ export class F1Physics2026 {
         const edge = Math.max(0, smp.width / 2 - 1.2);
         return THREE.MathUtils.clamp(aiLineOffsetM(smp) + stagger, -edge, edge);
       };
-      const edge = Math.max(0, this.track.getSampleAtDistance(s).width / 2 - 1.2);
       const spotSpeed = (at: number) => {
         const sample = this.track.getSampleAtDistance(at);
         return Math.min(75, (0.9 * (sample.brakeLimitKmh ?? sample.optimalSpeedKmh)) / 3.6);
@@ -1108,32 +1109,10 @@ export class F1Physics2026 {
           ? rollingStartSpeedMs(this.track, start, fieldSize, spotSpeed, cornerExit)
           : hotLapStartSpeedMs(this.track, this.vehicleId, this.racingLineId, s, Math.min(spotSpeed(s), hot.maxSpeedMs ?? Infinity));
       if (fieldSize === undefined) {
-        // A hot lap hands the car over at speed: pointed so that, hands-off, its tyres stay on the asphalt and clear of
-        // the barriers for its first second at full throttle (`startPose`, as `F12026CarSim`); a race's rolling start is
-        // left on its line along the road, as `F12026CarSim` does
-        const footprint = {
-          halfWidthM: Math.max(...this.wheels.map((w) => Math.abs(w.staticPos.y) + 0.5 * w.tyre.spec.width)),
-          frontM: this.cgToFrontAxleM,
-          rearM: this.cgToRearAxleM,
-        };
-        const pose = startPose(
-          this.track,
-          this.ground ?? null,
-          s,
-          lineAt(s),
-          lineAt,
-          -edge,
-          edge,
-          footprint,
-          startHandsOffRunM(speed),
-          this.walls ?? null
-        );
+        // (a race's rolling start is left on its line along the road, as `F12026CarSim` does)
+        const pose = this.runUpPose(s, speed, lineAt);
         this.placeCar(s, speed, pose.lateral);
-        // + = nose right of the road's tangent
-        const tangent = this.track.getSampleAtDistance(s).tangent;
-        const off = Math.atan2(tangent.x, tangent.z) - pose.yawRad;
-        this.headingErrorRad = Math.atan2(Math.sin(off), Math.cos(off));
-        this.syncCartesianFromCurvilinear();
+        this.turnTo(pose.yawRad);
       } else {
         this.placeCar(s, speed, lineAt(s));
       }
@@ -1213,7 +1192,7 @@ export class F1Physics2026 {
   }
 
   /** Back at a recorded pose (heading included), rolling at its speed, with the tyres and brakes as they are */
-  public restorePose(pose: { x: number; z: number; yawRad: number; speedMs: number; s?: number; lapCount?: number; outLap?: boolean }): void {
+  public restorePose(pose: { x: number; z: number; yawRad: number; speedMs: number; s?: number; lapCount?: number; outLap?: boolean; keepLap?: boolean }): void {
     const p = this.track.projectWorldToTrack(pose.x, pose.z, pose.s ?? this.sMeters);
     const speedMs = Math.max(0, pose.speedMs);
     const tangent = this.track.getSampleAtDistance(p.s).tangent;
@@ -1222,7 +1201,7 @@ export class F1Physics2026 {
     this.shortStartLap = false;
     this.atRestOnLine = false;
     // Put back mid-lap: the lap under way can't count
-    this.invalidateLap();
+    if (!pose.keepLap) this.invalidateLap();
     if (pose.lapCount !== undefined && Number.isFinite(pose.lapCount)) {
       this.telemetry.lapCount = Math.max(0, Math.floor(pose.lapCount));
     }
@@ -1275,22 +1254,43 @@ export class F1Physics2026 {
   }
 
   public teleportToTurn(turnNumber: number): void {
-    const idx = this.track.samples.findIndex((s) => s.turnNumber === turnNumber);
-    const target = idx >= 0 ? this.track.samples[(idx + 2) % this.track.samples.length] : this.track.samples[0];
-    const plan = this.getAiPlan().profile;
-    const L = this.track.totalLengthM;
-    const at = (values: Float64Array, s: number) => sampleProfile(values, s, L);
-    // A little under the braking-aware plan's speed there (the sample's corner speed ignores the braking already
-    // due): dropped in at the limit with no time to settle, the car runs wide at turn-in
-    const speedMs = Math.min(62, target.optimalSpeedKmh / 3.6, 0.92 * at(plan.speedMs, target.s));
-    this.teleportToDistance(target.s, speedMs);
-    // On the line, heading along it and turning with it: square to the centreline where the line crosses the track
-    // (0.2 rad at Shanghai's T6), the car could not catch the corner and ran off
-    this.lateralOffsetM = at(plan.lineOffsetM, target.s);
-    this.headingErrorRad = Math.atan((at(plan.lineOffsetM, target.s + 2.5) - at(plan.lineOffsetM, target.s - 2.5)) / 5);
-    this.yawRateRadS = speedMs * at(plan.curvature, target.s);
-    this.syncCartesianFromCurvilinear();
+    // Rolling on the calm road before the corner, as a hot lap starts before the last ones
+    const { s, maxSpeedMs } = cornerRunUpPoint(this.track, turnNumber);
+    const sample = this.track.getSampleAtDistance(s);
+    const cap = Math.min(75, (0.9 * (sample.brakeLimitKmh ?? sample.optimalSpeedKmh)) / 3.6, maxSpeedMs ?? Infinity);
+    const speed = hotLapStartSpeedMs(this.track, this.vehicleId, this.racingLineId, s, cap);
+    const lineAt = (at: number) => {
+      const smp = this.track.getSampleAtDistance(at);
+      const edge = Math.max(0, smp.width / 2 - 1.2);
+      return THREE.MathUtils.clamp(aiLineOffsetM(smp), -edge, edge);
+    };
+    const pose = this.runUpPose(s, speed, lineAt);
+    this.teleportToDistance(s, speed, pose.lateral);
+    this.turnTo(pose.yawRad);
     this.syncWorldTransform();
+  }
+
+  /**
+   * A car handed over rolling at `s`: pointed so that, hands-off, its tyres stay on the asphalt and clear of the
+   * barriers for its first second at full throttle (`startPose`, as `F12026CarSim`)
+   */
+  private runUpPose(s: number, speedMs: number, lineAt: (at: number) => number): StartPose {
+    const edge = Math.max(0, this.track.getSampleAtDistance(s).width / 2 - 1.2);
+    const footprint = {
+      halfWidthM: Math.max(...this.wheels.map((w) => Math.abs(w.staticPos.y) + 0.5 * w.tyre.spec.width)),
+      frontM: this.cgToFrontAxleM,
+      rearM: this.cgToRearAxleM,
+    };
+    return startPose(this.track, this.ground ?? null, s, lineAt(s), lineAt, -edge, edge, footprint, startHandsOffRunM(speedMs), this.walls ?? null);
+  }
+
+  /** Turns the car, where it is, to the world heading `yawRad` */
+  private turnTo(yawRad: number): void {
+    // + = nose right of the road's tangent
+    const tangent = this.track.getSampleAtDistance(this.sMeters).tangent;
+    const off = Math.atan2(tangent.x, tangent.z) - yawRad;
+    this.headingErrorRad = Math.atan2(Math.sin(off), Math.cos(off));
+    this.syncCartesianFromCurvilinear();
   }
 
   /** Collide with the loaded track GLB's barrier walls (`Track_Collider_Wall_*`) and 3D kerb surfaces (`Track_Surface_Kerb`) */

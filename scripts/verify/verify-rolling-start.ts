@@ -16,10 +16,9 @@
  *       `releaseManualLimiter()` releases it cleanly.
  *  3. AI field rolling start (player at back & player on pole): matching AI formation pace/spacing, 3-2-1 countdown
  *     progression, green flag when P1 crosses S/F, and zero collisions/retirements during formation.
- *  4. Simulation worker (`SimRuntime` + `WorkerAiField`) rolling start parity.
- *  5. Multiplayer rolling start (`MultiplayerRace`): pit-lane speed limit, no forced speed cap (`rollingLimiterMs`
+ *  4. Multiplayer rolling start (`MultiplayerRace`): pit-lane speed limit, no forced speed cap (`rollingLimiterMs`
  *     undefined, `limiterActive: false`), 3-2-1 countdown + green flag on P1 crossing, with standing starts unaffected.
- *  6. No regressions: standing starts and solo flying-lap spawns (`fieldSize === undefined`) remain speed-limiter-free.
+ *  5. No regressions: standing starts and solo flying-lap spawns (`fieldSize === undefined`) remain speed-limiter-free.
  */
 import "../lib/needs-rise";
 import { createFlatTestTrack } from "../lib/flat-track";
@@ -39,9 +38,6 @@ import { PitStopManager } from "../../src/lib/sim/pit/pit-stop";
 import { PIT_LIMIT_KMH_DEFAULT, type PitLaneModel } from "../../src/lib/sim/pit/pit-lane";
 import { MultiplayerRace } from "../../src/lib/sim/race-session";
 import type { RaceStartInfo } from "../../src/lib/sim/multiplayer-sync";
-import { createSimHost, loopbackTransport } from "../../src/lib/sim/runtime/sim-host";
-import { SIM_TICK_S } from "../../src/lib/sim/runtime/sim-protocol";
-import { WorkerAiField } from "../../src/lib/sim/runtime/worker-ai-field";
 import {
   ROLLING_SLOT_SPACING_M,
   ROLLING_START_MAX_LEAD_M,
@@ -413,58 +409,7 @@ console.log("\n== Full pack formation (player P6 behind 5 AI)");
   check("P6 HUD receives full formation -> ready -> 3 -> 2 -> 1 sequence", stages.join("->") === "formation->ready->3->2->1", stages.join("->"));
 }
 
-// 4. Simulation worker parity (`SimRuntime` + `WorkerAiField`)
-console.log("\n== Worker rolling start parity");
-{
-  const loop = loopbackTransport();
-  const host = createSimHost(loop.transport, loop.wallNowMs);
-  const twin = vehicleModelSpec("amg-gt3").createSim(track, null);
-  const car = host.adopt(twin, "amg-gt3", null);
-  car.autoGearbox = true;
-  car.resetToStartGrid(false);
-  host.endFrame(true);
-  const link = host.raceLink();
-  check("worker race link ready", link !== null);
-  if (link) {
-    const env = new TrackEnvironment(track);
-    const race = new WorkerAiField(link, env, car, 3, 75, () => null);
-    race.seed = 42;
-    race.playerGrid = "front";
-    race.startRace(false);
-    const pit = new PitStopManager(null, "soft");
-    pit.toggleLimiter();
-
-    const seen: string[] = [];
-    let maxWorkerKmh = 0;
-    let sawGreen = false;
-    for (let tick = 0; tick < Math.round(16 / SIM_TICK_S); tick++) {
-      car.speedLimiterMs = pit.limiterOn ? pit.limitKmh / 3.6 : undefined;
-      car.step(SIM_TICK_S, { throttle: 1, brake: 0 });
-      loop.advance(SIM_TICK_S);
-      race.update();
-      const st = race.status();
-      if (st.rollingFormation) {
-        maxWorkerKmh = Math.max(maxWorkerKmh, car.vxMs * 3.6);
-        const tag = st.rollingFormation.stage === "countdown" ? String(st.rollingFormation.countdown) : st.rollingFormation.stage;
-        if (seen[seen.length - 1] !== tag) seen.push(tag);
-      } else if (seen.length > 0) {
-        pit.releaseManualLimiter();
-        car.speedLimiterMs = undefined;
-        sawGreen = true;
-        break;
-      }
-    }
-    check(
-      "worker rolling start holds pit-limiter speed and pushes every 3-2-1 stage + green flag",
-      sawGreen && maxWorkerKmh <= 65 && seen.join("->") === "formation->ready->3->2->1",
-      `max=${maxWorkerKmh.toFixed(1)} km/h, stages=${seen.join("->")}, green=${sawGreen}`,
-    );
-    race.dispose();
-    check("disposing worker race clears speed limiter", loop.runtime.simulatedCar?.speedLimiterMs === undefined);
-  }
-}
-
-// 5. Multiplayer rolling start vs standing start
+// 4. Multiplayer rolling start vs standing start
 console.log("\n== Multiplayer rolling & standing start");
 {
   const L = 4000;

@@ -8,54 +8,45 @@ import { isVehicleModelId, type VehicleModelId } from "@/types/f1";
 import { TRACKS, getTrackInfo, venueHeroUrl, venueOf } from "@/lib/track-registry";
 import { withBasePath } from "@/lib/base-path";
 import { driverNameKey, type RemoteBoard } from "@/lib/net/leaderboard";
-import { boardChoiceOf, boardChoices } from "@/lib/sim/lap-types";
-import {
-  boardRestartNoted,
-  challengeById,
-  challengeConditionsLabel,
-  isPermanentChallenge,
-  timeLeftLabel,
-  type TimeTrialEvent,
-} from "@/lib/net/weekly-challenge";
-import { CarThumb } from "@/components/menu/CarBrowser";
-import { CarClassTag } from "@/components/menu/menu-content-ui";
+import { fetchTrialSpread } from "@/lib/net/series-client";
+import { nextTarget, type LapSpread } from "@/lib/net/trial-targets";
+import { currentBoardBase } from "@/lib/sim/lap-types";
+import { isPermanentChallenge, timeLeftLabel, type TimeTrialEvent } from "@/lib/net/weekly-challenge";
+import { trialEventById } from "@/lib/net/qualifying-events";
+import { CarThumb } from "@/components/menu/CarThumb";
 import { TrackOutline, useCircuitOutline } from "@/components/menu/circuit-outline";
 import { HallOfFame } from "@/components/board/HallOfFame";
 import { DriverProfileModal } from "@/components/board/DriverProfileModal";
-import { LapConditionBadges } from "@/components/board/LapConditionBadges";
-import { BoardError, BoardSkeleton, BoardTable, MyPlace, type BoardRow } from "@/components/hud/LeaderboardPanel";
 import { BoardKindNote } from "@/components/board/BoardKindNote";
-import { Button, EmptyState, Modal, Select, TextField } from "@/components/ui";
+import { Clipped } from "@/components/board/Clipped";
+import { formatLapTime } from "@/components/hud/hud-format";
+import { Button, Card, Modal, Skeleton, TextField } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Segmented } from "@/components/ui/Segmented";
-import { Icon } from "@/components/ui/icons";
-import { cx } from "@/components/ui/styles";
-import { useUnits } from "@/lib/settings/ui-prefs";
-import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
+import { cx, MOTION } from "@/components/ui/styles";
 import { formatCount, pinOwnRow } from "@/lib/net/board-client";
 import { sanitizeDriverName } from "@/lib/settings/player-settings";
+import { TargetScale } from "./TargetScale";
+import { TrialBoardModal, trialKind } from "./TrialBoardModal";
 
 export interface ChallengeTrialItem {
   event: TimeTrialEvent;
-  /** Accessible title for this event ("Weekly" or "Middle Gear Lap Board") */
-  title: string;
   trackName: string;
   carTitle: string;
   /** This copy of the game has this trial's circuit and car */
   available: boolean;
   /**
-   * Reads this trial's board of base revision `version` (lap-types.ts `BoardChoice`) with the player's place on it;
+   * Reads this trial's board of base revision `version` (lap-types.ts `BoardChoice`; `physics`: the car's revision, where it is
+   * not that board's newest) with the player's place on it;
    * null when it can't be read
    */
-  loadBoard: (version: number) => Promise<RemoteBoard | null>;
+  loadBoard: (version: number, physics?: number) => Promise<RemoteBoard | null>;
   /** Sets the game up to this trial's rules and goes out on track */
   onDrive: () => void;
-  /** Races on this trial's circuit and car run on this site (entered from Multiplayer) */
-  hasRaces?: boolean;
 }
 
 export interface ChallengePanelProps {
-  /** Active online time trials (Weekly Time Trial + permanent events like Middle Gear Lap Board) */
+  /** The open time trials: the week's (Race cars, Classics, Special stage), then the Middle Gear Lap Board */
   trials: readonly ChallengeTrialItem[];
   /** Changes when a board may have changed (a lap went up) */
   boardVersion: number;
@@ -77,8 +68,11 @@ const formatCircuitName = (id: string): string => {
   return layouts > 1 && t.layout ? `${t.name} · ${t.layout}` : t.name;
 };
 
+/** The car a trial names, by its board's id (Middle Gear names its car another way) */
+const trialCarOf = (eventId: string): string | undefined => trialEventById(eventId)?.car;
+
 const formatCarName = (vehicle: string, eventId?: string): string => {
-  const namedCar = eventId ? challengeById(eventId)?.car : undefined;
+  const namedCar = eventId ? trialCarOf(eventId) : undefined;
   if (namedCar) {
     const title = anyCarById(namedCar as CarId)?.title;
     if (title) return title;
@@ -97,247 +91,275 @@ const resolveTrialCar = (event: TimeTrialEvent): CarDefinition | undefined => {
   return anyCarForVehicle(event.vehicle);
 };
 
-/**
- * One complete Time Trial column: GT7-inspired event hero banner + compact rules & CTA at the top,
- * with its own live ranking board directly underneath it so each event's leaderboard stays paired
- * with its car and circuit.
- */
-const TrialColumn: React.FC<{
-  trial: ChallengeTrialItem;
-  primary: boolean;
-  boardVersion: number;
-  driverName: string;
-  now: number;
-  onDrive: () => void;
-  onSelectDriver: (name: string) => void;
-  onOpenBoard?: (trackId: string, vehicle: VehicleModelId) => void;
-}> = ({ trial, primary, boardVersion, driverName, now, onDrive, onSelectDriver, onOpenBoard }) => {
-  const tx = useTranslations("menu.challenge");
-  const units = useUnits();
-  const { event } = trial;
-  const permanent = isPermanentChallenge(event);
-  const trackInfo = getTrackInfo(event.trackId);
-  const venue = venueOf(event.trackId);
-  const car = resolveTrialCar(event);
-  const outline = useCircuitOutline(trackInfo, true, true, true);
-  const [heroFailed, setHeroFailed] = useState(false);
+/** A trial's board and the spread of its laps, as the rows and the side board show them */
+interface TrialTimes {
+  board: RemoteBoard | null;
+  spread: LapSpread | null;
+}
 
-  const [reload, setReload] = useState(0);
-  const choices = boardChoices(event.trackId);
-  const [boardPick, setBoardPick] = useState<string | null>(null);
-  const choice = boardChoiceOf(event.trackId, boardPick);
-  const older = !choice.current;
-  const version = choice.base;
-  const versionName = choice.label;
-
-  const [state, setState] = useState<{ of: number; board: RemoteBoard | null; loading: boolean; error: boolean }>({
-    of: version,
-    board: null,
-    loading: true,
-    error: false,
-  });
-
+/** Every trial's times, read when the screen opens and when a lap goes up; undefined while a trial's are read the first time */
+function useTrialTimes(trials: readonly ChallengeTrialItem[], boardVersion: number): Readonly<Record<string, TrialTimes>> {
+  const [times, setTimes] = useState<Readonly<Record<string, TrialTimes>>>({});
   useEffect(() => {
     let live = true;
-    setState((s) => ({ ...s, loading: true }));
-    void trial.loadBoard(version).then((board) => {
-      if (!live) return;
-      setState((s) => ({
-        of: version,
-        board: board ?? (s.of === version ? s.board : null),
-        loading: false,
-        error: board === null,
-      }));
-    });
+    for (const { event, loadBoard } of trials) {
+      void Promise.all([
+        loadBoard(currentBoardBase(event.trackId)).catch(() => null),
+        // Middle Gear has no target times
+        isPermanentChallenge(event) ? null : fetchTrialSpread(event.id).catch(() => null),
+      ]).then(([board, spread]) => {
+        // (a read that failed keeps what is up)
+        if (live) setTimes((prev) => ({ ...prev, [event.id]: { board: board ?? prev[event.id]?.board ?? null, spread: spread?.spread ?? prev[event.id]?.spread ?? null } }));
+      });
+    }
     return () => {
       live = false;
     };
-  }, [trial, boardVersion, event.id, reload, version]);
+  }, [trials, boardVersion]);
+  return times;
+}
 
-  const board = state.of === version ? state.board : null;
-  const loading = state.loading || state.of !== version;
-  const myKey = driverNameKey(driverName);
-  const me = board?.me ?? null;
-  const ahead = me && me.rank >= 2 ? (board?.entries[me.rank - 2] ?? null) : null;
-  const aboveMs = me && me.rank >= 2 ? (me.aboveMs ?? ahead?.lapTimeMs ?? null) : null;
+const mono = (chunks: React.ReactNode) => <b className="lc-mono font-bold text-lc-chalk">{chunks}</b>;
+const quiet = (chunks: React.ReactNode) => <span className="text-lc-slate">{chunks}</span>;
 
-  const trackLength = `\u2066${distanceIn(trackInfo.lengthM / 1000, units.speed).toFixed(2)}\u00a0${DISTANCE_LABEL[units.speed]}\u2069`;
-
+/** The player's lap on a trial's board and their place, or that they have none yet */
+const YourTime: React.FC<{ board: RemoteBoard | null; className?: string }> = ({ board, className }) => {
+  const tx = useTranslations("menu.challenge");
+  const me = board?.me;
   return (
-    <section
-      aria-label={trial.title}
-      className="flex min-w-0 flex-col overflow-hidden rounded-lc-card border border-white/9 bg-lc-carbon/95"
+    <span className={cx("text-lc-ui-sm text-lc-chalk", className)}>
+      {me && board
+        ? tx.rich("yourTime", { time: formatLapTime(me.entry.lapTimeMs), rank: formatCount(me.rank), total: formatCount(board.total), b: mono, s: quiet })
+        : tx("noTimeYet")}
+    </span>
+  );
+};
+
+/** Out on the trial, or why this copy of the game can't */
+const DriveButton: React.FC<{ trial: ChallengeTrialItem; primary: boolean; onDrive: () => void; className?: string }> = ({ trial, primary, onDrive, className }) => {
+  const tx = useTranslations("menu.challenge");
+  return (
+    <Button variant={primary && trial.available ? "primary" : "secondary"} className={className} disabledReason={trial.available ? undefined : tx("unavailable")} onClick={onDrive}>
+      {tx("driveShort")}
+    </Button>
+  );
+};
+
+interface TrialRowProps {
+  trial: ChallengeTrialItem;
+  times: TrialTimes | undefined;
+  selected: boolean;
+  onSelect: () => void;
+  onDrive: () => void;
+  onBoard: () => void;
+}
+
+/**
+ * One of the week's trials: its circuit and car, the target times with the player's lap among everybody's, and what is
+ * missing to the next one. In a narrow panel (a phone) a card with the photo behind it, without the scale
+ */
+const TrialRow: React.FC<TrialRowProps> = ({ trial, times, selected, onSelect, onDrive, onBoard }) => {
+  const tx = useTranslations("menu.challenge");
+  const { event } = trial;
+  const car = resolveTrialCar(event);
+  const venue = venueOf(event.trackId);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const board = times?.board ?? null;
+  const fastestMs = board?.entries[0]?.lapTimeMs ?? null;
+  const lapMs = board?.me?.entry.lapTimeMs ?? null;
+  const next = nextTarget(lapMs, fastestMs);
+  return (
+    <article
+      role="listitem"
+      aria-label={tx("title", { kind: trialKind(trial) })}
+      aria-current={selected ? "true" : undefined}
+      onClick={onSelect}
+      onFocusCapture={onSelect}
+      className={cx(
+        "relative isolate flex min-w-0 flex-col overflow-hidden rounded-lc-card border bg-lc-carbon/82 inset-shadow-lc-edge",
+        "@3xl:min-h-41 @3xl:flex-row @3xl:items-center @3xl:gap-4 @3xl:pe-4.5",
+        MOTION,
+        selected ? "border-white/65" : "border-white/9",
+      )}
     >
-      {/* Event Hero Header */}
-      <div className="relative flex flex-col gap-3 overflow-hidden px-4 pt-4 pb-4 sm:px-5">
-        {venue && !heroFailed ? (
+      <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden @3xl:relative @3xl:z-0 @3xl:w-36 @3xl:shrink-0 @3xl:self-stretch @6xl:w-41">
+        {venue && !photoFailed ? (
           <img
             src={withBasePath(venueHeroUrl(venue.id, 960))}
             alt=""
-            aria-hidden
-            onError={() => setHeroFailed(true)}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-28"
+            onError={() => setPhotoFailed(true)}
+            className="absolute inset-0 size-full object-cover object-center"
           />
         ) : null}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-linear-to-b from-lc-void/85 via-lc-void/90 to-lc-carbon"
-        />
-
-        {/* Event header metadata */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {permanent ? (
-              <Badge size="sm" variant="solid" tone={{ color: "amber" }} icon="challenge">
-                {tx("middleGearBadge")}
-              </Badge>
-            ) : (
-              <Badge size="sm" variant="solid" tone="info" icon="time">
-                {tx("weeklyBadge")}
-              </Badge>
-            )}
-            {event.fixedSetup ? (
-              <span className="lc-hint text-lc-fog">{tx("fixedSetupBadge")}</span>
-            ) : null}
+        <div className="absolute inset-0 bg-linear-to-b from-lc-carbon/70 to-lc-carbon @3xl:from-lc-void/20 @3xl:to-lc-void/45" />
+        {car ? (
+          <div className="absolute end-1 top-2 flex h-28 w-48 items-center @3xl:inset-x-1 @3xl:top-auto @3xl:bottom-2 @3xl:h-24 @3xl:w-auto">
+            <CarThumb car={car} className="drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]" />
           </div>
-          {permanent ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-lc-fog" title={tx("stigBadgeTitle")}>
-              <span>{tx("stigEarn")}</span>
-              <Badge size="sm" variant="solid" tone={{ color: "chalk" }} icon="helmet">
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col gap-1 px-3.5 pt-3.5 @3xl:w-52 @3xl:shrink-0 @3xl:p-0 @3xl:py-4">
+        <div className="flex min-h-26 min-w-0 flex-col gap-1 pe-44 @3xl:min-h-0 @3xl:pe-0">
+          <h3 className="lc-h3 m-0 text-lc-stat leading-tight">{tx("title", { kind: trialKind(trial) })}</h3>
+          <Clipped text={trial.trackName} className="line-clamp-2 text-lc-ui font-semibold" />
+          <Clipped text={trial.carTitle} className="line-clamp-2 text-lc-ui-sm text-lc-slate @3xl:line-clamp-1" />
+        </div>
+        {/* An empty board says it once, in the line below */}
+        {times && fastestMs === null ? null : <YourTime board={board} className="@3xl:hidden" />}
+        <span className="text-lc-ui-sm text-lc-fog">
+          {!times ? (
+            <Skeleton shape="line" className="my-1 w-24" />
+          ) : fastestMs === null ? (
+            tx("noTimes")
+          ) : next === null ? (
+            tx("goldReached")
+          ) : next.gapMs === null ? (
+            tx("targetIs", { target: next.target, time: formatLapTime(next.ms) })
+          ) : (
+            tx("toTarget", { target: next.target, gap: (next.gapMs / 1000).toFixed(3) })
+          )}
+        </span>
+      </div>
+      <div className="hidden min-w-0 flex-1 @3xl:block">
+        {fastestMs !== null ? <TargetScale fastestMs={fastestMs} spread={times?.spread ?? null} lapMs={lapMs} /> : null}
+      </div>
+      <div className="grid shrink-0 grid-cols-2 gap-2 p-3.5 @3xl:grid-cols-1 @3xl:p-0">
+        <DriveButton trial={trial} primary={selected} onDrive={onDrive} />
+        {/* Beside the rows on a wide screen, the board is there already */}
+        <Button variant="secondary" className="@6xl:hidden" onClick={onBoard}>
+          {tx("board")}
+        </Button>
+      </div>
+    </article>
+  );
+};
+
+/** The Middle Gear Lap Board: always open, in a strip of its own under the week's trials */
+const MiddleGearStrip: React.FC<TrialRowProps> = ({ trial, times, selected, onSelect, onDrive, onBoard }) => {
+  const tx = useTranslations("menu.challenge");
+  const car = resolveTrialCar(trial.event);
+  return (
+    <article
+      role="listitem"
+      aria-label={tx("title", { kind: "middleGear" })}
+      aria-current={selected ? "true" : undefined}
+      onClick={onSelect}
+      onFocusCapture={onSelect}
+      className={cx(
+        "flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 rounded-lc-card border bg-lc-carbon/82 px-3.5 py-3 inset-shadow-lc-edge @3xl:flex-nowrap @3xl:pe-4.5",
+        MOTION,
+        selected ? "border-white/65" : "border-white/9",
+      )}
+    >
+      {car ? (
+        <div aria-hidden className="relative flex h-14 w-24 shrink-0 items-center @3xl:h-18 @3xl:w-28">
+          <CarThumb car={car} />
+        </div>
+      ) : null}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 lang="en" className="lc-h3 m-0">
+            {tx("title", { kind: "middleGear" })}
+          </h3>
+          <Badge size="sm" tone={{ color: "amber" }}>
+            {tx("alwaysOpen")}
+          </Badge>
+        </span>
+        <p className="lc-hint m-0 @max-3xl:hidden">
+          {tx.rich("middleGearLine", {
+            circuit: trial.trackName,
+            car: trial.carTitle,
+            badge: () => (
+              <Badge size="sm" variant="solid" tone={{ color: "chalk" }}>
                 {/* Latin letters with dots: left to right, or a right-to-left page shows ".S.T.I.G" */}
                 <bdi dir="ltr">{tx("stigBadge")}</bdi>
               </Badge>
-            </span>
-          ) : (
-            <span className="lc-mono text-[12px] text-lc-fog">
-              {tx("timeLeft", { timeLeft: timeLeftLabel(event.endsMs, now) })}
-            </span>
-          )}
-        </div>
-
-        {/* Circuit & Car visual showcase (consistent height across side-by-side columns so both CTAs and boards align) */}
-        <div className="relative z-10 flex min-h-[96px] items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <h3 className="lc-h3 m-0 line-clamp-2 text-[20px] leading-tight text-lc-chalk">{trial.trackName}</h3>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {car ? <CarClassTag car={car} size="sm" /> : null}
-              <span className="truncate text-[14px] font-semibold text-lc-fog">{trial.carTitle}</span>
-            </div>
-            <p className="lc-hint m-0 truncate">
-              {[trackInfo.country, trackLength, tx("turns", { count: trackInfo.turns })].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-
-          <div className="hidden shrink-0 items-center gap-2 sm:flex">
-            {outline ? <TrackOutline map={outline} sectors className="h-[62px] w-[76px] shrink-0 opacity-90" /> : null}
-            {car ? (
-              <div className="relative h-[74px] w-[124px] shrink-0">
-                <CarThumb car={car} className="drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]" />
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {/* Rules */}
-        <div className="relative z-10 flex flex-wrap items-center gap-1.5" aria-label={tx("rules")}>
-          <LapConditionBadges assists={event.assists} />
-          <span className="lc-mono text-[12px] text-lc-fog">{challengeConditionsLabel(event.vehicle)}</span>
-        </div>
-        {/* What is the same for everyone: from 2026-W50 a week's setup too */}
-        <p className="lc-hint relative z-10 m-0">{permanent ? tx("aboutMiddleGear") : event.fixedSetup ? tx("about") : tx("aboutOwnSetup")}</p>
-        {boardRestartNoted(event, now) ? <p className="lc-hint relative z-10 m-0">{tx("restarted")}</p> : null}
-
-        {/* Primary CTA */}
-        <div className="relative z-10">
-          {trial.available ? (
-            <Button variant={primary ? "primary" : "secondary"} size="lg" block icon={<Icon name="drive" />} onClick={onDrive}>
-              {tx("driveShort")}
-            </Button>
-          ) : (
-            <p className="m-0 flex items-start gap-2 text-lc-ui leading-snug font-medium text-lc-caution">
-              <Icon name="warning" className="mt-0.5" />
-              {tx("unavailable")}
-            </p>
-          )}
-        </div>
+            ),
+          })}
+        </p>
+        <YourTime board={times?.board ?? null} className="@3xl:hidden" />
       </div>
-
-      {/* Live Ranking Board directly beneath its own event card */}
-      <div className="flex flex-1 flex-col gap-3 border-t border-lc-line bg-lc-well/35 px-4 pt-3.5 pb-4 sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {choices.length <= 2 ? (
-            <Segmented aria-label={tx("physicsVersion")} size="sm" value={choice.id} onChange={setBoardPick} options={choices} />
-          ) : (
-            <Select aria-label={tx("physicsVersion")} className="w-52 max-w-full" value={choice.id} onChange={setBoardPick} options={choices} />
-          )}
-          {board ? <span className="lc-mono text-[12px] text-lc-slate">{tx("drivers", { total: board.total, count: formatCount(board.total) })}</span> : null}
-        </div>
-
-        {me ? (
-          <MyPlace
-            rank={me.rank}
-            total={board?.total ?? me.rank}
-            lapMs={me.entry.lapTimeMs}
-            detail={
-              me.rank === 1
-                ? permanent
-                  ? tx("fastestPermanent")
-                  : tx("fastest")
-                : aboveMs !== null
-                  ? ahead && ahead.lapTimeMs === aboveMs
-                    ? tx("behindDriver", { gap: ((me.entry.lapTimeMs - aboveMs) / 1000).toFixed(3), driver: ahead.name })
-                    : tx("behindPlace", { gap: ((me.entry.lapTimeMs - aboveMs) / 1000).toFixed(3), place: String(me.rank - 1) })
-                  : ""
-            }
-          />
-        ) : null}
-
-        {loading && !board ? (
-          <BoardSkeleton label={tx("loadingTrialTimes")} />
-        ) : state.error && !board ? (
-          <BoardError onRetry={() => setReload((n) => n + 1)}>{tx("loadFailed")}</BoardError>
-        ) : !board || board.entries.length === 0 ? (
-          <EmptyState icon={<Icon name="challenge" />}>
-            {older ? tx("noTimesVersion", { version: versionName }) : tx("noTimes")}
-          </EmptyState>
-        ) : (
-          <BoardTable
-            label={older ? tx("tableLabelVersion", { version: versionName }) : tx("tableLabel")}
-            badgeContext={{ scope: "vehicle", vehicle: event.vehicle }}
-            circuitName={formatCircuitName}
-            onOpenRecordBoard={onOpenBoard}
-            onSelectDriver={onSelectDriver}
-            rows={pinOwnRow(
-              board.entries.map((e, i): BoardRow => ({
-                key: e.id ?? `${e.code}-${i}`,
-                rank: i + 1,
-                code: e.code,
-                title: e.name,
-                input: e.conditions?.input,
-                // The week's rules fix the assists; damage is the driver's own choice
-                damage: e.conditions?.damage,
-                lapMs: e.lapTimeMs,
-                fastest: i === 0,
-                mine: myKey !== "" && driverNameKey(e.name) === myKey,
-              })),
-              // Below the top 20: the player's own place and best, pinned at the bottom (#9)
-              me
-                ? { key: "me", rank: me.pos ?? me.rank, code: me.entry.code, title: me.entry.name, input: me.entry.conditions?.input, damage: me.entry.conditions?.damage, lapMs: me.entry.lapTimeMs }
-                : null
-            )}
-          />
-        )}
+      <YourTime board={times?.board ?? null} className="shrink-0 @max-3xl:hidden" />
+      <div className="grid w-full shrink-0 grid-cols-2 gap-2 @3xl:flex @3xl:w-auto">
+        <DriveButton trial={trial} primary={selected} onDrive={onDrive} />
+        <Button variant="secondary" className="@6xl:hidden" onClick={onBoard}>
+          {tx("board")}
+        </Button>
       </div>
-    </section>
+    </article>
   );
 };
+
+/** Drivers the side board names; the whole board is a button away */
+const SIDE_ROWS = 10;
+
+/** The selected trial's top times beside the rows, the player's own under them */
+const SideBoard: React.FC<{ trial: ChallengeTrialItem; times: TrialTimes | undefined; driverName: string; onBoard: () => void }> = ({ trial, times, driverName, onBoard }) => {
+  const tx = useTranslations("menu.challenge");
+  const outline = useCircuitOutline(getTrackInfo(trial.event.trackId), true, true);
+  const board = times?.board ?? null;
+  const myKey = driverNameKey(driverName);
+  const me = board?.me ?? null;
+  const rows = pinOwnRow(
+    (board?.entries ?? []).slice(0, SIDE_ROWS).map((e, i): SideRow => ({ rank: i + 1, name: e.name, lapMs: e.lapTimeMs, mine: myKey !== "" && driverNameKey(e.name) === myKey })),
+    me ? { rank: me.pos ?? me.rank, name: me.entry.name, lapMs: me.entry.lapTimeMs } : null,
+  );
+  return (
+    <Card
+      className="hidden self-start @6xl:flex"
+      title={trial.trackName}
+      description={board ? tx("drivers", { total: board.total, count: formatCount(board.total) }) : trial.carTitle}
+      action={outline ? <TrackOutline map={outline} thin className="h-11 w-20 text-lc-chalk" /> : null}
+      bodyClassName="gap-3"
+    >
+      {!times ? (
+        <div aria-hidden className="flex flex-col">
+          {Array.from({ length: SIDE_ROWS }, (_, i) => (
+            <span key={i} className="flex h-9 items-center gap-3 border-b border-white/5 px-2">
+              <Skeleton shape="line" className="w-5" />
+              <Skeleton shape="line" className="w-2/5" />
+              <Skeleton shape="line" className="ms-auto w-18" />
+            </span>
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="lc-hint m-0">{tx(board ? "noTimes" : "loadFailed")}</p>
+      ) : (
+        <ol className="m-0 flex list-none flex-col p-0">
+          {rows.map((r) => (
+            <li
+              key={`${r.rank}-${r.name}`}
+              aria-current={r.mine ? "true" : undefined}
+              className={cx("flex h-9 items-center gap-3 px-2 text-lc-ui", r.mine ? "rounded-lc-nub bg-lc-volt font-semibold text-lc-void" : "border-b border-white/5 text-lc-chalk")}
+            >
+              <span className={cx("lc-mono min-w-7 shrink-0 text-lc-ui-sm", !r.mine && "text-lc-slate")}>{formatCount(r.rank)}</span>
+              <Clipped dir="auto" text={r.name} className="min-w-0 flex-1 truncate" />
+              <span className="lc-mono shrink-0">{formatLapTime(r.lapMs)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Button variant="secondary" block onClick={onBoard}>
+        {tx("fullBoard")}
+      </Button>
+      <p className="lc-hint m-0">{tx(isPermanentChallenge(trial.event) ? "aboutMiddleGear" : "medalsNote")}</p>
+    </Card>
+  );
+};
+
+interface SideRow {
+  rank: number;
+  name: string;
+  lapMs: number;
+  mine?: boolean;
+  gapBefore?: boolean;
+}
 
 type ChallengeTab = "week" | "hof";
 
 /**
- * Online Time Trials panel: side-by-side active event columns (Weekly Time Trial on the left,
- * permanent Middle Gear Lap Board on the right), each with its hero artwork, rules, Drive CTA,
- * and live ranking board directly underneath it, plus the Hall of Fame tab.
+ * The Time trials screen: the week's trials as rows with their Bronze, Silver and Gold times, the Middle Gear Lap Board
+ * in a strip under them, the selected one's top times beside them on a wide screen, and the Hall of Fame tab
  */
 export const ChallengePanel: React.FC<ChallengePanelProps> = ({
   trials,
@@ -402,8 +424,21 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
     driveTrial?.onDrive();
   };
 
+  const times = useTrialTimes(trials, boardVersion);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [boardOf, setBoardOf] = useState<ChallengeTrialItem | null>(null);
   if (trials.length === 0) return null;
   const myKey = driverNameKey(driverName);
+  const selected = trials.find((t) => t.event.id === selectedId) ?? trials[0];
+  const weekEndsMs = trials.flatMap((t) => (isPermanentChallenge(t.event) ? [] : [t.event.endsMs]))[0];
+  const rowProps = (trial: ChallengeTrialItem): TrialRowProps => ({
+    trial,
+    times: times[trial.event.id],
+    selected: trial === selected,
+    onSelect: () => setSelectedId(trial.event.id),
+    onDrive: () => handleDriveClick(trial),
+    onBoard: () => setBoardOf(trial),
+  });
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -419,9 +454,12 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
             { id: "hof", label: tx("hallOfFame") },
           ]}
         />
+        {weekEndsMs !== undefined && tab === "week" ? (
+          <span className="me-auto ps-2 text-lc-ui-sm text-lc-slate">{tx("newTrials", { timeLeft: timeLeftLabel(weekEndsMs, now) })}</span>
+        ) : null}
         {driverName ? (
           <div className="flex items-center gap-2 rounded-lc-row border border-lc-line bg-lc-well/65 py-1 ps-3 pe-1.5">
-            <span className="max-w-[14rem] truncate text-[12px] text-lc-fog">
+            <span className="max-w-[14rem] truncate text-lc-ui-sm text-lc-fog">
               {tx.rich("postingAs", {
                 name: driverName,
                 b: (chunks) => <span className="font-semibold text-lc-chalk">{chunks}</span>,
@@ -446,22 +484,28 @@ export const ChallengePanel: React.FC<ChallengePanelProps> = ({
           onOpenBoard={onOpenBoard}
         />
       ) : (
-        <div className={cx("grid grid-cols-1 items-start gap-4", trials.length > 1 && "xl:grid-cols-2")}>
-          {trials.map((trial, index) => (
-            <TrialColumn
-              key={trial.event.id}
-              trial={trial}
-              primary={index === 0}
-              boardVersion={boardVersion}
-              driverName={driverName}
-              now={now}
-              onDrive={() => handleDriveClick(trial)}
-              onSelectDriver={setProfileDriver}
-              onOpenBoard={onOpenBoard}
-            />
-          ))}
+        <div className="@container min-w-0">
+          <div className="grid grid-cols-1 gap-4 @6xl:grid-cols-[minmax(0,1fr)_21.5rem]">
+            <div role="list" aria-label={tx("timeTrials")} className="flex min-w-0 flex-col gap-3.5">
+              {trials.map((trial) =>
+                isPermanentChallenge(trial.event) ? <MiddleGearStrip key={trial.event.id} {...rowProps(trial)} /> : <TrialRow key={trial.event.id} {...rowProps(trial)} />,
+              )}
+            </div>
+            <SideBoard trial={selected} times={times[selected.event.id]} driverName={driverName} onBoard={() => setBoardOf(selected)} />
+          </div>
         </div>
       )}
+
+      <TrialBoardModal
+        trial={boardOf}
+        boardVersion={boardVersion}
+        driverName={driverName}
+        now={now}
+        onClose={() => setBoardOf(null)}
+        onSelectDriver={setProfileDriver}
+        onOpenBoard={onOpenBoard}
+        circuitName={formatCircuitName}
+      />
 
       <DriverProfileModal
         driverName={profileDriver}

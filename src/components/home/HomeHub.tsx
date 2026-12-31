@@ -29,6 +29,7 @@ import { FeaturedBadges } from "./FeaturedBadges";
 import { SupportButton } from "@/components/SupportButton";
 import { day, GAME_FACTS, whatsNewCommitsUrl, type HomeCar, type HomeData, type HomeLayout, type HomeLivery, type HomeQualityTexts, type HomeVenue } from "./home-data";
 import { useLocalizedHome } from "./home-labels";
+import { CommunityBadge } from "@/components/ui/badges/CommunityBadge";
 import { CarQualityTag, carQualityText, CarThumb, CircuitQualityTag, OutlineThumb } from "./home-ui";
 import styles from "./HomeHub.module.css";
 import { useCarLiveries, useCircuitOutlines } from "@/lib/home/home-lazy-data";
@@ -104,10 +105,12 @@ function MobileSections({ tab, go, unread }: { tab: Tab; go: (tab: Tab) => void;
           type="button"
           aria-current={tab === id ? "page" : undefined}
           aria-controls={PANEL_ID}
+          // Screen readers hear the full label where the button shows the short one
+          aria-label={tx(`tabs.${key}`)}
           onClick={() => go(id)}
         >
           <Icon name={SECTION_ICONS[id]} size="md" />
-          <span>{tx(`tabs.${key}`)}</span>
+          <span>{tx(key === "laps" ? "lapsShort" : `tabs.${key}`)}</span>
         </button>
       ))}
       <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-current={secondary ? "page" : undefined} onClick={() => setOpen(true)}>
@@ -198,6 +201,18 @@ const labelWidthOf = (locale: string): 0 | 1 | 2 => {
   const language = locale.split("-")[0];
   return ["en", "ar", "ko", "zh"].includes(language) ? 0 : ["ja", "tr"].includes(language) ? 1 : 2;
 };
+/**
+ * The header's menu button shows one short word where its full label would be cut off. In English, Turkish and Arabic
+ * that is only the smallest phones (upright under 22rem, sideways under 45rem); in the other languages whose label is
+ * cut off at all, it is the whole phone layout (under 64rem).
+ */
+const menuLabelOf = (locale: string) =>
+  ["en", "tr", "ar"].includes(locale.split("-")[0])
+    ? {
+        short: "hidden max-[22rem]:inline landscape:min-[36rem]:max-[45rem]:inline",
+        full: "max-[22rem]:hidden landscape:min-[36rem]:max-[45rem]:hidden",
+      }
+    : { short: "lg:hidden", full: "max-lg:hidden" };
 const EMPTY_LIVERIES: readonly HomeLivery[] = [];
 /** Default F1 livery id: matches car.thumb, so returning players on it don't need the liveries chunk on Home */
 const DEFAULT_F1_LIVERY_ID = "librecorsa";
@@ -236,7 +251,9 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
         ["download", tx("tabs.download"), withBasePath("/download")],
         ["about", tx("tabs.about"), withBasePath("/about")],
       ] as const);
-  const labelWidth = labelWidthOf(useLocale());
+  const locale = useLocale();
+  const labelWidth = labelWidthOf(locale);
+  const menuLabel = menuLabelOf(locale);
   const [tab, setTab] = useState<Tab>("home");
   const homeRow = tab === "home" && pageLinks.length > 0;
   const drop = (link: keyof typeof HOME_ROW_DROP) => HOME_ROW_DROP[link][labelWidth];
@@ -510,8 +527,11 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
               icon={<Icon name="menu" />}
               onClick={() => rememberPicks(picks)}
               className={styles.headerAction}
+              // Screen readers hear the full label where the button shows the short word
+              aria-label={tm("mainMenu")}
             >
-              {tm("mainMenu")}
+              <span className={menuLabel.short}>{tx("menuShort")}</span>
+              <span className={menuLabel.full}>{tm("mainMenu")}</span>
             </Button>
           ) : (
             <Button
@@ -582,6 +602,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                     <span className="lc-body">{layout.layout}</span>
                     <span className="lc-mono text-lc-ui-sm text-lc-fog">{lengthOf(layout)}</span>
                     <CircuitQualityTag layout={layout} text={data.qualityText} size="sm" className={styles.grade} />
+                    {venue.community ? <CommunityBadge maker={venue.community} size="sm" className={styles.grade} /> : null}
                     {venue.permissionBy ? <span className="lc-hint">{tx("includedWithPermission", { author: venue.permissionBy })}</span> : null}
                   </span>
                   {layout.outline ? (
@@ -614,7 +635,7 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                   aria-label={tx("carTile.label", { car: car.title })}
                   className={cx(TILE, styles.selection)}
                 >
-                  <span className={styles.spec}>
+                  <span className={cx(styles.spec, styles.besideCar)}>
                     <span className="lc-h2">{car.title}</span>
                     <span className="lc-body">{tx("classYear", { class: car.classTitle, year: String(car.year) })}</span>
                     <CarQualityTag car={car} text={data.qualityText} size="sm" className={styles.grade} />
@@ -852,10 +873,15 @@ export const HomeHub: React.FC<{ data: HomeData }> = ({ data: built }) => {
                           media={
                             <OutlineThumb
                               outline={shown.outline}
-                              className={cx("p-4 pt-10", multi ? "pb-10" : undefined, on ? "text-lc-chalk" : "text-lc-slate")}
+                              className={cx("p-4", v.community ? "pt-14" : "pt-10", multi ? "pb-10" : undefined, on ? "text-lc-chalk" : "text-lc-slate")}
                             />
                           }
-                          overlay={<CircuitQualityTag layout={shown} text={data.qualityText} size="sm" />}
+                          overlay={
+                            <>
+                              <CircuitQualityTag layout={shown} text={data.qualityText} size="sm" />
+                              {v.community ? <CommunityBadge maker={v.community} size="sm" /> : null}
+                            </>
+                          }
                           title={v.name}
                           meta={
                             <>

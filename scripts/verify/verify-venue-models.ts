@@ -28,6 +28,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import type { GLTF, GLTFLoader, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { modelBuildUrl } from '../../src/lib/model-builds';
 import { createGltfLoader } from '../../src/lib/render/gltf-loader';
 import { fitVisualRoad } from '../../src/lib/render/fit-visual-road';
 import { createVenueLoaders, mergeVenueLayout } from '../../src/lib/render/venue-model';
@@ -221,8 +222,8 @@ function shadowCasters(root: THREE.Object3D): string[] {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-/** A layout's own full GLB */
-const fullGlb = (id: string) => `public/tracks/${id}/${id}.glb`;
+/** A layout's own full GLB: the build the game's tables name (model-builds.ts) */
+const fullGlb = (id: string) => `public${modelBuildUrl(`/tracks/${id}/${id}.glb`) ?? `/tracks/${id}/${id}.glb`}`;
 
 /** Checks one pair against the layout's own GLB; false when this copy lacks one of their files (skipped) */
 async function verifyLayout(id: string, files: VenuePair, ktx2: boolean): Promise<boolean> {

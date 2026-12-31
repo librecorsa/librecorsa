@@ -48,6 +48,9 @@
     "testVibrationHint": "Rung nhẹ một nhịp trên mọi tay cầm đang kết nối",
     "test": "Thử"
   },
+  "vibrationKinds": {
+    "title": "Rung khi nào"
+  },
   "padButtons": {
     "title": "Nút bấm",
     "descriptionStick": "Cần phải đẩy lên là ga, kéo xuống là phanh, cần trái để lái",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} đang là {pedal, select, throttle {chân ga} brake {phanh} other {côn}}. Hãy nhấn nút khác, hoặc chuyển bàn đạp sang cần trái",
     "capturing": "Nhấn một nút tay cầm. Esc để hủy; tự dừng sau {seconds} s",
     "moveOrPress": "Đẩy cần hoặc nhấn nút",
-    "pressForPedal": "Đẩy một cần hoặc nhấn một nút cho {pedal}",
+    "pressForPedal": "Đẩy hoặc xoay một cần, hoặc nhấn một nút cho {pedal}",
     "pedalAria": "{pedal}: {source}. Thay đổi",
-    "capturingPedal": "Đẩy một cần hoặc nhấn một nút tay cầm. Esc để hủy; tự dừng sau {seconds} s",
+    "capturingPedal": "Đẩy một cần, xoay tròn cần để dùng mọi hướng, hoặc nhấn một nút. Esc để hủy; tự dừng sau {seconds} s",
     "refusedSteerLeft": "Cần trái đang dùng để lái. Hãy dùng cần phải hoặc một nút",
     "refusedSteerRight": "Cần phải đang dùng để lái. Hãy dùng cần trái hoặc một nút",
     "refusedPedal": "Đầu vào này đang là {pedal, select, throttle {chân ga} other {phanh}}. Hãy chọn đầu vào khác",
+    "anyDirection": "{pedal, select, throttle {Ga} brake {Phanh} other {Côn}}: mọi hướng",
+    "anyDirectionHint": "Đẩy cần theo hướng nào cũng được; đẩy càng xa, đạp càng sâu",
+    "pedalMoved": "{pedal, select, throttle {Ga} brake {Phanh} other {Côn}} đã chuyển sang {source}: một cần không thể dùng cho hai bàn đạp",
+    "clutchTakenOff": "Đã bỏ gán côn: một cần không thể dùng cho hai bàn đạp",
     "hint": "Chọn một ô, rồi nhấn nút bạn muốn. Nhấn đồng thời Lên số và Về số để về số N.",
     "buttonMap": "Sơ đồ nút",
     "hideMap": "Ẩn sơ đồ",
@@ -129,7 +136,8 @@
     "mfdValue": "Giá trị MFD",
     "notUsed": "Không dùng",
     "axisPedal": "{pedal, select, throttle {Chân ga} brake {Phanh} other {Côn}} {direction, select, up {lên} down {xuống} left {trái} other {phải}}",
-    "axisPedals": "{first, select, throttle {Chân ga} brake {Phanh} other {Côn}} {firstDirection, select, up {lên} down {xuống} left {trái} other {phải}}, {second, select, throttle {chân ga} brake {phanh} other {côn}} {secondDirection, select, up {lên} down {xuống} left {trái} other {phải}}"
+    "axisPedals": "{first, select, throttle {Chân ga} brake {Phanh} other {Côn}} {firstDirection, select, up {lên} down {xuống} left {trái} other {phải}}, {second, select, throttle {chân ga} brake {phanh} other {côn}} {secondDirection, select, up {lên} down {xuống} left {trái} other {phải}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Ga} brake {Phanh} other {Côn}}, mọi hướng"
   },
   "keyBindings": {
     "title": "Gán phím",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Độ cứng cò bấm",
     "brakeThresholdWall": "Ngưỡng phanh",
     "brakeThresholdWallHint": "Thêm một nấc cứng ở khoảng 70% hành trình phanh để dễ điều tiết phanh khi không có ABS",
+    "gearEffects": "Chuyển số và bộ giới hạn",
+    "gearEffectsHint": "Cảm nhận trên cò bấm và phản hồi xúc giác HD",
     "rumbleStrength": "Cường độ rung",
     "hapticStrength": "Cường độ phản hồi xúc giác",
     "engineVibration": "Rung động cơ",

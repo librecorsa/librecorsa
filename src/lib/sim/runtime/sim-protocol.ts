@@ -66,6 +66,7 @@ export const CAR_CALLABLE = [
   "applyChassisSetup",
   "setLiveTuner",
   "useV4Brakes",
+  "useV4ColdPressures",
   "setOvertakingRules",
   "invalidateLap",
   "setDamageEffects",
@@ -378,6 +379,8 @@ export type SimEvent =
    */
   | { type: "ffb"; status: WorkerFfbStatus; opened: boolean }
   | { type: "ffb"; out: object }
+  /** The wheel-only worker has no car state to carry its meter. */
+  | { type: "ffb"; ffbMeter: WorkerFfbMeter }
   /** Worker WebHID wheel ready (or released/disconnected) */
   | { type: "ffb"; hidReady: boolean; device?: string | null; hasDamper?: boolean; hasRevLeds?: boolean }
   /** Worker cannot open WebHID (missing `navigator.hid`, no matching device, or `open()` failed): page reopens it */

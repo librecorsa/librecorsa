@@ -73,11 +73,13 @@ export const CarPicker: React.FC<{ carId: CarId; onChangeCar: (car: CarId) => vo
 export const CarPhysicsSwitch: React.FC<{
   /** No longer drawn: the chosen option is white, as everywhere (kept so older callers compile) */
   color?: string;
-}> = () => {
+  /** Why the car is fixed: the switch would swap it, so it is held and says why */
+  lockedReason?: string;
+}> = ({ lockedReason }) => {
   const modPhysics = useF1ModPhysics();
   const tx = useTranslations("menu.carPicker");
   return (
-    <SettingRow label={tx("physics")} hint={tx("physicsHint")} stacked>
+    <SettingRow label={tx("physics")} hint={tx("physicsHint")} disabled={Boolean(lockedReason)} disabledReason={lockedReason} stacked>
       <Segmented<F1ModPhysics>
         fill
         options={F1_MOD_PHYSICS_OPTIONS.map((o) => ({ id: o.id, label: o.title }))}

@@ -1,14 +1,15 @@
 /**
  * How a controller steers under V4 (v4-pad-steer.ts), headlessly:
  *
- *  1. Every player has `f`. `?padsteer=` reads `a` to `f` (any case, spaces around them) and nothing else; a test build's
+ *  1. Every player gets `null` (no `pad_free_wheel: 1`, progressive recovery).
+ *     `?padsteer=` reads `pure` and `a` to `g` (any case, spaces around them) as opt-in trials and nothing else; a test build's
  *     own variant stands when the address names none, and only there `?padsteer=today` turns it off.
  *  2. Without a variant, no argument and null give the same driver-aids JSON, byte for byte, for every car on every
  *     assist preset.
  *  3. With `a` or `b`, only the pad's `steering_rate` and `rate_increase_with_speed` change; with `c`, `d` or `e`, only
  *     the pad's steadying helper is added (full strength, half, full with a 1.5 return ratio); with `f`, only the pad's
- *     free wheel: the keyboard, its curve, the dials, the car's tables and the rest of the pad's settings are byte for
- *     byte as without it.
+ *     free wheel; with `g`, the pad's free wheel plus the explicit 0.95 trial front peak-slip target: the keyboard, its
+ *     curve, the dials, the car's tables and the rest of the pad's settings are byte for byte as without it.
  *  4. Variant `a` steers as quickly as today at 300 km/h, quicker below (1.3× at 100 km/h, at most 1.7× at 60 km/h and
  *     3.6× at walking pace, 3.9× for the Legends car's 42° of lock; each car as its lock makes it), never more than 2 % slower up to 340 km/h, for every car and for the slowest, quickest, least and most speed-sensitive pad tunings.
  *     Variant `b` is 1.4× today at every speed. (The rate as V4 has it: lc-ai `steering_rate_mult`, mirrored here.)
@@ -24,6 +25,7 @@ import { serializeCarConfigJson } from "../v4-session-adapter";
 import {
   padSteerController,
   v4PadSteerVariant,
+  type V4PadSteerVariant,
   V4_PAD_FREE_WHEEL_FIELD,
   V4_PAD_RETURN_FIELD,
   V4_PAD_STEADY_FIELD,
@@ -31,6 +33,8 @@ import {
   V4_PAD_STEER_A_SAME_KMH,
   V4_PAD_STEER_A_SPEED_EXP,
   V4_PAD_STEER_B_SCALE,
+  V4_PAD_TARGET_SLIP_FIELD,
+  V4_PAD_TARGET_SLIP_G,
 } from "./v4-pad-steer";
 import type { AssistPreset, VehicleModelId } from "@/types/f1";
 
@@ -46,11 +50,12 @@ function check(name: string, ok: boolean, detail = ""): void {
 }
 
 // 1. The address
-check("no address: f, as every player has it", V4_PAD_STEER_DEFAULT === "f" && [null, "", undefined].every((q) => v4PadSteerVariant(q, null) === "f"));
+check("no address: null (progressive recovery, no pad_free_wheel: 1)", V4_PAD_STEER_DEFAULT === null && [null, "", undefined].every((q) => v4PadSteerVariant(q, null) === null));
 check(
-  "a build without NEXT_PUBLIC_V4_PAD_STEER, as the game's: f, and ?padsteer=today too",
-  process.env.NEXT_PUBLIC_V4_PAD_STEER === undefined && v4PadSteerVariant("?sim=v4") === "f" && v4PadSteerVariant("?padsteer=today") === "f"
+  "a build without NEXT_PUBLIC_V4_PAD_STEER, as the game's: null, and ?padsteer=today too",
+  process.env.NEXT_PUBLIC_V4_PAD_STEER === undefined && v4PadSteerVariant("?sim=v4") === null && v4PadSteerVariant("?padsteer=today") === null
 );
+check("pure opts out of recovery", v4PadSteerVariant("?padsteer=PURE") === "pure");
 check("?padsteer=a", v4PadSteerVariant("?sim=v4&padsteer=a") === "a");
 check("?padsteer=B (any case)", v4PadSteerVariant("?padsteer=B") === "b");
 check("?padsteer=%20b%20 (spaces)", v4PadSteerVariant("?padsteer=%20b%20") === "b");
@@ -58,11 +63,33 @@ check("URLSearchParams", v4PadSteerVariant(new URLSearchParams("padsteer=a")) ==
 check("?padsteer=c, ?padsteer=D and ?padsteer=e", v4PadSteerVariant("?sim=v4&padsteer=c") === "c" && v4PadSteerVariant("?padsteer=D") === "d" && v4PadSteerVariant("?padsteer=e") === "e");
 check("?padsteer=f and ?padsteer=F", v4PadSteerVariant("?sim=v4&padsteer=f") === "f" && v4PadSteerVariant("?padsteer=F") === "f");
 check(
-  "anything else, `today` too in the game's own build: f",
-  ["?padsteer=", "?padsteer=g", "?padsteer=today", "?padsteer=1", "?padsteer=ab", "?padsteer=cd", "?padsteer=default", "?sim=v4"].every((q) => v4PadSteerVariant(q, null) === "f")
+  "?padsteer=g, ?padsteer=G, spaces and URLSearchParams",
+  v4PadSteerVariant("?sim=v4&padsteer=g") === "g" &&
+    v4PadSteerVariant("?padsteer=G") === "g" &&
+    v4PadSteerVariant("?padsteer=%20g%20") === "g" &&
+    v4PadSteerVariant(new URLSearchParams("padsteer=g")) === "g"
+);
+check(
+  "anything else or malformed, `today` too in the game's own build: null (never opts into f or g)",
+  [
+    "?padsteer=",
+    "?padsteer=h",
+    "?padsteer=gg",
+    "?padsteer=g1",
+    "?padsteer=0.95",
+    "?padsteer=95",
+    "?padsteer=t95",
+    "?padsteer=true",
+    "?padsteer=today",
+    "?padsteer=1",
+    "?padsteer=ab",
+    "?padsteer=cd",
+    "?padsteer=default",
+    "?sim=v4",
+  ].every((q) => v4PadSteerVariant(q, null) === null)
 );
 check("a test build's variant stands when the address names none", v4PadSteerVariant("?sim=v4", "c") === "c" && v4PadSteerVariant("", "c") === "c" && v4PadSteerVariant(null, "c") === "c");
-check("the address overrides it, and there ?padsteer=today turns it off", v4PadSteerVariant("?padsteer=c", "f") === "c" && v4PadSteerVariant("?padsteer=Today", "f") === null);
+check("the address overrides it, and there ?padsteer=today turns it off", v4PadSteerVariant("?padsteer=c", "f") === "c" && v4PadSteerVariant("?padsteer=g", "f") === "g" && v4PadSteerVariant("?padsteer=Today", "f") === null);
 
 // 2-3. The driver-aids JSON
 const vehicles = Object.keys(VEHICLE_MODELS) as VehicleModelId[];
@@ -80,13 +107,20 @@ for (const v of vehicles) {
       sameWithout = false;
       detail ||= `${v} ${preset}`;
     }
-    for (const variant of ["c", "d", "e", "f"] as const) {
+    for (const variant of ["c", "d", "e", "f", "g", "pure"] as const) {
       const j = JSON.parse(serializeDriverAidsJson(v, settings, levels, true, false, variant)) as DriverAidsJson;
       const p = JSON.parse(plain) as DriverAidsJson;
       const c = j.steering.controller;
       const added = Object.keys(c).filter((k) => !(k in p.steering.controller));
       const changed = Object.keys(p.steering.controller).filter((k) => c[k] !== p.steering.controller[k]);
-      const want = { c: { [V4_PAD_STEADY_FIELD]: 1 }, d: { [V4_PAD_STEADY_FIELD]: 0.5 }, e: { [V4_PAD_STEADY_FIELD]: 1, [V4_PAD_RETURN_FIELD]: 1.5 }, f: { [V4_PAD_FREE_WHEEL_FIELD]: 1 } }[variant];
+      const want = {
+        pure: { pad_pure: true },
+        c: { [V4_PAD_STEADY_FIELD]: 1 },
+        d: { [V4_PAD_STEADY_FIELD]: 0.5 },
+        e: { [V4_PAD_STEADY_FIELD]: 1, [V4_PAD_RETURN_FIELD]: 1.5 },
+        f: { [V4_PAD_FREE_WHEEL_FIELD]: 1 },
+        g: { [V4_PAD_FREE_WHEEL_FIELD]: 1, [V4_PAD_TARGET_SLIP_FIELD]: V4_PAD_TARGET_SLIP_G },
+      }[variant];
       const ok =
         added.sort().join() === Object.keys(want).sort().join() && changed.length === 0 && Object.entries(want).every(([k, x]) => c[k] === x);
       for (const k of added) delete c[k];
@@ -110,10 +144,36 @@ for (const v of vehicles) {
 }
 check(`no variant: no argument and null give the same bytes (${vehicles.length} cars × ${presets.length} presets)`, sameWithout, detail);
 check("a or b changes the pad's rate and nothing else", onlyRate, detail);
-check("c, d or e add the pad's steadying fields (1; 0.5; 1 with return ratio 1.5), f its free wheel (1), and nothing else", onlySteady, detail);
+check("pure adds only pad_pure, c, d or e add the pad's steadying fields (1; 0.5; 1 with return ratio 1.5), f its free wheel (1), g free wheel (1) + pad_target_slip (0.95), and nothing else", onlySteady, detail);
 {
   const today = (JSON.parse(serializeDriverAidsJson(vehicles[0], DEFAULT_PLAYER_SETTINGS, levels, true, false)) as DriverAidsJson).steering.controller;
-  check("today's pad settings have none of the fields", ![V4_PAD_STEADY_FIELD, V4_PAD_RETURN_FIELD, V4_PAD_FREE_WHEEL_FIELD].some((k) => k in today));
+  const f = (JSON.parse(serializeDriverAidsJson(vehicles[0], DEFAULT_PLAYER_SETTINGS, levels, true, false, "f")) as DriverAidsJson).steering;
+  const g = (JSON.parse(serializeDriverAidsJson(vehicles[0], DEFAULT_PLAYER_SETTINGS, levels, true, false, "g")) as DriverAidsJson).steering;
+  const gOff = (JSON.parse(serializeDriverAidsJson(vehicles[0], { ...DEFAULT_PLAYER_SETTINGS, gamepadAssist: false }, levels, true, false, "g")) as DriverAidsJson).steering;
+  const zeroSelfSteer = { ...DEFAULT_PLAYER_SETTINGS, padTuning: { ...DEFAULT_PLAYER_SETTINGS.padTuning, selfSteerStrength: 0 } };
+  const fZero = (JSON.parse(serializeDriverAidsJson(vehicles[0], zeroSelfSteer, levels, true, false, "f")) as DriverAidsJson).steering.controller;
+  const gZero = (JSON.parse(serializeDriverAidsJson(vehicles[0], zeroSelfSteer, levels, true, false, "g")) as DriverAidsJson).steering.controller;
+  const defJson = (JSON.parse(serializeDriverAidsJson(vehicles[0], DEFAULT_PLAYER_SETTINGS, levels, true, false, v4PadSteerVariant("?sim=v4"))) as DriverAidsJson).steering.controller;
+  check("today's pad settings and the new default have none of the fields", ![V4_PAD_STEADY_FIELD, V4_PAD_RETURN_FIELD, V4_PAD_FREE_WHEEL_FIELD, V4_PAD_TARGET_SLIP_FIELD].some((k) => k in today || k in defJson));
+  check(
+    "f keeps default target_slip (0.85) with no pad_target_slip; g keeps keyboard, target_slip (0.85), gamepadAssist=false, and selfSteer=0 free-wheel scaling intact",
+    f.controller.target_slip === 0.85 &&
+      !(V4_PAD_TARGET_SLIP_FIELD in f.controller) &&
+      g.controller.target_slip === 0.85 &&
+      g.controller[V4_PAD_FREE_WHEEL_FIELD] === 1 &&
+      g.controller[V4_PAD_TARGET_SLIP_FIELD] === 0.95 &&
+      !(V4_PAD_TARGET_SLIP_FIELD in g.keyboard) &&
+      JSON.stringify(g.keyboard) === JSON.stringify(f.keyboard) &&
+      gOff.gamepad_assist === false &&
+      fZero[V4_PAD_FREE_WHEEL_FIELD] === 0 &&
+      gZero[V4_PAD_FREE_WHEEL_FIELD] === 0 &&
+      gZero[V4_PAD_TARGET_SLIP_FIELD] === 0.95
+  );
+  check(
+    "padSteerController ignores malformed runtime variants without opting in",
+    JSON.stringify(padSteerController({ steering_rate: 0.5, rate_increase_with_speed: 0 }, "h" as V4PadSteerVariant, 25)) ===
+      '{"steering_rate":0.5,"rate_increase_with_speed":0}'
+  );
 }
 
 // 4. The rate V4 steers the stick at (lc-ai driver_aids.rs `steering_rate_mult`)

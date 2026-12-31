@@ -9,12 +9,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08090D">
+<meta name="darkreader-lock" content="true">
 <title>LibreCorsa has moved to librecorsa.org</title>
 <link rel="canonical" href="https://librecorsa.org/">
 <noscript><meta http-equiv="refresh" content="0; url=https://librecorsa.org/"></noscript>
 <style>
   :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #07070c; color: #c9c9d4; font: 15px/1.5 system-ui, sans-serif; }
+  @supports (color-scheme: only dark) { :root { color-scheme: only dark; } }
+  html, body { margin: 0; height: 100%; background: #08090d; color: #c9c9d4; font: 15px/1.5 system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; }
+    html, body { background: #08090d; color: #c9c9d4; }
+  }
   body { display: grid; place-items: center; text-align: center; padding: 0 16px; }
   a { color: #fff; }
 </style>

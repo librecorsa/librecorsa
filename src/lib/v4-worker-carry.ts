@@ -31,6 +31,8 @@ export class WorkerCarry {
   private shift = NaN;
   /** The carry the last `measure()` or `fromCount()` found (s, 0 ≤ carry < `FIXED_DT_S`) */
   carryS = 0;
+  /** What the last `lag()` found (s) */
+  lagS = 0;
 
   /**
    * The worker's carry after the pose's command into `carryS`, given `sentUpToS` (the page's sim time sent up to and
@@ -59,6 +61,17 @@ export class WorkerCarry {
   fromCount(countedS: number): void {
     const shift = this.shift;
     this.carryS = shift === shift ? wrapStep(countedS + shift) : countedS;
+  }
+
+  /**
+   * For a pose no command's end made (the worker publishes a long command in pieces): how much of the sim time sent,
+   * `sentS`, a pose at V4's `simTimeS` has not run, into `lagS`; false while nothing is measured (nothing written)
+   */
+  lag(sentS: number, simTimeS: number): boolean {
+    const lag = sentS - simTimeS - this.floor;
+    if (!Number.isFinite(lag)) return false;
+    this.lagS = lag;
+    return true;
   }
 
   /** Forget what was measured (the sim was set up again) */

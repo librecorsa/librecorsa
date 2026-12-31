@@ -112,12 +112,12 @@ export const AMG_GT3_SIM_PROFILE: CarSimProfile = {
   fuelFlowKgS: 0.036,
   // Pro takes the driver aids away, not the car's own electronics. It starts on ABS 3, the map the reference telemetry
   // ran (`AMG_GT3_ELECTRONICS`), the last of the qualifying maps, which the one ABS scale (abs-levels.ts) puts at its
-  // 0.98 × the front tyre's peak, and on the car's traction control at its default positions, 3 / 6 / 10 (slip, cut,
+  // 0.98 × the front tyre's peak, and on the car's traction control at its default positions, 3 / 6 / 5 (slip, cut,
   // slip angle): TC 3's 10 % is the slip target that holds the rears where the reference car's TC 3 did. TC + ABS
   // keeps them; Full takes TC 6 (7.8 %), the level nearest the 8 % the car's old switch went down to, and ABS 6
   assistDials: {
-    pro: { tcLevel: 3, tc2Level: 6, absLevel: 3, tcSlipAngleLevel: 10 },
-    semi_pro: { tcLevel: 3, tc2Level: 6, absLevel: 3, tcSlipAngleLevel: 10 },
+    pro: { tcLevel: 3, tc2Level: 6, absLevel: 3, tcSlipAngleLevel: 5 },
+    semi_pro: { tcLevel: 3, tc2Level: 6, absLevel: 3, tcSlipAngleLevel: 5 },
     assisted: { tcLevel: 6, tc2Level: 9, absLevel: 6, tcSlipAngleLevel: 12 },
   },
   autopilotTc: { semi_pro: 10, assisted: 12 },

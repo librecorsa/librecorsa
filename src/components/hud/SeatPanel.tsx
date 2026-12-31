@@ -13,11 +13,12 @@ import {
   type NudgeView,
 } from "@/lib/settings/camera-nudges";
 import { keyLabel } from "@/lib/input/bindings";
+import { isShortcutPress } from "@/lib/input/held-keys";
 import { useKeyLayout } from "@/lib/input/use-key-layout";
 import { connectedPads } from "@/lib/input/device-input";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { SMALL_LENGTH_LABEL, smallLengthIn } from "@/lib/settings/units";
-import type { UnitSettings } from "@/lib/settings/player-settings";
+import { loadPlayerSettings, type UnitSettings } from "@/lib/settings/player-settings";
 import { Button, IconButton, RollingText, Tooltip } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import { PromptBar } from "@/components/ui/prompts";
@@ -232,6 +233,8 @@ export const SeatPanel: React.FC<SeatPanelProps> = (p) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { onClose, onStep, cameraKeys } = latest.current;
       const code = e.code;
+      // The browser's own (Cmd + R reloads: it reset the view, and the page stayed), unless the key is the camera's
+      if (isShortcutPress(e, loadPlayerSettings().keys) && !cameraKeys.includes(code)) return;
       let handled = true;
       if (code === "ArrowUp") setRow((r) => (r + rowCount.current - 1) % rowCount.current);
       else if (code === "ArrowDown") setRow((r) => (r + 1) % rowCount.current);

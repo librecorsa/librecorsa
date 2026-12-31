@@ -6,7 +6,7 @@
  */
 import type { OvertakingRules } from "@/lib/sim/overtaking-rules";
 import type { AeroSetupPreset, TireCompound, TyreSetup, VehicleModelId } from "@/types/f1";
-import type { V4SessionState } from "@/lib/v4-session-inputs";
+import { evenRoad, type V4SessionState } from "@/lib/v4-session-inputs";
 import { carById, carOvertakingRules, type CarId } from "@/lib/cars/car-registry";
 import { switchedCarCompound } from "@/lib/cars/vehicle-models";
 import { type ChassisSetup, loadChassisSetup } from "@/lib/sim/car-setup";
@@ -80,7 +80,7 @@ export function fitSessionCar(car: SimulatorCar, o: SessionCarFit): FittedSessio
 
   // Capture the car's defaults first, then apply its saved tyre setup (if any)
   const tyreDefaults = car.getTyreSetup();
-  const tyreSetup = loadTyreSetup(vehicle) ?? tyreDefaults;
+  const tyreSetup = loadTyreSetup(vehicle, o.v4) ?? tyreDefaults;
   car.setTyreSetup(tyreSetup);
   // and its garage chassis setup (clamped to this car's own setup sheet)
   const chassis = clampChassisToCarSheet(vehicle, loadChassisSetup(vehicle));
@@ -88,8 +88,11 @@ export function fitSessionCar(car: SimulatorCar, o: SessionCarFit): FittedSessio
   return { tyreDefaults, tyreSetup, chassis };
 }
 
-/** The sky over the circuit and the road's surface, as the page's track environment has them, for V4 */
-export function v4EnvironmentState(out: V4SessionState, env: TrackEnvironment): void {
+/**
+ * The sky over the circuit and the road's surface, as the page's track environment has them, for V4. `practice`: no race
+ * and no qualifying with the AI, which is what makes the road even ({@link evenRoad})
+ */
+export function v4EnvironmentState(out: V4SessionState, env: TrackEnvironment, practice: boolean): void {
   const w = env.weather;
   out.trackTempC = w.trackTempC;
   out.hasSky = true;
@@ -99,6 +102,8 @@ export function v4EnvironmentState(out: V4SessionState, env: TrackEnvironment): 
   out.airC = w.ambientC;
   out.surfacePreset = w.conditions.surfacePreset ?? "natural";
   out.surfaceTimeScale = w.conditions.surfaceTimeScale ?? 1;
+  out.roadEven = evenRoad(practice, out.surfacePreset);
+  out.rain = w.rainIntensity;
   out.fullGripHeld = env.trackEvolution.fullGrip;
   out.roadRestarts = env.weatherRestarts;
 }

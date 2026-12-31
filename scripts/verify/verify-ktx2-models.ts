@@ -13,12 +13,15 @@
  *    converter's input is found by its sha256 and every non-image buffer view and the node, mesh and accessor JSON are
  *    compared with it too.
  *
+ * 6. the listed scenery files this copy has: the same texture checks, and everything but the images (the instances'
+ *    placement included) byte-identical to the WebP file's.
+ *
  *   npx tsx scripts/verify/verify-ktx2-models.ts
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { KTX2_MODELS, ktx2HiresModelUrl, ktx2ModelUrl } from '../../src/lib/ktx2-models';
+import { KTX2_MODELS, KTX2_SCENERY, ktx2HiresModelUrl, ktx2ModelUrl, ktx2SceneryUrl } from '../../src/lib/ktx2-models';
 import { modelBuildUrl } from '../../src/lib/model-builds';
 import { bcFriendlySize } from '../../src/lib/render/ktx2';
 import { VENUE_MODELS, venueModelFiles } from '../../src/lib/venue-models';
@@ -258,8 +261,10 @@ check('every listed build is 8 hex digits and every model a .glb', KTX2_MODELS.e
 for (const entry of KTX2_MODELS) {
   const twinPath = `public${ktx2ModelUrl(entry.model)}`;
   const originalPath = `public${entry.model}`;
-  if (!existsSync(twinPath) || !existsSync(originalPath)) {
-    console.log(`  SKIP  ${entry.model}: hosted on librecorsa.org only, not in this copy (${!existsSync(twinPath) ? twinPath : originalPath})`);
+  // The full WebP model the game loads: the track data's, or the build that stands in for it (model-builds.ts)
+  const fullPath = `public${modelBuildUrl(entry.model) ?? entry.model}`;
+  if (!existsSync(twinPath) || !existsSync(fullPath)) {
+    console.log(`  SKIP  ${entry.model}: hosted on librecorsa.org only, not in this copy (${!existsSync(twinPath) ? twinPath : fullPath})`);
     continue;
   }
   const twinBytes = readFileSync(twinPath);
@@ -268,7 +273,7 @@ for (const entry of KTX2_MODELS) {
   const tj = twin.json;
   checkTextures(twinPath, twin);
 
-  // Physics through the game's own builders, against the WebP model players load today
+  // Physics through the game's own builders, against the WebP model players load
   const layouts = [...trackData.entries()].filter(([, raw]) => (raw as { metadata?: { mesh?: { url?: string } } }).metadata?.mesh?.url === entry.model);
   for (const [id, raw] of layouts) {
     setActiveTrack(id, raw);
@@ -280,7 +285,7 @@ for (const entry of KTX2_MODELS) {
       return { ...(ground.toBuffers() as unknown as Record<string, unknown>), ...Object.fromEntries(Object.entries(walls.toBuffers() as unknown as Record<string, unknown>).map(([k, v]) => [`wall.${k}`, v])) };
     };
     const digest = (v: unknown) => createHash('sha256').update(ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : JSON.stringify(v)).digest('hex');
-    const a = build(originalPath);
+    const a = build(fullPath);
     const b = build(twinPath);
     const differ = Object.keys(a).filter((k) => digest(a[k]) !== digest(b[k]));
     check(`${id}: colliders from the KTX2 model are byte-identical to the WebP model's (${Object.keys(a).length} buffers)`, differ.length === 0, differ.join(', '));
@@ -336,6 +341,35 @@ for (const v of VENUE_MODELS.filter((m) => m.ktx2Build)) {
     const url = ktx2HiresModelUrl(entry.model);
     check(`${entry.model}: 4K pointer`, entry.hires ? url === entry.model.replace(/\.glb$/, `.ktx2-4k.${entry.hires}.glb`) && /^[0-9a-f]{8}$/.test(entry.hires) : url === undefined);
   }
+}
+
+// 6. Scenery files: no physics in them, so the whole of each file but its images has to be the source's
+check('every listed scenery build is 8 hex digits and every file a .glb', KTX2_SCENERY.every((m) => /^[0-9a-f]{8}$/.test(m.build) && /\.glb$/.test(m.model)));
+for (const entry of KTX2_SCENERY) {
+  const twinPath = `public${ktx2SceneryUrl(entry.model)}`;
+  const originalPath = `public${entry.model}`;
+  if (!existsSync(twinPath) || !existsSync(originalPath)) {
+    console.log(`  SKIP  ${entry.model}: hosted on librecorsa.org only, not in this copy (${!existsSync(twinPath) ? twinPath : originalPath})`);
+    continue;
+  }
+  const twinBytes = readFileSync(twinPath);
+  check(`${twinPath}: name matches its sha256`, sha256(twinBytes).startsWith(entry.build));
+  const twin = ktx.parseGlb(twinBytes, twinPath) as { json: GltfJson; bin: Buffer };
+  checkTextures(twinPath, twin);
+  const sourceBytes = readFileSync(originalPath);
+  check(`${twinPath}: converted from the file beside it`, twin.json.asset.extras?.ktx2?.sourceSha256 === sha256(sourceBytes));
+  const src = ktx.parseGlb(sourceBytes, originalPath) as { json: GltfJson; bin: Buffer };
+  const imageViews = new Set(src.json.images.map((im) => im.bufferView));
+  const bytesOf = (g: { json: GltfJson; bin: Buffer }, i: number) => {
+    const bv = g.json.bufferViews[i];
+    const ext = bv.extensions?.EXT_meshopt_compression;
+    const o = ext ? ext.byteOffset ?? 0 : bv.byteOffset ?? 0;
+    return g.bin.subarray(o, o + (ext ? ext.byteLength : bv.byteLength));
+  };
+  const changed = src.json.bufferViews.map((_, i) => i).filter((i) => !imageViews.has(i) && !bytesOf(src, i).equals(bytesOf(twin, i)));
+  check(`${twinPath}: ${src.json.bufferViews.length - imageViews.size} non-image buffer views byte-identical`, changed.length === 0, changed.slice(0, 10).join(', '));
+  const rest = (g: GltfJson) => JSON.stringify([g.scenes, g.nodes, g.meshes, g.accessors, g.samplers, g.materials.map(({ extras, ...m }) => ({ ...m, extras: Object.entries(extras ?? {}).filter(([k]) => k !== 'alphaKind') }))]);
+  check(`${twinPath}: scene, nodes, meshes, accessors, samplers and materials match`, rest(src.json) === rest(twin.json));
 }
 
 console.log(`\n${failures ? 'FAIL' : 'PASS'}: ${passes} checks passed, ${failures} failed`);

@@ -369,8 +369,9 @@ async function migrate(request) {
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#08090D"><meta name="darkreader-lock" content="true">
 <meta name="robots" content="noindex"><title>LibreCorsa</title>
-<style>html,body{margin:0;height:100%;background:#07070c;color:#c9c9d4;font:14px system-ui,sans-serif;display:grid;place-items:center}</style>
+<style>:root{color-scheme:dark}@supports (color-scheme:only dark){:root{color-scheme:only dark}}html,body{margin:0;height:100%;background:#08090d;color:#c9c9d4;font:14px system-ui,sans-serif;display:grid;place-items:center}@media (prefers-color-scheme:dark){:root{color-scheme:dark}html,body{background:#08090d;color:#c9c9d4}}</style>
 </head><body><p>Bringing your settings and laps over…</p>
 <script id="lc-data" type="application/json">${scriptJson({ ...payload, to })}</script>
 <script>

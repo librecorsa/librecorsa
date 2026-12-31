@@ -289,6 +289,18 @@ function checkColliderIndices(what: string, b: TrackColliderBuffers, triCount: n
 }
 
 export function encodeTrackCollider(buffers: TrackColliderBuffers): Uint8Array {
+  return writeCollider(buffers, true);
+}
+
+/**
+ * The blob without its sections: header, layer table and layer names. The sim takes it with the arrays themselves
+ * (lc-wasm `load_track_parts`), so a long circuit's 200 MB are not written out a second time on the way
+ */
+export function encodeTrackColliderHead(buffers: TrackColliderBuffers): Uint8Array {
+  return writeCollider(buffers, false);
+}
+
+function writeCollider(buffers: TrackColliderBuffers, withSections: boolean): Uint8Array {
   const what = 'encodeTrackCollider';
   const b = buffers;
   const triCount = checkCollider(b);
@@ -297,7 +309,7 @@ export function encodeTrackCollider(buffers: TrackColliderBuffers): Uint8Array {
   const names = b.layers.map((l) => encoder.encode(l.name));
   const namesLen = names.reduce((n, a) => n + a.byteLength, 0);
 
-  const sections: Typed[] = [b.tris, b.triLayer, b.triUVAt, b.triUV, b.triNormal, b.triVertNormal, b.cellStart, b.cellTris, b.cellSplit, b.cellSplitK];
+  const sections: Typed[] = withSections ? [b.tris, b.triLayer, b.triUVAt, b.triUV, b.triNormal, b.triVertNormal, b.cellStart, b.cellTris, b.cellSplit, b.cellSplitK] : [];
   const start = LCTG_HEADER_BYTES + b.layers.length * LCTG_LAYER_BYTES;
   const total = sections.reduce((at, s) => align(at + s.byteLength), start) + align(namesLen);
 

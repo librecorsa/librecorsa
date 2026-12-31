@@ -480,6 +480,12 @@ interface YellowRun {
   playerShare: number;
   playerFlagged: boolean;
 }
+/**
+ * The yellow comes no sooner than here (m from the line). At RISE short it is before the West Hill hairpin, the stopped
+ * car past it: out of that bend an AI car does get by the player's car when nothing holds it back, and without that the
+ * check below proves nothing. (Up to RISE 0.5 it was the link's hairpin, where nobody gets by on the new road)
+ */
+const YELLOW_FROM_M = trackId === 'rwanda_official_short' ? 2250 : 0;
 function yellowRace(racecraft: Partial<RacecraftParams>): YellowRun {
   const { player, inside, me, step } = startRace(racecraft);
   const dt = 2 * SIM_TICK_S;
@@ -499,12 +505,12 @@ function yellowRace(racecraft: Partial<RacecraftParams>): YellowRun {
     step(dt);
     const T = inside.raceTimeS;
     if (!hazard && inside.phase === 'racing' && T >= WRECK_AT_S) {
-      // Once an AI car runs close behind the player's car: the car furthest from it round the lap stopped just off the
-      // road 300 m up the road from the player's car, on the side away from the line
+      // Past YELLOW_FROM_M, once an AI car runs close behind the player's car: the car furthest from it round the lap
+      // stopped just off the road 300 m up the road from the player's car, on the side away from the line
       const order = inside.cars.filter((c) => c.finishTimeS === null && !inside.offRoad(c)).sort((a, c) => c.distM - a.distM);
       const at = order.indexOf(me);
       const next = order[at + 1];
-      if (next && me.distM - next.distM < 30) {
+      if (next && me.distM - next.distM < 30 && me.distM >= YELLOW_FROM_M) {
         const away = (c: Car) => Math.abs(wrapHalf(c.sim.sMeters - me.sim.sMeters));
         hazard = order.filter((c) => c.ai && c !== next).reduce((a, c) => (away(c) > away(a) ? c : a));
         const s = (me.sim.sMeters + 300) % L;

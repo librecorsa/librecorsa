@@ -3,6 +3,9 @@
 //! contact strip heats under sliding past the peak and cools back into the
 //! tread, and a strip above its compound's hot window loses grip along the
 //! Williams-Landel-Ferry shift. Exactly 1 inside the window.
+//!
+//! V3 runs both. V4 runs neither: its tread takes the sliding heat once and the compound's own curve is its one law of
+//! grip against temperature.
 
 #![allow(
     clippy::neg_cmp_op_on_partial_ord,

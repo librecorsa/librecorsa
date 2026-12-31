@@ -8,7 +8,7 @@
 import type { LapRecording, LapSummaryData } from "@/lib/sim/lap-types";
 import { SLOW_SIM_OFF_BOARDS } from "@/lib/sim/wall-hit";
 import { WALL_HIT_OFF_BOARDS } from "@/lib/sim/wall-hit";
-import { challengeMissOf, challengeProblem, type TimeTrialEvent } from "./weekly-challenge";
+import { challengeMissOf, trialProblem, type TimeTrialEvent } from "./weekly-challenge";
 import type { SubmitResult } from "./leaderboard";
 import type { ChallengeTarget } from "./challenge-target";
 
@@ -55,7 +55,7 @@ export function trialLapSkipped(summary: Pick<LapSummaryData, "valid" | "wallCon
 
 /** The trial's rules a lap missed, as the board would say it (the Worker's own check); null when it is a lap of the trial */
 export function trialLapMiss(rec: Pick<LapRecording, "trackId" | "vehicle" | "conditions">, trial: TimeTrialEvent, nowMs: number): string | null {
-  return challengeProblem(rec, trial.id, nowMs);
+  return trialProblem(rec, trial, nowMs);
 }
 
 /** What the board's answer to a lap sent for trial `eventId` means for it */

@@ -980,6 +980,7 @@ fn ai_laps(mut w: SimWorld, car: &Car, grip: f64, n: usize, out_laps: usize, own
     let s0 = len - 600.0f64.min(0.4 * len);
     let (x, y, z) = track.world_pos(s0, 0.0);
     w.spawn_car(0, CODE, x, y, z, track.heading_rad(s0), 20.0).expect("spawns");
+    w.set_field_car(0, true).expect("field car");
     match own {
         None => w.enable_ai_driver_on_line(0, 1, &format!(r#"{{"skill": 1.0, "gripScale": {grip}}}"#)).expect("driver"),
         Some(t) => {
@@ -1551,7 +1552,7 @@ fn car_check() {
     let temp_pct = env_f("LC_CAR_CHECK_BRAKE_TEMP_PCT", 3.0);
     // A table estimated for the lap planner cannot certify the stored braking data.
     let speeds = stored.map_or(&[][..], |t| t.speeds_ms);
-    let start = car.cfg["brakes"]["discStartTempC"].as_f64().unwrap_or(380.0);
+    let start = w0.cars()[0].vehicle.brake_start_temp_c;
     rep.record(lap_braking(&brake_laps, &source, n_laps, speeds, start, temp_pct, |v, discs| table_brake_read(&car, v, discs)));
 
     let fails = rep.lines.iter().filter(|l| l.status == Status::Fail).count();

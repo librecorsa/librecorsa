@@ -142,6 +142,26 @@ console.log("\n== Out of fuel, off the road");
   check("crawling over the grass at 20 km/h for a minute: no tow", run(d, 60, { offTrack: true, speedKmh: 20 }) === null);
 }
 
+console.log("\n== An empty tank is named before anything else (a dry car is offered no tow)");
+{
+  const wreck = run(new ImmobileCarDetector(), 1, { fuelEmpty: true, terminal: true, terminalReason: "wall_impact" });
+  check("dry and wrecked, stopped: out of fuel, not damage", wreck?.cause === "fuel" && wreck.actions, says(wreck));
+  const rolling = run(new ImmobileCarDetector(), 1, { fuelEmpty: true, terminal: true, speedKmh: 60 });
+  check("dry and wrecked, still rolling: out of fuel, nothing offered yet", rolling?.cause === "fuel" && !rolling.actions, says(rolling));
+  // (between the stopped speed and the free one, where a stuck or off-road car keeps what was counted)
+  let d = new ImmobileCarDetector();
+  run(d, OFF_ROAD_S + 0.2, { fuelEmpty: true, offTrack: true });
+  const creepOff = run(d, 0.2, { fuelEmpty: true, offTrack: true, speedKmh: 4 });
+  check("dry, off the road, creeping at 4 km/h: still out of fuel", creepOff?.cause === "fuel" && creepOff.actions, says(creepOff));
+  d = new ImmobileCarDetector();
+  run(d, STUCK_S + 0.2, { fuelEmpty: true, throttle: 1 });
+  const creepStuck = run(d, 0.2, { fuelEmpty: true, throttle: 1, speedKmh: 4 });
+  check("dry, stuck, creeping at 4 km/h: still out of fuel", creepStuck?.cause === "fuel" && creepStuck.actions, says(creepStuck));
+  const session = readFileSync(new URL("../../src/lib/drive-session.ts", import.meta.url), "utf8");
+  const rescue = session.slice(session.indexOf("pilotRescue.step(dtSeconds"), session.indexOf("speedMs: drivenSpeedMs(),", session.indexOf("pilotRescue.step(dtSeconds")));
+  check("the autopilot's rescue leaves a dry car where it stands", rescue.includes("!outOfFuel"), rescue.trim().slice(0, 120));
+}
+
 console.log("\n== Which cause is named, and when nothing is");
 {
   const d = new ImmobileCarDetector();

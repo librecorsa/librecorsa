@@ -5,12 +5,15 @@
  * V4's default (0.97). Some cars can't be driven at either on V4: the rear lets go as they turn in at the end of braking,
  * mostly on the first cold lap, and they spin off the road. `V4_PLAN_GRIP_CAPS` holds those below it. Each cap was driven by
  * V4's driver at skill 1 for three laps from a flying start (physics revision 7) and is clean where the default isn't.
+ *
+ * All of this is for the circuit's own line. On the players' line (player-lines.ts) a car has a share of its own for each
+ * circuit, in the line's file.
  */
 import type { AiPlanCheck } from "@/lib/track-data";
 import type { VehicleModelId } from "@/types/f1";
 
 /** V4's own default (`AiDriverConfig`) */
-const DEFAULT_PLAN_GRIP = 0.97;
+export const DEFAULT_PLAN_GRIP = 0.97;
 
 /** By car: on every circuit (`all`), or on the named one alone (its own figure before `all`) */
 export const V4_PLAN_GRIP_CAPS: Readonly<Partial<Record<VehicleModelId, Readonly<Record<string, number>>>>> = {

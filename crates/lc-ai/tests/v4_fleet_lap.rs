@@ -128,6 +128,7 @@ fn lap(empty: &SimWorld, plan: &Arc<DrivePlan>, id: &str, json: &str) -> Lap {
     let (x, y, z) = t.world_pos(START_S, lc_ai::spline::sample_grid(&plan.n, START_S, plan.ds));
     let roll = lc_ai::spline::sample_grid(&plan.v_expected, START_S, plan.ds).min(30.0);
     w.spawn_car(0, CODE, x, y, z, t.heading_rad(START_S), roll).map_err(|e| format!("spawn: {e}"))?;
+    w.set_field_car(0, true).map_err(|e| format!("field car: {e}"))?;
     w.enable_ai_driver(0, Arc::clone(plan), AiDriverConfig::default()).map_err(|e| format!("driver: {e}"))?;
     let inputs = [VehicleInputs::default(); MAX_GRID_CARS];
     let (mut travelled, mut last_s, mut slow_s, mut vmax, mut off_max) = (0.0, START_S, 0.0, 0.0f64, 0.0f64);

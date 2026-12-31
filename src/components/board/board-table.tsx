@@ -172,6 +172,8 @@ export const BoardTable: React.FC<{
   onSelectDriver?: (name: string) => void;
   /** The key to the badges under the list; off where the caller shows it elsewhere (the online board's filter row) */
   legend?: boolean;
+  /** Opens scrolled to the player's own row; off in a dialog that says their place at its top */
+  revealMine?: boolean;
 }> = ({
   label,
   rows,
@@ -184,6 +186,7 @@ export const BoardTable: React.FC<{
   onOpenRecordBoard,
   onSelectDriver,
   legend = true,
+  revealMine = true,
 }) => {
   const tx = useTranslations("board.table");
   const sectors = rows.some((r) => r.sectorsMs?.length);
@@ -191,7 +194,7 @@ export const BoardTable: React.FC<{
   const fetchedBadges = useDriverBadges(showBadges ? rows.filter((r) => r.badges === undefined).map((r) => r.title) : []);
   const badgesOf = (r: BoardRow): readonly DriverBadge[] => r.badges ?? badgesFor(fetchedBadges, r.title);
   const shownBadges = showBadges && legend ? rows.flatMap(badgesOf) : [];
-  const mineRef = usePlayerRowInView(rows.find((r) => r.mine)?.key, label);
+  const mineRef = usePlayerRowInView(revealMine ? rows.find((r) => r.mine)?.key : undefined, label);
   return (
     <div className="@container min-w-0">
       <table

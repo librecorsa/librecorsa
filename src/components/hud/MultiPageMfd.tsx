@@ -17,6 +17,7 @@ import { Trend } from "@/components/ui/icons";
 import type { CarTelemetry, LiveTunerPatch, LiveTunerState, PitStrategyState, TireCompound } from "@/types/f1";
 import type { LapDeltaTracker } from "@/lib/sim/lap-delta";
 import { dialForCharacter, HUD_TOGGLE_EVENT, type MfdDialKey } from "@/lib/input/bindings";
+import { isShortcutPress } from "@/lib/input/held-keys";
 import {
   carDials,
   dialStep,
@@ -387,6 +388,8 @@ export const MultiPageMfd: React.FC<MultiPageMfdProps> = ({
     const onKey = (e: KeyboardEvent) => {
       // With Alt held these keys move the camera instead (drive-session)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || hudModeRef.current !== "live" || e.altKey) return;
+      // Cmd or Ctrl with − or = zooms the page
+      if (isShortcutPress(e, keysRef.current)) return;
       const dial = dialForCharacter(keysRef.current, e.key, e.code);
       if (!dial) return;
       e.preventDefault();

@@ -48,6 +48,9 @@
     "testVibrationHint": "接続中のすべてのコントローラーを短く振動させます",
     "test": "テスト"
   },
+  "vibrationKinds": {
+    "title": "振動させる場面"
+  },
   "padButtons": {
     "title": "ボタン",
     "descriptionStick": "右スティックでスロットル／ブレーキ、左スティックでステアリング",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button}は{pedal, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}に割り当てられています。別のボタンを押すか、ペダルを左スティックに変更してください。",
     "capturing": "コントローラーのボタンを押してください（Escでキャンセル、残り{seconds} s）",
     "moveOrPress": "スティックを倒すか押してください",
-    "pressForPedal": "{pedal}用にスティックを倒すかボタンを押してください",
+    "pressForPedal": "{pedal}用にスティックを倒すか回すか、ボタンを押してください",
     "pedalAria": "{pedal}: {source}。変更",
-    "capturingPedal": "スティックを倒すかボタンを押してください（Escでキャンセル、残り{seconds} s）",
+    "capturingPedal": "スティックを倒すか、全方向にするには円を描くように回すか、ボタンを押してください（Escでキャンセル、残り{seconds} s）",
     "refusedSteerLeft": "左スティックはステアリングに割り当てられています。右スティックかボタンを使用してください。",
     "refusedSteerRight": "右スティックはステアリングに割り当てられています。左スティックかボタンを使用してください。",
     "refusedPedal": "その入力は{pedal, select, throttle {スロットル} other {ブレーキ}}に割り当てられています。別の入力を選んでください。",
+    "anyDirection": "{pedal, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}：全方向",
+    "anyDirectionHint": "スティックをどの方向に倒しても効き、深く倒すほど強く踏みます",
+    "pedalMoved": "{pedal, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}を{source}に移しました。1本のスティックで2つのペダルは操作できません",
+    "clutchTakenOff": "クラッチの割り当てを外しました。1本のスティックで2つのペダルは操作できません",
     "hint": "枠を選択してからボタンを押してください。シフトアップとシフトダウンを同時押しするとニュートラルになります。",
     "buttonMap": "ボタン配置図",
     "hideMap": "配置図を閉じる",
@@ -129,7 +136,8 @@
     "mfdValue": "MFD値",
     "notUsed": "未使用",
     "axisPedal": "{pedal, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}{direction, select, up {上} down {下} left {左} other {右}}",
-    "axisPedals": "{first, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}{firstDirection, select, up {上} down {下} left {左} other {右}}、{second, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}{secondDirection, select, up {上} down {下} left {左} other {右}}"
+    "axisPedals": "{first, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}{firstDirection, select, up {上} down {下} left {左} other {右}}、{second, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}{secondDirection, select, up {上} down {下} left {左} other {右}}",
+    "anyDirectionPedal": "{pedal, select, throttle {スロットル} brake {ブレーキ} other {クラッチ}}（全方向）"
   },
   "keyBindings": {
     "title": "キー割り当て",
@@ -186,6 +194,8 @@
     "triggerStiffness": "トリガーの硬さ",
     "brakeThresholdWall": "ブレーキシミュレート段差",
     "brakeThresholdWallHint": "ストローク約70%の位置に硬い抵抗の段差を加え、ABSなしでのブレーキ調整を助けます",
+    "gearEffects": "シフトとリミッター",
+    "gearEffectsHint": "トリガーとHDハプティクスで伝わります",
     "rumbleStrength": "振動の強さ",
     "hapticStrength": "ハプティクスの強さ",
     "engineVibration": "エンジン振動",

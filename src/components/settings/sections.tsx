@@ -12,6 +12,7 @@ import * as display from "./panes/DisplayPane";
 import * as audio from "./panes/AudioPane";
 import { DataTab, DriverTab } from "./panes/ProfilePane";
 import { DesktopSettings } from "./DesktopSettings";
+import { PhoneLinkTab } from "./PhoneLinkSettings";
 
 export type SettingsCategory = "driving" | "controls" | "wheel" | "display" | "hud" | "interface" | "audio" | "profile";
 
@@ -32,7 +33,7 @@ export interface Category {
 }
 
 /** Read names when the locale changes. Keep the same destinations for direct links, browsing and search. */
-export function settingsSections(touch: boolean, accounts: boolean, desktop: boolean): Category[] {
+export function settingsSections(touch: boolean, accounts: boolean, desktop: boolean, windows: boolean): Category[] {
   const touchTab: SettingsTab = {
     id: "touch",
     label: t("settings.screen.tabs.controls.touch"),
@@ -42,8 +43,8 @@ export function settingsSections(touch: boolean, accounts: boolean, desktop: boo
       ...(env.settings.touch.mode === "on" || (env.settings.touch.mode === "auto" && touch)
         ? [rows.touchPreset, t("settings.controls.touchPlacement.edit")]
         : []),
-      ...controls.TOUCH_ROWS, ...controls.TILT_ROWS, ...controls.PLACEMENT_ROWS,
-      t("settings.controls.tilt.title"), t("settings.controls.touchPlacement.title"),
+      ...controls.TOUCH_ROWS, ...controls.TOUCH_VIBRATION_ROWS, ...controls.TILT_ROWS, ...controls.PLACEMENT_ROWS,
+      t("settings.controls.vibration"), t("settings.controls.tilt.title"), t("settings.controls.touchPlacement.title"),
     ],
   };
   return [
@@ -79,12 +80,17 @@ export function settingsSections(touch: boolean, accounts: boolean, desktop: boo
         {
           id: "controller", label: t("settings.screen.tabs.controls.controller"), page: <controls.ControllerTab />,
           entries: () => [
-            t("setup.steeringFeel.title"), rows.steerStick, rows.vibration, t("setup.inputCheck.title"),
+            t("setup.steeringFeel.title"), rows.steerStick, rows.vibration, t("setup.vibrationKinds.title"), ...rows.vibrationKinds, rows.aidsInGrips, t("setup.inputCheck.title"),
             t("setup.padButtons.title"), t("setup.padButtons.pedals"), rows.phoneTilt, ...rows.freeLookRows,
             ...rows.controllerFineTuning, rows.triggerRumble, rows.triggerSlip, rows.gamepadEvents,
           ],
         },
         ...(!touch ? [touchTab] : []),
+        // SteerLink runs on Windows only: nothing about it appears anywhere else
+        ...(windows ? [{
+          id: "phoneLink", label: t("settings.screen.tabs.controls.phoneLink"), page: <PhoneLinkTab />,
+          entries: () => ["SteerLink", t("settings.phoneLink.controls"), t("settings.phoneLink.shiftCues")],
+        }] : []),
       ],
     },
     {

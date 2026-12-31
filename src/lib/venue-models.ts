@@ -33,11 +33,11 @@ export interface VenueModel {
 }
 
 export const VENUE_MODELS: readonly VenueModel[] = [
-  { venue: "vir", build: "1de325a9", ktx2Build: "51a1b875", layouts: ["vir", "vir_grand_east", "vir_grand_west", "vir_north", "vir_patriot", "vir_patriot_reverse", "vir_south"] },
+  { venue: "vir", build: "fb119e33", ktx2Build: "d9e43b08", layouts: ["vir", "vir_grand_east", "vir_grand_west", "vir_north", "vir_patriot", "vir_patriot_reverse", "vir_south"] },
   { venue: "spielberg", build: "1502e47b", ktx2Build: "7fcf6371", layouts: ["spielberg", "spielberg_inner", "spielberg_south"] },
-  { venue: "sachsenring", build: "3a03dbca", ktx2Build: "ca5b2625", layouts: ["sachsenring", "sachsenring_short"] },
+  { venue: "sachsenring", build: "cb2215d2", ktx2Build: "d79b6f9f", layouts: ["sachsenring", "sachsenring_short"] },
   { venue: "okayama", build: "7c5a1d41", ktx2Build: "52e7ecf3", layouts: ["okayama", "okayama_drift", "okayama_piper"] },
-  { venue: "riverside", build: "cdc4c50d", ktx2Build: "9214d4ba", layouts: ["riverside", "riverside_short", "riverside_nascar"] },
+  { venue: "riverside", build: "d1cbd568", ktx2Build: "ff64234d", layouts: ["riverside", "riverside_short", "riverside_nascar"] },
   { venue: "watkins_glen", build: "8bfec9ed", ktx2Build: "9e90c846", layouts: ["watkins_glen", "watkins_glen_short"] },
   { venue: "road_america", build: "d483bf19", ktx2Build: "1921e825", layouts: ["road_america", "road_america_moto"] },
 ];

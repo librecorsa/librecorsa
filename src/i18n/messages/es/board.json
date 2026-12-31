@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "PISTA",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {VR} other {VR×#}}",
     "flClassCompact": "{count, plural, =1 {VR·{class}} other {VR·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Leyenda de insignias",
       "weekly": "{medals, select, gold {Semanal 1.º} silver {Semanal 2.º} bronze {Semanal 3.º} goldSilver {Semanal 1.º–2.º} silverBronze {Semanal 2.º–3.º} goldBronze {Semanal 1.º y 3.º} other {Semanal 1.º–3.º}}",
+      "cupGold": "Campeonato semanal 1.º",
+      "cupSilver": "Campeonato semanal 2.º",
+      "cupBronze": "Campeonato semanal 3.º",
       "trackRecord": "Vuelta más rápida",
       "og": "Física V1",
       "bulb": "Idea para el juego",
       "creator": "Creó el juego",
+      "circuitCreator": "Creó un circuito del juego",
       "goat": "Piloto más condecorado",
       "stig": "P1 en Middle Gear Lap Board",
       "supporter": "Apoya el juego"
@@ -177,12 +183,13 @@
     "report": "Reportar vuelta",
     "reportLabel": "Reportar la vuelta de {name} en {circuit} ({car})",
     "colReport": "Reportar",
+    "finished": "Terminó el {percent} % de las carreras ({finishes} de {starts})",
     "safety": "Valoración de seguridad {grade} · {rating} de 100, en {count, plural, one {# carrera} other {# carreras}}",
     "safetyTitle": "Sube al correr limpio, sobre todo cerca de otros autos; baja con contactos y decisiones de dirección de carrera"
   },
   "kinds": {
     "lapTimes": "Cada vuelta registrada en este circuito, con cualquier auto y cualquier setup. Tu vuelta más rápida se queda en la clasificación.",
-    "timeTrials": "Un circuito y un auto fijos con las mismas reglas para todos: uno nuevo cada semana, más la clasificación Middle Gear que se mantiene. Los más rápidos de la semana ganan medallas.",
+    "timeTrials": "El mismo circuito, auto y reglas para todos. Contrarrelojes nuevas cada lunes; el Middle Gear Lap Board nunca cierra. Los 3 primeros de la semana ganan medallas.",
     "hallOfFame": "Quién tiene la vuelta más rápida en cada clasificación concurrida, y las medallas de cada semana de Contrarreloj terminada."
   },
   "career": {

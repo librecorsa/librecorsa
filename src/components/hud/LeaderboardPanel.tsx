@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl/react";
-import { isVehicleModelId, type TurnMetadata, type VehicleModelId } from "@/types/f1";
+import { isVehicleModelId, VEHICLE_MODEL_IDS, type TurnMetadata, type VehicleModelId } from "@/types/f1";
 import { boardChoiceOf, boardChoiceOfLap, boardChoices, lapModCar, type LapRecording, type LeaderboardEntry } from "@/lib/sim/lap-types";
 import type { SessionLapEntry } from "@/lib/sim/lap-analysis";
 import { LapTelemetryView } from "./LapTelemetryView";
@@ -111,7 +111,7 @@ const NEUTRAL_TAG = (vehicle: VehicleModelId): BoardCarTag => ({ label: vehicle,
  * the picker names (or without its conditions) goes with the oldest
  */
 const boardOfLap = (e: LeaderboardEntry): string => {
-  const choices = boardChoices(e.trackId);
+  const choices = boardChoices(e.trackId, e.vehicle);
   return (e.conditions ? boardChoiceOfLap(e.trackId, e.vehicle, e.conditions.physicsVersion) : null) ?? choices[choices.length - 1].id;
 };
 
@@ -243,9 +243,10 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
    * board from before it started again. Picked by id, and found again on each circuit
    */
   const [boardPick, setBoardPick] = useState<string | null>(null);
+  // Every car's closed boards too, so one the online board picked for its car is held.
   // The locale too: the picker names its boards in the game's language
-  const choices = useMemo(() => boardChoices(circuit), [circuit, locale]); // eslint-disable-line react-hooks/exhaustive-deps
-  const choice = boardChoiceOf(circuit, boardPick);
+  const choices = useMemo(() => boardChoices(circuit, VEHICLE_MODEL_IDS), [circuit, locale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choice = boardChoiceOf(circuit, boardPick, VEHICLE_MODEL_IDS);
   const older = !choice.current;
   const allPool = allLocal ?? local;
   const nameOf = (id: string) => (id === here ? trackName : (trackNameOf?.(id) ?? id));
@@ -272,6 +273,8 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
     return loaded ? [loaded, ...all.filter((c) => c.id !== here)] : all;
   }, [circuitList, localCircuits, here]);
 
+  /** The best laps' own picker offers a board a car's restart closed only where a best of it is saved */
+  const localChoices = choices.filter((c) => c.car === undefined || c.id === choice.id || allPool.some((e) => e.trackId === circuit && boardOfLap(e) === c.id));
   /** Without an online board, the best laps' own picker shows once a best of an older board is saved on this circuit */
   const localPicker = !remoteEnabled && (older || allPool.some((e) => e.trackId === circuit && boardOfLap(e) !== choices[0].id));
   /** The saved bests on this circuit and board: a lap time is only compared with laps on the same physics and circuit */
@@ -526,10 +529,10 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
           cars.length > 2 || localPicker ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {localPicker ? (
-                choices.length <= 2 ? (
-                  <Segmented aria-label={tx("physicsVersion")} size="sm" value={choice.id} onChange={setBoardPick} options={choices} />
+                localChoices.length <= 2 ? (
+                  <Segmented aria-label={tx("physicsVersion")} size="sm" value={choice.id} onChange={setBoardPick} options={localChoices} />
                 ) : (
-                  <Select aria-label={tx("physicsVersion")} className="w-56 max-w-full" value={choice.id} onChange={setBoardPick} options={choices} />
+                  <Select aria-label={tx("physicsVersion")} className="w-56 max-w-full" value={choice.id} onChange={setBoardPick} options={localChoices} />
                 )
               ) : null}
               {cars.length > 2 ? (

@@ -7,7 +7,7 @@ game's online side (`cloudflare/api`). Every part of it is optional and has its 
 | :-- | :-- | :-- | :-- |
 | Room server (`api/room.ts`) | Room codes paired by this site, "room not found" at once, relay servers for networks that block a direct link | A Durable Object per room, asleep between messages; Cloudflare TURN for the relay | `ONLINE_ROOMS` |
 | Lap boards (`api/board.ts`) | The online leaderboard and the weekly challenge's board | D1 (`librecorsa-board`) and R2 (`librecorsa-ghosts`) | `ONLINE_BOARD` |
-| Race server (`api/race.ts`) | Scheduled races | A Durable Object per race, which passes every car's state on while it runs | `ONLINE_RACES` |
+| Race server (`api/race.ts`, `api/races.ts`) | Race A, B and C with their qualifying boards and the weekly championship (`api/championship.ts`) | A Durable Object per race, which passes every car's state on while it runs; results and qualifying laps in D1 (`librecorsa-board`, migration `0030_race_series.sql`) | `ONLINE_RACES`; `RACE_SERIES` is the day they start (`on`: now), before it one race starts every `RACE_SLOT_S` seconds |
 | Usage counter (`api/usage.ts`) | Nothing they see: minutes driven per day, circuit, car, mode and country, and on their own input, screen, weather, assists and build, for the owner | D1 (`librecorsa-board`, tables `usage_daily`, `usage_extra` and `usage_reports`), added up by the Worker's cron | `ONLINE_USAGE` |
 | Live count (`api/presence.ts`) | "LIVE · 23 driving now" on the title screen | One Durable Object that counts the tabs' connections pinged in the last minute | `ONLINE_LIVE` |
 | Player accounts (`api/accounts/`) | Optional sign-in with Discord, Google, Steam or a passkey: names kept on the account (they never lapse), a save the account's devices share, link codes for the desktop app | D1 (`librecorsa-accounts`, plus `drivers.account_id` and `account_keys` on `librecorsa-board`) and R2 (`librecorsa-ghosts`, under `accounts/ghosts/`) | `ONLINE_ACCOUNTS` |
@@ -121,8 +121,8 @@ npx wrangler dev --port 8787
 ```
 
 and in `.env.local` for `npm run dev`: `NEXT_PUBLIC_ONLINE_API=http://127.0.0.1:8787/api`. In `.dev.vars` (not
-committed): `DEV_ORIGINS=http://127.0.0.1:3000,http://localhost:3000`, `ADMIN_KEY=<any local key>` for `/admin`, and `RACE_SLOT_S=120` for a race every two
-minutes instead of twenty.
+committed): `DEV_ORIGINS=http://127.0.0.1:3000,http://localhost:3000`, `ADMIN_KEY=<any local key>` for `/admin`, and `RACE_SERIES=off` with
+`RACE_SLOT_S=120` for a race every two minutes on the older clock (`RACE_SERIES=on` for Race A, B and C).
 
 Accounts locally: `npx wrangler d1 migrations apply librecorsa-accounts --local` as well, and start the Worker with
 `npx wrangler dev --port 8787 --infer-origin-from-routes=false`: without the flag it sees every request as one to

@@ -97,7 +97,11 @@ export interface SettingRowProps {
   navDefault?: boolean;
   /** Always put the control under the label (wide controls: a long segmented row, option tiles) */
   stacked?: boolean;
-  /** Keeps the reset button's place while there is nothing to reset, so a control under the finger does not move */
+  /**
+   * Keeps the reset button's place while there is nothing to reset, so the control never moves or changes size as its
+   * value does (every slider). On a phone, a row too narrow for both puts the control on a line of its own, as wide as
+   * the row, and the reset button at the end of the label's line
+   */
   holdReset?: boolean;
   /** Row definition used to focus a search result. */
   settingId?: string;
@@ -141,6 +145,7 @@ export function SettingRow({
   const hintId = shownHint ? `${autoId}-hint` : undefined;
   // The changed dot springs in when a change makes it, and simply stands on a screen that opens with it
   const freshChange = useChangedSinceMount(Boolean(changed));
+  const canReset = Boolean(changed && onReset && !disabled);
   if (advanced && detail === "simple") return null;
   return (
     <RowContext.Provider value={{ controlId, labelId, hintId, disabled, navDefault }}>
@@ -151,11 +156,19 @@ export function SettingRow({
         className={cx(
           "lc-row-ring -mx-2 flex min-h-13 items-center gap-x-4 gap-y-2.5 rounded-lc-row px-2 py-2 transition-[background-color] duration-lc-base ease-lc hover:bg-white/4",
           stacked ? "flex-wrap" : "phone:flex-wrap",
+          holdReset ? "@container/row relative" : undefined,
           className,
         )}
       >
-        <div className={cx("flex min-w-0 flex-1 flex-col gap-0.5", stacked ? "basis-full" : "phone:basis-[55%]")}>
-          <span className="flex min-w-0 items-center gap-2">
+        <div
+          className={cx(
+            "flex min-w-0 flex-1 flex-col gap-0.5",
+            stacked ? "basis-full" : "phone:basis-[55%]",
+            holdReset ? "phone:@max-[38.5rem]/row:basis-full phone:@max-[38.5rem]/row:pe-12" : undefined,
+          )}
+        >
+          {/* A held row keeps the changed dot's place too: a long label never breaks onto another line as it shows */}
+          <span className={cx("flex min-w-0 items-center gap-2", holdReset && !changed ? "pe-3.5" : undefined)}>
             <label
               id={labelId}
               htmlFor={controlId}
@@ -188,20 +201,29 @@ export function SettingRow({
             </span>
           ) : null}
         </div>
-        <div className={cx("flex min-w-0 shrink-0 items-center justify-end gap-2", stacked ? "basis-full" : "ms-auto max-w-full phone:grow")}>
-          {(changed || holdReset) && onReset && !disabled ? (
+        <div
+          className={cx(
+            "flex min-w-0 shrink-0 items-center justify-end gap-2",
+            stacked ? "basis-full" : "ms-auto max-w-full phone:grow",
+            holdReset ? "phone:@max-[38.5rem]/row:basis-full" : undefined,
+          )}
+        >
+          {canReset || holdReset ? (
             <IconButton
               size="sm"
               variant="ghost"
               aria-label={resetLabel ?? (typeof label === "string" ? tx("resetNamed", { setting: label }) : tx("resetThis"))}
               title={resetLabel ?? tx("reset")}
               icon={<Icon name="reset" />}
-              onClick={onReset}
+              onClick={canReset ? onReset : undefined}
               // Out of the arrows' and the D-pad's path: left / right on a row change its value. Tab still stops on
               // it (the only key route in a text or number field, and outside Settings, where Delete / X do nothing);
-              // in Settings, Delete / X reset the focused row too
-              data-row-reset=""
-              className={changed ? undefined : "invisible"}
+              // in Settings, Delete / X reset the focused row too. A held place is no button: they find none there
+              data-row-reset={canReset ? "" : undefined}
+              className={cx(
+                canReset ? undefined : "invisible",
+                holdReset ? "phone:@max-[38.5rem]/row:absolute phone:@max-[38.5rem]/row:end-1 phone:@max-[38.5rem]/row:top-1" : undefined,
+              )}
               data-nav-skip=""
             />
           ) : null}

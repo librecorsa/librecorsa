@@ -193,8 +193,7 @@ export class JumpStartWatch {
       const L = lapLengthM && lapLengthM > 0 ? lapLengthM : Infinity;
       if (this.spotM !== null && this.lastDistM !== null && Number.isFinite(speedMs)) {
         // Put there, not driven there: a frame's move no car at this speed makes is a placement (the grid slot the
-        // race gives the car arriving after the hold armed: a race in the worker shows the page's own stand-in on a
-        // slot it can only guess for a frame or two, worker-ai-field.ts). The spot goes with it
+        // race gives the car arriving after the hold armed). The spot goes with it
         const raw = distM - this.lastDistM;
         const step = Number.isFinite(L) ? ((((raw + L / 2) % L) + L) % L) - L / 2 : raw;
         if (Math.abs(step) > PLACED_SLACK_M + 2 * Math.abs(speedMs) * Math.max(0, dtS)) {
@@ -466,11 +465,11 @@ export function applySpeedLimiter(
 }
 
 /**
- * Whether a start is the assisted launch for this player: always with the automatic gearbox, else by the room's
- * Launch setting where it has one (a scheduled race has none), else by the player's own
+ * Whether a start is the assisted launch for this player: always with the automatic gearbox and on the touch controls,
+ * else by the room's Launch setting where it has one (a scheduled race has none), else by the player's own
  */
-export function launchAssisted(s: { autoGearbox: boolean; ownLaunch: RaceStartMode; roomManualStart?: boolean }): boolean {
-  if (s.autoGearbox) return true;
+export function launchAssisted(s: { autoGearbox: boolean; touch?: boolean; ownLaunch: RaceStartMode; roomManualStart?: boolean }): boolean {
+  if (s.autoGearbox || s.touch) return true;
   return !(s.roomManualStart ?? s.ownLaunch === 'manual');
 }
 

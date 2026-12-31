@@ -17,6 +17,7 @@ import { blankCarState } from "./car-state";
 import { FIELD_POSE_STRIDE } from "./field-frame";
 import { createRemoteCar, type RemoteCar } from "./remote-car";
 import {
+  CAR_SETTABLE,
   commandTransfer,
   eventTransfer,
   type InlineFfbFrame,
@@ -69,7 +70,9 @@ export interface SimHost {
     vehicle: VehicleModelId,
     trackRoot?: THREE.Object3D | null,
     bodyPlan?: readonly (readonly [number, number])[],
-    profile?: CarSimProfile
+    profile?: CarSimProfile,
+    /** A car already fitted and placed before this worker started. Read its pose when the worker is ready. */
+    resume?: () => Parameters<NonNullable<SimulatorCar["restorePose"]>>[0]
   ): SimulatorCar;
   /**
    * Once per frame, after the frame's step: the simulation behind the transport drives the adopted car when
@@ -118,7 +121,7 @@ export interface SimHost {
   dispose(): void;
 }
 
-/** An AI race's line to the simulation behind the transport, for one adopted car (`worker-ai-field.ts`) */
+/** An AI race's line to the simulation behind the transport, for one adopted car */
 export interface SimRaceLink {
   post(command: RaceCommand): void;
   /** Calls `listener` with the simulation's events about this car (states and the race's own); returns the unsubscribe */
@@ -224,7 +227,7 @@ export function createSimHost(transport: SimTransport, wallNowMs: () => number =
     if (event.type === "state" && event.field) recyclePose(event.field.poses);
   });
   return {
-    adopt(twin, vehicle, trackRoot, bodyPlan, profile) {
+    adopt(twin, vehicle, trackRoot, bodyPlan, profile, resume) {
       const mine = ++carNumber;
       heldBefore += current?.framesHeld ?? 0;
       const sendColliders = (root: THREE.Object3D) => {
@@ -252,7 +255,8 @@ export function createSimHost(transport: SimTransport, wallNowMs: () => number =
           sharedMemory: useSharedRead ? sharedMemory : null,
           carNumber: mine,
         },
-        wallNowMs
+        wallNowMs,
+        resume
       );
       // The simulation stopped before this car (#357: a worker that failed as it loaded): the page drives it, and a
       // race round it runs on the page, rather than waiting on the grid for a car that will never be ready
@@ -274,6 +278,20 @@ export function createSimHost(transport: SimTransport, wallNowMs: () => number =
         ...(linearRackTrailOn() ? { linearRackTrail: true } : {}),
       });
       trackSent = true;
+      if (resume) {
+        // Setup normally follows adopt(). A late worker missed those changes, including settings
+        // the stand-in will suppress as unchanged. Send them without fitting the page's car again.
+        for (const key of CAR_SETTABLE) {
+          if (key !== "sMeters" && key !== "vxMs" && key !== "lateralOffsetM" && twin[key] !== undefined) {
+            transport.post({ type: "set", key, value: twin[key] });
+          }
+        }
+        transport.post({ type: "steeringAssist", settings: twin.steeringAssist.settings });
+        if (twin.overtakingRules) transport.post({ type: "call", name: "setOvertakingRules", args: [twin.overtakingRules] });
+        transport.post({ type: "call", name: "setTyreSetup", args: [twin.getTyreSetup()] });
+        if (twin.getChassisSetup) transport.post({ type: "call", name: "applyChassisSetup", args: [twin.getChassisSetup()] });
+        if (twin.getLiveTunerState) transport.post({ type: "call", name: "setLiveTuner", args: [twin.getLiveTunerState()] });
+      }
       return current.car;
     },
     endFrame(wantRemote) {

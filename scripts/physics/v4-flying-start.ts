@@ -79,7 +79,7 @@ async function main(): Promise<void> {
         let handsOff = 0;
         for (let h = 0; h < 1; h += BATCH * STEP_S) handsOff = Math.max(handsOff, wheelsOffRoad(c, wheels, loose.step(BATCH, { throttle: 1, brake: 0, steer: 0 })).off);
         loose.free();
-        const car = await V4Car.create(vehicle, c, { ...start, speedMs: speed }, { driver: { skill: 1, aggression: 0.5 }, line });
+        const car = await V4Car.create(vehicle, c, { ...start, speedMs: speed }, { driver: { skill: 1, aggression: 0.5 }, line, asPlayer: true });
         let offM = 0;
         let wallS = 0;
         let offAtS: number | null = null;

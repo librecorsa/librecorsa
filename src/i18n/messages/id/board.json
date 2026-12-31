@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "TREK",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Keterangan lencana",
       "weekly": "{medals, select, gold {Mingguan ke-1} silver {Mingguan ke-2} bronze {Mingguan ke-3} goldSilver {Mingguan ke-1–2} silverBronze {Mingguan ke-2–3} goldBronze {Mingguan ke-1, 3} other {Mingguan ke-1–3}}",
+      "cupGold": "Kejuaraan mingguan ke-1",
+      "cupSilver": "Kejuaraan mingguan ke-2",
+      "cupBronze": "Kejuaraan mingguan ke-3",
       "trackRecord": "Lap tercepat",
       "og": "Fisika V1",
       "bulb": "Ide game",
       "creator": "Membuat game ini",
+      "circuitCreator": "Membuat sirkuit di game ini",
       "goat": "Pembalap peraih medali terbanyak",
       "stig": "P1 Middle Gear Lap Board",
       "supporter": "Mendukung game ini"
@@ -177,12 +183,13 @@
     "report": "Laporkan lap",
     "reportLabel": "Laporkan lap {name} di {circuit} ({car})",
     "colReport": "Laporkan",
+    "finished": "Menyelesaikan {percent}% balapan ({finishes} dari {starts})",
     "safety": "Skor keselamatan {grade} · {rating} dari 100, dari {count, plural, other {# balapan}}",
     "safetyTitle": "Naik dengan balapan yang bersih, terutama saat berdekatan dengan mobil lain; turun karena kontak dan keputusan pengawas balap"
   },
   "kinds": {
     "lapTimes": "Setiap lap yang dikirim di sirkuit ini, dengan mobil apa pun dan setup apa pun. Lap tercepatmu tetap ada di papan.",
-    "timeTrials": "Sirkuit dan mobil yang ditentukan dengan aturan yang sama untuk semua: yang baru setiap minggu, ditambah papan Middle Gear yang tetap ada. Yang tercepat minggu itu mendapat medali.",
+    "timeTrials": "Sirkuit, mobil, dan aturan yang sama untuk semua. Time trial baru tiap Senin; Middle Gear Lap Board tidak pernah tutup. 3 teratas minggu itu meraih medali.",
     "hallOfFame": "Siapa yang memegang lap tercepat di setiap papan yang ramai, dan medali dari setiap minggu Time Trial yang sudah selesai."
   },
   "career": {

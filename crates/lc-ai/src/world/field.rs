@@ -15,6 +15,7 @@ use lc_sim::vehicle::{Vec3, VehicleInputs};
 
 use super::pit::PitCarState;
 use super::{CarSlot, FIXED_DT, INCIDENT_RING, MAX_GRID_CARS, PitState, SimWorld, WorldError, grid_place};
+use crate::beside::BesideSpeeds;
 use crate::driver::{AiDriverConfig, AiDriverState};
 use crate::energy_rules::ErsIntent;
 use crate::ggv_tables::ggv_table;
@@ -110,11 +111,13 @@ pub struct FieldCar {
     /// are its whole traffic logic, as a TS field car's, so the driver's own passing and following stand down and the
     /// bias is taken as sent (the page eases it).
     pub page_driven: bool,
+    /// Driven as one of the field's though it may be at grid place 0 ([`SimWorld::set_field_car`]).
+    pub as_field: bool,
 }
 
 impl Default for FieldCar {
     fn default() -> Self {
-        Self { line: None, limits: None, own_lock_rad: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false }
+        Self { line: None, limits: None, own_lock_rad: None, withdrawn: false, hold: HoldMode::Free, release_at: None, cap_ms: f64::INFINITY, bias_m: 0.0, bias_now_m: 0.0, page_driven: false, as_field: false }
     }
 }
 
@@ -178,12 +181,20 @@ pub(super) struct FieldWatch {
     stuck: bool,
 }
 
+/// A plan on one of the page's lines, and on V4 its speeds beside it.
+#[derive(Clone, Debug)]
+struct LinePlan {
+    /// `(line, model id, grip bits, full-lock curvature bits)`.
+    key: (u8, String, u64, u64),
+    plan: Arc<DrivePlan>,
+    beside: Option<Arc<BesideSpeeds>>,
+}
+
 /// The page's lines on the current AI track and the plans built on them, shared by every car that drives one.
 #[derive(Clone, Debug, Default)]
 pub(super) struct FieldLines {
     lines: [Option<Arc<[f64]>>; AI_LINES],
-    /// `(line, model id, grip bits, full-lock curvature bits)` → its plan.
-    plans: Vec<(u8, String, u64, u64, Arc<DrivePlan>)>,
+    plans: Vec<LinePlan>,
     /// `(the plan it is made from, water, compound and wear)` → the wet plan ([`crate::wet_plan`]), newest last, at most
     /// [`WET_PLANS`]: a field meets the same water lap after lap.
     wet_plans: Vec<(Arc<DrivePlan>, WetKey, Arc<DrivePlan>)>,
@@ -192,6 +203,11 @@ pub(super) struct FieldLines {
 }
 
 impl FieldLines {
+    /// Line `id`'s offset (m, + right) at lap distance `s`: the middle of the road for line 0 and one not loaded.
+    pub(super) fn at(&self, id: u8, track: &AiTrack, s: f64) -> f64 {
+        self.lines.get(usize::from(id)).and_then(Option::as_ref).map_or(0.0, |line| crate::spline::sample_grid(line, s, track.ds))
+    }
+
     /// The wet plan made for `key` of `given`; failing that, the one made for the same tyres whose water is the nearest to
     /// it, if that is nearer than `now`'s (none: the dry plan, no water).
     fn wet_plan(&self, given: &Arc<DrivePlan>, key: WetKey, now: Option<WetKey>) -> Option<(WetKey, Arc<DrivePlan>)> {
@@ -334,8 +350,40 @@ impl SimWorld {
         let n = u32::try_from(line.len()).map_err(|_| "line: grid too long".to_string())?;
         self.field_lines.lines[id] = Some(Arc::from(line));
         #[allow(clippy::cast_possible_truncation)]
-        self.field_lines.plans.retain(|p| usize::from(p.0) != id);
+        self.field_lines.plans.retain(|p| usize::from(p.key.0) != id);
         Ok(n)
+    }
+
+    /// Drives grid place `car_idx`'s car as one of the field's from now on (`on`), or as its place has it: for a headless
+    /// tool that judges the AI with a car alone at place 0, which otherwise keeps the player's physics and lock. One of
+    /// the field's steps on the AI's lighter physics unless the world runs every car at 2 kHz, and a driver enabled from
+    /// now on is lent the lock its line needs. A page never calls this: its autopilot's car stays the player's.
+    ///
+    /// # Errors
+    /// No car at that place; nothing changes.
+    pub fn set_field_car(&mut self, car_idx: usize, on: bool) -> Result<(), WorldError> {
+        let k = self.slot_index(car_idx)?;
+        let slot = &mut self.slots[k];
+        slot.field.as_field = on;
+        slot.ai_lite = on || slot.car_index != 0;
+        if !on && slot.car_index == 0 {
+            slot.take_lock_back();
+        }
+        Ok(())
+    }
+
+    /// Line `line_id` ([`Self::load_ai_line`]; 0 the middle of the road) is where grid place `car_idx`'s car finds the
+    /// road's rubber while no driver of the sim's has it (a player's car): the rubber lies along the racing line, the
+    /// marbles beside it. Kept for the place, so a car spawned there later has it; a line not loaded yet counts from its
+    /// load on, and one forgotten with its AI track is the middle of the road until it is loaded again.
+    ///
+    /// # Errors
+    /// A bad index, or a line past the last; nothing changes.
+    pub fn set_road_line(&mut self, car_idx: usize, line_id: u32) -> Result<(), String> {
+        let idx = grid_place(car_idx).map_err(|e| e.to_string())?;
+        let id = u8::try_from(line_id).ok().filter(|&i| usize::from(i) < AI_LINES).ok_or_else(|| format!("road line: line {line_id} is not 0..{}", AI_LINES - 1))?;
+        self.road_line[idx] = id;
+        Ok(())
     }
 
     /// Puts grid place `car_idx`'s car in the hands of an autonomous driver on line `line_id` (0: the AI track's centre),
@@ -348,7 +396,7 @@ impl SimWorld {
     ///
     /// A V4 car that can't turn on the line drives the quickest path near it that it can ([`line_within`]), and where the
     /// road has no room for one it is lent the lock that takes: an AI's car only, never grid place 0's, which is the
-    /// player's whoever drives it.
+    /// player's whoever drives it (unless a tool made it one of the field's, [`Self::set_field_car`]).
     ///
     /// # Errors
     /// No AI track, no car at that place, a line not loaded, or JSON that is not such a driver; nothing changes.
@@ -378,7 +426,7 @@ impl SimWorld {
         let v4_table = own.map(|l| l.table).or_else(|| if v4 { ggv_table_v4(&model) } else { None });
         // … and on the share of its grip its driver can hold
         let planned = if v4 && own.is_none() { ai_plan_share(&model).map_or(grip, |share| grip * share) } else { grip };
-        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), planned).with_lock_of(&slot.vehicle.config);
+        let limits = CarLimits::new(v4_table.unwrap_or_else(|| ggv_table(&model)), planned).with_lock_of(&slot.vehicle.config).with_full_pull_out(v4);
         let model = match own {
             Some(l) => format!("measured {} (V4)", l.measured),
             None if v4_table.is_some() => format!("{model} (V4)"),
@@ -386,8 +434,8 @@ impl SimWorld {
         };
         #[allow(clippy::cast_possible_truncation)]
         let key = (id as u8, model, planned.to_bits(), limits.lock_kappa.to_bits());
-        let plan = match self.field_lines.plans.iter().find(|p| p.0 == key.0 && p.1 == key.1 && p.2 == key.2 && p.3 == key.3) {
-            Some(p) => Arc::clone(&p.4),
+        let (plan, beside) = match self.field_lines.plans.iter().find(|p| p.key == key) {
+            Some(p) => (Arc::clone(&p.plan), p.beside.clone()),
             None => {
                 let path = if v4 { line_within(track, &line, &limits) } else { None };
                 let mut limits = limits;
@@ -395,8 +443,9 @@ impl SimWorld {
                     limits.lock_kappa = p.lock_kappa;
                 }
                 let plan = Arc::new(DrivePlan::new(track, path.as_ref().map_or(&line, |p| &p.line), limits));
-                self.field_lines.plans.push((key.0, key.1, key.2, key.3, Arc::clone(&plan)));
-                plan
+                let beside = v4.then(|| Arc::new(BesideSpeeds::new(track, &plan, |s| AiDriverState::road_range(track, s))));
+                self.field_lines.plans.push(LinePlan { key: key.clone(), plan: Arc::clone(&plan), beside: beside.clone() });
+                (plan, beside)
             }
         };
         let lock_kappa = plan.limits.lock_kappa;
@@ -404,7 +453,10 @@ impl SimWorld {
         let slot = &mut self.slots[k];
         slot.field.line = Some((key.0, grip));
         slot.field.limits = own.map(|l| l.table);
-        if lock_kappa > limits.lock_kappa && slot.car_index != 0 {
+        if let Some(d) = slot.driver.as_mut() {
+            d.beside = beside;
+        }
+        if lock_kappa > limits.lock_kappa && (slot.car_index != 0 || slot.field.as_field) {
             slot.lend_lock(lc_math::det64::atan(lock_kappa * slot.vehicle.config.chassis.wheelbase));
         }
         self.plan_for_water(k, 0.0);

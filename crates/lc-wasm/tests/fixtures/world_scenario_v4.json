@@ -137,8 +137,8 @@
     }
   ],
   "expect": {
-    "state_sha256": "e75d33477ac3b2d2b476ffae24d01ed6e0cd12b373af777d1adf0e492feedada",
-    "sab_sha256": "bbae3395b0dfc8a13a50442b291e2cdb8efffacccab81450c43a2c9b8acfb75a",
-    "sab_chain_sha256": "e2c550aa6a369437c62bdead69c257d8611cafe8fda98611e5fece1de8a692c8"
+    "state_sha256": "2aa9a0befe3ad620f55849a9608ce4569911864ffe13ee003dcc512ee747ae16",
+    "sab_sha256": "c31b4980aaaf71410a742b6eca137b0774aa25ed8a59e2ea537bee55777e567a",
+    "sab_chain_sha256": "96d856f61bd51555cabba4b8dfec0f147aacc248a757e11a8f582a2b093649d9"
   }
 }

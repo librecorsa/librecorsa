@@ -10,9 +10,10 @@ use std::cell::Cell;
 use lc_math::det64;
 use lc_sim::PhysicsModel;
 use lc_sim::config::CarPhysicsConfig;
+use lc_sim::steering_torque::{brush_trail_share, rack_trail_share};
 use lc_sim::v4::V4TyreState;
 use lc_sim::v4::belt::{BeltLoads, BeltParams, RigidRingBelt};
-use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4};
+use lc_sim::v4::brush_v4::{BrushV4Input, BrushV4Output, BrushV4Params, brush_v4, pneumatic_trail, rack_pneumatic_trail};
 use lc_sim::v4::slide_v4::SLICK;
 use lc_sim::vehicle::step::VehicleEnv;
 use lc_sim::vehicle::{VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
@@ -578,5 +579,94 @@ fn v4_car_sanity_and_zero_alloc() {
     assert_eq!(n, 0);
     for c in &cars {
         assert!(c.velocity.length().is_finite() && c.wheels.iter().all(|w| w.fz.is_finite()));
+    }
+}
+
+#[test]
+fn v4_rack_trail_is_progressive_and_rack_only() {
+    let ground = FlatGroundQuery::new(0.0);
+    let env = VehicleEnv::ground(&ground);
+    // Dry steer ramp on AMG GT3 at 120 km/h: measure bare patch Mz vs blended rack Mz across θ
+    let run_ramp = |water_mm: f64| {
+        let mut c = car(CarPhysicsConfig::amg_gt3(), PhysicsModel::V4, 120.0 / 3.6, &ground);
+        c.water_mm = water_mm;
+        let target = 120.0 / 3.6;
+        let mut samples: Vec<(f64, f64, f64, f64, f64, f64)> = Vec::new();
+        for k in 0..2200u32 {
+            let v = c.velocity.length();
+            let throttle = (0.3 + 0.5 * (target - v)).clamp(0.0, 1.0);
+            let steer = 0.28 * f64::from(k) / 2200.0;
+            c.step(DT, &VehicleInputs { throttle, steer, ..Default::default() }, &env);
+            let w = &c.wheels[0];
+            let th = w.combined_slip;
+            if k % 20 == 0 && w.fz > 1000.0 && th > 0.05 && th < 1.3 {
+                let raw_mz = c.v4.patch_mz[0];
+                let rack_mz = w.mz_rack;
+                samples.push((th, w.slip_angle_rad.abs().to_degrees(), w.pneumatic_trail_m * 1e3, raw_mz, rack_mz, c.telemetry.ffb_torque_norm));
+            }
+        }
+        samples
+    };
+
+    let dry = run_ramp(0.0);
+    let wet = run_ramp(2.5);
+    assert!(!dry.is_empty() && !wet.is_empty());
+
+    println!("AMG GT3 V4 front-left dry ramp (θ, α°, t_bare mm, Mz_bare Nm, Mz_rack Nm, ratio, ffb_norm):");
+    let mut checked_mid = 0usize;
+    let mut checked_high = 0usize;
+    let mut peak_bare = (0.0, 0.0);
+    let mut peak_rack = (0.0, 0.0);
+    for &(th, deg, t_bare_mm, raw_mz, rack_mz, ffb) in &dry {
+        if raw_mz.abs() > peak_bare.1 {
+            peak_bare = (th, raw_mz.abs());
+        }
+        if rack_mz.abs() > peak_rack.1 {
+            peak_rack = (th, rack_mz.abs());
+        }
+        if (0.25..0.85).contains(&th) && raw_mz.abs() > 0.5 {
+            let want_ratio = rack_trail_share(th, false) / brush_trail_share(th);
+            let got_ratio = rack_mz / raw_mz;
+            assert!((got_ratio - want_ratio).abs() < 1e-6, "dry θ={th:.3}: ratio {got_ratio:.6} vs {want_ratio:.6}");
+            if (0.45..0.55).contains(&th) {
+                checked_mid += 1;
+            }
+            if (0.70..0.80).contains(&th) {
+                checked_high += 1;
+            }
+        }
+        if th >= 1.0 {
+            assert!(rack_mz.abs() < 1e-12 && raw_mz.abs() < 1e-12, "past peak θ={th:.3}: rack {rack_mz}, raw {raw_mz}");
+        }
+        if deg > 0.5 && (checked_mid <= 2 || th > 0.25) {
+            let ratio = if raw_mz.abs() > 1e-6 { rack_mz / raw_mz } else { 0.0 };
+            println!("  θ={th:.3} α={deg:5.2}° t_bare={t_bare_mm:5.2} mm  Mz_bare={raw_mz:6.2}  Mz_rack={rack_mz:6.2} ({ratio:.2}x)  ffb={ffb:+.4}");
+        }
+    }
+    println!("  peaks: Mz_bare {:.2} Nm @ θ={:.3}, Mz_rack {:.2} Nm @ θ={:.3}", peak_bare.1, peak_bare.0, peak_rack.1, peak_rack.0);
+    assert!(checked_mid > 0 && checked_high > 0, "ramp should sample mid and high θ");
+    assert!(peak_rack.0 > peak_bare.0, "rack Mz should peak later than bare brush: {} vs {}", peak_rack.0, peak_bare.0);
+    assert!(peak_rack.1 > 1.2 * peak_bare.1, "rack Mz peak {} vs bare {}", peak_rack.1, peak_bare.1);
+
+    // Wet: water wedge shortens patch half-length once; ratio rack/bare stays identical to dry (no double wet penalty)
+    let mut wet_checked = 0usize;
+    for &(th, _deg, _t_bare_mm, raw_mz, rack_mz, _ffb) in &wet {
+        if (0.20..0.85).contains(&th) && raw_mz.abs() > 0.5 {
+            let want_ratio = rack_trail_share(th, false) / brush_trail_share(th);
+            let got_ratio = rack_mz / raw_mz;
+            assert!((got_ratio - want_ratio).abs() < 1e-6, "wet θ={th:.3}: ratio {got_ratio:.6} vs {want_ratio:.6}");
+            wet_checked += 1;
+        }
+    }
+    assert!(wet_checked > 0, "wet ramp should sample moderate slip");
+    let wet_peak_rack = wet.iter().map(|s| s.4.abs()).fold(0.0, f64::max);
+    assert!(wet_peak_rack > 0.0 && wet_peak_rack < 0.7 * peak_rack.1, "wet peak {wet_peak_rack:.2} vs dry {:.2}", peak_rack.1);
+
+    // Static reference comparison on AMG GT3 front parameters (Fz = 4.5 kN, a = 0.085 m)
+    let a = 0.085;
+    for th in [0.3, 0.5, 0.75, 1.0, 1.5] {
+        let tb = pneumatic_trail(a, th);
+        let tr = rack_pneumatic_trail(a, th);
+        assert!(tr >= tb, "θ={th}: {tr} < {tb}");
     }
 }

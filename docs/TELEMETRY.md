@@ -48,6 +48,8 @@ The Windows **desktop app** runs this bridge automatically on the same port with
 3. **Enable UDP telemetry in-game:**
    Open **Settings > Profile and data > Data > Telemetry**, enable **UDP telemetry**, and confirm the **UDP port** (default `20790`).
 
+[SteerLink](CONTROLS.md#phone-as-a-steering-wheel-steerlink), which turns a phone into a steering wheel, listens to these packets on the default port. On Windows, **Controls > Phone Link** has the same switch.
+
 Once you go on track, the bridge logs `Telemetry → udp://127.0.0.1:20790` and emits one UTF-8 JSON packet per frame at 60 Hz.
 
 Packets flow only while you drive. When you pause, open a menu, watch a replay, spectate, lose the wheel, or the car is held on the grid before the start, the game sends one rest packet and then nothing until you drive again. The rest packet is the last live packet with its motion and haptic channels settled (`speedKmh`, `rpm`, `gLat`, `gLon`, `yawRate`, `pitch`, `roll`, `wheelSlip`, `ffb`, `oversteerPct` and `understeerPct` at `0`, `gVert` at `1`, `kerb`, `abs` and `tc` false), so motion rigs and bass shakers come to rest, while every other field (gear, fuel, lap, lap times, position, temperatures and so on) keeps its last value for dashboards.

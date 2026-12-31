@@ -47,8 +47,8 @@ export function revRangeFor(carId: string | undefined): [number, number] {
   if (carId === "lamborghini-diablo-se30-jota") return [6400, 7600];
   // The Chaparrals have no shift light: up to their 6700 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
   if (carId === "chaparral-2d" || carId === "chaparral-2d-67") return [5600, 6700];
-  // The 934 has no shift light: up to its 7200 rpm shift point [spec drivetrain.ini AUTO_SHIFTER UP]
-  if (carId === "porsche-934-rsr") return [6000, 7200];
+  // The 934 has no shift light: up to V4's 6900 rpm shift point, under its 7000 rpm redline [derived]
+  if (carId === "porsche-934-rsr") return [5800, 6900];
   // The Copa Montana's five dash LEDs: four green from 4900 rpm, amber at 5800, blinking from 5950 [spec
   // digital_instruments.ini LED_0–4]
   if (carId === "copa-montana") return [4900, 5800];

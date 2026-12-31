@@ -150,6 +150,9 @@ export interface SabHudSnapshot {
   downforceFrontN: number;
   downforceRearN: number;
   dragN: number;
+  /** Physical kerb hit level per corner (0..1, FL/FR/RL/RR) and strike rate per side (Hz, [left, right]) */
+  wheelKerbHit: Float32Array;
+  kerbHitHz: Float32Array;
   /** The engine's coolant (°C) and the power share it leaves (1: full power) */
   coolantTempC: number;
   powerDerate: number;
@@ -159,6 +162,8 @@ export interface SabHudSnapshot {
   wallContactS: number;
   /** Times car 0 was put back after its state blew up or it fell through the world */
   lostRecoveries: number;
+  /** The grip the braking guide allows for on V4's tyres (HudFrame `guide_grip`; 0: not sent) */
+  guideGrip: number;
   /** `HUD_TRACK_LIMIT_FLAG` bits: latched wheel-off flags for car 0 */
   trackLimitFlags: number;
   /** Max signed metres each wheel's inboard edge exceeded track limits [FL, FR, RL, RR] */
@@ -230,11 +235,14 @@ export function createSabHudSnapshot(traces: HudTraces = createHudTraces()): Sab
     downforceFrontN: 0,
     downforceRearN: 0,
     dragN: 0,
+    wheelKerbHit: new Float32Array(4),
+    kerbHitHz: new Float32Array(2),
     coolantTempC: 0,
     powerDerate: 1,
     brakeBiasFront: 0,
     wallContactS: 0,
     lostRecoveries: 0,
+    guideGrip: 0,
     trackLimitFlags: 0,
     wheelOffEdgeM: new Float32Array(4),
     sectorTimesMsValid: 0,
@@ -320,9 +328,13 @@ function rafScheduler(): HudScheduler | null {
  * every double stored in it would box a new number.
  */
 function doubles(n: number, from?: readonly (number | null | undefined)[]): number[] {
-  const out = n === 3 ? [0.5, 0.5, 0.5] : [0.5, 0.5, 0.5, 0.5];
+  const out = n === 3 ? [0.5, 0.5, 0.5] : n === 2 ? [0.5, 0.5] : [0.5, 0.5, 0.5, 0.5];
   for (let i = 0; i < n; i++) out[i] = from?.[i] ?? 0;
   return out;
+}
+
+function pair(arr: readonly number[] | undefined): [number, number] {
+  return doubles(2, arr) as [number, number];
 }
 
 function quad(arr: readonly number[] | undefined): [number, number, number, number] {
@@ -490,6 +502,12 @@ export class SabHudRuntime implements HotTelemetrySource {
   /** The driven car's tyres as its grip temperature needs them (`setTyreGrip`) */
   private gripBrush = true;
   private readonly channelsNow = new ChannelsNow(() => this.mirror, () => this.raw);
+  /** The discs' cores, the pads' friction, each band's wear, and physical kerb hits: the mirror's once a frame has come */
+  private readonly brakeCores = quad(undefined);
+  private readonly padMus = quad(undefined);
+  private readonly bandWears = band3x4(undefined);
+  private readonly kerbHits = quad(undefined);
+  private readonly kerbHz = pair(undefined);
   /** V4's damage as the HUD reads it, refilled from each frame */
   private readonly damageNow: PlayerDamageStatus = newDamageStatus();
   private readonly tunerNow = new TunerNow();
@@ -544,13 +562,17 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.tireDirtyLevel = quad(m.tireDirtyLevel);
     // (the driven car's, which works it out from V4's engine: `carrySession`)
     m.turboBoostBar = NaN;
-    // What V4 publishes nowhere: no reading (a layout shows a dash, or nothing), never the starting telemetry's number
+    // What no frame has given yet, or V4 publishes nowhere: no reading (a layout shows a dash, or nothing), never the
+    // starting telemetry's number
     m.totalPowerKw = NaN;
+    m.frontDownforceN = NaN;
     m.aeroCopFrontPct = NaN;
     m.ffbClipping = false;
     m.brakeCoreTempsC = undefined;
     m.brakePadMuFactor = undefined;
     m.tireBandWearPct = undefined;
+    m.wheelKerbHit = undefined;
+    m.kerbHitHz = undefined;
     m.ersRechargeLeftJ = undefined;
     m.ersRechargeLimitJ = undefined;
     m.ersDeployLeftJ = undefined;
@@ -814,6 +836,9 @@ export class SabHudRuntime implements HotTelemetrySource {
     m.trackLimits = s.trackLimits;
     m.lowGrip = s.lowGrip;
     m.overtakingRules = s.overtakingRules;
+    // The 2026 rules limit no lap's deployment: what is left of it is the whole store, which V4 publishes (`lowGrip` is
+    // there exactly on a car under those rules). Whole joules, so the field stays a small integer and a poll allocates none
+    if (s.lowGrip !== undefined) m.ersDeployLeftJ = Math.round(this.frame.get(F.ers_energy_j));
     m.drivingInput = s.drivingInput;
     m.aiAutopilot = s.aiAutopilot;
     m.recovery = s.recovery;
@@ -990,6 +1015,14 @@ export class SabHudRuntime implements HotTelemetrySource {
       r.brakeDiscTempC[c] = disc;
       r.brakePadTempC[c] = dv.getFloat32(fb + F.brake_pad_temp_c.offset + c * F.brake_pad_temp_c.stride, true);
       m.brakeTempsC[c] = Math.round(disc);
+      this.brakeCores[c] = Math.round(dv.getFloat32(fb + F.brake_core_temp_c.offset + c * F.brake_core_temp_c.stride, true));
+      this.padMus[c] = Math.round(dv.getFloat32(fb + F.brake_pad_mu.offset + c * F.brake_pad_mu.stride, true) * 1000) / 1000;
+      // Each band's tread worn (%), left to right as the temperatures are
+      const wears = this.bandWears[c];
+      for (let s = 0; s < 3; s++) {
+        const from = c * 3 + (left ? 2 - s : s);
+        wears[s] = Math.round(dv.getFloat32(fb + F.tyre_band_wear.offset + from * F.tyre_band_wear.stride, true) * 100);
+      }
       m.tireGrainLevel![c] = dv.getFloat32(fb + F.tyre_graining.offset + c * F.tyre_graining.stride, true);
       m.tireBlisterLevel![c] = dv.getFloat32(fb + F.tyre_blistering.offset + c * F.tyre_blistering.stride, true);
       // (0..1 of the deepest flat spot the model lets a tyre have, V4's own severity)
@@ -1004,7 +1037,31 @@ export class SabHudRuntime implements HotTelemetrySource {
       r.wheelRpm[c] = dv.getFloat32(fb + F.wheel_rpm.offset + c * F.wheel_rpm.stride, true);
       r.damageBody[c] = dv.getFloat32(fb + F.damage_body.offset + c * F.damage_body.stride, true);
       r.damageSuspension[c] = dv.getFloat32(fb + F.damage_suspension.offset + c * F.damage_suspension.stride, true);
+      const kh = dv.getFloat32(fb + F.wheel_kerb_hit.offset + c * F.wheel_kerb_hit.stride, true);
+      const khClean = Number.isFinite(kh) ? Math.max(0, Math.min(1, kh)) : 0;
+      r.wheelKerbHit[c] = khClean;
+      this.kerbHits[c] = khClean;
     }
+    for (let s = 0; s < 2; s++) {
+      const hz = dv.getFloat32(fb + F.kerb_hit_hz.offset + s * F.kerb_hit_hz.stride, true);
+      const hzClean = Number.isFinite(hz) && hz > 0 ? hz : 0;
+      r.kerbHitHz[s] = hzClean;
+      this.kerbHz[s] = hzClean;
+    }
+    m.brakeCoreTempsC = this.brakeCores;
+    m.brakePadMuFactor = this.padMus;
+    m.tireBandWearPct = this.bandWears;
+    m.wheelKerbHit = this.kerbHits;
+    m.kerbHitHz = this.kerbHz;
+    // The drivetrain's power, engine and motor together
+    m.totalPowerKw = dv.getFloat32(fb + F.total_power_kw.offset, true);
+    // The lap's energy left (whole joules, so the fields stay small integers and a poll allocates none): a capped lap's
+    // deployment (the 2026 rules' is in `carrySession`), and the recharge where the lap has a limit
+    const deployLeft = dv.getFloat32(fb + F.ers_deploy_left_j.offset, true);
+    m.ersDeployLeftJ = deployLeft >= 0 ? Math.round(deployLeft) : undefined;
+    const rechargeLimit = dv.getFloat32(fb + F.ers_recharge_limit_j.offset, true);
+    m.ersRechargeLimitJ = rechargeLimit > 0 ? Math.round(rechargeLimit) : undefined;
+    m.ersRechargeLeftJ = rechargeLimit > 0 ? Math.round(dv.getFloat32(fb + F.ers_recharge_left_j.offset, true)) : undefined;
     r.damageOverall = dv.getFloat32(fb + F.damage_overall.offset, true);
     r.damageFlags = dv.getUint32(fb + F.damage_flags.offset, true);
     // The aero loads also into the telemetry the driving layouts read, as the TS car gives them
@@ -1013,7 +1070,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.downforceFrontN = dfFront;
     r.downforceRearN = dfRear;
     r.dragN = dv.getFloat32(fb + F.drag_n.offset, true);
-    m.frontDownforceN = dfFront;
+    m.frontDownforceN = Number.isFinite(dfFront) ? dfFront : NaN;
     m.rearDownforceN = dfRear;
     m.downforceN = dfFront + dfRear;
     m.downforceKgf = (dfFront + dfRear) / G_MS2;
@@ -1024,6 +1081,7 @@ export class SabHudRuntime implements HotTelemetrySource {
     r.powerDerate = dv.getFloat32(fb + F.power_derate.offset, true);
     r.brakeBiasFront = dv.getFloat32(fb + F.brake_bias_front.offset, true);
     r.wallContactS = dv.getFloat32(fb + F.wall_contact_s.offset, true);
+    r.guideGrip = dv.getFloat32(fb + F.guide_grip.offset, true);
     r.lostRecoveries = dv.getUint32(fb + F.lost_recoveries.offset, true);
     r.trackLimitFlags = dv.getUint32(fb + F.track_limit_flags.offset, true);
     for (let c = 0; c < 4; c++) {

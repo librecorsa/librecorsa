@@ -64,6 +64,44 @@ fn the_lc26_turns_with_its_hubs() {
     assert!((v.inertia_body.y - want).abs() < 0.01, "{} kg m², {want} due", v.inertia_body.y);
 }
 
+/// The M6 GT3 turns, pitches and rolls as measured road cars of its size do, hubs and garage fuel and all, on V4 only:
+/// its config's box is the car's whole outside, 3451 kg m² of yaw.
+#[test]
+fn the_m6_turns_as_a_measured_car_of_its_size() {
+    let mut cfg: Value = lc_sim::serde_json::from_str(builtin_car(VEHICLE_CODE_AMG_GT3).unwrap().json).unwrap();
+    let of = |a: f64, b: f64| 1395.0 / 12.0 * (a * a + b * b);
+    for (k, v) in [
+        ("totalMassKg", json!(1395.0)), ("wheelbase", json!(2.9)), ("frontWeightFraction", json!(0.525)), ("trackWidthFront", json!(1.74)),
+        ("trackWidthRear", json!(1.74)), ("cgHeight", json!(0.3698)), ("unsprungMassFront", json!(38.0)), ("unsprungMassRear", json!(45.0)),
+        ("fuelTank", json!({"y": -0.15, "z": -0.85})), ("inertia", json!({"pitch": of(1.0, 4.944), "roll": of(2.046, 1.0), "yaw": of(2.046, 4.944)})),
+    ] {
+        cfg["chassis"][k] = v;
+    }
+    for (model, id, want) in [
+        (PhysicsModel::V4, "bmw-m6-gt3", Some([2620.0, 2850.0, 620.0])),
+        (PhysicsModel::V4, "a-mod", None),
+        (PhysicsModel::V3, "bmw-m6-gt3", None),
+    ] {
+        let mut w = SimWorld::on_flat_ground().with_physics_model(model);
+        w.register_car_config_json(70, &json!({"config": cfg, "carId": id}).to_string()).unwrap();
+        w.spawn_car(0, 70, 0.0, 0.0, 0.0, 0.0, 0.0).unwrap();
+        let ch = w.cars()[0].vehicle.config.chassis.clone();
+        let Some(want) = want else {
+            assert_eq!((ch.inertia.pitch, ch.inertia.yaw, ch.inertia.roll), (of(1.0, 4.944), of(2.046, 4.944), of(2.046, 1.0)), "{id} on {model:?}");
+            continue;
+        };
+        // The whole car's at 1405 kg, and 22 kg of fuel about the centre the two share
+        let fuel = 22.0 * ch.total_mass_kg / (ch.total_mass_kg + 22.0);
+        let got = [ch.inertia.pitch + fuel * (0.85 * 0.85 + 0.15 * 0.15), ch.inertia.yaw + fuel * 0.85 * 0.85, ch.inertia.roll + fuel * 0.15 * 0.15];
+        assert_eq!(ch.total_mass_kg, 1405.0);
+        assert!((0..3).all(|k| (got[k] - want[k]).abs() < 1.0), "pitch, yaw, roll {got:?}, {want:?} due");
+        // What V4 turns: that, the hubs carried in yaw
+        let v = &w.cars()[0].vehicle;
+        let turns = v.inertia_body.y - v.fuel_mass_kg() * 0.85 * 0.85;
+        assert!((turns - ch.inertia.yaw).abs() < 0.01, "{turns} kg m² against {}", ch.inertia.yaw);
+    }
+}
+
 #[test]
 fn every_car_says_what_its_figures_are_of() {
     let whole = |id: &str| mass_figures(id).whole_car_balance;
@@ -77,7 +115,7 @@ fn every_car_says_what_its_figures_are_of() {
         "mx5-cup", "mclaren-mp4-13", "fr35-2014", "euronascar", "legends-car",
     ] {
         assert!(whole(id), "{id}");
-        assert_eq!(mass_figures(id).inertia, if id == "vw-scirocco-gtx" { InertiaFigure::WholeCar } else { InertiaFigure::Body }, "{id}");
+        assert_eq!(mass_figures(id).inertia, if matches!(id, "vw-scirocco-gtx" | "bmw-m6-gt3") { InertiaFigure::WholeCar } else { InertiaFigure::Body }, "{id}");
     }
     assert_eq!(mass_figures("lc-lmdh").inertia, InertiaFigure::WholeCar);
     assert_eq!(mass_figures("ka100").inertia, InertiaFigure::BodyWithHubYaw);

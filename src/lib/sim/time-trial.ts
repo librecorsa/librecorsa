@@ -6,7 +6,7 @@
  * The fuel and the road are not part of a lap's stored conditions: they are the same for every challenge lap.
  */
 import type { AeroSetupPreset, LiveTunerPatch, LiveTunerState, TireCompound, VehicleModelId } from "@/types/f1";
-import { challengeCompound, isPermanentChallenge, weekTimeOfDayAt, type TimeTrialEvent } from "@/lib/net/weekly-challenge";
+import { challengeCompound, isPermanentChallenge, isQualifyingChallenge, weekTimeOfDayAt, type TimeTrialEvent } from "@/lib/net/weekly-challenge";
 import { TIME_OF_DAY_HOURS, type SessionConditions, type TimeOfDayId } from "./weather";
 import { CHASSIS_LIMITS, DEFAULT_CHASSIS_SETUP, type ChassisSetup } from "./car-setup";
 import type { SimRealismFlags } from "./sim-realism";
@@ -60,7 +60,8 @@ export function weeklyTimeOfDay(circuitTimeOfDay: TimeOfDayId | undefined, weekT
 /**
  * The rules a time trial event is driven to: a permanent trial's own (Middle Gear: the chassis and tyre setup fixed,
  * the aero package, the electronics and the time of day the player's), a weekly challenge's from 2026-W50 the whole
- * fixed setup at the week's time of day. `circuitTimeOfDay`: the event circuit's own time of day
+ * fixed setup at the week's time of day, and a race's qualifying its race's setup rule, always at the circuit's own time
+ * of day or midday (Race C too, whose drivers bring their own setup). `circuitTimeOfDay`: the event circuit's own time of day
  * (`trackDefaultTimeOfDay`), undefined for one without
  */
 export function timeTrialRulesFor(event: TimeTrialEvent, circuitTimeOfDay: TimeOfDayId | undefined): TimeTrialRules {
@@ -70,7 +71,7 @@ export function timeTrialRulesFor(event: TimeTrialEvent, circuitTimeOfDay: TimeO
     eventId: event.id,
     fixedSetup: fixed,
     fixedAero: fixed,
-    ...(fixed ? { timeOfDay: weeklyTimeOfDay(circuitTimeOfDay, event.timeOfDay ?? weekTimeOfDayAt(event.startsMs)) } : {}),
+    ...(fixed || isQualifyingChallenge(event) ? { timeOfDay: weeklyTimeOfDay(circuitTimeOfDay, event.timeOfDay ?? weekTimeOfDayAt(event.startsMs)) } : {}),
   });
 }
 

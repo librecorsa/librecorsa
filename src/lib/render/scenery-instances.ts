@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { setStaticShadowLevelSource } from "./static-shadow-epoch";
 import { withBasePath } from "@/lib/base-path";
-import { createGltfLoader } from "@/lib/render/gltf-loader";
+import { ktx2SceneryUrl, phoneSceneryUrl } from "@/lib/ktx2-models";
+import { mobileClassGpu } from "@/lib/vr/headset";
+import { createGltfLoader, letGoOfModelFile } from "@/lib/render/gltf-loader";
 import { acquireKtx2Loader, ktx2Ready, releaseKtx2Loader } from "@/lib/render/ktx2";
 import { DETAIL_LAYER, SHADOW_PROXY_LAYER } from "@/lib/render/layers";
 import { applySceneryDetail, sceneryKind } from "@/lib/render/scenery-detail";
@@ -73,8 +75,12 @@ const tileLods = new Set<TileLod>();
 const farBatches = new Set<FarTileBatch>();
 
 function applyDensity(mesh: THREE.InstancedMesh): void {
-  const full = mesh.userData.sceneryFullCount as number;
-  mesh.count = Math.max(1, Math.round(full * DENSITY[quality] * densityScale));
+  mesh.count = drawnOf(mesh.userData.sceneryFullCount as number, mesh.userData.sceneryShare as number | undefined);
+}
+
+/** How many of a list to draw; `share`: how much of the whole one a phone's file holds (scripts/tracks/phone-foliage.mjs) */
+function drawnOf(full: number, share = 1): number {
+  return Math.max(1, Math.min(full, Math.round((full * DENSITY[quality] * densityScale) / share)));
 }
 
 /** Graphics quality: how many of the trees and shrubs to draw (remembered for scenery that loads later) */
@@ -114,24 +120,28 @@ const KTX2_FILE = /\.ktx2\.glb$/;
  * meshopt-compresses the props and stands (scripts/tracks/compress-track-glb.mjs), so the loader takes both kinds.
  */
 export async function loadSceneryInstances(url: string, onProgress?: (event: ProgressEvent) => void): Promise<THREE.Object3D | null> {
-  if (KTX2_FILE.test(url)) {
-    if (acquireKtx2Loader()) {
-      try {
-        const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(url), onProgress), ktx2Ready()]);
-        return gltf.scene;
-      } catch (err) {
-        console.warn("[scenery] %s did not load; trying its WebP file:", url, err);
-      } finally {
-        releaseKtx2Loader();
-      }
+  // Listed in ktx2-models.ts, or named `.ktx2.glb` by the track data itself
+  const ktx2 = ktx2SceneryUrl(url) ?? (KTX2_FILE.test(url) ? url : undefined);
+  const phone = mobileClassGpu() ? phoneSceneryUrl(url) : undefined;
+  for (const file of [phone, ktx2]) {
+    if (!file || !acquireKtx2Loader()) continue;
+    try {
+      const [gltf] = await Promise.all([createGltfLoader().loadAsync(withBasePath(file), onProgress), ktx2Ready()]);
+      letGoOfModelFile(gltf);
+      return gltf.scene;
+    } catch (err) {
+      console.warn("[scenery] %s did not load; trying its next one:", file, err);
+    } finally {
+      releaseKtx2Loader();
     }
-    return loadSceneryInstances(url.replace(KTX2_FILE, ".glb"), onProgress);
   }
+  const plain = url.replace(KTX2_FILE, ".glb");
   try {
-    const gltf = await createGltfLoader().loadAsync(withBasePath(url), onProgress);
+    const gltf = await createGltfLoader().loadAsync(withBasePath(plain), onProgress);
+    letGoOfModelFile(gltf);
     return gltf.scene;
   } catch (err) {
-    console.warn("[scenery] %s did not load; keeping the circuit's own scenery it replaces:", url, err);
+    console.warn("[scenery] %s did not load; keeping the circuit's own scenery it replaces:", plain, err);
     return null;
   }
 }
@@ -148,13 +158,15 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     return;
   }
   let replaces: string[] = [];
+  let share: number | undefined;
   scenery.updateMatrixWorld(true);
   const box = new THREE.Box3();
   const tiles = new Map<string, TileLevel[]>();
   const faded = new Map<string, THREE.Material>();
   /** Where each tile's last level ends */
   const ends = new Map<string, number>();
-  scenery.traverse(({ userData: { tile, until } }) => {
+  scenery.traverse(({ userData: { tile, until, share: kept } }) => {
+    if (typeof kept === "number") share = kept;
     if (typeof tile === "string" && typeof until === "number") ends.set(tile, Math.max(until, ends.get(tile) ?? 0));
   });
   scenery.traverse((obj) => {
@@ -182,6 +194,7 @@ export function attachSceneryInstances(trackRoot: THREE.Object3D, scenery: THREE
     }
     mesh.frustumCulled = true;
     mesh.userData.sceneryFullCount = mesh.count;
+    mesh.userData.sceneryShare = share;
     mesh.computeBoundingSphere();
     const extras = tileExtras(obj, scenery);
     if (extras?.fade) {
@@ -299,6 +312,7 @@ interface TileLevel {
 interface FarBatchSlot {
   batch: FarTileBatch;
   fullCount: number;
+  share: number | undefined;
   matrices: Float32Array;
   colors: Float32Array | null;
   active: boolean;
@@ -343,11 +357,10 @@ class FarTileBatch {
     this.dirty = false;
     const matDst = this.mesh.instanceMatrix.array as Float32Array;
     const colDst = this.mesh.instanceColor ? (this.mesh.instanceColor.array as Float32Array) : null;
-    const density = DENSITY[quality] * densityScale;
     let written = 0;
     for (const slot of this.slots) {
       if (!slot.active) continue;
-      const keep = Math.max(1, Math.round(slot.fullCount * density));
+      const keep = drawnOf(slot.fullCount, slot.share);
       matDst.set(slot.matrices.subarray(0, keep * 16), written * 16);
       if (colDst) {
         if (slot.colors) {
@@ -619,7 +632,7 @@ function poolTileShadows(scenery: THREE.Object3D, tileLods: { lod: TileLod; leve
 }
 
 /** A tile mesh's instances in the frame whose inverse is `toFrame`, with their box when `box` is given */
-function instancesIn(m: THREE.InstancedMesh, toFrame: THREE.Matrix4, box?: THREE.Box3): { fullCount: number; matrices: Float32Array } {
+function instancesIn(m: THREE.InstancedMesh, toFrame: THREE.Matrix4, box?: THREE.Box3): Pick<FarBatchSlot, "fullCount" | "share" | "matrices"> {
   const fullCount = (m.userData.sceneryFullCount as number) || m.count;
   const matrices = new Float32Array(fullCount * 16);
   _toScenery.multiplyMatrices(toFrame, m.matrixWorld);
@@ -629,7 +642,7 @@ function instancesIn(m: THREE.InstancedMesh, toFrame: THREE.Matrix4, box?: THREE
     _worldMat.toArray(matrices, i * 16);
     if (box && m.geometry.boundingBox) box.union(_instBox.copy(m.geometry.boundingBox).applyMatrix4(_worldMat));
   }
-  return { fullCount, matrices };
+  return { fullCount, share: m.userData.sceneryShare as number | undefined, matrices };
 }
 
 /**
@@ -845,14 +858,14 @@ function poolFarTileLevels(scenery: THREE.Object3D, tileLods: { lod: TileLod; le
 
       for (const c of list) {
         const m = c.mesh;
-        const { fullCount, matrices } = instancesIn(m, _invScenery, batchBox);
+        const { fullCount, share, matrices } = instancesIn(m, _invScenery, batchBox);
         let colors: Float32Array | null = null;
         if (m.instanceColor) {
           colors = new Float32Array(fullCount * 3);
           const src = m.instanceColor.array as Float32Array;
           colors.set(src.subarray(0, fullCount * 3));
         }
-        const slot: FarBatchSlot = { batch, fullCount, matrices, colors, active: false };
+        const slot: FarBatchSlot = { batch, fullCount, share, matrices, colors, active: false };
         batch.slots.push(slot);
         // Whether the level casts, found while its meshes are still under it
         c.lod.casts(c.levelIndex);
@@ -924,6 +937,7 @@ function addShadowProxies(level: THREE.Object3D, source: THREE.Object3D): void {
     proxy.receiveShadow = false;
     proxy.frustumCulled = true;
     proxy.userData.sceneryFullCount = m.userData.sceneryFullCount;
+    proxy.userData.sceneryShare = m.userData.sceneryShare;
     proxy.computeBoundingSphere();
     meshes.add(proxy);
     applyDensity(proxy);

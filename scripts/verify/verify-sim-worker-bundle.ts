@@ -5,8 +5,7 @@
  *
  * - The worker's entry (src/lib/sim/runtime/sim-worker.ts) bundled for the browser with that fold, started in a thread
  *   with a worker's globals only (`self`, `location`, `postMessage`: no `window`, `document` or `localStorage`). It must
- *   load, make the car, and run an AI race through the page's end (`sim-host.ts`, `worker-ai-field.ts`): the lights, the
- *   player's car released, the field's cars drawn.
+ *   load, make the car, and drive it for the page's end (`sim-host.ts`).
  * - A worker that fails as it loads (`worker-sim-host.ts` with a stand-in `Worker`), silent as the site's was in Chrome
  *   (no `error` event, no answer) or with an `error` event: it is given up on, and the car made before the failure and
  *   the one made after are both the page's, with no race in the worker to wait on.
@@ -23,10 +22,7 @@ import { vehicleModelSpec } from '../../src/lib/cars/vehicle-models';
 import { createSimHost, type SimTransport } from '../../src/lib/sim/runtime/sim-host';
 import { commandTransfer, type SimEvent } from '../../src/lib/sim/runtime/sim-protocol';
 import { startSimWorker } from '../../src/lib/sim/runtime/worker-sim-host';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
 import type { SimulatorCar } from '../../src/lib/sim/simulator-car';
-import { TrackEnvironment } from '../../src/lib/sim/track-environment';
-import { DEFAULT_SESSION_CONDITIONS } from '../../src/lib/sim/weather';
 import { getActiveTrackData } from '../../src/lib/track-data';
 
 const failures: string[] = [];
@@ -38,7 +34,6 @@ const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 const repo = resolve(__dirname, '../..');
 const dir = mkdtempSync(join(tmpdir(), 'lc-sim-worker-'));
-const OPPONENTS = 3;
 
 function setUp(car: SimulatorCar): void {
   car.aiAutopilot = false;
@@ -146,7 +141,7 @@ function threadTransport(boot: string, bundle: string): SimTransport & { errors:
   };
 }
 
-async function shippedWorkerRunsARace(): Promise<void> {
+async function shippedWorkerDrivesTheCar(): Promise<void> {
   const boot = await bundledWorker();
   const bundle = join(dir, 'sim-worker.mjs');
   check(
@@ -160,45 +155,29 @@ async function shippedWorkerRunsARace(): Promise<void> {
   const host = createSimHost(transport);
   const car = host.adopt(vehicleModelSpec('lc26').createSim(track, null), 'lc26');
   setUp(car);
-  const link = host.raceLink();
-  check('the page has a race link to the worker for its car', link !== null);
-  if (!link) return;
-  const race = new WorkerAiField(link, new TrackEnvironment(track, DEFAULT_SESSION_CONDITIONS), car, OPPONENTS, 80, () => car.groundQuery ?? null);
-  race.seed = 4242;
-  race.startRace(true);
   car.aiAutopilot = true;
 
-  // Frames at 60 a second on the real clock, as the game makes them, until a few seconds after the lights go out
-  let sawLights = false;
-  let lightsOutAtS = -1;
-  let gridS: number | null = null;
-  let peersAtOut = 0;
+  // The car waits on its grid spot, unstepped as in the menus, until the worker has it; then frames at 60 a second on
+  // the real clock, as the game makes them, for a few seconds
   const started = performance.now();
-  let last = started;
-  const limitS = 40;
-  while ((performance.now() - started) / 1000 < limitS && transport.failed === null) {
+  while (!host.remote && (performance.now() - started) / 1000 < 40 && transport.failed === null) {
+    await sleep(16);
+    host.endFrame(true);
+  }
+  const tookAt = car.worldPosition.clone();
+  let last = performance.now();
+  const driveFrom = last;
+  while (host.remote && (last - driveFrom) / 1000 < 5 && transport.failed === null) {
     await sleep(16);
     const now = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000);
+    car.step(Math.min(0.05, (now - last) / 1000), {});
     last = now;
-    car.step(dt, {});
     host.endFrame(true);
-    race.update();
-    if (race.phase === 'lights') {
-      sawLights ||= race.lightsOn > 0;
-      gridS ??= car.sMeters;
-    } else if (lightsOutAtS < 0) {
-      lightsOutAtS = (now - started) / 1000;
-      peersAtOut = race.peers().length;
-    } else if ((now - started) / 1000 > lightsOutAtS + 4) break;
   }
   const uncaught = transport.errors.find((e) => e.startsWith('uncaught'));
   check('the worker loads with no `window` and nothing thrown', transport.failed === null && transport.errors.length === 0, uncaught ?? transport.errors[0] ?? '');
-  check('the worker makes the car and drives it', host.remote);
-  check('the start lights come on and go out', sawLights && lightsOutAtS > 0, lightsOutAtS > 0 ? `out after ${lightsOutAtS.toFixed(1)} s` : 'still on the grid');
-  check('every AI car is drawn', peersAtOut === OPPONENTS && race.peers().length === OPPONENTS, `${race.peers().length} of ${OPPONENTS}`);
-  check("the player's car leaves the grid", gridS !== null && Math.abs(car.sMeters - gridS) > 5 && race.phase === 'racing', `${(car.vxMs * 3.6).toFixed(0)} km/h`);
-  race.dispose();
+  const movedM = car.worldPosition.distanceTo(tookAt);
+  check('the worker makes the car and drives it', host.remote && movedM > 10, `${movedM.toFixed(0)} m in the worker, ${(car.vxMs * 3.6).toFixed(0)} km/h`);
   host.dispose();
   await transport.terminate();
 }
@@ -259,7 +238,7 @@ async function failedWorkerLeavesThePageTheCar(silent: boolean): Promise<void> {
 
 async function main(): Promise<void> {
   try {
-    await shippedWorkerRunsARace();
+    await shippedWorkerDrivesTheCar();
     await failedWorkerLeavesThePageTheCar(true);
     await failedWorkerLeavesThePageTheCar(false);
   } finally {
@@ -269,7 +248,7 @@ async function main(): Promise<void> {
     console.error(`\n${failures.length} check(s) failed`);
     process.exit(1);
   }
-  console.log('\nThe shipped simulation worker runs AI races, and a failed one leaves the page the car');
+  console.log('\nThe shipped simulation worker drives the car, and a failed one leaves the page the car');
   process.exit(0);
 }
 void main();

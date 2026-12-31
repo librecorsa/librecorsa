@@ -91,6 +91,8 @@ export interface AsphaltNodeArgs {
     dryRoughness: number;
     rubberRoughness: number;
     rubberAlbedo: number;
+    /** The share of a low lamp's highlight a dry road keeps (asphalt-sheen.ts DRY_SHEEN) */
+    drySheen: number;
     wetAlbedo: number;
     dryingLine: { lighten: number; dull: number; gap: readonly [number, number] };
     dampRoughness: number;
@@ -649,6 +651,8 @@ registerNodePatch("asphalt-sheen", (material, ...args) => {
         // Rubber on the road takes the sky's reflection away too: from grazing views a mark is mostly a duller road
         const refl = (builder.context as unknown as { reflectedLight: ReflectedLight }).reflectedLight;
         (refl.indirectSpecular as V3).mulAssign(mix(1.0, look.skidSpecular, s.skid));
+        // A dry road is open stone, not a mirror: it keeps a share of a low lamp's highlight (asphalt-sheen.ts DRY_SHEEN)
+        (refl.directSpecular as V3).mulAssign(mix(look.drySheen, 1.0, s.mirror));
         const count = f(a.lamps.uWetLampCount);
         const posArr = reference("value", "vec4", a.lamps.uWetLampPos) as unknown as { element(i: unknown): THREE.Node<"vec4"> };
         const colArr = reference("value", "vec3", a.lamps.uWetLampColor) as unknown as { element(i: unknown): V3 };

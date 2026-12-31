@@ -1,4 +1,5 @@
 import type { CarTelemetry } from "@/types/f1";
+import { ALL_VIBRATION_KINDS, type VibrationKinds } from "@/lib/input/vibration-kinds";
 import { CRASH_G, handlingCues, pastPeak } from "./handling-cues";
 import { axleSlipFromTelemetry, brakeSlipMargin, createAxleSlipSample, throttleSlipAllowance, worstBrakingSlip } from "./tyre-slip";
 import { DEFAULT_SURFACE_TABLE } from "./track-surfaces";
@@ -23,6 +24,9 @@ import { DEFAULT_SURFACE_TABLE } from "./track-surfaces";
  *
  * On a car V4 drives, the brake's warning before a lock-up is its own (`brakeWarning`), read off the wheel's real slip,
  * and a pad whose triggers can't rumble has it on the weak motor.
+ *
+ * The player picks which kinds of cue vibrate (input/vibration-kinds.ts): one that is off is left out of the mix, the
+ * others stay as strong as they were.
  *
  * The triggers' grip-limit buzz with ABS / traction control off is adapted from AC-Advanced-Gamepad-Assist v1.5.5 by
  * Adam D. (https://github.com/adam10603/AC-Advanced-Gamepad-Assist), MIT License — see CREDITS.md.
@@ -81,6 +85,14 @@ const RENEW_BEFORE_END_S = 0.03;
 const KERB_PULSE_HZ = 12;
 /** A pad's motors follow pulses up to about this rate (Hz): faster kerb hits pulse at it */
 const KERB_PULSE_MAX_HZ = 15;
+/**
+ * ABS and traction control in the grips, for a pad whose triggers can't have them (`aidsInGrips`): pulses the motors can
+ * follow, and how strong (0..1)
+ */
+const GRIP_ABS_HZ = 12;
+const GRIP_TC_HZ = 15;
+const GRIP_ABS_LEVEL = 0.6;
+const GRIP_TC_LEVEL = 0.45;
 /** The kerb pulse's rate: `hitHz`, the rate the tyres are being hit (`kerbHitHz`), up to KERB_PULSE_MAX_HZ, or KERB_PULSE_HZ without it */
 const kerbPulseHz = (hitHz: number) => (hitHz > 0 ? Math.min(KERB_PULSE_MAX_HZ, hitHz) : KERB_PULSE_HZ);
 /**
@@ -303,8 +315,10 @@ function pulseState(
   timeS: number,
   triggers: boolean,
   kerbPhase: number,
-  brakePeaks?: readonly [number, number]
+  options?: TriggerCueOptions,
+  grips = false
 ): { key: number; halfS: number } {
+  const kinds = options?.kinds ?? ALL_VIBRATION_KINDS;
   let key = 0;
   let halfS = 0;
   const add = (bit: number, hz: number, phase = (timeS * hz) % 1) => {
@@ -313,13 +327,27 @@ function pulseState(
     const h = 0.5 / hz;
     halfS = halfS === 0 ? h : Math.min(halfS, h);
   };
-  if (t.onKerbLeft || t.onKerbRight || t.wheelSurfaces?.includes("kerb")) add(0, kerbPulseHz(kerbHitRateHz(t)), kerbPhase);
+  if (kinds.ground && (t.onKerbLeft || t.onKerbRight || t.wheelSurfaces?.includes("kerb"))) add(0, kerbPulseHz(kerbHitRateHz(t)), kerbPhase);
   if (triggers) {
-    const brakeHz = brakePulseHz(t, brakePeaks);
+    const brakeHz = kinds.brakes ? brakePulseHz(t, options?.brakePeaks) : 0;
     if (brakeHz > 0) add(brakeHz === LOCK_PULSE_HZ ? 3 : 1, brakeHz);
-    if (t.throttle > 0.1 && t.f12026?.tcActive === true) add(2, TC_PULSE_HZ);
+    if (kinds.traction && t.throttle > 0.1 && t.f12026?.tcActive === true) add(2, TC_PULSE_HZ);
+  } else if (grips) {
+    if (absWorks(t, kinds)) add(1, GRIP_ABS_HZ);
+    if (tcCuts(t, kinds)) add(2, GRIP_TC_HZ);
   }
   return { key, halfS };
+}
+
+const absWorks = (t: CarTelemetry, kinds: VibrationKinds) => kinds.brakes && t.brake > 0.05 && t.f12026?.absActive === true;
+const tcCuts = (t: CarTelemetry, kinds: VibrationKinds) => kinds.traction && t.throttle > 0.1 && t.f12026?.tcActive === true;
+
+/** ABS and traction control as pulses in the grips (0..1 at `timeS`): what the triggers' motors say on a pad that has them */
+export function aidPulses(t: CarTelemetry, timeS: number, kinds: VibrationKinds = ALL_VIBRATION_KINDS): { abs: number; tc: number } {
+  return {
+    abs: absWorks(t, kinds) && (timeS * GRIP_ABS_HZ) % 1 < 0.5 ? GRIP_ABS_LEVEL : 0,
+    tc: tcCuts(t, kinds) && (timeS * GRIP_TC_HZ) % 1 < 0.5 ? GRIP_TC_LEVEL : 0,
+  };
 }
 
 /** Slip ratio at which the lock-up pulse starts on the game's own physics, whatever the tyre */
@@ -374,6 +402,7 @@ function brakePulseHz(t: CarTelemetry, brakePeaks?: readonly [number, number]): 
 /** The brake's warning on V4 is live: braking, moving, and no ABS to do it for the driver (or the cue set to always on) */
 const brakeWarns = (t: CarTelemetry, options?: TriggerCueOptions): boolean =>
   options?.brakePeaks !== undefined &&
+  (options.kinds ?? ALL_VIBRATION_KINDS).brakes &&
   (options.brakeWarnFrom ?? BRAKE_WARNING_START) > 0 &&
   t.brake > 0.05 &&
   t.speedKmh > 2 &&
@@ -390,6 +419,8 @@ export interface TriggerCueOptions {
   brakePeaks?: readonly [number, number];
   /** With `brakePeaks`: the warning's strength where it starts (`brakeWarning`); 0: no warning */
   brakeWarnFrom?: number;
+  /** The kinds of cue the player wants (without them: all) */
+  kinds?: VibrationKinds;
 }
 
 /** The cues behind the two motor levels, for a pad that plays them apart (the DualSense's haptics) */
@@ -422,13 +453,14 @@ export const createRumbleCues = (): RumbleCues => ({
 /**
  * Motor magnitudes (0..1) for the current car state; `timeS` drives the kerb pulse. `mix` carries the held envelopes
  * from frame to frame (one per pad driver); without it each call stands alone. `cues`, when given, receives the
- * separate cues the two levels are layered from.
+ * separate cues the two levels are layered from. A cue of a kind that is off in `kinds` is 0 in both.
  */
 export function hapticMagnitudes(
   t: CarTelemetry,
   timeS: number,
   mix?: RumbleMixState,
-  cues?: RumbleCues
+  cues?: RumbleCues,
+  kinds: VibrationKinds = ALL_VIBRATION_KINDS
 ): { weak: number; strong: number } {
   let decayDt = 0;
   if (mix) {
@@ -448,7 +480,7 @@ export function hapticMagnitudes(
   // the limit, faint road texture
   const [kerbL, kerbR] = kerbSides(t);
   const kerbHit = Math.max(kerbL, kerbR);
-  const kerbLevel = kerbHit > 0 ? (0.55 + 0.35 * speedFactor) * kerbHit : 0;
+  const kerbLevel = kinds.ground && kerbHit > 0 ? (0.55 + 0.35 * speedFactor) * kerbHit : 0;
   // The pulse's phase moves on at its rate, so a change of rate (the car speeding up over the kerb) does not jump it
   let kerbOn: boolean;
   if (mix) {
@@ -458,31 +490,35 @@ export function hapticMagnitudes(
     kerbOn = kerbPulseOn(timeS, kerbHitRateHz(t));
   }
   const kerb = kerbOn ? kerbLevel : 0;
-  const scrub = 0.4 * pastPeak(Math.max(t.tireSlipRatio[0], t.tireSlipRatio[1]));
-  const texture = 0.04 * speedFactor;
+  const scrub = !kinds.slides ? 0 : 0.4 * pastPeak(Math.max(t.tireSlipRatio[0], t.tireSlipRatio[1]));
+  const texture = kinds.ground ? 0.04 * speedFactor : 0;
   let weak = layerRumble(0, kerb);
   weak = layerRumble(weak, scrub);
   weak = layerRumble(weak, texture);
 
   // Strong motor: a hit, lock-up, the rear letting go (wheelspin, or sliding past the fronts), a rack-load cue and rough
   // ground under each wheel
-  const impact = impactPulse(t, horizontalG, crash, mix, decayDt);
+  // (worked out for every kind: the car's weight is learnt there, and a hit felt once the kind is on is a new one)
+  const hit = impactPulse(t, horizontalG, crash, mix, decayDt);
+  const impact = kinds.hits ? hit : 0;
   const minSlip = Math.min(...t.wheelSlipRatios);
-  const lockUp = t.speedKmh > 30 ? 0.8 * smoothstep(0.12, 0.45, -minSlip) : 0;
+  const lockUp = kinds.brakes && t.speedKmh > 30 ? 0.8 * smoothstep(0.12, 0.45, -minSlip) : 0;
   const rearSlip = Math.max(t.wheelSlipRatios[2], t.wheelSlipRatios[3]);
-  const wheelspin = 0.6 * smoothstep(0.12, 0.5, rearSlip);
-  const rearSlide = crash ? 0 : 0.45 * handlingCues(t, _cues).oversteer;
+  const wheelspin = kinds.traction ? 0.6 * smoothstep(0.12, 0.5, rearSlip) : 0;
+  const rearSlide = crash || !kinds.slides ? 0 : 0.45 * handlingCues(t, _cues).oversteer;
   // The rack-load cue is the corner's weight: parked, the steering torque is the tyres twisted in place, which would
   // otherwise hum on through the pad after a wiggle of the stick. It eases in over the first few km/h, as the wheel's
   // minimum force does
   const rolling = clamp01((t.speedKmh - 1) * 0.2);
-  const rackLoad = 0.25 * rolling * Math.pow(clamp01(Math.abs(t.ffbTorqueNorm ?? 0)), 1.5);
-  const roughSurface = surfaceRoughness(
+  const rackLoad = !kinds.slides ? 0 : 0.25 * rolling * Math.pow(clamp01(Math.abs(t.ffbTorqueNorm ?? 0)), 1.5);
+  const rough = surfaceRoughness(
     t,
     mix?.roughHold,
     decayDt > 0 ? Math.exp(-decayDt / ROUGH_HOLD_S) : 0,
     cues?.roughWheels
   );
+  const roughSurface = kinds.ground ? rough : 0;
+  if (!kinds.ground) cues?.roughWheels.fill(0);
   if (cues) {
     cues.kerb = kerbLevel;
     cues.scrub = scrub;
@@ -535,13 +571,14 @@ export interface TriggerCues {
  * limit does not buzz it, and only one of the two limit cues is live at a time (wheelspin picks the throttle's).
  */
 export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): TriggerCues {
+  const kinds = options?.kinds ?? ALL_VIBRATION_KINDS;
   const minSlip = Math.min(...t.wheelSlipRatios);
-  const absActive = t.f12026?.absActive === true;
+  const absActive = kinds.brakes && t.f12026?.absActive === true;
   const brakePeaks = options?.brakePeaks;
-  const locking = brakePulseHz(t, brakePeaks) > 0;
+  const locking = kinds.brakes && brakePulseHz(t, brakePeaks) > 0;
   const rearSlip = Math.max(t.wheelSlipRatios[2], t.wheelSlipRatios[3]);
-  const tcActive = t.f12026?.tcActive === true;
-  const spinning = t.throttle > 0.1 && (tcActive || rearSlip > 0.12);
+  const tcActive = kinds.traction && t.f12026?.tcActive === true;
+  const spinning = kinds.traction && t.throttle > 0.1 && (tcActive || rearSlip > 0.12);
   let brakeLimit = 0;
   let throttleLimit = 0;
   const aids = t.liveTuner;
@@ -549,11 +586,11 @@ export function triggerCues(t: CarTelemetry, options?: TriggerCueOptions): Trigg
   if ((alwaysOn || (aids && (aids.absLevel === 0 || aids.tcLevel === 0))) && t.speedKmh > 2) {
     const slip = axleSlipFromTelemetry(t, _triggerSlip);
     const wheelspin = rearSlip > 0.02;
-    if (!brakePeaks && (alwaysOn || aids?.absLevel === 0) && t.brake > 0.2 && !wheelspin) {
+    if (kinds.brakes && !brakePeaks && (alwaysOn || aids?.absLevel === 0) && t.brake > 0.2 && !wheelspin) {
       // Braking slip only: a car cornering at its limit while braking lightly is not about to lock a wheel
       brakeLimit = limitBuzz(slip.brakeNdSlip + brakeSlipMargin());
     }
-    if ((alwaysOn || aids?.tcLevel === 0) && t.throttle > 0.2 && wheelspin) {
+    if (kinds.traction && (alwaysOn || aids?.tcLevel === 0) && t.throttle > 0.2 && wheelspin) {
       throttleLimit = limitBuzz(slip.rearNdSlip - throttleSlipAllowance(t.speedKmh));
     }
   }
@@ -688,7 +725,9 @@ export class GamepadHaptics {
 
   /**
    * Call once per frame after the physics step; `enabled` is false while paused or when the toggle is off.
-   * `options.triggerRumble` also drives the Xbox impulse triggers on pads that support them (default off).
+   * `options.triggerRumble` also drives the Xbox impulse triggers on pads that support them (off without it).
+   * `options.aidsInGrips` pulses ABS and traction control in the weak motor of a pad whose triggers can't have them.
+   * `options.kinds` leaves out the kinds of cue the player doesn't want.
    * `options.warnWithoutTriggers` (V4) gives the brake's warning to the weak motor of a pad whose triggers can't have it.
    * `options.skipPad` leaves out pads another driver writes to (a DualSense over WebHID).
    */
@@ -696,7 +735,12 @@ export class GamepadHaptics {
     t: CarTelemetry,
     dtSeconds: number,
     enabled: boolean,
-    options?: TriggerCueOptions & { triggerRumble?: boolean; warnWithoutTriggers?: boolean; skipPad?: (padId: string) => boolean }
+    options?: TriggerCueOptions & {
+      triggerRumble?: boolean;
+      warnWithoutTriggers?: boolean;
+      aidsInGrips?: boolean;
+      skipPad?: (padId: string) => boolean;
+    }
   ): void {
     this.timeS += dtSeconds;
     if (!enabled) {
@@ -706,12 +750,14 @@ export class GamepadHaptics {
     this.active = true;
 
     const v4 = options?.brakePeaks !== undefined;
-    const { weak: weakAsIs, strong } = hapticMagnitudes(t, this.timeS, this.mix, v4 ? this.cues : undefined);
+    const kinds = options?.kinds ?? ALL_VIBRATION_KINDS;
+    const { weak: weakAsIs, strong } = hapticMagnitudes(t, this.timeS, this.mix, v4 ? this.cues : undefined, kinds);
     const wantTriggers = options?.triggerRumble === true;
     const trig = wantTriggers ? triggerMagnitudes(t, this.timeS, options) : { left: 0, right: 0 };
     // V4: how strong the brake's warning is, where a pad has it: on the trigger (not under its pulse), or on the weak motor
     const brake = v4 ? triggerCues(t, options) : undefined;
     const weakWarns = options?.warnWithoutTriggers === true && brakeWarns(t, options);
+    const aids = options?.aidsInGrips === true ? aidPulses(t, this.timeS, kinds) : null;
     const pads = connectedPads(options?.skipPad);
     for (const { key, actuator } of pads) {
       const out = this.outputs.get(key) ?? {
@@ -728,10 +774,10 @@ export class GamepadHaptics {
       this.outputs.set(key, out);
 
       const useTriggers = wantTriggers && supportsTriggerRumble(actuator);
-      const pulse = pulseState(t, this.timeS, useTriggers, this.mix.kerbPhase, options?.brakePeaks);
+      const pulse = pulseState(t, this.timeS, useTriggers, this.mix.kerbPhase, options, aids !== null);
       // A pulse edge or a hit goes out when it happens: the gate below would otherwise alias 12-25 Hz pulses and
       // hold a hit back by up to a send interval
-      const impact = this.mix.impactEnvelope;
+      const impact = kinds.hits ? this.mix.impactEnvelope : 0;
       // (and so does the start of the brake's warning: a driver has a few tenths from it to a locked wheel)
       const onWeak = weakWarns && !useTriggers;
       const warning = brake && (onWeak || (useTriggers && !brake.locking)) ? brake.brakeLimit : 0;
@@ -739,7 +785,8 @@ export class GamepadHaptics {
       const sinceS = this.timeS - out.lastSentS;
       if (sinceS < SEND_INTERVAL_S && !edge) continue;
 
-      const weak = onWeak ? this.weakWithWarning(warning) : weakAsIs;
+      let weak = onWeak ? this.weakWithWarning(warning) : weakAsIs;
+      if (aids && !useTriggers) weak = layerRumble(layerRumble(weak, aids.abs), aids.tc);
       const left = useTriggers ? trig.left : 0;
       const right = useTriggers ? trig.right : 0;
       const changed =

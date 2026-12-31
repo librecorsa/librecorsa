@@ -19,7 +19,9 @@
  *    and the second such warning 5 s;
  *  - the safety rating's inputs (safety-rating.ts): distance, distance close to another car, incident points;
  *  - blue flags (blue-flag-rule.ts, with `blueFlags`): a lapped car that holds up the car lapping it is warned, then
- *    given 5 s, as the player is in an AI race.
+ *    given 5 s, as the player is in an AI race;
+ *  - required pit stops (mandatory-stops.ts, with `pitStops`: Race C's): at the flag, the seconds of each stop not made,
+ *    applied whether race control enforces or not.
  *
  * With `enforce` off, race control only logs: every verdict is kept with what it would have called, for the owner to
  * review (/admin), and nobody is penalised, ghosted, sent to the pits or taken out. The auto-moderation warnings
@@ -35,6 +37,8 @@ import { CarModeration, BLOCKING_ROAD_RULE, WRONG_WAY_RULE, type ModerationActio
 import { CarHistory, type CarSample, type StatePacketLike } from './car-history';
 import { consequenceOf, judgeOnlineContact, type Consequence, type ContactVerdict } from './contact-judge';
 import { BrakeMap, weaving } from './driving-standards';
+import { MandatoryStops } from './mandatory-stops';
+import { STANDSTILL_MS } from './penalty-serving';
 import { BLUE_FLAG_LAG_MS, BLUE_FLAG_STEP_MS, BlueFlagRule, type BlueFlagCarState } from './blue-flag-rule';
 import { inOpeningLapGhost, OPENING_LAP_GHOST_MAX_M } from '../../sim/mp-contact';
 import { goingWrongWay } from '../../sim/wrong-way';
@@ -60,6 +64,11 @@ export interface StewardConfig {
    * contact report is no contact (a modified game's) and is dropped
    */
   ghostAll?: boolean;
+  /**
+   * Pit stops every car has to make and the seconds each one missed costs at the flag, judged here for an open race (a
+   * room's host judges its own beside its race control)
+   */
+  pitStops?: { required: number; missedS: number };
 }
 
 /** A contact's consequences are looked at for this long after it (ms), and a report may come this late (ms) */
@@ -87,6 +96,8 @@ export const MODERATION_START_GRACE_S = 20;
 const WEAVE_COOLDOWN_MS = 10_000;
 /** A car silent this long is not judged by auto-moderation (ms) */
 const SILENT_MS = 1500;
+/** The most of a gap between two of a car's states that counts as standing still in its pit box (s) */
+const STOP_GAP_S = 1.5;
 /** A car's state this close to a contact tells whether it was in the opening lap's ghost then (ms) */
 const OPENING_LAP_STATE_GAP_MS = 1000;
 /**
@@ -115,6 +126,8 @@ export interface IncidentCall {
   reason: StewardReason;
   seconds?: number;
   ghostS?: number;
+  /** The required pit stops a `mandatory_stop` penalty is for */
+  stops?: number;
 }
 
 /** One incident race control looked at, with its inputs: what the owner reviews */
@@ -155,6 +168,8 @@ interface CarEntry {
   removed: boolean;
   ghostUntilMs: number;
   weavingWarnings: number;
+  /** It is back on a new socket and hasn't been seen since: it may stand in its pit box without having driven there */
+  returned: boolean;
 }
 
 interface Pending {
@@ -172,6 +187,8 @@ export interface StewardSnapshot {
   incidentN: number;
   callN: number;
   second: number;
+  /** The required pit stops made, by car */
+  stops?: Record<string, number>;
   cars: Record<
     string,
     {
@@ -212,6 +229,9 @@ export class RaceSteward {
   /** The blue-flag rule (null with `blueFlags` off) and the race clock it last judged at (ms) */
   private readonly blueFlagRule: BlueFlagRule | null;
   private blueFlagAtMs = -Infinity;
+  /** The required pit stops (null for a race without any), and whether one was made since the keeper last asked */
+  private readonly stops: MandatoryStops | null;
+  private stopMade = false;
   /** When each pair (ahead|behind) was last called for weaving (race clock ms) */
   private readonly weavedAt = new Map<string, number>();
   /**
@@ -234,6 +254,7 @@ export class RaceSteward {
   ) {
     for (const peer of grid) this.cars.set(peer, this.newEntry());
     this.blueFlagRule = config.blueFlags ? new BlueFlagRule(config.lapLengthM) : null;
+    this.stops = config.pitStops && config.pitStops.required > 0 ? new MandatoryStops(config.pitStops.required, config.pitStops.missedS) : null;
   }
 
   private newEntry(): CarEntry {
@@ -254,6 +275,7 @@ export class RaceSteward {
       removed: false,
       ghostUntilMs: -Infinity,
       weavingWarnings: 0,
+      returned: false,
     };
   }
 
@@ -261,9 +283,37 @@ export class RaceSteward {
   ingest(peer: string, pkt: StatePacketLike, arrivalMs: number): void {
     const car = this.cars.get(peer);
     if (!car) return;
+    const before = car.history.latest;
     const s = car.history.push(pkt, arrivalMs, this.raceId);
     if (s) this.brakeMap.record(peer, s);
     if (s?.dist !== undefined) this.blueFlagRule?.observe(s.dist, s.trackS);
+    if (s) this.watchStops(peer, car, s, before);
+  }
+
+  /** The car's required pit stops, on each of its own states: in the lane, standing, out again */
+  private watchStops(peer: string, car: CarEntry, s: CarSample, before: CarSample | undefined): void {
+    if (!this.stops || s.t < this.lightsOutMs || car.finished || this.exempt.has(peer)) return;
+    if (car.returned) {
+      car.returned = false;
+      // Standing in the lane it hadn't driven into: its game put it in its box, and that is no stop
+      if (s.pit && s.speedMs < STANDSTILL_MS && !this.stops.inPitLane(peer)) this.stops.placeInPit(peer);
+    }
+    const dtS = before ? Math.min(STOP_GAP_S, Math.max(0, (s.t - before.t) / 1000)) : 0;
+    for (const e of this.stops.tick([{ id: peer, laps: 0, speedMs: s.speedMs, inPit: s.pit, finished: false, out: this.isOut(peer) }], dtS)) {
+      if (e.kind === 'stop') this.stopMade = true;
+    }
+  }
+
+  /** The required pit stops the car has made */
+  stopsOf(peer: string): number {
+    return this.stops?.stopsOf(peer) ?? 0;
+  }
+
+  /** Whether a required stop was made since the last time this was asked: the keeper saves it at once */
+  takeStopMade(): boolean {
+    const made = this.stopMade;
+    this.stopMade = false;
+    return made;
   }
 
   /** A car's contact report: `from` touched `other` at `t` (race clock), closing at `closingMs` */
@@ -318,13 +368,22 @@ export class RaceSteward {
   /** The car came back (the same car on a new socket) */
   back(peer: string): void {
     const car = this.cars.get(peer);
-    if (car) car.gone = false;
+    if (!car) return;
+    if (car.gone) car.returned = true;
+    car.gone = false;
   }
 
-  /** The car took the flag: nothing it does from here is judged */
+  /** The car took the flag: nothing it does from here is judged, and the stops it still owed cost it their time */
   finished(peer: string): void {
     const car = this.cars.get(peer);
-    if (car) car.finished = true;
+    if (!car || car.finished) return;
+    car.finished = true;
+    if (!this.stops || this.exempt.has(peer) || this.isOut(peer)) return;
+    for (const e of this.stops.tick([{ id: peer, laps: 0, speedMs: 0, inPit: false, finished: true, out: false }], 0)) {
+      if (e.kind !== 'missed') continue;
+      const at = car.history.latest?.t ?? this.lightsOutMs;
+      this.apply({ peer, kind: 'time_penalty', reason: 'mandatory_stop', seconds: e.seconds, stops: e.missing }, at, this.outbox, undefined, true);
+    }
   }
 
   /** Race control's work up to `nowMs` (race clock): the calls to send, oldest first */
@@ -516,12 +575,15 @@ export class RaceSteward {
     if (c.ghostS) car.ghostUntilMs = Math.max(car.ghostUntilMs, Math.max(t, this.nowMs) + c.ghostS * 1000);
     if (c.kind === 'dq') car.dq = true;
     if (c.kind === 'removed') car.removed = true;
+    // Sent to its pit box: standing there is no stop
+    if (c.kind === 'pits') this.stops?.placeInPit(c.peer);
     this.call(calls, {
       kind: c.kind,
       reason: c.reason,
       peer: c.peer,
       ...(other && other !== c.peer ? { other } : {}),
       ...(c.seconds ? { seconds: c.seconds } : {}),
+      ...(c.stops ? { stops: c.stops } : {}),
       ...(c.ghostS ? { ghostS: c.ghostS, ghostUntilS: this.raceS(car.ghostUntilMs) } : {}),
       atS: this.raceS(t),
     });
@@ -697,13 +759,14 @@ export class RaceSteward {
         pits: c.moderation.pitCounts,
       };
     }
-    return { incidentN: this.incidentN, callN: this.callN, second: this.second, cars };
+    return { incidentN: this.incidentN, callN: this.callN, second: this.second, ...(this.stops ? { stops: this.stops.counts() } : {}), cars };
   }
 
   restore(s: StewardSnapshot): void {
     this.incidentN = s.incidentN + RESTORE_NUMBER_GAP;
     this.callN = s.callN + RESTORE_NUMBER_GAP;
     this.second = s.second;
+    if (s.stops) this.stops?.restore(s.stops);
     for (const [peer, c] of Object.entries(s.cars)) {
       const car = this.cars.get(peer);
       if (!car) continue;

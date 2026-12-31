@@ -241,6 +241,14 @@ npm run dev
 
 If you built with `--no-compress`, run `npm run compress-tracks` to meshopt-compress all uncompressed circuits and verify that hidden physics colliders remain bit-exact.
 
+Once a circuit is final, prepare its road ahead of time, so a phone doesn't do that work on every load:
+
+```bash
+node --import tsx scripts/tracks/bake-road.ts <id>
+```
+
+It runs the game's own two steps (the drawn road laid on the colliders, the gaps along its edges filled), writes what they changed to `<id>.road.<build>.glb` beside the model, and prints the line for `ROAD_BAKES` in `src/lib/road-bakes.ts`. Run it again after any change to the circuit's model, track data or colliders; `npx tsx scripts/verify/verify-road-bakes.ts --tracks <id>` says when a file no longer matches. Without the file the game does the work while loading, with the same result.
+
 ## Circuit file format
 
 Every circuit lives under `public/tracks/<id>/` as two core files:

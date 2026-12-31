@@ -106,7 +106,9 @@
       "bronze": "銅",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "賽道",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "徽章圖例",
       "weekly": "{medals, select, gold {每週第 1 名} silver {每週第 2 名} bronze {每週第 3 名} goldSilver {每週第 1–2 名} silverBronze {每週第 2–3 名} goldBronze {每週第 1、3 名} other {每週第 1–3 名}}",
+      "cupGold": "每週錦標賽第 1 名",
+      "cupSilver": "每週錦標賽第 2 名",
+      "cupBronze": "每週錦標賽第 3 名",
       "trackRecord": "最快單圈",
       "og": "物理 V1",
       "bulb": "遊戲點子",
       "creator": "打造本遊戲",
+      "circuitCreator": "製作了遊戲中的一條賽道",
       "goat": "獎牌最多的車手",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "贊助本遊戲"
@@ -177,12 +183,13 @@
     "report": "檢舉圈速",
     "reportLabel": "檢舉 {name} 在 {circuit}（{car}）的圈速",
     "colReport": "檢舉",
+    "finished": "完賽率 {percent}%（{starts} 場中 {finishes} 場）",
     "safety": "安全評分 {grade} · {rating} 分（滿分 100），統計自 {count, plural, other {# 場賽事}}",
     "safetyTitle": "乾淨駕駛可提升評分，特別是在與其他車輛近距離纏鬥時；發生碰撞或受到賽事管制判罰則會下降"
   },
   "kinds": {
     "lapTimes": "這條賽道上以任何車輛、任何調校上傳的每一圈。你最快的一圈會留在榜上。",
-    "timeTrials": "指定的賽道與車輛，所有人同一套規則：每週一場新的，加上常駐的 Middle Gear 圈速榜。當週最快的車手可獲得獎牌。",
+    "timeTrials": "所有人使用相同的賽道、車輛與規則。每週一推出新的計時賽；Middle Gear Lap Board 永不關閉。當週前 3 名可獲得獎牌。",
     "hallOfFame": "每個熱門圈速榜上最快單圈的保持者，以及每一週已結束計時賽的獎牌。"
   },
   "career": {

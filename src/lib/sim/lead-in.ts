@@ -1,12 +1,17 @@
 /**
- * The lead-in to a flying lap (practice, the time trial, qualifying for an AI race), as in GT7's time trials: the car is
- * seen coming from a few seconds of driving back while the HUD counts 3, 2, 1, GO, and is the driver's from GO. A
- * steering wheel's force feedback stays limp meanwhile, so a wheel user has time to take hold of the rim before it starts
- * pulling, and comes in over `LEAD_IN_FFB_RAMP_S` after GO rather than all at once.
+ * The lead-in to a flying lap (practice, the time trial, qualifying for an AI race, a corner practised), as in GT7's time
+ * trials: the car is seen coming from a few seconds of driving back while the HUD counts 3, 2, 1, GO, and is the driver's
+ * from GO. A steering wheel's force feedback stays limp meanwhile, so a wheel user has time to take hold of the rim before
+ * it starts pulling, and comes in over `LEAD_IN_FFB_RAMP_S` after GO rather than all at once.
  *
- * The run-up is drawn, not driven: the sim holds the car where the flying lap puts it down, at the speed it puts it down
- * at, and steps it from GO. Its tyres, battery, fuel and lap are those of a flying lap with no countdown, so its times
- * are too (`leadInRunUp` says where to draw it meanwhile, lib/render/lead-in-pose.ts draws it there).
+ * On V4 the run-up is driven (lead-in-drive.ts): the car is put down that much further back, V4's AI driver takes it to
+ * the flying lap's start through the count, and the driver takes it over moving at GO, the AI's pedals and steering
+ * passing into theirs over `LEAD_IN_HANDOVER_S`. Nothing is put right at GO: tyres, battery, fuel and speed are what the
+ * AI's driving left.
+ *
+ * Where the AI cannot have the car (no V4, a car or circuit it cannot drive), the run-up is drawn, not driven: the sim
+ * holds the car where the flying lap puts it down, at the speed it puts it down at, and steps it from GO
+ * (`leadInRunUp` says where to draw it meanwhile, lib/render/lead-in-pose.ts draws it there).
  *
  * No DOM, no three.js.
  */
@@ -17,9 +22,11 @@ export const LEAD_IN_S = 3;
 export const LEAD_IN_GO_S = 0.8;
 /** After GO the wheel's force feedback comes in from nothing to full over this long (s) */
 export const LEAD_IN_FFB_RAMP_S = 1.2;
+/** After GO the pedals and steering pass from the AI's to the driver's over this long (s) */
+export const LEAD_IN_HANDOVER_S = 0.3;
 /** The spacing of the drawn run-up's table (s) */
 export const LEAD_IN_RUN_UP_STEP_S = 1 / 60;
-/** The drawn car gains and loses speed at no more than this (m/s²) */
+/** The run-up's car gains and loses speed at no more than this (m/s²) */
 const RUN_UP_ACCEL_MS2 = 10;
 /** ... and goes no slower than this (m/s) through a slow corner, so there is always a run-up */
 const MIN_SPEED_MS = 8;
@@ -28,7 +35,7 @@ const MIN_SPEED_MS = 8;
 export type LeadInCount = 3 | 2 | 1 | 0;
 
 /**
- * Where the car is drawn while the countdown runs: how far behind the flying lap's start (`startS`, m along the lap) it
+ * Where the car is while the countdown runs: how far behind the flying lap's start (`startS`, m along the lap) it
  * is (m) with `k * LEAD_IN_RUN_UP_STEP_S` still to go. It starts at 0 (there, at GO) and rises. The drawn car arrives at
  * the start's own speed (`speedMs`); behind it, it is drawn at the speed the circuit is driven at where that is slower
  * (a corner behind the start), never faster than the start's. A third of the lap back at most
@@ -101,7 +108,7 @@ export class LeadIn {
     this.driverDtS = 0;
   }
 
-  /** The car is held and the driver waits */
+  /** The countdown runs and the driver waits */
   get active(): boolean {
     return this.leftS > 0;
   }
@@ -133,6 +140,17 @@ export class LeadIn {
   get count(): LeadInCount | null {
     if (this.leftS > 0) return Math.min(3, Math.ceil(this.leftS)) as 3 | 2 | 1;
     return this.sinceGoS < LEAD_IN_GO_S ? 0 : null;
+  }
+
+  /**
+   * How much of the pedals and steering is the driver's after a driven run-up (lead-in-drive.ts): none while it counts,
+   * then rising smoothly to all of them over `LEAD_IN_HANDOVER_S` after GO; all with no lead-in
+   */
+  get driverShare(): number {
+    if (this.leftS > 0) return 0;
+    if (!Number.isFinite(this.sinceGoS)) return 1;
+    const x = Math.min(1, this.sinceGoS / LEAD_IN_HANDOVER_S);
+    return x * x * (3 - 2 * x);
   }
 
   /**

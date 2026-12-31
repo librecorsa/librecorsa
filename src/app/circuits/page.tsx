@@ -8,7 +8,7 @@ import { trackModelSource } from "@/lib/model-source";
 import { circuitsCopy } from "@/lib/seo/catalogue-copy";
 import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_FAQ_URL, SITE_NAME, SITE_URL } from "@/lib/site";
-import { CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, type CircuitVenue } from "@/lib/track-registry";
+import { CIRCUIT_COMMUNITY_META, CIRCUIT_TYPE_LABELS, CIRCUIT_VENUES, circuitType, isCommunityVenue, type CircuitVenue } from "@/lib/track-registry";
 
 // Every listed circuit and layout as a page that reads without any script, for search engines and anyone without the
 // game running: the home page's Circuits section says the same only once the page runs. Built from the same list as
@@ -62,6 +62,12 @@ function Venue({ v }: { v: CircuitVenue }) {
       </p>
       <p className="lc-body m-0 max-w-[68ch] text-lc-ui leading-[1.55]">
         <span className="font-semibold text-lc-chalk">{grade.filterLabel}.</span> {grade.description}
+        {isCommunityVenue(v) ? (
+          <>
+            {" "}
+            <span className="font-semibold text-lc-chalk">{CIRCUIT_COMMUNITY_META.filterLabel}.</span> {CIRCUIT_COMMUNITY_META.description}
+          </>
+        ) : null}
       </p>
       {/* relative: the hidden header labels sit inside this scroll box, not against the page, which they would widen */}
       <div className="relative max-w-full overflow-x-auto">

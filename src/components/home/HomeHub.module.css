@@ -377,6 +377,10 @@
     width: 44%;
     inset-inline-end: 3%;
   }
+  /* The car tile's text ends where its picture begins (44 % wide, 3 % in from the end), so no line runs under it */
+  .spec.besideCar {
+    width: 53%;
+  }
   .map {
     width: 40%;
     gap: 1px;
@@ -400,6 +404,16 @@
     display: block;
     flex: none;
     line-height: 1;
+    /* A long word such as "Trayectoria" breaks with a hyphen, not before its last letter */
+    hyphens: auto;
+  }
+  /* Japanese breaks between words here, not inside one: プレス・ / メディア, フォーミュラ / （オープンホイール） */
+  .links a > span:lang(ja), .besideCar > span:lang(ja), .dock button > span:lang(ja) {
+    word-break: keep-all;
+  }
+  /* "Trayectoria" is wider than its tile on a phone held upright */
+  .links a > span:lang(es) > :first-child {
+    font-size: min(var(--text-lc-ui-sm), 3.1vw);
   }
   .links a > span > :first-child {
     font-size: var(--text-lc-ui-sm);
@@ -422,11 +436,25 @@
     padding-block: max(6px, env(safe-area-inset-top)) 4px;
   }
   .header > :first-child {
-    width: 24%;
-    max-width: 182px;
+    /* The room before the dock, which starts 27.5 % across (45 % wide, centred) */
+    width: calc(27.5vw - max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right)));
+    max-width: 12.25rem;
+    container-type: inline-size;
+  }
+  /* Less room than the logo and 8 px of air beside the dock need: the LC mark stands alone, and the name
+     is still read out */
+  @container (width < 12.25rem) {
+    .header > :first-child > :last-child {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .headerAction {
-    max-width: 22%;
+    /* The room past the dock, less 8 px of air ("Mengemudi" was cut with less) */
+    max-width: calc(27.5vw - max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right)) - 8px);
   }
   .dock {
     align-self: stretch;
@@ -458,5 +486,34 @@
   .links a {
     flex-direction: row;
     min-height: 44px;
+  }
+  /* A long title wraps between its words and leaves its icon whole */
+  .links a > span {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .links a > svg {
+    flex: none;
+  }
+  /* The drive tile is half the screen here: a language whose word for it doesn't fit at the usual size takes one that
+     does, in shares of the tile's text width. The other languages keep theirs */
+  .driveCopy:lang(de), .driveCopy:lang(es), .driveCopy:lang(fr), .driveCopy:lang(id), .driveCopy:lang(pt),
+  .driveCopy:lang(zh) {
+    container-type: inline-size;
+  }
+  .driveLabel:lang(de) {
+    font-size: min(74px, 21.5cqi);
+  }
+  .driveLabel:lang(es), .driveLabel:lang(fr) {
+    font-size: min(74px, 17cqi);
+  }
+  .driveLabel:lang(id) {
+    font-size: min(74px, 15.2cqi);
+  }
+  .driveLabel:lang(pt) {
+    font-size: min(74px, 23cqi);
+  }
+  .driveLabel:lang(zh) {
+    font-size: min(74px, 20cqi);
   }
 }

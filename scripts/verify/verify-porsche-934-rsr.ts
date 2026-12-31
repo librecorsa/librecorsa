@@ -15,7 +15,7 @@
 import '../lib/needs-rise';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { getActiveTrackData } from '../../src/lib/track-data';
+import { getActiveTrackData, getActiveTrackSource, setActiveTrack } from '../../src/lib/track-data';
 import { FlatGroundQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import { VehiclePhysics, type VehicleInputs } from '../../src/lib/sim/f12026-car/VehiclePhysics';
 import { turboBoostAsked, turboSteadyBoost, type CarPhysicsConfig } from '../../src/lib/sim/f12026-car/F12026CarConfig';
@@ -398,7 +398,7 @@ console.log('\n== Autopilot round Rwanda against the GT3');
     noteSkip('934 Rwanda laps', glb);
   } else {
     const root = loadGlbGeometry(glb);
-    const lap = (sim: F12026CarSim, laps = 2) => {
+    const lap = (sim: F12026CarSim, laps = 2, on = track) => {
       sim.resetToStartGrid(true);
       sim.aiAutopilot = true;
       sim.aiPaceScale = 1;
@@ -418,7 +418,7 @@ console.log('\n== Autopilot round Rwanda against the GT3');
         const i = Math.min(2, sim.telemetry.lapCount - lap0);
         // Past the edge beyond the own driver's room on the flat kerbs (`ownRangeAt`): it follows the line onto them
         const lat = sim.lateralOffsetM;
-        const half = track.getSampleAtDistance(sim.sMeters).width / 2;
+        const half = on.getSampleAtDistance(sim.sMeters).width / 2;
         const [lo, hi] = sim.ownRangeAt(sim.sMeters);
         beyond[i] = Math.max(beyond[i], Math.abs(lat) - half - Math.max(0, (lat >= 0 ? hi : -lo) - half));
         maxSlip = Math.max(maxSlip, (Math.abs(Math.atan2(sim.vyMs, Math.max(1, sim.vxMs))) * 180) / Math.PI);
@@ -440,7 +440,14 @@ console.log('\n== Autopilot round Rwanda against the GT3');
     const t3 = m.tyres[2] ?? [0, 0, 0, 0];
     check('third lap: slicks at 56 °C or more front, 64 °C rear (on the step to 94 %, full at 80 °C)', Math.min(t3[0], t3[1]) >= 56 && Math.min(t3[2], t3[3]) >= 64,
       `tyres by lap ${m.tyres.map((q) => q.join('/')).join(' → ')} °C`);
-    check('third lap: discs reach 450 °C front and 350 °C rear under braking', Math.min(m.discs[0], m.discs[1]) >= 450 && Math.min(m.discs[2], m.discs[3]) >= 350, `peak ${m.discs.join(' / ')} °C`);
+    // The discs are read on the full lap (`rwanda_official`): the short lap's new link (RISE 0.5) has fewer and lighter
+    // stops. Measured 2026-12-30: peaks 459 / 475 / 344 / 345 °C on the short lap, 487 / 489 / 350 / 350 on the full one
+    const short = getActiveTrackSource();
+    setActiveTrack('rwanda_official', JSON.parse(readFileSync('public/tracks/rwanda_official/track_data.json', 'utf8')));
+    const fullTrack = getActiveTrackData();
+    const full = lap(createPorsche934RsrSim(fullTrack, root), 3, fullTrack);
+    setActiveTrack(short.id, short.raw);
+    check('third lap: discs reach 450 °C front and 350 °C rear under braking', full.done && Math.min(full.discs[0], full.discs[1]) >= 450 && Math.min(full.discs[2], full.discs[3]) >= 350, `peak ${full.discs.join(' / ')} °C on the full lap`);
     const gt3 = lap(createAmgGt3Sim(track, root));
     console.log(`      the GT3 on the same autopilot: ${fmt(gt3.lapS, 2)} s, top ${fmt(gt3.top, 0)} km/h`);
   }

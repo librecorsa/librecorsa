@@ -432,8 +432,9 @@ impl Session {
                 Ok(json!({}))
             }
             "v4Coverage" => {
-                let idx = index(m, "carIdx")?;
-                let coverage = w.v4_coverage(idx).ok_or_else(|| format!("v4Coverage: no car at grid place {idx}"))?;
+                // The whole readout, as the WASM worker sends it: what V4 applied to the car too (its mass)
+                let text = w.v4_coverage_json(index(m, "carIdx")?)?;
+                let coverage: Value = serde_json::from_str(&text).map_err(|e| format!("v4Coverage: {e}"))?;
                 Ok(json!({ "coverage": coverage }))
             }
             "setAirDensity" => {
@@ -597,6 +598,10 @@ impl Session {
             "load_ai_line" => {
                 let n = self.world.load_ai_line(arg_u32(args, 0, name)?, &arg_f64_vec(args, 1, name)?)?;
                 json!(n)
+            }
+            "set_road_line" => {
+                self.world.set_road_line(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?)?;
+                Value::Null
             }
             "enable_ai_driver" => {
                 self.world.enable_ai_driver_on_line(arg_usize(args, 0, name)?, arg_u32(args, 1, name)?, &arg_json(args, 2, name)?)?;
@@ -855,7 +860,7 @@ mod tests {
 
     #[test]
     fn fingerprint_is_the_pages() {
-        assert_eq!(abi_sha256_hex(), "34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966");
+        assert_eq!(abi_sha256_hex(), "7b72a6e351866c478a19e8eaff1e65b1ed5eeca63a186667140f8f130e9a7e16");
     }
 
     #[test]

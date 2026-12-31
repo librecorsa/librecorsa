@@ -103,6 +103,8 @@ Two quirks apply across brands.
 | `cafe` | TinyUSB's example id | Simnet pedals |
 | `1234:bead` | vJoy's default ids | Any Simagic base in compatibility mode |
 
+**Vendor fallback.** A vendor id that only one sim-racing maker uses (`346e` MOZA, `0eb7` Fanatec, `3670` Simagic, `2433` Asetek, `3416` Cammus, `3514` Conspit) marks an unlisted product id as that maker's wheel gear (`WHEEL_MAKER_VENDORS` in `wheel-devices.ts`). It only says the device is wheel gear: its name still decides whether it steers, and a listed id, in any mode, always wins. Logitech and Thrustmaster are left out because they make gamepads too, and no shared id above ever counts.
+
 **Split devices.** On several brands the rim enumerates as its own USB device, so paddles and buttons arrive on a separate `Gamepad` from steering:
 
 - Asetek: rim `2433:f203` (single).

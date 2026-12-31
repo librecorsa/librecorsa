@@ -8,7 +8,7 @@ import { SHARE_IMAGE } from "@/lib/seo/share-image";
 import { DOCS_URL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESCRIPTION =
-  "Guides for LibreCorsa: keyboard, controller, and touch controls, force-feedback wheel setup, performance & FPS tuning, and 2026 F1 active aero & hybrid rules.";
+  "Guides for LibreCorsa: keyboard, controller, and touch controls, force-feedback wheel setup, performance & FPS tuning, and 2026 F1-style active aero & hybrid rules.";
 
 export const metadata: Metadata = {
   title: "Guides",

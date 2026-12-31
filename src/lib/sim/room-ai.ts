@@ -21,7 +21,7 @@ import type { BuiltTrackData } from '@/lib/track-data';
 import type { CollisionMode, NetworkVehiclePacket, PeerRaceProgress, RaceStartInfo, RoomAiDriver } from '@/lib/net/wire';
 import type { InterpolatedPeerState } from './multiplayer-sync';
 import type { MultiplayerRace, MultiplayerRaceFrame } from './race-session';
-import type { SimulatorCar } from './simulator-car';
+import type { FieldSim, SimulatorCar } from './simulator-car';
 import type { TrackEnvironment } from './track-environment';
 import { AiOpponentField, resolvePlayerVsRemoteCar, type RoomCarState, type RoomRemoteInput } from './ai-opponents';
 import { aiDriversFor } from './ai-drivers';
@@ -330,7 +330,7 @@ export class RoomAiDrivers {
   }
 
   /** The AI car `ai` and the host's car touch this frame: the room's rules, as a player's game judges a pair */
-  private hostPairSolid(ai: SimulatorCar): boolean {
+  private hostPairSolid(ai: FieldSim): boolean {
     const car = this.cars.find((c) => c.state.sim === ai);
     return car ? (this.hostPairVerdict(car)?.solid ?? false) : false;
   }
@@ -341,7 +341,7 @@ export class RoomAiDrivers {
    * car's own lap clock), then only once the pair is first seen clear (`ClearHold`); under full contact (`on`) always,
    * as in an AI race
    */
-  private aiPairSolid(a: SimulatorCar, b: SimulatorCar): boolean {
+  private aiPairSolid(a: FieldSim, b: FieldSim): boolean {
     if (this.collisions === 'off') return false;
     const f = this.frameNow;
     if (!f || !f.race.ghostsOpeningLap) return true;

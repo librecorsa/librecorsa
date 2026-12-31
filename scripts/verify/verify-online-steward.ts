@@ -4,6 +4,7 @@
  *
  *   npx tsx scripts/verify/verify-online-steward.ts
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { AT_FAULT_GHOST_S, RACE_GHOST_S, RaceSteward, RESTORE_NUMBER_GAP, type StewardConfig } from '../../src/lib/net/steward/race-steward';
 import { CarHistory, yawOf, type StatePacketLike } from '../../src/lib/net/steward/car-history';
 import { CarModeration } from '../../src/lib/net/steward/auto-moderation';
@@ -487,6 +488,21 @@ function sideBySide(p: (t: number, tc: number) => Pose, k: (t: number, tc: numbe
   check('notice: a player on probation is told at the start', at0?.kind === 'info' && /ghost/i.test(at0.text) && /3/.test(at0.detail ?? ''), JSON.stringify(at0));
   check('notice: on the safety ghost the reason is the rating', /rating/i.test(low.feed(1, (p) => p)[0]?.detail ?? ''));
   check('notice: gone after the start, and never for a player not ghosted', fresh.feed(30, (p) => p).length === 0 && fine.feed(0, (p) => p).length === 0);
+}
+{
+  // A driver alone at the start is never rated (the page runs that race against the AI itself), so the ghost rule says so
+  const otherDriver: Record<string, string> = {
+    ar: 'سائق آخر', de: 'anderen Fahrer', en: 'another driver', es: 'otro piloto', fr: 'autre pilote', id: 'pembalap lain', it: 'altro pilota',
+    ja: '他のドライバー', ko: '다른 드라이버', 'pt-BR': 'outro piloto', tr: 'başka bir sürücü', vi: 'tay đua khác', 'zh-Hans': '其他车手', 'zh-Hant': '其他車手',
+  };
+  const silent = readdirSync('src/i18n/messages', { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap(({ name }) => {
+      const text = JSON.parse(readFileSync(`src/i18n/messages/${name}/game.json`, 'utf8')).raceControl as Record<string, string>;
+      return ['safetyGhostTarget', 'safetyGhostDetail'].filter((key) => !text[key].includes(otherDriver[name])).map((key) => `${name}.${key}`);
+    });
+  check('ghost text: every language says only a race with another driver counts', silent.length === 0, silent.join(' '));
+  check('ghost text: the online docs say the same', /only races with at least one other driver on the grid are rated/i.test(readFileSync('docs/ONLINE.md', 'utf8')));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

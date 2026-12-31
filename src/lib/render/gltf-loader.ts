@@ -147,6 +147,21 @@ class SealedGltfLoader extends GLTFLoader {
 }
 
 /**
+ * Lets go of the file a model was read from, once all of it is loaded: the loader's result holds its parser, which
+ * holds the file (94 MB for Las Vegas) for as long as anything holds the result. Nothing more can be asked of the parser
+ */
+export function letGoOfModelFile(gltf: GLTF): void {
+  const { parser } = gltf;
+  const binary = parser.extensions.KHR_binary_glTF as { body: ArrayBuffer | null } | undefined;
+  if (binary) {
+    // (freed here, not at some later garbage collection: every mesh and image has its own copy of its bytes)
+    (binary.body as (ArrayBuffer & { transfer?: (length: number) => ArrayBuffer }) | null)?.transfer?.(0);
+    binary.body = null;
+  }
+  (parser as unknown as { cache: { removeAll(): void } }).cache.removeAll();
+}
+
+/**
  * A model file's bytes at low priority, to be parsed later: on the worker, or through three's own download where that
  * can't
  */

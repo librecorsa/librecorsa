@@ -170,7 +170,7 @@ export interface LapReport {
 /** Two flying laps on V4's driver at full skill */
 export async function v4Lap(c: Circuit, vehicle: VehicleModelId, own: CarSimProfile | null): Promise<LapReport> {
   const { car: ts, start } = startOf(c, vehicle, true, own);
-  const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1', own });
+  const car = await V4Car.create(vehicle, c, start, { driver: { skill: 1, aggression: 0.5 }, line: ts.racingLineId ?? 'f1', own, asPlayer: true });
   const out: LapReport = { laps: [], topKmh: 0, slipDeg: 0, slideS: 0 };
   let prev: Reading | null = null;
   let lastS = NaN;

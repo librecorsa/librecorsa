@@ -129,6 +129,15 @@ function main(): void {
   const sC = envC.weather.waterAt(shadow.sMeters, shadow.lateralOffsetM, lineAt(shadow.sMeters));
   check("the road is swept where the car was placed, as by a car really there", wA === wB, `${wA} ${wB}`);
   check("...and not where the shadow is", sA !== sC, `${sA} ${sC}`);
+  // weatherPaceScale / weatherPaceMargin also read the placed position, not the unmoved shadow's sMeters
+  const scaleA = envA.weatherPaceScale(carA);
+  const scaleB = envB.weatherPaceScale(carB);
+  const scaleC = envC.weatherPaceScale(carC);
+  const marginA = envA.weatherPaceMargin(carA);
+  const marginB = envB.weatherPaceMargin(carB);
+  const marginC = envC.weatherPaceMargin(carC);
+  check("weatherPaceScale honors placeAt", scaleA === scaleB && scaleA !== scaleC, `${scaleA} ${scaleB} ${scaleC}`);
+  check("weatherPaceMargin honors placeAt", marginA === marginB && marginA !== marginC, `${marginA} ${marginB} ${marginC}`);
   // Let go: read at its own place again
   envA.placeAt(carA, null);
   envA.update(1 / 60, [carA]);

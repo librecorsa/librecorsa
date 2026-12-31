@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
 const EXPECTED_GOLDEN = 'a1eacc89afb1ace92239996331d64b56c71f5c954a6c18f3e0afea1f20c26082';
-const EXPECTED_ABI = '34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966';
+const EXPECTED_ABI = '7b72a6e351866c478a19e8eaff1e65b1ed5eeca63a186667140f8f130e9a7e16';
 const EXPECTED_SAB_BYTES = 27648;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

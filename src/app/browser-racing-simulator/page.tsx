@@ -65,7 +65,7 @@ const FAQS = [
   },
   {
     q: "Can I race online against real people?",
-    a: "Yes. Join a scheduled open race every 15 minutes (with a 30-to-45-minute race on the hour) or host a private multiplayer room with an invite link or six-character code for up to 16 drivers.",
+    a: "Yes. Join an open race every 15 minutes, a longer one every half hour or a 45-minute one every two hours, or host a private multiplayer room with an invite link or six-character code for up to 16 drivers.",
   },
   {
     q: "Does it support dynamic weather and night racing?",
@@ -181,12 +181,12 @@ export default function BrowserRacingSimulatorPage() {
           </li>
           <li>
             <span className="font-semibold text-lc-chalk">AI races, Career &amp; Time Trials.</span> Climb through
-            Career mode, benchmark your pace in Weekly Challenges and Time Trials with ghost recordings, or customize AI
-            difficulty and grid size.
+            Career mode, chase the target times of three new Time Trials a week, or customize AI difficulty and
+            grid size.
           </li>
           <li>
-            <span className="font-semibold text-lc-chalk">Multiplayer racing.</span> Jump into scheduled open races
-            every 15 minutes (with longer endurance races on the hour), track safety ratings and standings, or share a
+            <span className="font-semibold text-lc-chalk">Multiplayer racing.</span> Set a qualifying lap and jump into open
+            races round the clock, from 8 to 45 minutes long, score points for the weekly championship, or share a
             six-character invite code to race friends privately.
           </li>
           <li>

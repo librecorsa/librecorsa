@@ -61,7 +61,7 @@ impl BrushTyre {
     ///
     /// `(1 + f) 3u(1 − u)² + u²(3 − 2u)` is highest at `u = (1 + f) / (1 + 3f)`: at the data's peak without a fullness
     /// `f`, short of it with one (0.75 of it at `f = 0.2`). V4 publishes its peak slips there, so what aims at them aims at
-    /// the most grip; V3 keeps the TS car's.
+    /// the most grip; its cars carry no fullness, so that is the data's peak. V3 keeps the TS car's.
     #[must_use]
     pub fn force_peak_share(&self) -> f64 {
         (1.0 + self.fullness) / (1.0 + 3.0 * self.fullness)

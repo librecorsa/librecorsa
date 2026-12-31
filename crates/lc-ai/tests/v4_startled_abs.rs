@@ -36,6 +36,7 @@ fn a_v4_driver_startled_while_braking_keeps_its_abs() {
     w.load_ai_line(1, &s_n).unwrap();
     let (x, _, z) = track.world_pos(0.0, 0.0);
     w.spawn_car(0, VEHICLE_CODE_AMG_GT3, x, 0.0, z, track.heading_rad(0.0), 45.0).unwrap();
+    w.set_field_car(0, true).unwrap();
     w.enable_ai_driver_on_line(0, 1, r#"{"skill": 1.0, "gripScale": 1.04}"#).unwrap();
     w.start_race(1, 1);
     let mut sab = vec![0u8; SAB_TOTAL_BYTES];

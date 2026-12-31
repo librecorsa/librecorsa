@@ -338,9 +338,9 @@ export class WasmWorkerTransport {
   }
 
   /**
-   * The track's ground and walls: their buffers copied to the worker as they are (a structured copy, the page's own
-   * left as they were), and encoded to LCTG / LCTW there, so the page's thread never builds the blobs (over 100 MB on
-   * a big circuit)
+   * The track's ground and walls: their buffers posted to the worker as they are (the ground's are shared memory where
+   * the page has it, so nothing is copied; else a structured copy), and handed to the sim there, so the page's thread
+   * never builds a blob (over 200 MB on a big circuit)
    */
   async loadTrack(ground: TrackColliderBuffers, walls?: TrackWallBuffers | null): Promise<void> {
     await this.request("loadTrackBuffers", { ground, walls: walls ?? null });

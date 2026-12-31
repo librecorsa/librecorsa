@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { VEHICLE_MODEL_IDS, type VehicleModelId } from "@/types/f1";
 import type { SimRealism } from "@/lib/sim/sim-realism";
-import { boardChoiceOf, boardChoices, revisionOnBoard, type LeaderboardEntry, CIRCUIT_REVISION_STEP, V4_FIRST_PHYSICS } from "@/lib/sim/lap-types";
+import { boardChoiceOf, boardChoices, revisionOnChoice, type LeaderboardEntry, CIRCUIT_REVISION_STEP, V4_FIRST_PHYSICS } from "@/lib/sim/lap-types";
 import {
   BOARD_FILTER_PREFS_KEY,
   BOARD_PAGE_SIZE,
@@ -253,14 +253,18 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
   // The board read: the caller's pick, else the one picked here, else the one laps go on now; a pick is held by its id
   // and found again on each circuit. A challenge week that ended with no laps on the current board but laps on an older
   // one (the physics changed since that week) opens on the newest of those, unless a board was picked on that week's
-  const choices = boardChoices(circuit);
+  const choices = boardChoices(circuit, car);
   /** The board a pick was made on: the car's, or the car's in that challenge week */
   const boardOf = `${car}|${eventId}`;
   const [boardPick, setBoardPick] = useState<{ id: string; on: string } | null>(null);
   const [autoOlder, setAutoOlder] = useState<{ of: string; id: string } | null>(null);
   const pickedHere = boardPick?.on === boardOf;
   const autoHere = boardChoice === undefined && autoOlder?.of === boardOf && !pickedHere ? autoOlder.id : null;
-  const choice = boardChoiceOf(circuit, autoHere ?? boardChoice ?? boardPick?.id);
+  const choice = boardChoiceOf(circuit, autoHere ?? boardChoice ?? boardPick?.id, car);
+  // A caller that keeps the board may hold one this car doesn't have (another car's closed board): told which is shown
+  useEffect(() => {
+    if (boardChoice !== undefined && boardChoice !== choice.id) onBoardChoiceChange?.(choice.id);
+  }, [boardChoice, choice.id]);
   const older = !choice.current;
   /** The board's base revision (every car's board is read by it) */
   const version = choice.base;
@@ -272,7 +276,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
     onBoardChoiceChange?.(id);
   };
   /** The car's revision on that board */
-  const physics = revisionOnBoard(version, car);
+  const physics = revisionOnChoice(choice, car);
   const filtersOn = [noAssists, wetOnly, damageOnly].filter(Boolean).length;
 
   // The board shown: another circuit, car, week, realism board, filter or physics board starts on its first page again
@@ -312,7 +316,7 @@ export const OnlineBoard: React.FC<OnlineBoardProps> = ({
         // An ended challenge week with no laps on the current board but laps on an older one: the newest of those, read
         // before anything is shown (never over a board picked on that week's)
         if (event?.ended && boardChoice === undefined && !pickedHere && !older && board && board.total === 0) {
-          const kept = choices.find((c) => !c.current && board.physics.includes(revisionOnBoard(c.base, event.vehicle)));
+          const kept = choices.find((c) => !c.current && board.physics.includes(revisionOnChoice(c, event.vehicle)));
           if (kept) {
             setAutoOlder({ of: boardOf, id: kept.id });
             return;

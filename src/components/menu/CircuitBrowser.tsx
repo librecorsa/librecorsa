@@ -4,6 +4,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { BASE_ALTITUDE_M } from "@/lib/track-data";
 import {
+  CIRCUIT_COMMUNITY_META,
   CIRCUIT_QUALITY_META,
   CIRCUIT_REGIONS,
   circuitRegionLabel,
@@ -13,6 +14,7 @@ import {
   LIBRECORSA_MODDER,
   circuitModder,
   circuitQualityMeta,
+  isCommunityVenue,
   circuitType,
   isFreeRoam,
   type CircuitQuality,
@@ -24,6 +26,7 @@ import { SettingRow, Skeleton, Tooltip } from "@/components/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/icons/Icon";
 import { cx } from "@/components/ui/styles";
+import { CommunityBadge } from "@/components/ui/badges/CommunityBadge";
 import { StateBadge } from "@/components/ui/badges/StateBadge";
 import { useUnits } from "@/lib/settings/ui-prefs";
 import { DISTANCE_LABEL, distanceIn } from "@/lib/settings/units";
@@ -139,8 +142,8 @@ const DetailPersonalBests: React.FC<{
 };
 
 /**
- * The circuit browser of the title menu's Circuit panel: venues by region, type and the player's favourites and
- * recents, with every layout of a venue on one card (a switch in the detail pane picks the layout to load).
+ * The circuit browser of the title menu's Circuit panel: venues from A to Z (or by region, quality, length and more),
+ * filtered by type and the player's favourites and recents, with every layout of a venue on one card (a switch in the detail pane picks the layout to load).
  */
 export const CircuitBrowser: React.FC<{
   /** The loaded circuit */
@@ -204,6 +207,7 @@ export const CircuitBrowser: React.FC<{
           { id: "fav", label: tx("showFavourites"), test: (v) => v.layouts.some((l) => favs.includes(l.id)) },
           { id: "recent", label: tx("showRecent"), test: (v) => v.layouts.some((l) => recent.includes(l.id)) },
           ...(venues.some(isOriginal) ? [{ id: "original", label: CIRCUIT_QUALITY_META.original.filterLabel, test: isOriginal }] : []),
+          ...(venues.some(isCommunityVenue) ? [{ id: "community", label: CIRCUIT_COMMUNITY_META.filterLabel, test: isCommunityVenue }] : []),
         ],
       },
     ];
@@ -248,7 +252,9 @@ export const CircuitBrowser: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [venues, favs, recent, qualities, tx]);
 
+  // The first is the one the browser opens on
   const sorts: BrowserSort<CircuitVenue>[] = [
+    { id: "name", label: tx("sortName"), heading: tx("headingName"), compare: byName },
     { id: "region", label: tx("sortRegion"), groupBy: (v) => circuitRegionLabel(v.region), groupOrder: CIRCUIT_REGIONS.map(circuitRegionLabel), compare: byName },
     {
       id: "quality",
@@ -261,7 +267,6 @@ export const CircuitBrowser: React.FC<{
       ],
       compare: byName,
     },
-    { id: "name", label: tx("sortName"), heading: tx("headingName"), compare: byName },
     {
       id: "length",
       label: tx("sortLength"),
@@ -291,7 +296,7 @@ export const CircuitBrowser: React.FC<{
           v.region,
           ...v.layouts.flatMap((l) => {
             const q = circuitQualityMeta(l);
-            return [l.layout, CIRCUIT_TYPE_LABELS[circuitType(l)], circuitModder(l), q.badge, q.filterLabel];
+            return [l.layout, CIRCUIT_TYPE_LABELS[circuitType(l)], circuitModder(l), q.badge, q.filterLabel, l.community ? `${CIRCUIT_COMMUNITY_META.filterLabel} ${l.community}` : ""];
           }),
         ].join(" ")
       }
@@ -350,6 +355,7 @@ export const CircuitBrowser: React.FC<{
           badges: (
             <>
               <TrackQualityBadge track={t} size="sm" />
+              {t.community ? <CommunityBadge maker={t.community} size="sm" /> : null}
               {circuitType(t) === "hillclimb" ? (
                 <Badge size="sm" icon="trackHillClimb">
                   {tx("hillClimb")}
@@ -395,6 +401,7 @@ export const CircuitBrowser: React.FC<{
               </p>
               <span className="mt-1 flex flex-wrap gap-1.5">
                 <TrackQualityBadge track={t} size="sm" />
+                {t.community ? <CommunityBadge maker={t.community} size="sm" /> : null}
                 {[...typesOf(v)].map((ty) => (
                   <Badge key={ty} size="sm" icon={ty === "hillclimb" ? "trackHillClimb" : ty === "freeroam" ? "freeRoam" : "trackCircuit"}>
                     {CIRCUIT_TYPE_LABELS[ty]}

@@ -15,6 +15,10 @@
  *  4. Another ABI, no WasmSimWorld, a worker crash, a world that throws: `failed` latches, calls reject
  *  5. dispose(): a zero-force sample, `world.free()`, the worker closed
  *  6. sendInput allocates nothing in shared mode; neither file touches the DOM or three.js
+ *  7. A long command runs in pieces, each published: the parts' stamps negated, their track limits carrying the command
+ *     before's, the last publish the command's own; the field command taken at a command's start
+ *  8. A worker slower than real time for a while takes less of a command that holds several frames; one stall doesn't
+ *     say so, and it takes the whole again once it has made up what it was behind
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -868,6 +872,126 @@ async function main(): Promise<void> {
     } finally {
       mtHigh.end();
       noteV4GridCap(null);
+    }
+  });
+
+  await run("7. a long command runs in pieces of about 8 steps, each published, the field command taken at its start", async () => {
+    const r = rig({ shared: true, mode: "mt", autoStep: true });
+    const t = r.transport;
+    const step = FakeWorld.prototype.step_500hz;
+    /** What each of the world's calls found published (the call before's), and the steps it was asked for */
+    const seen: { steps: number; wall: number; flags: number; edge0: number; poseSeq: number; latches: number }[] = [];
+    /** The track limits each coming call latches: [flags, front left wheel past the edge (m)] */
+    let latch: [number, number][] = [];
+    const published = (steps: number, latches: number) => {
+      const view = t.sab;
+      const taken = { slot: 0, seq: 0 };
+      view.acquire("hud", taken);
+      const at = view.hudOffset(taken.slot);
+      return {
+        steps,
+        wall: view.view.getFloat64(at + HF.wall_ms.offset, true),
+        flags: view.view.getUint32(at + HF.track_limit_flags.offset, true),
+        edge0: view.view.getFloat32(at + HF.wheel_off_edge_m.offset, true),
+        poseSeq: view.load("pose_seq"),
+        latches,
+      };
+    };
+    try {
+      await t.init();
+      await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+      const world = FakeWorld.instances.at(-1)!;
+      FakeWorld.prototype.step_500hz = function (this: FakeWorld, img: Uint8Array, steps: number): number {
+        if (this !== world) return step.call(this, img, steps);
+        seen.push(published(steps, this.fieldLatches));
+        // (a new field command while the command runs: the world is to see it from the next command on)
+        if (seen.length === 3) t.writeFieldCommand((c) => c.view.setFloat32(c.base + FieldCommand.f.cap_ms.offset + 4, 33, true));
+        const out = step.call(this, img, steps);
+        const [flags, edge] = latch.shift() ?? [0, 0];
+        const dv = new DataView(img.buffer, img.byteOffset);
+        dv.setUint32(SAB_HUD_OFFSET + HF.track_limit_flags.offset, flags, true);
+        dv.setFloat32(SAB_HUD_OFFSET + HF.wheel_off_edge_m.offset, edge, true);
+        return out;
+      };
+      const command = async (dtS: number, wallMs: number) => {
+        const tick0 = world.tick;
+        t.sendInput((c) => {
+          c.set(IF.frame_dt_s, dtS);
+          c.set(IF.wall_ms, wallMs);
+        });
+        await until(() => world.tick > tick0);
+        return world.tick - tick0;
+      };
+      latch = [[0x1, 0.1]];
+      await command(0.01, 1000);
+      const seqA = t.sab.load("pose_seq");
+      seen.length = 0;
+      latch = [[0, 0], [0x2, 0.3], [0, 0], [0x4, 0.2], [0, 0], [0, 0]];
+      const steps = await command(0.1, 2000);
+      const last = published(0, world.fieldLatches);
+      check("7. a 100 ms command: 50 steps in pieces of 8 and a last of 10", steps === 50 && seen.map((x) => x.steps).join() === "8,8,8,8,8,10", `${steps}: ${seen.map((x) => x.steps).join()}`);
+      check("7. each piece published before the next is stepped", last.poseSeq - seqA === 6 && seen.every((x, i) => x.poseSeq === seqA + i), `${seqA} ${seen.map((x) => x.poseSeq).join()} ${last.poseSeq}`);
+      check("7. a part's stamp is the command's negated, the last one's the command's", seen.map((x) => x.wall).join() === "1000,-2000,-2000,-2000,-2000,-2000" && last.wall === 2000, `${seen.map((x) => x.wall).join()} ${last.wall}`);
+      check("7. parts carry the limits latched so far and the command before's", seen.slice(1).map((x) => x.flags).join() === "1,3,3,7,7", seen.map((x) => x.flags).join());
+      check("7. the last publish carries the command's own limits, all of them", last.flags === 0x6 && Math.abs(last.edge0 - 0.3) < 1e-6, `${last.flags} ${last.edge0}`);
+      check("7. a field command written mid-command waits for the next", last.latches === seen[0].latches && seen.every((x) => x.latches === seen[0].latches), `${seen.map((x) => x.latches).join()} ${last.latches}`);
+      seen.length = 0;
+      latch = [[0, 0]];
+      const nine = await command(0.018, 3000);
+      check("7. a 60 Hz frame is one piece, and takes the field command", nine === 9 && seen.length === 1 && seen[0].wall === 2000 && world.fieldLatches === seen[0].latches + 1 && world.lastCap1 === 33, `${nine} ${seen.length} ${world.fieldLatches} ${world.lastCap1}`);
+      check("7. ...its limits its own", published(0, 0).flags === 0, String(published(0, 0).flags));
+      await t.dispose();
+    } finally {
+      FakeWorld.prototype.step_500hz = step;
+      r.end();
+    }
+  });
+
+  await run("8. a worker slower than real time for a while takes less a command; one stall doesn't say so", async () => {
+    let clockMs = 0;
+    let stepMs = 1;
+    const r = rig({ shared: false, mode: "st", autoStep: true, now: () => clockMs });
+    const t = r.transport;
+    const step = FakeWorld.prototype.step_500hz;
+    try {
+      await t.init();
+      await t.spawnCar(0, 1, { x: 0, y: 0, z: 0, yawRad: 0, speedMs: 10 });
+      const world = FakeWorld.instances.at(-1)!;
+      FakeWorld.prototype.step_500hz = function (this: FakeWorld, img: Uint8Array, steps: number): number {
+        if (this === world) clockMs += steps * stepMs;
+        return step.call(this, img, steps);
+      };
+      /** The steps one 50 ms command of `frames` page frames runs */
+      const command = async (frames: number) => {
+        const tick0 = world.tick;
+        t.sendInput((c) => {
+          c.set(IF.frame_dt_s, 0.05);
+          c.set(IF.folded_frames, frames);
+        });
+        await until(() => world.tick > tick0);
+        return world.tick - tick0;
+      };
+      const run50 = async (n: number, frames = 6) => {
+        const out: number[] = [];
+        for (let i = 0; i < n; i++) out.push(await command(frames));
+        return out;
+      };
+      check("8. keeping up: the whole command", (await run50(5)).every((n) => n === 25));
+      stepMs = 40;
+      const hitch = await command(6);
+      stepMs = 1;
+      check("8. one stall of a second is not slowness: the next commands are whole", hitch === 25 && (await run50(6)).every((n) => n === 25), String(hitch));
+      stepMs = 3;
+      const slow = await run50(14);
+      check("8. a worker at 2/3 of real time: whole for 10 commands (250 ms behind), then 32 ms of each", slow.join() === "25,25,25,25,25,25,25,25,25,25,16,16,16,16", slow.join());
+      check("8. a command of one frame is taken whole even then", (await command(1)) === 25);
+      stepMs = 0.5;
+      const back = await run50(16);
+      check("8. keeping up again, it takes less until the time behind is made up, then the whole", back[0] === 16 && back.at(-1) === 25 && back.join().indexOf("25,16") < 0, back.join());
+      await t.dispose();
+    } finally {
+      FakeWorld.prototype.step_500hz = step;
+      r.end();
     }
   });
 

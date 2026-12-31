@@ -221,7 +221,8 @@ const SUSPENSIONS: SuspensionsData = {
       [0.440, -0.0062, -0.145],
       [0.487, -0.1670, 0.215],
       [0.487, -0.1906, -0.155],
-      // Ball joints inside the 18" barrel: KPI 7.4°, caster 5.3°, 26 mm kingpin scrub and 31 mm trail at the ground
+      // Ball joints inside the 18" barrel: KPI 7.4°, caster 5.3° [no source], 26 mm kingpin scrub and 31 mm trail at the
+      // ground. V4 has its own points, on 11° of caster (`front_hardpoints` in crates/lc-ai/src/v4_calibration.rs)
       [0.088, 0.142, -0.014],
       [0.052, -0.136, 0.012],
       [0.447, -0.1554, 0.160],
@@ -834,7 +835,8 @@ export const AMG_GT3_CONFIG = {
     // Reference telemetry needs ~1.4° of road-wheel angle per g beyond the geometric (Ackermann) angle, ours ~0.3° rigid: this
     // much rack / bush flex makes up the difference without moving the grip limit [motec]
     steerComplianceDegPerKN: 0.3,
-    // ~7° caster on a road-car-derived upright: more caster trail than the F1's 12 mm, so a heavier rim
+    // More caster trail than the F1's 12 mm, so a heavier rim [no source; the hardpoints above have 31 mm, which V4 takes
+    // in its place]
     ffbMechanicalTrailM: 0.025,
     // Electro-hydraulic power steering: an electrically driven pump, so its flow (and the assist) follows road speed, as
     // the AMG road car's speed-sensitive steering does. A rotary valve's ≈ 2 Nm on-centre lap, full assist (1.4 Nm per

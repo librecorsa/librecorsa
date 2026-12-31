@@ -178,6 +178,12 @@
     "again": "再按一次以確認",
     "spoken": "長按以確認，或按兩次。"
   },
+  "mute": {
+    "muted": "已靜音",
+    "undo": "已靜音，按 {key} 恢復",
+    "soundOn": "聲音已開啟",
+    "turnOn": "開啟聲音"
+  },
   "holiday": {
     "holidays": "佳節愉快",
     "christmas": "聖誕快樂",

@@ -165,27 +165,57 @@ config_struct! {
 }
 
 /// `TyresThermalPatchData` and its `Partial`.
+///
+/// `v4_thermal_performance_curve` is omitted from `Debug` when `None` so cars that do not author an optional V4 curve
+/// keep the exact `Debug` representation (and GGV measurement key) they had before the field existed.
 macro_rules! tyres_thermal_data {
     ($($(#[$fm:meta])* $field:ident: $req:ident $ty:ty,)*) => {
-        config_struct! {
-            /// A compound's heat model (`TyresThermalPatchData`).
-            pub struct TyresThermalPatchData {
-                $($(#[$fm])* pub $field: tyres_thermal_data!(@ty $req $ty),)*
+        /// A compound's heat model (`TyresThermalPatchData`).
+        #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        pub struct TyresThermalPatchData {
+            $($(#[$fm])* pub $field: tyres_thermal_data!(@ty $req $ty),)*
+        }
+
+        impl core::fmt::Debug for TyresThermalPatchData {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                let mut s = f.debug_struct("TyresThermalPatchData");
+                $(tyres_thermal_data!(@dbg s, self, $field, $req);)*
+                s.finish()
             }
         }
-        config_struct! {
-            /// `Partial<TyresThermalPatchData>`.
-            pub struct TyresThermalPatchDataPartial {
-                $($(#[$fm])* pub $field: Option<$ty>,)*
+
+        /// `Partial<TyresThermalPatchData>`.
+        #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        pub struct TyresThermalPatchDataPartial {
+            $($(#[$fm])* pub $field: Option<$ty>,)*
+        }
+
+        impl core::fmt::Debug for TyresThermalPatchDataPartial {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                let mut s = f.debug_struct("TyresThermalPatchDataPartial");
+                $(tyres_thermal_data!(@dbg s, self, $field, $req);)*
+                s.finish()
             }
         }
     };
     (@ty req $ty:ty) => { $ty };
     (@ty opt $ty:ty) => { Option<$ty> };
+    (@ty opt_omit_none_dbg $ty:ty) => { Option<$ty> };
+    (@dbg $s:ident, $self:ident, $field:ident, opt_omit_none_dbg) => {
+        if $self.$field.is_some() {
+            $s.field(stringify!($field), &$self.$field);
+        }
+    };
+    (@dbg $s:ident, $self:ident, $field:ident, $other:ident) => {
+        $s.field(stringify!($field), &$self.$field);
+    };
 }
 
 tyres_thermal_data! {
     thermal_performance_curve: req LutPoints,
+    v4_thermal_performance_curve: opt_omit_none_dbg LutPoints,
     #[serde(rename = "optimalTempC")]
     optimal_temp_c: req [f64; 2],
     surface_heat_capacity: req f64,

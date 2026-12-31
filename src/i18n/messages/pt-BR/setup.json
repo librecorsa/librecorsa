@@ -48,6 +48,9 @@
     "testVibrationHint": "Uma vibração curta em todos os controles conectados",
     "test": "Testar"
   },
+  "vibrationKinds": {
+    "title": "O que vibra"
+  },
   "padButtons": {
     "title": "Botões",
     "descriptionStick": "Analógico direito para cima acelera, para baixo freia, esquerdo esterça",
@@ -91,12 +94,16 @@
     "refusedTriggersLeft": "{button} é {pedal, select, throttle {o acelerador} brake {o freio} other {a embreagem}}. Pressione outro botão ou mova os pedais para o analógico esquerdo",
     "capturing": "Pressione um botão do controle. Esc cancela; para após {seconds} s",
     "moveOrPress": "Mova um analógico ou pressione",
-    "pressForPedal": "Mova um analógico ou pressione um botão para {pedal}",
+    "pressForPedal": "Mova ou gire um analógico, ou pressione um botão para {pedal}",
     "pedalAria": "{pedal}: {source}. Alterar",
-    "capturingPedal": "Mova um analógico ou pressione um botão do controle. Esc cancela; para após {seconds} s",
+    "capturingPedal": "Mova um analógico, gire-o em círculo para qualquer direção ou pressione um botão. Esc cancela; para após {seconds} s",
     "refusedSteerLeft": "O analógico esquerdo esterça. Use o analógico direito ou um botão",
     "refusedSteerRight": "O analógico direito esterça. Use o analógico esquerdo ou um botão",
     "refusedPedal": "Essa entrada é {pedal, select, throttle {o acelerador} other {o freio}}. Escolha outra",
+    "anyDirection": "{pedal, select, throttle {Acelerador} brake {Freio} other {Embreagem}}: qualquer direção",
+    "anyDirectionHint": "Empurre o analógico para qualquer lado; quanto mais longe, mais pedal",
+    "pedalMoved": "{pedal, select, throttle {Acelerador} brake {Freio} other {Embreagem}} passou para {source}: um analógico não pode controlar dois pedais",
+    "clutchTakenOff": "Embreagem sem atribuição: um analógico não pode controlar dois pedais",
     "hint": "Toque num espaço e depois no botão desejado. Subir e reduzir marcha juntos selecionam o ponto morto.",
     "buttonMap": "Mapa de botões",
     "hideMap": "Ocultar mapa",
@@ -129,7 +136,8 @@
     "mfdValue": "Valor MFD",
     "notUsed": "Não usado",
     "axisPedal": "{pedal, select, throttle {Acelerador} brake {Freio} other {Embreagem}} {direction, select, up {para cima} down {para baixo} left {à esquerda} other {à direita}}",
-    "axisPedals": "{first, select, throttle {Acelerador} brake {Freio} other {Embreagem}} {firstDirection, select, up {para cima} down {para baixo} left {à esquerda} other {à direita}}, {second, select, throttle {acelerador} brake {freio} other {embreagem}} {secondDirection, select, up {para cima} down {para baixo} left {à esquerda} other {à direita}}"
+    "axisPedals": "{first, select, throttle {Acelerador} brake {Freio} other {Embreagem}} {firstDirection, select, up {para cima} down {para baixo} left {à esquerda} other {à direita}}, {second, select, throttle {acelerador} brake {freio} other {embreagem}} {secondDirection, select, up {para cima} down {para baixo} left {à esquerda} other {à direita}}",
+    "anyDirectionPedal": "{pedal, select, throttle {Acelerador} brake {Freio} other {Embreagem}}, qualquer direção"
   },
   "keyBindings": {
     "title": "Teclas",
@@ -186,6 +194,8 @@
     "triggerStiffness": "Rigidez dos gatilhos",
     "brakeThresholdWall": "Limiar de frenagem",
     "brakeThresholdWallHint": "Adiciona um degrau firme perto de 70% do curso do freio para modular melhor sem ABS",
+    "gearEffects": "Trocas de marcha e limitadores",
+    "gearEffectsHint": "Sentidos nos gatilhos e na resposta tátil HD",
     "rumbleStrength": "Intensidade da vibração",
     "hapticStrength": "Intensidade da resposta tátil",
     "engineVibration": "Vibração do motor",

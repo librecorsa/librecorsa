@@ -20,7 +20,8 @@
  * Where waits keep overshooting badly (a system whose timer is coarse), the pacer goes back to `setTimeout` for good.
  * Without shared memory it is `setTimeout` from the start, exactly as before.
  */
-import { SHARED_WAKE } from "./sim-shared";
+/** The page's message counter in both the simulation buffer and the wheel's two-word buffer. */
+export const SHARED_WAKE = 1;
 
 export interface PacedTimer {
   /** Calls `fn` at `atMs` (the `performance.now()` clock), or as soon after as the worker can: replaces a call waiting */

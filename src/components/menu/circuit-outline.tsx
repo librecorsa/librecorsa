@@ -2,9 +2,9 @@
 
 import React, { useEffect, useReducer, useState } from "react";
 import { buildHudMap, SECTOR_COLORS, type HudMap } from "@/components/hud/styles/hud-style-parts";
-import { withBasePath } from "@/lib/base-path";
 import { loadCircuitOutlines } from "@/lib/home/home-lazy-data";
 import type { LapOutline } from "@/lib/home/lap-outline";
+import { fetchTrackData } from "@/lib/model-builds";
 import { ACTIVE_TRACK_ID, getTrackData, type RawTrackJson, type TrackMetaExtras } from "@/lib/track-data";
 import type { TrackInfo } from "@/lib/track-registry";
 
@@ -140,7 +140,7 @@ async function pump(): Promise<void> {
       const abort = new AbortController();
       const timer = setTimeout(() => abort.abort(), FETCH_TIMEOUT_MS);
       try {
-        const res = await fetch(withBasePath(t.dataUrl), { signal: abort.signal });
+        const res = await fetchTrackData(t.dataUrl, { signal: abort.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         outlines.set(t.id, outlineOfRaw((await res.json()) as RawTrackJson));
       } catch {

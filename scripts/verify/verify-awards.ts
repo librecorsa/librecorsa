@@ -196,6 +196,15 @@ async function main(): Promise<void> {
   const tally = tallyMostDecorated(ranked);
   check("tallyMostDecorated: ignores current week and sorts gold > silver > bronze", tally.map((d) => `${d.nameKey}:${d.gold}-${d.silver}-${d.bronze}`).join(",") === "alice:1-2-0,carol:1-0-1,bob:1-0-0", tally.map((d) => `${d.nameKey}:${d.gold}-${d.silver}-${d.bronze}`).join(","));
 
+  // A GT car's restart (src/lib/car-board-resets.ts) is still Physics V4: a week driven before it keeps its podium
+  const gtWeek = (rows: readonly [string, number, number][]) =>
+    rankPodiums(
+      rows.map(([name, physics, ms]) => ({ event: "2026-W47", physics, track_id: "spielberg", vehicle: "amg-gt3", name_key: name, driver_name: name, lap_time_ms: ms, created_at: 1, id: name })),
+      NOW,
+    ).map((e) => `${e.physics}:${e.revision}:${e.podium.map((p) => p.nameKey).join("+")}`).join();
+  check("rankPodiums: a GT week from before the new tyres keeps its V4 podium", gtWeek([["alice", 10, 85_000], ["bob", 10, 86_000]]) === "v4:10:alice+bob", gtWeek([["alice", 10, 85_000], ["bob", 10, 86_000]]));
+  check("rankPodiums: a GT week driven on both has one V4 podium, the newer board's", gtWeek([["alice", 10, 85_000], ["carol", 20, 90_000]]) === "v4:20:carol", gtWeek([["alice", 10, 85_000], ["carol", 20, 90_000]]));
+
   // 2. Migration 0008 constraints ------------------------------------------------------------------------------------
   {
     const db = fakeD1(FULL);

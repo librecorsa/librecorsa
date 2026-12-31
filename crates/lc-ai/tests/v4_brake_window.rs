@@ -39,8 +39,9 @@ const TURNING_SLIP: f64 = -0.1;
 
 /// One case of `LC_BRAKE_WINDOW_CASES` (a JSON list): every car at `kmh`, on `water` mm, with the setup's brake pressure
 /// at `pressure` (a share), its bias moved by `bias` (a share, + forward) and its `compound`-th tyre (default: the one
-/// it is built on). `lockOnly` leaves out `best` and `from`; `trace` adds a slow squeeze up to the lock.
+/// it is built on). `car` keeps the case to that car. `lockOnly` leaves out `best` and `from`; `trace` adds a slow squeeze up to the lock.
 struct Case {
+    car: Option<String>,
     kmh: f64,
     water: f64,
     pressure: f64,
@@ -54,6 +55,7 @@ impl Case {
     fn read(v: &Value) -> Self {
         let num = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d);
         Self {
+            car: v.get("car").and_then(Value::as_str).map(str::to_string),
             kmh: num("kmh", 120.0),
             water: num("water", 0.0),
             pressure: num("pressure", 1.0),
@@ -289,7 +291,7 @@ fn car(id: &str, text: &str, cases: &[Case]) -> Value {
         "bias": veh.brake_bias(),
         "compound": veh.tyre_index,
         "compounds": compounds,
-        "windows": cases.iter().filter_map(|c| measure(id, &envelope, c)).collect::<Vec<_>>(),
+        "windows": cases.iter().filter(|c| c.car.as_deref().is_none_or(|car| car == id)).filter_map(|c| measure(id, &envelope, c)).collect::<Vec<_>>(),
     })
 }
 

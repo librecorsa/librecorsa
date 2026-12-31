@@ -90,6 +90,11 @@ let failed = false;
 let ids = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** (a function of its own: one made as a file settles would keep that file in memory until it runs) */
+const stopIdle = () => {
+  if (going.size === 0) stop("idle");
+};
+
 const available = () =>
   !failed && typeof window !== "undefined" && typeof Worker !== "undefined" && typeof Blob !== "undefined" && typeof URL?.createObjectURL === "function";
 
@@ -181,9 +186,7 @@ export function startDownload(url: string, low = false): Download | null {
       else reject(new Error(`${url}: ${why}`));
       if (going.size > 0) return;
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (going.size === 0) stop("idle");
-      }, IDLE_MS);
+      idleTimer = setTimeout(stopIdle, IDLE_MS);
     },
   };
   try {

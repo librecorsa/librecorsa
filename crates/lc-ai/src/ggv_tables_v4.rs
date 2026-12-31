@@ -3,12 +3,13 @@
 //! full pedal with the AI driver's ABS, the deceleration from 0.15 s to 0.5 s; full throttle with its TC, the
 //! acceleration over the next 0.5 s), on level ground with no wind, each car registered under its id so its V4
 //! calibration is on. The full lock, the wheelbase and the compression gain are the V3 table's. A V4 car plans on
-//! its table here ([`ggv_table_v4`]); a car with none plans on its V3 table. Measured 24 Dec 2026 on V4 revision 8, each
+//! its table here ([`ggv_table_v4`]); a car with none plans on its V3 table. Measured 27 Dec 2026 on V4 revision 10, each
 //! car on the tyre a race starts it on (`CarPhysicsConfig::v4_start_slot`), named above its table.
 //!
 //! Each table keeps the key of the car it was measured on ([`measured_on`]: the built car's config after its V4
 //! calibration, its compound, curing and tyre masses, and V4's revision). `v4_ggv_tables` fails when a fleet car's key
-//! is not its table's: re-measure with `LC_SIM_REQUIRE_FLEET=1 cargo test --release -p lc-ai --test v4_ggv_tables -- --ignored
+//! is not its table's, and when a car no longer does what a few points of its table say (the key can't see a change in the
+//! physics' code): re-measure with `LC_SIM_REQUIRE_FLEET=1 cargo test --release -p lc-ai --test v4_ggv_tables -- --ignored
 //! --nocapture print`, which prints this file's tables and keys.
 
 // Measured values: one may sit near a named constant
@@ -40,6 +41,10 @@ pub fn measured_on(car: &VehiclePhysics, car_id: &str) -> String {
     if car.v4_ride_offset_m != [0.0; 2] {
         h.update(format!("|{:?}", car.v4_ride_offset_m).as_bytes());
     }
+    // And one aligned to a document's camber
+    if car.v4_camber_trim_deg != [0.0; 2] {
+        h.update(format!("|camber trim {:?}", car.v4_camber_trim_deg).as_bytes());
+    }
     // And one whose rear wheels are sprung on their own
     if let Some(spring_base) = car.v4_solid_rear_axle {
         h.update(format!("|solid rear axle {spring_base:?}").as_bytes());
@@ -50,9 +55,9 @@ pub fn measured_on(car: &VehiclePhysics, car_id: &str) -> String {
 /// `amg-gt3` on V4, on the GT3 medium.
 pub const GGV4_AMG_GT3: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.586, 1.664, 1.752, 1.87, 2.003, 2.159, 2.312, 2.404],
-    brake_g: &[1.553, 1.633, 1.706, 1.817, 1.956, 2.131, 2.3, 2.387],
-    accel_g: &[0.74, 0.639, 0.465, 0.366, 0.248, 0.145, 0.046, -0.051],
+    lat_g: &[1.476, 1.565, 1.623, 1.738, 1.866, 2.01, 2.148, 2.224],
+    brake_g: &[1.578, 1.68, 1.746, 1.864, 2.016, 2.081, 2.141, 2.193],
+    accel_g: &[0.81, 0.511, 0.501, 0.36, 0.24, 0.133, 0.031, -0.155],
     compression_gain: 1.0,
     lock_road_deg: 320.0 / 12.6,
     wheelbase_m: 2.65,
@@ -61,9 +66,9 @@ pub const GGV4_AMG_GT3: GgvTable = GgvTable {
 /// `aston-vantage-gte` on V4, on the GT3 medium.
 pub const GGV4_ASTON_VANTAGE_GTE: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.728, 1.843, 1.948, 2.083, 2.244, 2.446, 2.636, 2.747],
-    brake_g: &[1.62, 1.722, 1.813, 1.919, 2.065, 2.236, 2.312, 2.401],
-    accel_g: &[0.715, 0.611, 0.441, 0.381, 0.263, 0.162, 0.05, -0.025],
+    lat_g: &[1.592, 1.687, 1.806, 1.93, 2.078, 2.264, 2.448, 2.55],
+    brake_g: &[1.86, 1.96, 2.03, 2.11, 2.174, 2.23, 2.281, 2.349],
+    accel_g: &[0.716, 0.56, 0.439, 0.382, 0.264, 0.163, 0.051, -0.024],
     compression_gain: 1.0,
     lock_road_deg: 240.0 / 15.5,
     wheelbase_m: 2.72,
@@ -72,9 +77,9 @@ pub const GGV4_ASTON_VANTAGE_GTE: GgvTable = GgvTable {
 /// `audi-r8-hit` on V4, on the prototype medium.
 pub const GGV4_AUDI_R8_HIT: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.306, 1.519, 1.686, 1.903, 2.137, 2.397, 2.67, 2.891],
-    brake_g: &[1.643, 1.784, 1.943, 2.167, 2.437, 2.568, 2.649, 2.74],
-    accel_g: &[0.959, 1.008, 0.777, 0.776, 0.611, 0.478, 0.307, 0.065],
+    lat_g: &[1.289, 1.503, 1.711, 1.926, 2.166, 2.437, 2.692, 2.907],
+    brake_g: &[1.621, 1.768, 1.943, 2.168, 2.464, 2.585, 2.672, 2.765],
+    accel_g: &[0.955, 1.0, 0.739, 0.695, 0.53, 0.475, 0.305, 0.064],
     compression_gain: 1.0,
     lock_road_deg: 180.0 / 18.0,
     wheelbase_m: 2.65,
@@ -83,9 +88,9 @@ pub const GGV4_AUDI_R8_HIT: GgvTable = GgvTable {
 /// `bmw-m1-procar` on V4, on the GT3 medium.
 pub const GGV4_BMW_M1_PROCAR: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.13, 1.134, 1.158, 1.193, 1.218, 1.239, 1.26, 1.273],
-    brake_g: &[1.304, 1.427, 1.433, 1.473, 1.514, 1.574, 1.645, 1.713],
-    accel_g: &[0.905, 0.662, 0.47, 0.425, 0.288, 0.104, 0.151, -0.044],
+    lat_g: &[1.078, 1.109, 1.163, 1.188, 1.211, 1.231, 1.252, 1.264],
+    brake_g: &[1.285, 1.4, 1.411, 1.451, 1.497, 1.556, 1.623, 1.681],
+    accel_g: &[0.874, 0.654, 0.466, 0.422, 0.286, 0.048, 0.149, -0.058],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 16.0,
     wheelbase_m: 2.53,
@@ -94,9 +99,9 @@ pub const GGV4_BMW_M1_PROCAR: GgvTable = GgvTable {
 /// `bmw-m6-gt3` on V4, on the GT3 hard.
 pub const GGV4_BMW_M6_GT3: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.644, 1.714, 1.79, 1.886, 1.997, 2.129, 2.247, 2.358],
-    brake_g: &[1.483, 1.6, 1.689, 1.806, 1.866, 1.925, 1.99, 2.081],
-    accel_g: &[0.757, 0.7, 0.523, 0.381, 0.254, 0.137, 0.025, -0.073],
+    lat_g: &[1.52, 1.596, 1.682, 1.775, 1.879, 2.0, 2.109, 2.205],
+    brake_g: &[1.606, 1.739, 1.826, 1.906, 1.959, 2.017, 2.083, 2.166],
+    accel_g: &[0.758, 0.699, 0.521, 0.38, 0.253, 0.136, 0.025, -0.073],
     compression_gain: 1.0,
     lock_road_deg: 283.0 / 15.0,
     wheelbase_m: 2.9,
@@ -105,9 +110,9 @@ pub const GGV4_BMW_M6_GT3: GgvTable = GgvTable {
 /// `cat04` on V4, on the prototype soft.
 pub const GGV4_CAT04: GgvTable = GgvTable {
     speeds_ms: &[6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0, 27.0, 30.0],
-    lat_g: &[0.676, 1.144, 1.248, 1.282, 1.252, 1.274, 1.286, 1.296, 1.303],
-    brake_g: &[0.709, 0.836, 0.934, 1.239, 1.229, 1.363, 1.402, 1.404, 1.496],
-    accel_g: &[0.646, 0.578, 0.522, 0.498, 0.514, 0.44, 0.391, 0.335, 0.236],
+    lat_g: &[0.694, 1.181, 1.264, 1.283, 1.279, 1.306, 1.318, 1.324, 1.327],
+    brake_g: &[0.712, 0.827, 0.929, 1.136, 1.21, 1.326, 1.408, 1.458, 1.482],
+    accel_g: &[0.646, 0.577, 0.512, 0.51, 0.521, 0.359, 0.237, 0.19, 0.233],
     compression_gain: 1.0,
     lock_road_deg: 100.0 / 5.04,
     wheelbase_m: 1.525,
@@ -116,9 +121,9 @@ pub const GGV4_CAT04: GgvTable = GgvTable {
 /// `chaparral-2d` on V4, on the GT3 medium.
 pub const GGV4_CHAPARRAL_2D: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.921, 0.936, 0.938, 0.933, 0.924, 0.897, 0.862, 0.841],
-    brake_g: &[1.1, 1.107, 1.119, 1.144, 1.167, 1.201, 1.239, 1.282],
-    accel_g: &[0.522, 0.561, 0.585, 0.207, 0.287, 0.234, 0.15, -0.034],
+    lat_g: &[0.904, 0.944, 0.946, 0.935, 0.92, 0.895, 0.868, 0.852],
+    brake_g: &[1.091, 1.095, 1.11, 1.131, 1.16, 1.188, 1.223, 1.262],
+    accel_g: &[0.486, 0.545, 0.541, 0.201, 0.285, 0.231, 0.147, -0.048],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 14.1,
     wheelbase_m: 2.311,
@@ -127,9 +132,9 @@ pub const GGV4_CHAPARRAL_2D: GgvTable = GgvTable {
 /// `chaparral-2d-67` on V4, on the GT3 medium.
 pub const GGV4_CHAPARRAL_2D_67: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.914, 0.914, 0.944, 0.937, 0.923, 0.896, 0.857, 0.822],
-    brake_g: &[1.026, 1.063, 1.093, 1.126, 1.151, 1.185, 1.216, 1.262],
-    accel_g: &[0.625, 0.653, 0.598, 0.297, 0.342, 0.116, 0.142, 0.07],
+    lat_g: &[0.898, 0.925, 0.938, 0.939, 0.924, 0.899, 0.862, 0.838],
+    brake_g: &[1.017, 1.049, 1.08, 1.109, 1.135, 1.166, 1.198, 1.241],
+    accel_g: &[0.544, 0.618, 0.586, 0.286, 0.338, 0.092, 0.139, 0.068],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 14.1,
     wheelbase_m: 2.311,
@@ -138,9 +143,9 @@ pub const GGV4_CHAPARRAL_2D_67: GgvTable = GgvTable {
 /// `copa-montana` on V4, on the GT3 hard.
 pub const GGV4_COPA_MONTANA: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.081, 1.11, 1.168, 1.241, 1.325, 1.421, 1.498, 1.61],
-    brake_g: &[1.29, 1.356, 1.424, 1.509, 1.613, 1.735, 1.855, 1.996],
-    accel_g: &[0.645, 0.459, 0.34, 0.197, 0.127, 0.024, -0.271, -0.378],
+    lat_g: &[1.084, 1.116, 1.173, 1.243, 1.329, 1.423, 1.5, 1.616],
+    brake_g: &[1.289, 1.348, 1.41, 1.493, 1.591, 1.711, 1.836, 1.976],
+    accel_g: &[0.639, 0.453, 0.304, 0.174, 0.126, 0.023, -0.277, -0.378],
     compression_gain: 1.0,
     lock_road_deg: 230.0 / 14.4,
     wheelbase_m: 2.669,
@@ -149,9 +154,9 @@ pub const GGV4_COPA_MONTANA: GgvTable = GgvTable {
 /// `euronascar` on V4, on the GT3 hard.
 pub const GGV4_EURONASCAR: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.156, 1.2, 1.241, 1.262, 1.286, 1.304, 1.329, 1.346],
-    brake_g: &[1.308, 1.366, 1.38, 1.408, 1.448, 1.499, 1.542, 1.603],
-    accel_g: &[0.708, 0.381, 0.434, 0.311, 0.212, 0.138, -0.249, -0.305],
+    lat_g: &[1.149, 1.174, 1.211, 1.23, 1.258, 1.276, 1.322, 1.348],
+    brake_g: &[1.247, 1.334, 1.362, 1.385, 1.424, 1.469, 1.51, 1.568],
+    accel_g: &[0.704, 0.37, 0.429, 0.309, 0.211, 0.136, -0.249, -0.305],
     compression_gain: 1.0,
     lock_road_deg: 270.0 / 14.0,
     wheelbase_m: 2.75,
@@ -160,9 +165,9 @@ pub const GGV4_EURONASCAR: GgvTable = GgvTable {
 /// `f1-2007` on V4, on the Formula 1 super-soft.
 pub const GGV4_F1_2007: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.779, 2.062, 2.39, 2.786, 3.234, 3.715, 4.266, 4.443],
-    brake_g: &[1.793, 2.109, 2.57, 2.993, 3.605, 4.267, 4.665, 4.889],
-    accel_g: &[1.134, 1.188, 1.045, 1.085, 0.777, 0.483, 0.124, -0.06],
+    lat_g: &[1.759, 2.041, 2.368, 2.763, 3.211, 3.691, 4.218, 4.411],
+    brake_g: &[1.687, 2.135, 2.545, 2.994, 3.611, 4.262, 4.59, 4.886],
+    accel_g: &[1.149, 1.135, 1.369, 1.083, 0.774, 0.481, 0.124, -0.061],
     compression_gain: 1.0,
     lock_road_deg: 225.0 / 12.0,
     wheelbase_m: 3.131,
@@ -171,9 +176,9 @@ pub const GGV4_F1_2007: GgvTable = GgvTable {
 /// `f12026-car` on V4, on the Formula 1 soft.
 pub const GGV4_F12026_CAR: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.788, 2.047, 2.361, 2.798, 3.323, 3.918, 4.593, 5.073],
-    brake_g: &[1.944, 2.229, 2.501, 2.852, 3.325, 3.671, 3.847, 3.961],
-    accel_g: &[0.996, 1.247, 1.129, 0.87, 0.676, 0.461, 0.265, -0.016],
+    lat_g: &[1.808, 2.079, 2.387, 2.805, 3.32, 3.915, 4.59, 5.161],
+    brake_g: &[1.926, 2.22, 2.554, 2.856, 3.357, 3.714, 3.846, 3.96],
+    accel_g: &[0.9, 1.247, 1.129, 0.87, 0.676, 0.461, 0.264, -0.016],
     compression_gain: 1.0,
     lock_road_deg: 250.0 / 12.6,
     wheelbase_m: 3.382,
@@ -182,9 +187,9 @@ pub const GGV4_F12026_CAR: GgvTable = GgvTable {
 /// `ferrari-488-gte` on V4, on the GT3 hard.
 pub const GGV4_FERRARI_488_GTE: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.672, 1.774, 1.869, 1.981, 2.121, 2.308, 2.514, 2.63],
-    brake_g: &[1.549, 1.639, 1.746, 1.913, 2.12, 2.247, 2.325, 2.401],
-    accel_g: &[0.986, 0.717, 0.594, 0.437, 0.305, 0.189, 0.079, -0.046],
+    lat_g: &[1.557, 1.649, 1.738, 1.856, 2.007, 2.193, 2.365, 2.469],
+    brake_g: &[1.806, 1.977, 2.102, 2.205, 2.258, 2.315, 2.376, 2.436],
+    accel_g: &[0.906, 0.635, 0.544, 0.395, 0.27, 0.159, 0.052, -0.067],
     compression_gain: 1.0,
     lock_road_deg: 240.0 / 11.9,
     wheelbase_m: 2.7,
@@ -193,9 +198,9 @@ pub const GGV4_FERRARI_488_GTE: GgvTable = GgvTable {
 /// `fr35-2014` on V4, on the Formula 1 medium.
 pub const GGV4_FR35_2014: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.523, 1.734, 2.028, 2.372, 2.775, 3.196, 3.576, 3.641],
-    brake_g: &[1.47, 1.733, 1.935, 2.222, 2.629, 3.044, 3.46, 3.73],
-    accel_g: &[0.822, 0.914, 0.86, 0.688, 0.507, 0.296, 0.1, -0.019],
+    lat_g: &[1.516, 1.734, 2.016, 2.342, 2.696, 3.097, 3.535, 3.593],
+    brake_g: &[1.459, 1.696, 1.933, 2.231, 2.615, 2.998, 3.398, 3.659],
+    accel_g: &[0.72, 0.66, 0.708, 0.632, 0.504, 0.294, 0.099, -0.021],
     compression_gain: 1.0,
     lock_road_deg: 270.0 / 14.3,
     wheelbase_m: 3.125,
@@ -204,8 +209,8 @@ pub const GGV4_FR35_2014: GgvTable = GgvTable {
 /// `ka100` on V4, on the kart slick.
 pub const GGV4_KA100: GgvTable = GgvTable {
     speeds_ms: &[5.0, 8.0, 11.0, 14.0, 17.0, 20.0, 23.0, 26.0],
-    lat_g: &[1.064, 1.593, 1.623, 1.61, 1.595, 1.583, 1.575, 1.562],
-    brake_g: &[0.734, 0.732, 0.739, 0.753, 0.77, 0.79, 0.807, 0.829],
+    lat_g: &[1.052, 1.587, 1.619, 1.605, 1.596, 1.585, 1.584, 1.562],
+    brake_g: &[0.734, 0.731, 0.739, 0.753, 0.77, 0.79, 0.807, 0.829],
     accel_g: &[0.265, 0.258, 0.296, 0.335, 0.323, 0.246, 0.188, 0.133],
     compression_gain: 1.0,
     lock_road_deg: 70.0 / 2.41,
@@ -215,8 +220,8 @@ pub const GGV4_KA100: GgvTable = GgvTable {
 /// `lamborghini-diablo-se30-jota` on V4, on the road street tyre.
 pub const GGV4_LAMBORGHINI_DIABLO_SE30_JOTA: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.823, 0.827, 0.855, 0.894, 0.931, 0.982, 1.026, 1.031],
-    brake_g: &[1.106, 1.12, 1.138, 1.069, 1.187, 1.194, 1.236, 1.247],
+    lat_g: &[0.847, 0.854, 0.855, 0.901, 0.924, 0.98, 1.025, 1.028],
+    brake_g: &[1.106, 1.12, 1.138, 1.154, 1.187, 1.194, 1.236, 1.247],
     accel_g: &[0.743, 0.614, 0.507, 0.364, 0.307, 0.214, 0.165, 0.074],
     compression_gain: 1.0,
     lock_road_deg: 576.0 / 23.49,
@@ -226,9 +231,9 @@ pub const GGV4_LAMBORGHINI_DIABLO_SE30_JOTA: GgvTable = GgvTable {
 /// `lc-gt3` on V4, on the GT3 medium.
 pub const GGV4_LC_GT3: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.599, 1.679, 1.789, 1.919, 2.064, 2.236, 2.408, 2.509],
-    brake_g: &[1.582, 1.665, 1.748, 1.863, 2.029, 2.196, 2.274, 2.332],
-    accel_g: &[0.803, 0.663, 0.478, 0.391, 0.267, 0.155, 0.049, -0.039],
+    lat_g: &[1.477, 1.566, 1.631, 1.745, 1.874, 2.021, 2.161, 2.238],
+    brake_g: &[1.597, 1.685, 1.751, 1.868, 2.021, 2.084, 2.143, 2.196],
+    accel_g: &[0.829, 0.52, 0.502, 0.36, 0.241, 0.133, 0.03, -0.147],
     compression_gain: 1.0,
     lock_road_deg: 320.0 / 12.6,
     wheelbase_m: 2.7,
@@ -237,9 +242,9 @@ pub const GGV4_LC_GT3: GgvTable = GgvTable {
 /// `lc-lmdh` on V4, on the prototype medium.
 pub const GGV4_LC_LMDH: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.588, 1.765, 1.926, 2.119, 2.367, 2.684, 3.062, 3.488],
-    brake_g: &[1.578, 1.778, 1.935, 2.162, 2.438, 2.739, 3.01, 3.279],
-    accel_g: &[0.829, 0.865, 0.837, 0.661, 0.497, 0.371, 0.232, 0.097],
+    lat_g: &[1.579, 1.765, 1.926, 2.114, 2.362, 2.681, 3.058, 3.49],
+    brake_g: &[1.569, 1.776, 1.946, 2.161, 2.437, 2.736, 3.01, 3.28],
+    accel_g: &[0.773, 0.827, 0.788, 0.601, 0.445, 0.371, 0.231, 0.096],
     compression_gain: 1.0,
     lock_road_deg: 194.25 / 10.5,
     wheelbase_m: 3.148,
@@ -248,8 +253,8 @@ pub const GGV4_LC_LMDH: GgvTable = GgvTable {
 /// `lc25` on V4, on the Formula 1 soft.
 pub const GGV4_LC25: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.82, 2.171, 2.564, 3.098, 3.718, 4.383, 5.042, 5.569],
-    brake_g: &[1.832, 2.198, 2.503, 2.883, 3.563, 4.148, 4.635, 5.091],
+    lat_g: &[1.847, 2.21, 2.621, 3.119, 3.717, 4.386, 5.044, 5.574],
+    brake_g: &[1.802, 2.146, 2.577, 2.895, 3.587, 4.177, 4.669, 5.117],
     accel_g: &[1.287, 1.427, 1.442, 1.204, 0.912, 0.647, 0.395, 0.143],
     compression_gain: 0.2,
     lock_road_deg: 270.0 / 14.0,
@@ -259,9 +264,9 @@ pub const GGV4_LC25: GgvTable = GgvTable {
 /// `lc26` on V4, on the Formula 1 soft.
 pub const GGV4_LC26: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.766, 2.07, 2.421, 2.893, 3.435, 4.002, 4.586, 4.987],
-    brake_g: &[1.811, 2.073, 2.404, 2.867, 3.285, 3.775, 4.282, 4.568],
-    accel_g: &[0.741, 0.935, 1.267, 1.145, 0.901, 0.639, 0.382, 0.076],
+    lat_g: &[1.765, 2.068, 2.422, 2.893, 3.434, 4.001, 4.585, 4.983],
+    brake_g: &[1.735, 2.054, 2.435, 2.852, 3.275, 3.818, 4.34, 4.682],
+    accel_g: &[0.74, 0.935, 1.267, 1.145, 0.901, 0.639, 0.382, 0.076],
     compression_gain: 0.15,
     lock_road_deg: 270.0 / 14.0,
     wheelbase_m: 3.4,
@@ -270,9 +275,9 @@ pub const GGV4_LC26: GgvTable = GgvTable {
 /// `legends-car` on V4, on the GT3 hard.
 pub const GGV4_LEGENDS_CAR: GgvTable = GgvTable {
     speeds_ms: &[10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0],
-    lat_g: &[0.887, 0.986, 1.038, 1.053, 1.071, 1.08, 1.078, 1.087, 1.108],
-    brake_g: &[1.127, 1.236, 1.288, 1.291, 1.31, 1.305, 1.328, 1.364, 1.387],
-    accel_g: &[0.715, 0.608, 0.401, 0.41, 0.354, 0.263, 0.197, 0.131, 0.074],
+    lat_g: &[0.903, 1.003, 1.044, 1.06, 1.074, 1.085, 1.093, 1.116, 1.14],
+    brake_g: &[1.132, 1.217, 1.261, 1.281, 1.297, 1.313, 1.332, 1.357, 1.38],
+    accel_g: &[0.612, 0.596, 0.397, 0.404, 0.292, 0.258, 0.194, 0.129, 0.071],
     compression_gain: 1.0,
     lock_road_deg: 315.0 / 7.5,
     wheelbase_m: 1.853,
@@ -281,9 +286,9 @@ pub const GGV4_LEGENDS_CAR: GgvTable = GgvTable {
 /// `liana` on V4, on the road street tyre.
 pub const GGV4_LIANA: GgvTable = GgvTable {
     speeds_ms: &[10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0],
-    lat_g: &[0.868, 0.859, 0.866, 0.878, 0.875, 0.875, 0.867, 0.868, 0.874],
-    brake_g: &[0.814, 0.894, 0.923, 0.935, 0.961, 0.964, 0.989, 1.008, 1.018],
-    accel_g: &[0.202, 0.24, 0.201, 0.148, 0.119, 0.077, 0.054, 0.019, -0.007],
+    lat_g: &[0.843, 0.833, 0.843, 0.86, 0.858, 0.859, 0.853, 0.855, 0.865],
+    brake_g: &[0.822, 0.905, 0.933, 0.947, 0.968, 0.971, 0.992, 1.006, 1.017],
+    accel_g: &[0.17, 0.239, 0.198, 0.147, 0.118, 0.076, 0.053, 0.018, -0.008],
     compression_gain: 1.0,
     lock_road_deg: 36.0,
     wheelbase_m: 2.46,
@@ -292,9 +297,9 @@ pub const GGV4_LIANA: GgvTable = GgvTable {
 /// `ligier-jsp4` on V4, on the prototype hard.
 pub const GGV4_LIGIER_JSP4: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.324, 1.383, 1.435, 1.543, 1.708, 1.885, 1.919, 1.921],
-    brake_g: &[1.579, 1.748, 1.852, 1.994, 2.159, 2.371, 2.524, 2.641],
-    accel_g: &[0.919, 0.62, 0.42, 0.309, 0.175, 0.082, -0.028, -0.463],
+    lat_g: &[1.325, 1.39, 1.455, 1.557, 1.72, 1.896, 1.927, 1.93],
+    brake_g: &[1.564, 1.724, 1.831, 1.966, 2.129, 2.35, 2.504, 2.628],
+    accel_g: &[0.915, 0.619, 0.393, 0.308, 0.157, 0.082, -0.034, -0.463],
     compression_gain: 1.0,
     lock_road_deg: 180.0 / 15.0,
     wheelbase_m: 2.86,
@@ -303,9 +308,9 @@ pub const GGV4_LIGIER_JSP4: GgvTable = GgvTable {
 /// `mclaren-mp4-13` on V4, on the Formula 1 soft.
 pub const GGV4_MCLAREN_MP4_13: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.58, 1.788, 2.058, 2.361, 2.753, 3.247, 3.803, 4.439],
-    brake_g: &[1.349, 1.71, 1.924, 2.227, 2.636, 3.136, 3.653, 4.182],
-    accel_g: &[0.909, 1.032, 1.284, 1.032, 0.78, 0.628, 0.385, 0.138],
+    lat_g: &[1.548, 1.772, 2.024, 2.308, 2.68, 3.192, 3.671, 4.294],
+    brake_g: &[1.395, 1.659, 1.873, 2.159, 2.582, 3.069, 3.572, 4.089],
+    accel_g: &[0.88, 0.947, 1.081, 0.855, 0.646, 0.619, 0.378, 0.134],
     compression_gain: 1.0,
     lock_road_deg: 200.0 / 13.6,
     wheelbase_m: 2.985,
@@ -314,9 +319,9 @@ pub const GGV4_MCLAREN_MP4_13: GgvTable = GgvTable {
 /// `mtr-496r` on V4, on the prototype medium.
 pub const GGV4_MTR_496R: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.49, 1.587, 1.692, 1.834, 2.025, 2.246, 2.498, 2.702],
-    brake_g: &[1.64, 1.788, 1.961, 2.177, 2.479, 2.807, 3.152, 3.445],
-    accel_g: &[0.86, 0.929, 0.757, 0.557, 0.386, 0.224, 0.078, -0.033],
+    lat_g: &[1.488, 1.585, 1.691, 1.832, 2.024, 2.247, 2.497, 2.702],
+    brake_g: &[1.627, 1.786, 1.953, 2.183, 2.468, 2.801, 3.159, 3.448],
+    accel_g: &[0.848, 0.896, 0.757, 0.557, 0.386, 0.224, 0.078, -0.033],
     compression_gain: 1.0,
     lock_road_deg: 240.0 / 14.0,
     wheelbase_m: 2.8,
@@ -325,9 +330,9 @@ pub const GGV4_MTR_496R: GgvTable = GgvTable {
 /// `mx5-cup` on V4, on the GT3 hard.
 pub const GGV4_MX5_CUP: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.084, 1.131, 1.145, 1.151, 1.156, 1.159, 1.159, 1.18],
-    brake_g: &[1.332, 1.358, 1.382, 1.411, 1.458, 1.503, 1.569, 1.633],
-    accel_g: &[0.38, 0.327, 0.221, 0.133, 0.035, -0.043, -0.109, -0.393],
+    lat_g: &[1.066, 1.124, 1.125, 1.13, 1.135, 1.14, 1.142, 1.177],
+    brake_g: &[1.281, 1.339, 1.359, 1.381, 1.415, 1.457, 1.511, 1.568],
+    accel_g: &[0.356, 0.307, 0.209, 0.098, 0.041, -0.028, -0.086, -0.342],
     compression_gain: 1.0,
     lock_road_deg: 486.0 / 15.5,
     wheelbase_m: 2.31,
@@ -336,9 +341,9 @@ pub const GGV4_MX5_CUP: GgvTable = GgvTable {
 /// `mx5-gt4` on V4, on the GT3 hard.
 pub const GGV4_MX5_GT4: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.248, 1.234, 1.312, 1.334, 1.396, 1.458, 1.523, 1.771],
-    brake_g: &[1.356, 1.483, 1.537, 1.6, 1.671, 1.751, 1.806, 1.876],
-    accel_g: &[0.494, 0.498, 0.347, 0.252, 0.165, 0.077, -0.056, -0.348],
+    lat_g: &[1.245, 1.246, 1.322, 1.35, 1.409, 1.47, 1.535, 1.788],
+    brake_g: &[1.357, 1.494, 1.548, 1.609, 1.68, 1.757, 1.805, 1.876],
+    accel_g: &[0.457, 0.458, 0.315, 0.251, 0.165, 0.077, -0.065, -0.348],
     compression_gain: 1.0,
     lock_road_deg: 450.0 / 15.3,
     wheelbase_m: 2.39,
@@ -347,9 +352,9 @@ pub const GGV4_MX5_GT4: GgvTable = GgvTable {
 /// `nissan-gtr-gt1` on V4, on the GT3 medium.
 pub const GGV4_NISSAN_GTR_GT1: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.407, 1.455, 1.503, 1.566, 1.638, 1.725, 1.817, 1.82],
-    brake_g: &[1.482, 1.526, 1.573, 1.649, 1.684, 1.714, 1.76, 1.796],
-    accel_g: &[0.765, 0.837, 0.643, 0.492, 0.391, 0.298, 0.007, -0.235],
+    lat_g: &[1.392, 1.434, 1.485, 1.558, 1.64, 1.727, 1.817, 1.838],
+    brake_g: &[1.487, 1.525, 1.585, 1.657, 1.693, 1.724, 1.763, 1.8],
+    accel_g: &[0.727, 0.831, 0.64, 0.491, 0.389, 0.296, 0.006, -0.235],
     compression_gain: 1.0,
     lock_road_deg: 320.0 / 22.5,
     wheelbase_m: 2.59,
@@ -358,9 +363,9 @@ pub const GGV4_NISSAN_GTR_GT1: GgvTable = GgvTable {
 /// `nissan-r32-jtcc` on V4, on the GT3 medium.
 pub const GGV4_NISSAN_R32_JTCC: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.177, 1.202, 1.208, 1.203, 1.202, 1.191, 1.18, 1.173],
-    brake_g: &[1.24, 1.453, 1.494, 1.536, 1.599, 1.684, 1.777, 1.886],
-    accel_g: &[0.745, 0.512, 0.399, 0.345, 0.215, 0.168, 0.044, -0.007],
+    lat_g: &[1.158, 1.191, 1.195, 1.193, 1.193, 1.181, 1.173, 1.166],
+    brake_g: &[1.229, 1.438, 1.479, 1.523, 1.585, 1.672, 1.756, 1.858],
+    accel_g: &[0.734, 0.511, 0.394, 0.343, 0.214, 0.166, 0.043, -0.008],
     compression_gain: 1.0,
     lock_road_deg: 360.0 / 12.4,
     wheelbase_m: 2.62,
@@ -369,9 +374,9 @@ pub const GGV4_NISSAN_R32_JTCC: GgvTable = GgvTable {
 /// `nissan-r33-jgtc` on V4, on the GT3 medium.
 pub const GGV4_NISSAN_R33_JGTC: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.362, 1.451, 1.599, 1.763, 1.964, 2.189, 2.396, 2.497],
-    brake_g: &[1.707, 1.818, 1.945, 2.104, 2.329, 2.568, 2.867, 3.071],
-    accel_g: &[0.503, 0.664, 0.344, 0.325, 0.229, 0.13, 0.021, -0.17],
+    lat_g: &[1.36, 1.455, 1.593, 1.759, 1.967, 2.197, 2.412, 2.532],
+    brake_g: &[1.691, 1.818, 1.94, 2.104, 2.328, 2.574, 2.87, 3.071],
+    accel_g: &[0.466, 0.664, 0.344, 0.325, 0.229, 0.13, 0.021, -0.171],
     compression_gain: 1.0,
     lock_road_deg: 250.0 / 15.0,
     wheelbase_m: 2.72,
@@ -380,9 +385,9 @@ pub const GGV4_NISSAN_R33_JGTC: GgvTable = GgvTable {
 /// `oreca-07` on V4, on the prototype medium.
 pub const GGV4_ORECA_07: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.413, 1.843, 2.069, 2.335, 2.688, 3.075, 3.539, 3.85],
-    brake_g: &[1.645, 1.86, 2.093, 2.404, 2.767, 3.025, 3.172, 3.258],
-    accel_g: &[0.836, 0.828, 0.605, 0.528, 0.376, 0.236, 0.101, -0.027],
+    lat_g: &[1.403, 1.808, 2.03, 2.303, 2.643, 3.027, 3.461, 3.759],
+    brake_g: &[1.631, 1.851, 2.083, 2.392, 2.741, 3.008, 3.179, 3.263],
+    accel_g: &[0.836, 0.829, 0.519, 0.527, 0.375, 0.236, 0.102, -0.026],
     compression_gain: 1.0,
     lock_road_deg: 180.0 / 15.0,
     wheelbase_m: 3.005,
@@ -391,9 +396,9 @@ pub const GGV4_ORECA_07: GgvTable = GgvTable {
 /// `porsche-911-rsr` on V4, on the GT3 medium.
 pub const GGV4_PORSCHE_911_RSR: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.653, 1.745, 1.832, 1.958, 2.137, 2.357, 2.58, 2.666],
-    brake_g: &[1.593, 1.672, 1.788, 1.923, 2.102, 2.268, 2.35, 2.427],
-    accel_g: &[0.867, 0.491, 0.456, 0.355, 0.239, 0.141, 0.056, -0.292],
+    lat_g: &[1.546, 1.638, 1.738, 1.895, 2.107, 2.353, 2.596, 2.66],
+    brake_g: &[1.766, 1.95, 2.055, 2.116, 2.16, 2.209, 2.26, 2.313],
+    accel_g: &[0.87, 0.616, 0.419, 0.349, 0.24, 0.102, 0.056, -0.29],
     compression_gain: 1.0,
     lock_road_deg: 240.0 / 11.5,
     wheelbase_m: 2.523,
@@ -402,20 +407,20 @@ pub const GGV4_PORSCHE_911_RSR: GgvTable = GgvTable {
 /// `porsche-934-rsr` on V4, on the GT3 soft.
 pub const GGV4_PORSCHE_934_RSR: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.924, 0.94, 0.951, 0.931, 0.917, 0.902, 0.887, 0.904],
-    brake_g: &[1.075, 1.084, 1.081, 1.114, 1.156, 1.217, 1.256, 1.315],
-    accel_g: &[0.42, 0.464, 0.362, 0.154, 0.24, 0.162, 0.124, -0.006],
+    lat_g: &[0.902, 0.946, 0.939, 0.926, 0.915, 0.889, 0.888, 0.899],
+    brake_g: &[1.055, 1.069, 1.078, 1.108, 1.148, 1.192, 1.241, 1.288],
+    accel_g: &[0.37, 0.463, 0.316, 0.289, 0.228, 0.119, 0.081, -0.055],
     compression_gain: 1.0,
     lock_road_deg: 540.0 / 16.9,
-    wheelbase_m: 2.296,
+    wheelbase_m: 2.27,
 };
 
 /// `vanwall-680` on V4, on the prototype medium.
 pub const GGV4_VANWALL_680: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.578, 1.699, 1.825, 1.965, 2.138, 2.326, 2.444, 2.529],
-    brake_g: &[1.644, 1.794, 1.906, 2.045, 2.102, 2.159, 2.211, 2.277],
-    accel_g: &[0.873, 0.969, 0.73, 0.578, 0.467, 0.355, 0.225, 0.104],
+    lat_g: &[1.553, 1.673, 1.798, 1.954, 2.134, 2.311, 2.45, 2.522],
+    brake_g: &[1.65, 1.778, 1.897, 2.053, 2.124, 2.173, 2.228, 2.294],
+    accel_g: &[0.886, 0.924, 0.644, 0.524, 0.468, 0.297, 0.224, 0.103],
     compression_gain: 1.0,
     lock_road_deg: 180.0 / 13.0,
     wheelbase_m: 2.922,
@@ -424,9 +429,9 @@ pub const GGV4_VANWALL_680: GgvTable = GgvTable {
 /// `vw-scirocco-gtx` on V4, on the road street tyre.
 pub const GGV4_VW_SCIROCCO_GTX: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[0.963, 0.968, 0.974, 0.962, 0.975, 0.996, 1.007, 1.007],
-    brake_g: &[1.094, 1.111, 1.13, 1.124, 1.168, 1.25, 1.313, 1.394],
-    accel_g: &[0.186, 0.172, 0.183, 0.108, 0.037, -0.065, -0.381, -0.434],
+    lat_g: &[0.95, 0.949, 0.957, 0.948, 0.968, 0.987, 1.0, 1.004],
+    brake_g: &[1.097, 1.118, 1.14, 1.143, 1.177, 1.251, 1.311, 1.393],
+    accel_g: &[0.177, 0.143, 0.18, 0.107, 0.036, -0.067, -0.382, -0.436],
     compression_gain: 1.0,
     lock_road_deg: 450.0 / 14.0,
     wheelbase_m: 2.41,
@@ -435,9 +440,9 @@ pub const GGV4_VW_SCIROCCO_GTX: GgvTable = GgvTable {
 /// `zonda-c12r` on V4, on the prototype soft.
 pub const GGV4_ZONDA_C12R: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
-    lat_g: &[1.517, 1.594, 1.674, 1.754, 1.846, 1.933, 2.053, 2.147],
-    brake_g: &[1.465, 1.645, 1.751, 1.858, 2.018, 2.204, 2.422, 2.645],
-    accel_g: &[0.85, 0.672, 0.659, 0.487, 0.417, 0.268, 0.12, 0.047],
+    lat_g: &[1.494, 1.566, 1.646, 1.722, 1.811, 1.9, 2.058, 2.156],
+    brake_g: &[1.437, 1.625, 1.702, 1.819, 1.969, 2.149, 2.354, 2.592],
+    accel_g: &[0.797, 0.797, 0.579, 0.418, 0.414, 0.266, 0.119, 0.046],
     compression_gain: 1.0,
     lock_road_deg: 270.0 / 15.0,
     wheelbase_m: 2.8,
@@ -449,44 +454,49 @@ pub fn ggv_table_v4_key(model_id: &str) -> Option<&'static str> {
     MEASURED_ON.iter().find(|(id, _)| *id == model_id).map(|(_, k)| *k)
 }
 
+/// The car models with a V4 table.
+pub fn ggv_tables_v4_cars() -> impl Iterator<Item = &'static str> {
+    MEASURED_ON.iter().map(|(id, _)| *id)
+}
+
 /// Each table's [`measured_on`].
 const MEASURED_ON: &[(&str, &str)] = &[
-    ("amg-gt3", "13cb53463ee8a21d"),
-    ("aston-vantage-gte", "f01b8938a131e4a3"),
-    ("audi-r8-hit", "e58f50ef37381a4c"),
-    ("bmw-m1-procar", "dd65128f2d8c76ae"),
-    ("bmw-m6-gt3", "3c73ddb2d4b7f752"),
-    ("cat04", "2a9d71c6afe8c1da"),
-    ("chaparral-2d", "b47cf9f80f2a6ac7"),
-    ("chaparral-2d-67", "1c447b0dccbed0bd"),
-    ("copa-montana", "35e9d5eb61bbb836"),
-    ("euronascar", "17484ce4c2a90cfe"),
-    ("f1-2007", "4be55ebf612e86d6"),
-    ("f12026-car", "21d98af34f851141"),
-    ("ferrari-488-gte", "b6da05ed27b674a6"),
-    ("fr35-2014", "b6d21581c3d36d13"),
-    ("ka100", "1bfbedc4e1f36514"),
-    ("lamborghini-diablo-se30-jota", "c0d6f3bee26cb83c"),
-    ("lc-gt3", "91eff0131ea96b23"),
-    ("lc-lmdh", "ec64fd3bc3ce048e"),
-    ("lc25", "93ddf5a9b3cefbbf"),
-    ("lc26", "7fac97b3909bea2f"),
-    ("legends-car", "7f2aaffca84622fa"),
-    ("liana", "4df0cf3db94a1b03"),
-    ("ligier-jsp4", "667c2bee188a651e"),
-    ("mclaren-mp4-13", "c7e0dc172bbf2935"),
-    ("mtr-496r", "48fb04386908365c"),
-    ("mx5-cup", "9c18108fbb1e73ec"),
-    ("mx5-gt4", "0b719015010249cd"),
-    ("nissan-gtr-gt1", "1a3cd02c14229888"),
-    ("nissan-r32-jtcc", "084fc870d20e0001"),
-    ("nissan-r33-jgtc", "c9ee12c9a2fc864c"),
-    ("oreca-07", "0b7bf676a25c6498"),
-    ("porsche-911-rsr", "05c50929926cddcb"),
-    ("porsche-934-rsr", "7e859fe841dba18e"),
-    ("vanwall-680", "7e616a410cc026ba"),
-    ("vw-scirocco-gtx", "1bdae9dad92053b5"),
-    ("zonda-c12r", "2b9962b4706e1dd4"),
+    ("amg-gt3", "1a490f4b668ea8c6"),
+    ("aston-vantage-gte", "a04b04b5985202c7"),
+    ("audi-r8-hit", "adc897fa25400e98"),
+    ("bmw-m1-procar", "7a28b00d3e8559f8"),
+    ("bmw-m6-gt3", "3820d1b04c68552e"),
+    ("cat04", "1fe00a6459be1098"),
+    ("chaparral-2d", "99c24fc5d38c0b86"),
+    ("chaparral-2d-67", "22177e12536c0c68"),
+    ("copa-montana", "46483850ab50bbf8"),
+    ("euronascar", "de5e9db6024c56cb"),
+    ("f1-2007", "f2429ccf3b37d7c1"),
+    ("f12026-car", "76eed23960262dc9"),
+    ("ferrari-488-gte", "a1891c67973a995d"),
+    ("fr35-2014", "47237fcc4751594c"),
+    ("ka100", "a650cad218afdd9c"),
+    ("lamborghini-diablo-se30-jota", "e92151cdbaf0e451"),
+    ("lc-gt3", "a5a7ef4ec4d0d4f4"),
+    ("lc-lmdh", "fe3802fed9200176"),
+    ("lc25", "40a8fe2f00886a12"),
+    ("lc26", "fa04f11adfac619c"),
+    ("legends-car", "eaac0e609e25b528"),
+    ("liana", "35ddbeb3e3bcf8e0"),
+    ("ligier-jsp4", "52653f6ff943e528"),
+    ("mclaren-mp4-13", "20d2e4f07c3093a2"),
+    ("mtr-496r", "0c956d57aeb6b9ab"),
+    ("mx5-cup", "e2eba106be4f6aa2"),
+    ("mx5-gt4", "01fcf1d691632b95"),
+    ("nissan-gtr-gt1", "a2c7f4defeed1453"),
+    ("nissan-r32-jtcc", "7af66ef4d2c8e3ee"),
+    ("nissan-r33-jgtc", "c89c6033df40d704"),
+    ("oreca-07", "696e177ae5257767"),
+    ("porsche-911-rsr", "b15568e122cf14a7"),
+    ("porsche-934-rsr", "5d12ae0db8c7bd77"),
+    ("vanwall-680", "f48cf96af4378b3d"),
+    ("vw-scirocco-gtx", "cf7b9df341bf7303"),
+    ("zonda-c12r", "64d650baea15a999"),
 ];
 
 /// The V4 table of model `model_id`, if it has one.

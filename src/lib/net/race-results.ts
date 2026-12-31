@@ -6,6 +6,9 @@
 import { getOnlineConfig, onlineUrl } from "./online-config";
 import { isVehicleModelId, type VehicleModelId } from "@/types/f1";
 import { isRaceMinutes } from "../sim/race-length";
+import type { TimeOfDayId } from "../sim/weather";
+import { parseSeriesBoard, type SeriesBoard } from "./series-client";
+import { isQualifyingId, isRaceSeriesId, type RaceSeriesId } from "./race-series";
 
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_TEXT = 64;
@@ -52,15 +55,18 @@ export interface DriverRecord {
   bestFinish: number | null;
   /** The driver's safety rating (src/lib/net/safety-rating.ts) and the races it is from; null before one */
   safety: { sr: number; races: number } | null;
+  /** Races driven to the flag, of the starts above; absent from an older server */
+  finishes?: number;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e6 ? v : null);
-const text = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v.slice(0, MAX_TEXT) : null);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e6 ? v : null);
+export const text = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v.slice(0, MAX_TEXT) : null);
 
-async function getJson(path: string, query: Record<string, string>): Promise<unknown> {
+/** A read of the site's API; null when `needs` (the open races, or the lap boards) are off or it could not be read */
+export async function getOnlineJson(path: string, query: Record<string, string>, needs: "races" | "board" = "races"): Promise<unknown> {
   const base = onlineUrl(path);
-  if (!base || typeof fetch === "undefined" || !(await getOnlineConfig()).races) return null;
+  if (!base || typeof fetch === "undefined" || !(await getOnlineConfig())[needs]) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -115,6 +121,7 @@ export function parseDriverRecord(body: unknown): DriverRecord | null {
   const sf = isRecord(body.safety) ? body.safety : null;
   const sr = sf && typeof sf.sr === "number" && Number.isFinite(sf.sr) && sf.sr >= 0 && sf.sr <= 100 ? sf.sr : null;
   const srRaces = sf ? count(sf.races) : null;
+  const finishes = count(body.finishes);
   return {
     name: text(body.name) ?? "",
     starts,
@@ -122,19 +129,20 @@ export function parseDriverRecord(body: unknown): DriverRecord | null {
     podiums,
     bestFinish: best !== null && best >= 1 ? best : null,
     safety: sr !== null && srRaces !== null && srRaces > 0 ? { sr, races: srRaces } : null,
+    ...(finishes !== null && finishes <= starts ? { finishes } : {}),
   };
 }
 
 /** A weekly challenge's races ("2026-W46"): its latest races and its standings */
 export async function fetchWeekRaceResults(week: string): Promise<WeekRaceResults | null> {
-  return parseWeekRaceResults(await getJson("/races/results", { week }));
+  return parseWeekRaceResults(await getOnlineJson("/races/results", { week }));
 }
 
 /** A driver's record in the open races, by the name they race under */
 export async function fetchDriverRecord(name: string): Promise<DriverRecord | null> {
   const trimmed = name.trim().slice(0, MAX_TEXT);
   if (!trimmed) return null;
-  return parseDriverRecord(await getJson("/drivers/record", { name: trimmed }));
+  return parseDriverRecord(await getOnlineJson("/drivers/record", { name: trimmed }));
 }
 
 /**
@@ -163,7 +171,20 @@ export interface ScheduledRaceInfo {
    * its own garage setup, as from a server older than the rule
    */
   fixedSetup?: true;
+  /** Race A, B or C (race-series.ts); absent from a server on the clock before them */
+  series?: RaceSeriesId;
+  /** Its qualifying board's id */
+  combo?: string;
+  /** Pit stops every car has to make */
+  pitStops?: number;
+  /** The clock runs this much faster than real time; absent: it stands still */
+  timeScale?: number;
+  /** Another time of day than the circuit's usual one (some of Race A's) */
+  timeOfDay?: TimeOfDayId;
 }
+
+const TIMES_OF_DAY: readonly TimeOfDayId[] = ["dawn", "morning", "noon", "midday", "afternoon", "golden_hour", "dusk", "night"];
+export const isTimeOfDay = (v: unknown): v is TimeOfDayId => TIMES_OF_DAY.includes(v as TimeOfDayId);
 
 const TRACK_ID_RE = /^[a-z0-9_]{1,48}$/;
 const CAR_ID_RE = /^[a-z0-9-]{1,48}$/;
@@ -172,7 +193,7 @@ const WEEK_RE = /^\d{4}-W\d{2}$/;
 /** A race of the server's answer, its start moved onto this device's clock by `offsetMs` (device minus server); null if malformed */
 export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo | null {
   if (!isRecord(v)) return null;
-  const { trackId, vehicle, car, laps, raceMinutes, weekly, week, startsMs, index, fixedSetup } = v;
+  const { trackId, vehicle, car, laps, raceMinutes, weekly, week, startsMs, index, fixedSetup, series, combo, pitStops, timeScale, timeOfDay } = v;
   if (typeof trackId !== "string" || !TRACK_ID_RE.test(trackId) || typeof vehicle !== "string" || !isVehicleModelId(vehicle)) return null;
   if (typeof laps !== "number" || !Number.isInteger(laps) || laps < 1 || laps > 200 || typeof week !== "string" || !WEEK_RE.test(week)) return null;
   return {
@@ -186,6 +207,11 @@ export function parseScheduledRace(v: unknown, offsetMs = 0): ScheduledRaceInfo 
     weekly: weekly === true,
     week,
     ...(fixedSetup === true ? { fixedSetup: true as const } : {}),
+    ...(isRaceSeriesId(series) ? { series } : {}),
+    ...(typeof combo === "string" && isQualifyingId(combo) ? { combo } : {}),
+    ...(typeof pitStops === "number" && Number.isInteger(pitStops) && pitStops >= 1 && pitStops <= 5 ? { pitStops } : {}),
+    ...(typeof timeScale === "number" && Number.isFinite(timeScale) && timeScale > 0 && timeScale <= 60 ? { timeScale } : {}),
+    ...(isTimeOfDay(timeOfDay) ? { timeOfDay } : {}),
   };
 }
 
@@ -200,11 +226,15 @@ export interface RaceWaiting {
   seats?: number;
   /** How many are in each of its splits, Split 1 first (race-splits.ts; absent from an older server) */
   splits?: number[];
+  /** The next start of Race A, B and C (series-client.ts); absent from a server on the clock before them */
+  series?: SeriesBoard;
 }
 
 /** `deviceNowMs`: this device's clock when the answer came, to put the server's starts on it (the answer's `now`) */
 export function parseRaceWaiting(body: unknown, deviceNowMs: number = Date.now()): RaceWaiting | null {
   if (!isRecord(body)) return null;
+  const series = parseSeriesBoard(body, deviceNowMs);
+  if (series) return { waiting: Object.values(series).reduce((n, s) => n + s.waiting, 0), names: [], races: [], series };
   const waiting = count(body.waiting);
   if (waiting === null) return null;
   const names = Array.isArray(body.names) ? body.names.map(text).filter((n): n is string => n !== null).slice(0, 6) : [];
@@ -228,5 +258,5 @@ export function parseRaceWaiting(body: unknown, deviceNowMs: number = Date.now()
 
 /** GET /api/races/waiting: for the Races card of a player not in the next race yet. Null without races or on a failed read */
 export async function fetchRaceWaiting(): Promise<RaceWaiting | null> {
-  return parseRaceWaiting(await getJson("/races/waiting", {}));
+  return parseRaceWaiting(await getOnlineJson("/races/waiting", {}));
 }

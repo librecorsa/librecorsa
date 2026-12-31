@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "الأعظم",
-      "stig": "S.T.I.G."
+      "circuitCreator": "حلبة",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} zero {FL×#} one {FL} two {FL×#} few {FL×#} many {FL×#} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} zero {FL·{class}×#} one {FL·{class}} two {FL·{class}×#} few {FL·{class}×#} many {FL·{class}×#} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "دليل الشارات",
       "weekly": "{medals, select, gold {الأول أسبوعيًا} silver {الثاني أسبوعيًا} bronze {الثالث أسبوعيًا} goldSilver {الأول–الثاني أسبوعيًا} silverBronze {الثاني–الثالث أسبوعيًا} goldBronze {الأول والثالث أسبوعيًا} other {الأول–الثالث أسبوعيًا}}",
+      "cupGold": "الأول في بطولة الأسبوع",
+      "cupSilver": "الثاني في بطولة الأسبوع",
+      "cupBronze": "الثالث في بطولة الأسبوع",
       "trackRecord": "أسرع لفة",
       "og": "فيزياء V1",
       "bulb": "فكرة للعبة",
       "creator": "صنع اللعبة",
+      "circuitCreator": "صنع حلبة في اللعبة",
       "goat": "السائق الأكثر تتويجًا",
       "stig": "P1 في Middle Gear Lap Board",
       "supporter": "يدعم اللعبة"
@@ -177,12 +183,13 @@
     "report": "الإبلاغ عن اللفة",
     "reportLabel": "الإبلاغ عن لفة {name} في {circuit} ({car})",
     "colReport": "إبلاغ",
+    "finished": "أنهى {percent}% من السباقات ({finishes} من {starts})",
     "safety": "تقييم السلامة {grade} · {rating} من 100، من {count, plural, zero {0 سباق} one {سباق واحد} two {سباقين} few {# سباقات} many {# سباقًا} other {# سباق}}",
     "safetyTitle": "يرتفع بالقيادة النظيفة، خصوصًا بالقرب من السيارات الأخرى؛ وينخفض مع الاحتكاك وقرارات إدارة السباق"
   },
   "kinds": {
     "lapTimes": "كل لفة سُجّلت على هذه الحلبة، بأي سيارة وبأي إعداد. تبقى أسرع لفاتك على اللوحة.",
-    "timeTrials": "حلبة وسيارة محددتان بالقواعد نفسها للجميع: تجربة جديدة كل أسبوع، إلى جانب لوحة Middle Gear الدائمة. ينال أسرع سائقي الأسبوع الميداليات.",
+    "timeTrials": "الحلبة والسيارة والقواعد نفسها للجميع. تجارب زمن جديدة كل يوم اثنين؛ ولوحة Middle Gear Lap Board لا تُغلق أبدًا. يفوز الثلاثة الأوائل في الأسبوع بالميداليات.",
     "hallOfFame": "من يحمل أسرع لفة على كل لوحة نشطة، وميداليات كل أسبوع منتهٍ من تجارب الزمن."
   },
   "career": {

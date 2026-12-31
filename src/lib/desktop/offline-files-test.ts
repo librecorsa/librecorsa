@@ -31,6 +31,7 @@ async function main(): Promise<void> {
   const { CARS } = await import("@/lib/cars/car-registry");
   const { TRACKS } = await import("@/lib/track-registry");
   const { MUSIC_TRACKS } = await import("@/lib/audio/music-catalog");
+  const { trackDataUrl } = await import("@/lib/model-builds");
 
   // Stand-ins for the hosted JSON files
   const asked: string[] = [];
@@ -39,7 +40,7 @@ async function main(): Promise<void> {
     if (p === "/cars/bmw-m4-gt3/audio/manifest.json") return null;
     if (p.endsWith("/manifest.json")) return { engine: { ext: [{ file: "ext_1.ogg" }] }, note: "not a file" };
     if (p.endsWith("/dash.json")) return { fonts: [{ file: "/cars/shared/dash-fonts/a.woff2" }], images: { logo: { file: "images/logo.png" } } };
-    if (p === "/tracks/rwanda_official/track_data.json") return { metadata: { mesh: { url: "/tracks/rwanda_official/rwanda_official.glb", scenery: ["/tracks/rwanda_official/scenery/foliage.glb"] } } };
+    if (p === trackDataUrl("/tracks/rwanda_official/track_data.json")) return { metadata: { mesh: { url: "/tracks/rwanda_official/rwanda_official.glb", scenery: ["/tracks/rwanda_official/scenery/foliage.glb"] } } };
     if (p === "/tracks/vir/track_data.json") return { metadata: { mesh: { url: "/tracks/vir/vir.glb" } } };
     return { metadata: {} };
   };
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
   check("the Prototypes' livery envelopes", has("/cars/f12026/model/f12026-livery-envelope.bin") && has("/cars/lc25-r2/model/lc25-livery-envelope.bin"));
   check("an LC-GT3 livery, its colours and its finish", has("/cars/lc-gt3-r3/liveries/crest.webp") && has("/cars/lc-gt3-r3/liveries/crest_finish.webp"));
   check("an mtr-496r livery", has("/cars/mtr-496r/skins/01_carbon/paint.jpg"));
-  for (const track of TRACKS) if (track.dataUrl) check(`${track.id}: its data`, has(track.dataUrl));
+  for (const track of TRACKS) if (track.dataUrl) check(`${track.id}: its data`, has(trackDataUrl(track.dataUrl)));
   for (const track of MUSIC_TRACKS) check(`music ${track.id}`, has(`/music/${track.id}.mp3`));
 
   // What the JSON files name

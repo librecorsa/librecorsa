@@ -46,7 +46,7 @@ export const SAB_FIELD_CMD_OFFSET = 27_456;
 export const SAB_TOTAL_BYTES = 27_648;
 
 /** SHA-256 of `layoutFingerprintText()`, pinned in abi.rs (`PINNED_LAYOUT_SHA256`) */
-export const EXPECTED_ABI_SHA256 = '34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966';
+export const EXPECTED_ABI_SHA256 = '7b72a6e351866c478a19e8eaff1e65b1ed5eeca63a186667140f8f130e9a7e16';
 
 // ---- field tables
 
@@ -252,7 +252,8 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['lock_share', 608, 'f32', 4],
   ['marble_pickup', 624, 'f32', 4],
   ['susp_travel_m', 640, 'f32', 4],
-  ['_pad_corners', 656, 'u8', 48],
+  ['guide_grip', 656, 'f32', 1],
+  ['_pad_corners', 660, 'u8', 44],
   ['radar', 704, 'RadarEntry', 20],
   ['sim_step_us', 1024, 'f32', 1],
   ['physics_version', 1028, 'u32', 1],
@@ -279,7 +280,21 @@ export const HudFrame = defineStruct('HudFrame', 1536, 64, [
   ['track_limit_flags', 1176, 'u32', 1],
   /** Max signed metres each wheel's inboard edge exceeded track limits [FL, FR, RL, RR] */
   ['wheel_off_edge_m', 1180, 'f32', 4],
-  ['_reserved', 1196, 'u8', 340],
+  ['total_power_kw', 1196, 'f32', 1],
+  /** J left of a capped lap's deployment; −1 on a car with no cap */
+  ['ers_deploy_left_j', 1200, 'f32', 1],
+  ['ers_recharge_left_j', 1204, 'f32', 1],
+  /** 0: no recharge limit, and no reading of what is left */
+  ['ers_recharge_limit_j', 1208, 'f32', 1],
+  ['brake_core_temp_c', 1212, 'f32', 4],
+  ['brake_pad_mu', 1228, 'f32', 4],
+  /** [corner][inner, mid, outer] */
+  ['tyre_band_wear', 1244, 'f32', 12],
+  /** 0..1: physical kerb hit level [FL, FR, RL, RR] */
+  ['wheel_kerb_hit', 1292, 'f32', 4],
+  /** Hz: physical kerb hit rate [left, right] */
+  ['kerb_hit_hz', 1308, 'f32', 2],
+  ['_reserved', 1316, 'u8', 220],
 ] as const);
 
 export const TrackSectorEntry = defineStruct('TrackSectorEntry', 32, 4, [
@@ -561,6 +576,9 @@ export const HUD_FLAG = {
   ENGINE_STALLED: 1 << 13,
   /** The car has a battery (hybrid or electric drive): the hybrid rows have something to show */
   HAS_BATTERY: 1 << 14,
+  ERS_BOOST: 1 << 15,
+  OVERTAKE_AUTO: 1 << 16,
+  MOTOR_PUSH: 1 << 17,
 } as const;
 
 /**

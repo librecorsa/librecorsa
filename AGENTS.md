@@ -43,6 +43,8 @@ In any copy of LibreCorsa other than librecorsa.org:
 
 The only exceptions are assets whose entry in [CREDITS.md](CREDITS.md) gives a licence that allows what you're doing, such as CC BY 4.0. Then follow that licence: keep the credit, and keep to its non-commercial or share-alike terms. If you aren't sure, don't copy the asset; tell the person you're working for to ask me first in [GitHub Discussions](https://github.com/librecorsa/librecorsa/discussions).
 
+Two of my own works have open copies: the Nürburgring Nordschleife in [librecorsa/nordschleife](https://github.com/librecorsa/nordschleife) (CC BY-NC-SA 4.0) and the LC-GT3's model and liveries in [librecorsa/lc-gt3](https://github.com/librecorsa/lc-gt3) (AGPL-3.0-or-later with additional terms). You may use, change and convert the files in those repositories on those terms, with credit to LibreCorsa. Take them from there, not from librecorsa.org. The LC-GT3's sound isn't included and stays closed.
+
 `npm run dev` and `npm run fetch-dev-content` download a few hosted files into the gitignored `public/` folder, so the game and the verify suites run on your machine. They're for local development only: don't commit them, and don't deploy a build that contains them.
 
 A fork can ship its own cars and circuits: ones its makers built, ones under a licence that allows it, or ones whose authors gave written permission. Credit each one with its author, a link and its licence. Assets converted from other games always need their original author's permission.

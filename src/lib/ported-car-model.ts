@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { disposeTree } from "@/lib/render/dispose-tree";
 import { placeholderMaterial } from "@/lib/render/placeholder-material";
-import { attachWheelBlur, disposeWheelBlur } from "@/lib/render/wheel-blur";
+import { attachWheelBlur, disposeWheelBlur, recolourWheelBlur } from "@/lib/render/wheel-blur";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createGltfLoader } from "@/lib/render/gltf-loader";
 import { carTextureBudget, decodeImageAt } from "@/lib/render/car-texture-budget";
@@ -502,6 +502,7 @@ export function loadTemplate(url: string, length = 1): Promise<THREE.Group | nul
         // An AC port's cabin trim darker than any real material, raised to real black (measured where its meshes
         // cover its texture, before the merges below)
         liftCabinTrim(scene, (m) => m.userData[CABIN_TRIM_KEY] === true);
+        if (url.includes("lc-lmdh")) moveLcLmdhRims(scene);
         alignWheelAxles(scene);
         // Merge static same-material meshes under BODY and STEER once on the template (e.g. bmw-m4-gt3 217 -> ~18 body draws)
         const car = portedCarRoot(scene);
@@ -653,6 +654,85 @@ export function tyreAxle(tyre: THREE.Mesh, local: THREE.Matrix4): THREE.Vector3 
 }
 
 /**
+ * Models whose own blurred rim isn't used, the worked-out one is: theirs keeps the spokes sharp (McLaren MP4-13, Audi R8,
+ * Legends car), stays one colour on every livery (the McLaren and the Audi) or loses the rim's green ring (Vanwall)
+ */
+const OWN_BLUR_UNUSED = /\/(mclaren-mp4-13|audi-r8-hit|legends-car|vanwall-680)\.glb$/;
+
+/**
+ * The LC LMDh's file has each wheel's nine spokes in the body (material `metal_002`): they stood still while the rest of
+ * the rim turned, and showed sharp through its blur. Each goes to its wheel: the body's triangles of that material that
+ * lie wholly inside the rim.
+ */
+function moveLcLmdhRims(scene: THREE.Object3D): void {
+  const body = scene.getObjectByName("BODY");
+  if (!body) return;
+  scene.updateMatrixWorld(true);
+  const wheels = WHEELS.flatMap((name) => {
+    const node = scene.getObjectByName(name);
+    if (!node) return [];
+    let reach = 0;
+    node.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || mesh.name.endsWith("_TYRE")) return;
+      mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox!.clone().applyMatrix4(node.matrixWorld.clone().invert().multiply(mesh.matrixWorld));
+      reach = Math.max(reach, box.max.y, box.max.z, -box.min.y, -box.min.z);
+    });
+    return reach > 0 ? [{ name, node, reach: reach * 1.03, toWheel: node.matrixWorld.clone().invert() }] : [];
+  });
+  const sources: THREE.Mesh[] = [];
+  body.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && !Array.isArray(mesh.material) && mesh.material.name === "metal_002") sources.push(mesh);
+  });
+  const v = new THREE.Vector3();
+  for (const mesh of sources) {
+    const whole = mesh.geometry;
+    const index = whole.getIndex();
+    if (!index) continue;
+    const position = whole.getAttribute("position");
+    const taken = wheels.map(() => [] as number[]);
+    const left: number[] = [];
+    const places = wheels.map((w) => w.toWheel.clone().multiply(mesh.matrixWorld));
+    for (let t = 0; t + 2 < index.count; t += 3) {
+      const corners = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+      const at = wheels.findIndex((w, k) =>
+        corners.every((i) => {
+          v.fromBufferAttribute(position, i).applyMatrix4(places[k]);
+          return Math.abs(v.x) < 0.16 && Math.hypot(v.y, v.z) < w.reach;
+        })
+      );
+      (at < 0 ? left : taken[at]).push(...corners);
+    }
+    if (left.length === index.count) continue;
+    wheels.forEach((w, k) => {
+      if (!taken[k].length) return;
+      // Its own vertices only: what measures a rim reads every vertex it has
+      const used = new Map<number, number>();
+      const own = taken[k].map((i) => used.get(i) ?? (used.set(i, used.size), used.size - 1));
+      const part = new THREE.BufferGeometry();
+      for (const [key, attribute] of Object.entries(whole.attributes)) {
+        const values = new Float32Array(used.size * attribute.itemSize);
+        for (const [from, to] of used) for (let c = 0; c < attribute.itemSize; c++) values[to * attribute.itemSize + c] = attribute.getComponent(from, c);
+        part.setAttribute(key, new THREE.BufferAttribute(values, attribute.itemSize));
+      }
+      part.setIndex(own);
+      part.applyMatrix4(places[k]);
+      const rim = new THREE.Mesh(part, mesh.material);
+      rim.name = `${w.name}_RIM_BODY`;
+      rim.castShadow = mesh.castShadow;
+      rim.receiveShadow = mesh.receiveShadow;
+      w.node.add(rim);
+    });
+    const rest = whole.clone();
+    rest.setIndex(left);
+    mesh.geometry = rest;
+    whole.dispose();
+  }
+}
+
+/**
  * Re-bases each wheel so it spins about its own axle. Some exports bake 1.5-2 degrees of toe or camber into the wheel
  * geometry (all four BMW M4 GT3 wheels, the M1 Procar's fronts), so spinning about the wheel node's X axis wobbled.
  * The axle is the tyre's (`tyreAxle`); the geometry is turned to put it on X and the node takes the inverse turn, so
@@ -684,11 +764,12 @@ function alignWheelAxles(scene: THREE.Object3D): void {
       mesh.geometry = prevGeometry.clone();
       replacedGeometries.add(prevGeometry);
       mesh.geometry.applyMatrix4(R.clone().multiply(meshLocal));
-      mesh.removeFromParent();
-      wheel.add(mesh);
-      mesh.position.set(0, 0, 0);
-      mesh.quaternion.identity();
-      mesh.scale.set(1, 1, 1);
+      // The mesh stays where it hangs: a part of several materials is a group of meshes, and the wheel's blurred rim is
+      // found by that group's name (the MX-5 Cup's two left it empty, and the rim vanished at speed)
+      mesh.updateWorldMatrix(true, false);
+      const parentInWheel = toWheel.clone().multiply(mesh.parent!.matrixWorld);
+      parentInWheel.invert().decompose(mesh.position, mesh.quaternion, mesh.scale);
+      mesh.updateMatrix();
     }
     wheel.quaternion.multiply(align.clone().invert());
     wheel.updateMatrixWorld(true);
@@ -886,7 +967,11 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         })
       );
     }
-    return Promise.all(pending).then(() => undefined);
+    return Promise.all(pending).then(() => {
+      // A livery can repaint the rims: their blur is worked out from what is on them now
+      if (disposed || skin !== wearing) return;
+      for (const c of corners) if (c.blur) recolourWheelBlur(c.blur);
+    });
   };
 
   // The body it wears: the livery's own when it brings one (a season's team cars under one entry), else the car's
@@ -1007,6 +1092,7 @@ export function createPortedCarRig(options: PortedCarOptions): SimCarRig {
         tyreRadiusM: extras.tyreRadius?.[SIDE[i]] ?? 0.34,
         ownMaterials: !options.opponent,
         colour: wheel.userData.blurColor as [number, number, number] | undefined,
+        ownBlur: !OWN_BLUR_UNUSED.test(options.url),
       });
       corners.push({ steer, spin, isFront: i < 2, isLeft: i % 2 === 1, restY: steer.position.y, tyre, blur });
     });

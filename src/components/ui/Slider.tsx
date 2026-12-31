@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useMemo, useRef } from "react";
 import { focusOnHover } from "@/components/menu/focus-hover";
 import { sliderStepSize } from "./held-step";
 import { useRowControl, type ControlA11yProps } from "./SettingRow";
@@ -34,6 +34,9 @@ export interface SliderProps extends ControlA11yProps {
 /** A range of this many steps or fewer shows each step as a tick under the track */
 const MAX_TICKS = 10;
 
+/** Values looked at for the longest read-out: enough to meet every name of a range that has them (the AI's levels) */
+const READ_OUT_SAMPLES = 24;
+
 const decimalsOf = (n: number) => (String(n).split(".")[1] ?? "").length;
 
 /**
@@ -66,7 +69,19 @@ export function Slider({
   const marked = mark !== undefined && mark.value > min && mark.value < max ? mark : undefined;
   const big = bigStep ?? Math.max(step, Math.round(span / 10 / step) * step);
   const decimals = Math.max(decimalsOf(step), decimalsOf(min));
-  const text = format ? format(value) : `${value.toFixed(decimals)}${unit}`;
+  const textOf = (v: number) => (format ? format(v) : `${v.toFixed(decimals)}${unit}`);
+  const text = textOf(value);
+  // The longest read-out of the range keeps its width beside the track, so "Off", "8 ms" and "540°, real" leave the
+  // track the same length. The texts at the two ends stand for the language and the unit, which change them all
+  const [atMin, atMax] = hideValue ? ["", ""] : [textOf(min), textOf(max)];
+  const longest = useMemo(() => {
+    if (hideValue) return "";
+    const texts = [atMin, atMax];
+    if (defaultValue !== undefined) texts.push(textOf(defaultValue));
+    const every = Math.max(1, Math.ceil(span / step / READ_OUT_SAMPLES)) * step;
+    for (let v = min + every; v < max; v += every) texts.push(textOf(Number(v.toFixed(decimals))));
+    return texts.reduce((a, b) => (b.length > a.length ? b : a));
+  }, [hideValue, atMin, atMax, defaultValue, min, max, step]);
   // The stops the slider can really land on between its ends (0 to 1 by 0.3: 0.3, 0.6 and 0.9), a tick on each while
   // there are few; the epsilon keeps a stop that float error puts a hair short of a whole step. Worked out only for a
   // range that shows them: a fine one (thousands of steps) builds nothing, and a step of 0 (no steps) draws no ticks
@@ -175,8 +190,11 @@ export function Slider({
         ) : null}
       </span>
       {hideValue ? null : (
-        <span aria-hidden className="lc-data inline-flex min-w-16 shrink-0 justify-end text-[14px] whitespace-nowrap text-lc-chalk">
-          <RollingText text={text} value={value} decorative />
+        <span aria-hidden className="lc-data inline-grid min-w-16 shrink-0 justify-items-end text-[14px] whitespace-nowrap text-lc-chalk">
+          <span className="invisible col-start-1 row-start-1">{longest}</span>
+          <span className="col-start-1 row-start-1 inline-flex">
+            <RollingText text={text} value={value} decorative />
+          </span>
         </span>
       )}
     </span>

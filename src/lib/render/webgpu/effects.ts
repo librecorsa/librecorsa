@@ -480,10 +480,12 @@ function cones(u: FxUniforms, params: THREE.MaterialParameters): THREE.Material 
   const vHeight = varying(positionWorld.y.sub(cone.y), "vConeHeight") as N;
   const vAlong = varying(positionGeometry.z, "vConeAlong") as N;
   const vStrength = varying(cone.x, "vConeStrength") as N;
+  const vAcross = varying(positionGeometry.xz, "vConeAcross") as N;
 
   // Bright near the lamp (but not a point at it), fading out along the beam; soft at the cone's silhouette
   const along = smoothstep(0.0, 0.06, vAlong).mul(pow(float(1.0).sub(vAlong), 2.0));
-  const body = pow(vFacing, 1.4);
+  const across = vAcross.x.div(max(vAcross.y, 1e-3));
+  const body = pow(vFacing, 1.4).mul(pow(max(float(1.0).sub(across.mul(across)), 0.0), 1.5));
   const a = vStrength.mul(along).mul(body).mul(vNear).mul(smoothstep(0.0, 0.5, vHeight));
   // Added light: the fog takes it away with distance rather than tinting it
   const fade = Fn((builder: { scene?: THREE.Scene | null }) => {

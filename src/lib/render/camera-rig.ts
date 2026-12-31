@@ -468,7 +468,7 @@ export class TracksideBroadcastDirector {
   ): Generator<number, void, void> {
     const occluders = sightLineOccluders(trackRoot);
     // Indexed once, in slices (a scan is up to 1.4 M triangles); each sight line then tests only what it crosses
-    const occluder = new SegmentOccluder();
+    const occluder = new SegmentOccluder(true);
     const build = occluder.build(occluders, (m) => !seenThrough(m), cutoutOf);
     while (!build.next().done) yield 0;
     const from = new THREE.Vector3();

@@ -108,6 +108,42 @@ impl WasmSimWorld {
         self.world.load_track_lctg(bytes).map_err(|e| js_err(&e))
     }
 
+    /// The circuit's ground as `load_track_lctg` takes it, from an `LCTG` v1 blob's head (`encodeTrackColliderHead`:
+    /// header, layer table and names) and its arrays. Each array is copied into this memory once and kept there; a
+    /// blob is in it twice while it is decoded, and the memory a build has grown to is never given back.
+    ///
+    /// # Errors
+    /// The head and the arrays do not make a collider.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_track_parts(
+        &mut self,
+        head: &[u8],
+        tris: Vec<f32>,
+        tri_layer: Vec<u8>,
+        tri_uv_at: Vec<i32>,
+        tri_uv: Vec<f32>,
+        tri_normal: Vec<f32>,
+        tri_vert_normal: Vec<f32>,
+        cell_start: Vec<u32>,
+        cell_tris: Vec<u32>,
+        cell_split: Vec<i32>,
+        cell_split_k: Vec<u8>,
+    ) -> Result<(), JsValue> {
+        let parts = lc_ai::world::ColliderParts {
+            tris,
+            tri_layer,
+            tri_uv_at,
+            tri_uv,
+            tri_normal,
+            tri_vert_normal,
+            cell_start,
+            cell_tris,
+            cell_split,
+            cell_split_k,
+        };
+        self.world.load_track_parts(head, parts).map_err(|e| js_err(&e))
+    }
+
     /// The circuit's barriers (`LCTW` v1).
     ///
     /// # Errors
@@ -159,8 +195,8 @@ impl WasmSimWorld {
         self.world.init_track_evolution(track_length_m, base_track_temp_c);
     }
 
-    /// The road's rubber at a start and its evolution's rate (`SimWorld::set_track_surface_json`): `{preset,
-    /// timeScale}`.
+    /// The road's rubber at a start, its evolution's rate, whether it is even and the rain on it
+    /// (`SimWorld::set_track_surface_json`): `{preset, timeScale, even?, rain?}`.
     ///
     /// # Errors
     /// JSON that is not a surface.
@@ -312,12 +348,14 @@ impl WasmSimWorld {
 
     /// The AI track from the circuit's track data (`SimWorld::load_ai_track_json`): `{metadata: {lengthMeters},
     /// samples: [{p, w, b?, kL?, kR?}]}`, as text. Where each car is on the lap comes from it: the circuit's zones,
-    /// energy sectors and Overtake lines.
+    /// energy sectors and Overtake lines. Returns where the circuit's barriers take part of the AI's road
+    /// (`SimWorld::ai_road_cuts`): `[s, left, right, …]`, m along the lap and m off each edge.
     ///
     /// # Errors
     /// Track data that does not build an AI track.
-    pub fn load_ai_track_json(&mut self, json: &str) -> Result<(), JsValue> {
-        self.world.load_ai_track_json(json).map_err(|e| JsValue::from_str(&e))
+    pub fn load_ai_track_json(&mut self, json: &str) -> Result<Vec<f64>, JsValue> {
+        self.world.load_ai_track_json(json).map_err(|e| JsValue::from_str(&e))?;
+        Ok(self.world.ai_road_cuts())
     }
 
     /// Grid place `car_idx`'s cockpit dials turned while driving (`SimWorld::set_live_controls_json`), as text:
@@ -394,6 +432,15 @@ impl WasmSimWorld {
         self.world.load_ai_line(line_id, s_n).map_err(|e| JsValue::from_str(&e))
     }
 
+    /// The line grid place `car_idx`'s car finds the road's rubber along while a player drives it
+    /// (`SimWorld::set_road_line`): one from [`Self::load_ai_line`], or 0, the middle of the road.
+    ///
+    /// # Errors
+    /// A bad index, or a line past the last.
+    pub fn set_road_line(&mut self, car_idx: u32, line_id: u32) -> Result<(), JsValue> {
+        self.world.set_road_line(car_idx as usize, line_id).map_err(|e| JsValue::from_str(&e))
+    }
+
     /// Measure a private V4 flying lap from `{fuelKg, waterMm?}`, returning `{lapS, fuelKgPerLap}`.
     ///
     /// # Errors
@@ -419,6 +466,15 @@ impl WasmSimWorld {
     /// No AI track, no car there, a line not loaded, or JSON that is not such a driver.
     pub fn enable_ai_driver(&mut self, car_idx: u32, line_id: u32, json: &str) -> Result<(), JsValue> {
         self.world.enable_ai_driver_on_line(car_idx as usize, line_id, json).map_err(|e| JsValue::from_str(&e))
+    }
+
+    /// Grid place `car_idx`'s car driven as one of the field's (`SimWorld::set_field_car`): for a headless tool that
+    /// judges the AI with a car alone at place 0. Before `enable_ai_driver`; no page calls it.
+    ///
+    /// # Errors
+    /// No car there.
+    pub fn set_field_car(&mut self, car_idx: u32, on: bool) -> Result<(), JsValue> {
+        self.world.set_field_car(car_idx as usize, on).map_err(|e| js_err(&e))
     }
 
     /// Changes grid place `car_idx`'s driver live: `{skill?, aggression?, lineOffsetM?, lookS?}`, as text.
@@ -621,7 +677,7 @@ mod tests {
         );
         assert_eq!(
             abi_layout_fingerprint_hex(),
-            "34ca9719a6198fe7dde2fd7bdbbafc40e6a5a0d76599fb842ecd7722be070966"
+            "7b72a6e351866c478a19e8eaff1e65b1ed5eeca63a186667140f8f130e9a7e16"
         );
         assert_eq!(abi_total_bytes(), 27_648);
         assert_eq!(wasm_has_threads(), cfg!(feature = "wasm-threads"));

@@ -970,11 +970,12 @@ async function runVerification() {
       maxGrade > 0.1 && maxGrade < 0.16 && minGrade < -0.1 && minGrade > -0.16,
       `Longitudinal grades reach +${(maxGrade * 100).toFixed(1)} % / ${(minGrade * 100).toFixed(1)} % (designers' 10.8-15 % climbs and plunges; the link 15.2 %: each between 10 and 16 %)`
     );
-    // (20 m of the short lap, where the link leaves the lap, are still on the banking of the bend before: under 2 %
-    // the wrong way. The Bowl banks at 12.5 % and its banking comes in over 30 m)
+    // (20 m of the short lap, where the link leaves the lap, are still on the banking of the road it leaves: 4 % the
+    // wrong way in RISE 0.5, whose link turns off sooner than the one before (2 %), gone by the time the bend tightens
+    // to R 150 m. The Bowl banks at 12.5 % and its banking comes in over 30 m)
     assert(
-      offCamber <= 4 && maxAdverseDeg < 1.2 && maxBankDeg <= 7.5 && maxTwistDegPerM <= 0.3,
-      `Camber into every corner but ${offCamber} of ${cornerSamples} corner samples (<= 4, at most ${maxAdverseDeg.toFixed(2)}° the wrong way), peak banking ${maxBankDeg.toFixed(1)}° (<= 7.5°: The Bowl's 12.5 %), twist ${maxTwistDegPerM.toFixed(3)}°/m (<= 0.3)`
+      offCamber <= 4 && maxAdverseDeg < 2.5 && maxBankDeg <= 7.5 && maxTwistDegPerM <= 0.3,
+      `Camber into every corner but ${offCamber} of ${cornerSamples} corner samples (<= 4, at most ${maxAdverseDeg.toFixed(2)}° the wrong way, < 2.5°), peak banking ${maxBankDeg.toFixed(1)}° (<= 7.5°: The Bowl's 12.5 %), twist ${maxTwistDegPerM.toFixed(3)}°/m (<= 0.3)`
     );
     // (a run-off bay opens at up to 65° to the road, and the paving of a joining road begins across one sample)
     assert(maxFlare < 2.2, `Run-off / gravel outer edges flare at most ${maxFlare.toFixed(2)} m per metre (< 2.2)`);

@@ -1,7 +1,7 @@
 //! Physics V4: the tyre built from its parts rather than fitted curves.
 //!
 //! - [`PhysicsModel`]: which physics a car runs. V3 is the TypeScript sim's, bit for bit (the locked oracles); V4
-//!   swaps the tyre for the parts below. V3 stays the default until every V4 subsystem is wired and calibrated.
+//!   is the default and swaps the tyre for the parts below.
 //! - The contact patch: `lc_track::enveloping`, a 3 × 5 grid of ground samples folded into one effective road plane.
 //! - [`belt`]: the tread band as a rigid ring on the sidewall's six springs, its stiffness from the live inflation
 //!   pressure, with the spinning ring's gyroscopic roll–yaw coupling.
@@ -78,6 +78,9 @@ pub struct V4TyreState {
     /// A wheel under the ground that carries it: it stands on ground held down to it (its `contact_y`) until that has
     /// come up to the real one (`VehiclePhysics::raise_sunk_ground`).
     pub sunk: [bool; 4],
+    /// Each corner's contact-patch aligning moment last sub-step (N m), before the belt: what V4's steering
+    /// compliance reads so rack-only trail shaping leaves chassis compliance untouched.
+    pub patch_mz: [f64; 4],
 }
 
 /// The V4 tyre's lasting state: what a tyre carries through a placement and across a stint (heat beyond the V3

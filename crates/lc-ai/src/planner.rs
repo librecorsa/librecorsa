@@ -97,6 +97,9 @@ pub struct CarLimits {
     pub lock_kappa: f64,
     /// What the water on the road leaves of the table's grip ([`crate::wet_plan`]); `None` on a dry road.
     pub wet: Option<WetShare>,
+    /// Out of a corner on a dry road the engine pulls with all it has until the driven tyres' grip left over from the
+    /// cornering is less than that ([`Self::drive_out`]); off, the corner takes its share of the engine's pull too.
+    pub full_pull_out: bool,
 }
 
 impl CarLimits {
@@ -104,7 +107,7 @@ impl CarLimits {
     #[must_use]
     pub fn new(table: &'static GgvTable, grip_scale: f64) -> Self {
         let lock_kappa = det64::tan(table.lock_road_deg * (core::f64::consts::PI / 180.0)) / table.wheelbase_m;
-        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa, wet: None }
+        Self { table, grip_scale, mu_lat: table.lat_g[0], mu_brake: table.brake_g[0], lock_kappa, wet: None, full_pull_out: false }
     }
 
     /// The limits of `config` driving as model `model_id` (`None` for a car with no measured table): the measured
@@ -167,6 +170,23 @@ impl CarLimits {
         let t = self.table;
         let brake = interp(t.speeds_ms, t.brake_g, v, false);
         js::max(t.accel_g[0] * brake / js::max(0.1, t.brake_g[0]), 0.5 * brake) * G
+    }
+
+    /// Forward acceleration at full throttle on level ground with `share` of the tyres' grip left along the road.
+    ///
+    /// Most cars run out of engine long before their tyres above 90 km/h. V3's plan (`speed-plan.ts`) takes the
+    /// cornering's share off the engine's pull all the same, and its driver holds the throttle to that: an AMG GT3 at
+    /// 80 % of its cornering grip plans 0.22 g. The quickest players' V4 laps have the throttle wide open there in 96 of
+    /// 100 places and pull 0.31 g; at 95 %, 0.27 g against the plan's 0.09 (11 circuits, 29 cars alike, 28 Dec 2026).
+    fn drive_out(&self, v: f64, share: f64) -> f64 {
+        let pull = self.traction(v);
+        if self.full_pull_out && self.wet.is_none() { js::min(pull, self.dry_traction_grip(v) * self.grip_scale * share) } else { pull * share }
+    }
+
+    /// These limits with the engine's whole pull out of a corner while the tyres hold it ([`Self::full_pull_out`]).
+    #[must_use]
+    pub fn with_full_pull_out(self, on: bool) -> Self {
+        Self { full_pull_out: on, ..self }
     }
 
     /// These limits on the water that leaves `wet` of their grip.
@@ -340,7 +360,7 @@ impl PlanCtx<'_> {
             let j = (i + 1) % n;
             let vi = v[i];
             let a_lat_max = self.l.lateral(vi, self.g_eff(i, vi)) + self.bank_help(i);
-            let a_acc = self.l.traction(vi) * long_share(vi * vi * self.kappa[i], a_lat_max) - self.g.along[i];
+            let a_acc = self.l.drive_out(vi, long_share(vi * vi * self.kappa[i], a_lat_max)) - self.g.along[i];
             let v_max = js::max(0.0, vi * vi + 2.0 * a_acc * self.seg[i]).sqrt();
             if v_max < v[j] {
                 v[j] = js::max(v_max, 1.0);
@@ -373,6 +393,19 @@ pub fn plan_speeds(t: &AiTrack, limits: &CarLimits, geometry: PathGeometry) -> S
     }
     let lap_s = lap_time(&geometry.seg, &v);
     SpeedPlan { v, v_limit, v_open, lap_s, geometry }
+}
+
+/// The speeds the corners and braking zones of the path `geometry` leave a car on `limits`: [`SpeedPlan::v_open`] alone.
+#[must_use]
+pub fn open_speeds(t: &AiTrack, limits: &CarLimits, geometry: &PathGeometry) -> Vec<f64> {
+    let mut g = RoadGravity::default();
+    g.read(t, &geometry.kappa, 0..t.n);
+    let ctx = PlanCtx { t, l: limits, kappa: &geometry.kappa, seg: &geometry.seg, g: &g };
+    let v_ceil = OPEN_TOP_SHARE * limits.top_speed_ms();
+    let mut v: Vec<f64> = (0..t.n).map(|i| ctx.corner_limit(i, v_ceil)).collect();
+    ctx.backward(&mut v, 0..2 * t.n);
+    ctx.backward(&mut v, 0..2 * t.n);
+    v
 }
 
 /// The time (s) round the lap at `v`, its steps `seg` long.
@@ -547,6 +580,25 @@ mod tests {
     }
 
     #[test]
+    fn the_engine_pulls_with_all_it_has_while_the_tyres_hold_it() {
+        let v3 = CarLimits::new(&GGV_AMG_GT3, 0.97);
+        let v4 = v3.with_full_pull_out(true);
+        for k in 0..=20 {
+            let share = f64::from(k) / 20.0;
+            for v in [10.0, 25.0, 40.0, 55.0, 70.0] {
+                let (pull, out) = (v4.traction(v), v4.drive_out(v, share));
+                assert_eq!(v3.drive_out(v, share).to_bits(), (pull * share).to_bits());
+                assert!(out <= pull, "{v} m/s, {share}: {out} of {pull}");
+            }
+        }
+        // Fast, the engine is the limit until the corner takes nearly all of the grip; slow, the tyres are
+        assert_eq!(v4.drive_out(50.0, 0.6).to_bits(), v4.traction(50.0).to_bits());
+        assert!(v4.drive_out(50.0, 0.05) < v4.traction(50.0));
+        assert!(v4.drive_out(10.0, 0.6) < v4.traction(10.0));
+        assert!(v4.drive_out(50.0, 0.0).abs() < 1e-12);
+    }
+
+    #[test]
     #[allow(clippy::cast_precision_loss)]
     fn an_oval_brakes_before_its_bends() {
         // A 1 km stadium: two 200 m straights, two 100 m-radius half circles, driven on the centreline
@@ -584,6 +636,10 @@ mod tests {
         for i in 0..t.n {
             assert!(plan.v_expected[i] <= plan.v[i] + 1e-9 && plan.v[i] <= plan.v_open[i] + 1e-9);
         }
+        // With the engine's whole pull out of the bends the lap is quicker, on the same speeds in and through them
+        let pulled = DrivePlan::new(&t, &vec![0.0; t.n], limits.with_full_pull_out(true));
+        assert!(pulled.lap_s < plan.lap_s - 0.02, "{} against {}", pulled.lap_s, plan.lap_s);
+        assert_eq!((&pulled.v, &pulled.v_open), (&plan.v, &plan.v_open));
     }
 
     #[test]

@@ -2,6 +2,8 @@
  * The AI drivers: codes, colours, pace and temperament. A table of its own so the lobby (room-ai-roster.ts) reads it
  * without the AI field and its physics.
  */
+import type { CarId } from '@/lib/cars/car-registry';
+
 export interface AiDriverDef {
   code: string;
   teamColorHex: string;
@@ -13,6 +15,8 @@ export interface AiDriverDef {
   consistencyBias?: number;
   /** The driver's full name, shown in the results (a career's rivals); absent: the code */
   name?: string;
+  /** The car they race (a grid of several cars of a class: cars/race-groups.ts); absent: the player's */
+  car?: CarId;
 }
 
 /** Field in grid order (pole first); the player lines up behind them */

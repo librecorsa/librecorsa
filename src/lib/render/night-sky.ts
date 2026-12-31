@@ -22,6 +22,19 @@ export const NIGHT_CLOUD_GLOW = [0.026, 0.03, 0.042] as const;
  */
 export const NIGHT_SKY_TOWN = { value: new Vector3() };
 
+/**
+ * A night with no moon, seen by an eye (or a camera) set for its own headlights: what is left of the sky above. The
+ * light of a full moon on the ground is a few hundredths of a headlight's at 100 m, so a driver in the beam's light sees
+ * a black sky and black woods, and the brightest stars at most. `sky` scales the clear sky's own glow and the clouds'
+ * undersides, `stars` the stars; `haze` is the faint grey left near the horizon by the towns beyond it (added as
+ * NIGHT_SKY_TOWN, neutral where the moonlit sky is navy).
+ */
+export const DARK_SKY = {
+  sky: 0.03,
+  stars: 0.1,
+  haze: [0.0011, 0.001, 0.001] as const,
+} as const;
+
 const vec3 = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(4)).join(", ")})`;
 
 /**

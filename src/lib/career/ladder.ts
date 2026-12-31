@@ -14,8 +14,9 @@
  *   GTE (Porsche 911 RSR / Ferrari 488 GTE / Aston Martin Vantage GTE), LMP2 (Oreca 07) or GT1 Legends (Pagani Zonda
  *   C12R / Nissan GT-R GT1) → Hypercar (LC-LMDH / Vanwall 680).
  *
- * The AI field drives the player's own car (ai-opponents.ts), so a series with two cars is raced in the one the player
- * picks, by the whole grid. Calendars use circuits with a pit lane only (pit/pit-lane.ts); a circuit or car this build
+ * In a series with several cars of a class (cars/race-groups.ts) the rivals are spread over them from the season's start
+ * to its end (`SeasonState.cars`); in one whose cars are too far apart (the GT4 Cup's two MX-5s) the whole grid races the
+ * car the player picks. Calendars use circuits with a pit lane only (pit/pit-lane.ts); a circuit or car this build
  * does not list is left out (`seriesAvailable`).
  *
  * A series may list cars this build does not have yet (`UpcomingCarId`): they are left out like a missing circuit, and

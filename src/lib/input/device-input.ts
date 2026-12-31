@@ -29,7 +29,7 @@ import {
   isThrustmasterWheel,
   logitechClassicModel,
 } from "./wheel-support";
-import { knownDevice, type KnownDevice, type PedalLayout } from "./wheel-devices";
+import { knownDevice, wheelMakerOf, type KnownDevice, type PedalLayout } from "./wheel-devices";
 import { isDualSensePadId } from "./dualsense-protocol";
 import { isDualShock4PadId } from "./dualshock4-protocol";
 import { isGyroPadId } from "./gyro-source";
@@ -229,6 +229,12 @@ export interface WheelSettings {
    * (webhid-ffb.ts). Other Logitech wheels start on the bridge (see autoConfigureWheel), since WebHID cannot drive them
    */
   hidFfb: boolean;
+  /**
+   * Compatibility mode for browser force feedback: the page plays it, as before it moved to the simulation worker
+   * (8 Dec 2026), for any wheel. A way back if a wheel goes limp or misbehaves once handed over (#144). `?hidffb=` in
+   * the address wins over it
+   */
+  hidFfbOnPage: boolean;
   /** Rev lights on the rim (Logitech G27 / G29 / G923 for PlayStation over WebHID force feedback), from the car's shift-light range */
   revLeds: boolean;
   /** Stream telemetry over UDP through the bridge (SimHub, bass shakers, dashboards) */
@@ -418,6 +424,7 @@ export const DEFAULT_WHEEL_SETTINGS: WheelSettings = {
   ffbPerCar: {},
   steerLockPerCar: {},
   hidFfb: true,
+  hidFfbOnPage: false,
   revLeds: true,
   telemetryOut: false,
   telemetryPort: DEFAULT_TELEMETRY_PORT,
@@ -432,7 +439,7 @@ export const PAD_SENSITIVITY: Record<PadSensitivity, { steeringRate: number; dea
   sharp: { steeringRate: 0.75, deadzone: 0.04, get label() { return t("game.padFeel.sharp"); }, get detail() { return t("game.padFeel.sharpDetail"); } },
 };
 
-/** A controller's pedals: each one's source (a trigger, or half a stick axis), and the dead zone of the stick ones */
+/** A controller's pedals: each one's source (a trigger, half a stick axis, or a whole stick), and the dead zone of the stick ones */
 export interface PadPedalTuning {
   pedalSources: PadPedalSources;
   /** Stick travel ignored around centre for a pedal on a stick axis (0..0.3), so a resting stick is no throttle */
@@ -557,8 +564,52 @@ export function knownPad(id: string): KnownDevice | null {
 export const isWheelId = (id: string) => {
   const known = knownPad(id);
   if (known) return known.kind !== "flight";
-  return WHEEL_ID.test(id) || isLogitechClassicPad(id) || isLogitechHidppPad(id) || isThrustmasterWheelPad(id);
+  return isNamedWheelId(id) || wheelMakerPad(id) !== null;
 };
+
+/** Wheel gear by its name, or a listed Logitech or Thrustmaster wheel by its USB ids */
+const isNamedWheelId = (id: string) =>
+  WHEEL_ID.test(id) || isLogitechClassicPad(id) || isLogitechHidppPad(id) || isThrustmasterWheelPad(id);
+
+/**
+ * The maker of an unlisted device whose vendor id only a sim-racing maker uses (wheel-devices.ts WHEEL_MAKER_VENDORS),
+ * or null: the vendor fallback that recognises a new MOZA, Fanatec, Simagic, Asetek, Cammus or Conspit device before
+ * it has a row of its own. Only for an id the table does not list in any mode
+ */
+export function wheelMakerPad(id: string): string | null {
+  const ids = padUsbIds(id);
+  // A listed id is never a fallback: one left to its name on purpose (a console-mode base) stays so
+  if (ids === null || knownDevice(ids.vendorId, ids.productId) !== null) return null;
+  return wheelMakerOf(ids.vendorId);
+}
+
+/**
+ * How sure we are that a pad is the wheel base to steer with, 0 when it is not one: 3 a base listed by its USB ids,
+ * 2 wheel gear known by its name, 1 a device known only by its maker's vendor id. Virtual pads (vJoy) and a pad with
+ * no axes never are
+ */
+export function wheelBaseRank(pad: { id: string; axes?: readonly number[] }): number {
+  if (isVirtualPad(pad.id) || pad.axes?.length === 0 || !isWheelId(pad.id) || !isWheelBaseId(pad.id)) return 0;
+  if (knownPad(pad.id)?.kind === "base") return 3;
+  return isNamedWheelId(pad.id) ? 2 : 1;
+}
+
+/**
+ * The wheel base among the connected pads: the surest by {@link wheelBaseRank}, the first of equals (the order the
+ * browser lists them in), so pedals or a button box that come first never take its place
+ */
+export function bestWheelBase<P extends { id: string; axes?: readonly number[] }>(pads: readonly P[]): P | undefined {
+  let best: P | undefined;
+  let bestRank = 0;
+  for (const pad of pads) {
+    const rank = wheelBaseRank(pad);
+    if (rank > bestRank) {
+      best = pad;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
 
 registerWheelIdPredicate(isWheelId);
 registerWheelMenuProfile(knownPad);
@@ -627,10 +678,19 @@ export function wheelRimAngleDeg(raw: number, binding: Pick<AxisBinding, "center
   return (clamp((raw - binding.center) * (binding.invert ? -1 : 1), -1, 1) * rotationDeg) / 2;
 }
 
-/** One pedal 0..1 from its source on a standard-mapping controller: a button's travel, or its half of a stick axis */
+/**
+ * One pedal 0..1 from its source on a standard-mapping controller: a button's travel, its half of a stick axis, or how
+ * far a whole stick is pushed in any direction (a round dead zone and the same outer range, so a pad whose diagonals
+ * stop at 0.7 / 0.7 and one that reaches 1 / 1 both give a full pedal)
+ */
 export function padPedalValue(pad: Pick<PadLike, "axes" | "buttons">, source: PadPedalSource | null, stickDeadzone: number): number {
   if (!source) return 0;
   if (source.kind === "button") return pad.buttons[source.button]?.value ?? 0;
+  if (source.kind === "stick") {
+    const x = source.stick === "left" ? 0 : 2;
+    const push = Math.min(1, Math.hypot(pad.axes[x] ?? 0, pad.axes[x + 1] ?? 0));
+    return shapeStick(push, stickDeadzone, STICK_PEDAL_OUTER, 1);
+  }
   return Math.max(0, source.sign * shapeStick(pad.axes[source.axis] ?? 0, stickDeadzone, STICK_PEDAL_OUTER, 1));
 }
 
@@ -938,7 +998,7 @@ export function inputWithWheel(device: InputDevice): InputDevice {
 
 export function autoConfigureWheel(pads: readonly PadLike[], current: WheelSettings): Partial<WheelSettings> | null {
   if (current.steer) return null;
-  const wheelPad = pads.find((p) => isWheelId(p.id) && isWheelBaseId(p.id) && !isVirtualPad(p.id) && p.axes.length > 0);
+  const wheelPad = bestWheelBase(pads);
   if (!wheelPad) return null;
   const known = knownPad(wheelPad.id);
   const type: WheelType =
@@ -1140,6 +1200,43 @@ export function strongestAxisChange(
   return bestAny;
 }
 
+/**
+ * A released pedal resting nearer the middle of its axis than this is one half of combined pedals: throttle and brake
+ * on one axis, each moving it its own way from the middle (a Logitech wheel in compatibility mode, c294, #610; the
+ * combined-pedals options of G HUB and Thrustmaster's control panel). Separate pedals rest at an end
+ */
+export const COMBINED_PEDAL_REST = 0.5;
+
+/** The axis a throttle or brake calibration may share with the other pedal, and the way that pedal moves it */
+export interface SharedPedalAxis {
+  padId: string;
+  axis: number;
+  /** +1: the other pedal pushes the axis up from its rest, −1 down */
+  dir: 1 | -1;
+}
+
+/**
+ * For calibrating the throttle or the brake: the other one's axis when it is half of combined pedals (it rests mid-axis,
+ * {@link COMBINED_PEDAL_REST}), so this pedal may bind the same axis, moved the other way. Null for anything else
+ */
+export function combinedPedalPartner(
+  target: PedalTarget | "handbrake",
+  wheel: Pick<WheelSettings, "throttle" | "brake">,
+): SharedPedalAxis | null {
+  const other = target === "throttle" ? wheel.brake : target === "brake" ? wheel.throttle : null;
+  if (!other || Math.abs(other.idle) >= COMBINED_PEDAL_REST || Math.abs(other.full - other.idle) < 1e-3) return null;
+  return { padId: other.padId, axis: other.axis, dir: other.full > other.idle ? 1 : -1 };
+}
+
+/**
+ * The strongest axis change for a pedal calibration with the other pedal's combined axis in play: a move on that axis
+ * the way the other pedal moves it is that pedal, never this one, so it counts as no change
+ */
+export function pedalAxisChange(found: AxisChange | null, shared: SharedPedalAxis | null): AxisChange | null {
+  if (!found || !shared || found.padId !== shared.padId || found.axis !== shared.axis) return found;
+  return Math.sign(found.delta) === shared.dir ? null : found;
+}
+
 /** A pedal axis that moves this far (of the −1..1 axis) during calibration is the pedal at once */
 export const PEDAL_LOCK_DELTA = 0.2;
 /**
@@ -1330,4 +1427,107 @@ export function newlyPressedPadPedal(
     if (bestAxis >= 0) return { kind: "axis", axis: bestAxis, sign: bestSign };
   }
   return null;
+}
+
+/** A stick that turned this far while pushed out made a circle: more than two quadrants and any correcting wobble */
+export const PAD_SWIRL_TURN = (5 / 4) * Math.PI;
+/** A push held this long in one direction binds that direction without waiting for the stick to be let go */
+export const PAD_PUSH_HOLD_MS = 700;
+/** How far a held push may wander and still count as held */
+const PAD_PUSH_HOLD_ANGLE = Math.PI / 6;
+/** A turn this large between two frames is the stick flicked through the middle, not turned */
+const PAD_SWIRL_JUMP = (3 / 4) * Math.PI;
+
+interface StickGesture {
+  padId: string;
+  stick: "left" | "right";
+  /** The stick's direction last frame, and how far it has turned since it left rest (signed, so a wobble cancels) */
+  angle: number;
+  turn: number;
+  /** The furthest push so far */
+  peak: number;
+  peakX: number;
+  peakY: number;
+  heldAngle: number;
+  heldSinceMs: number;
+}
+
+/** The half of a stick a push points at most */
+function stickHalf(stick: "left" | "right", x: number, y: number): PadPedalSource {
+  const horizontal = Math.abs(x) >= Math.abs(y);
+  return { kind: "axis", axis: (stick === "left" ? 0 : 2) + (horizontal ? 0 : 1), sign: (horizontal ? x : y) < 0 ? -1 : 1 };
+}
+
+/**
+ * What a pedal's capture makes of the controller, one call a frame. A button binds as it is pressed. A stick pushed one
+ * way binds that way when it comes back to rest (or after {@link PAD_PUSH_HOLD_MS} held still); a stick swirled round
+ * ({@link PAD_SWIRL_TURN}) binds the whole stick. A push starts as {@link newlyPressedPadPedal} sees one.
+ */
+export class PadPedalCapture {
+  private gesture: StickGesture | null = null;
+  /** A stick that already bound something: it counts again once it was let go */
+  private spent: { padId: string; stick: "left" | "right" } | null = null;
+
+  step(baseline: ButtonSnapshot, prev: ButtonSnapshot, pads: readonly PadLike[], nowMs: number): PadPedalSource | null {
+    const stickAt = (pad: PadLike, stick: "left" | "right") => {
+      const i = stick === "left" ? 0 : 2;
+      const x = pad.axes[i] || 0;
+      const y = pad.axes[i + 1] || 0;
+      return { x, y, push: Math.hypot(x, y) };
+    };
+    if (this.spent) {
+      const pad = pads.find((p) => p.id === this.spent?.padId);
+      if (!pad || stickAt(pad, this.spent.stick).push < PAD_PEDAL_AXIS_RELEASE) this.spent = null;
+    }
+    for (const pad of pads) {
+      const hit = newlyPressedPadPedal(baseline, prev, [pad]);
+      if (!hit) continue;
+      if (hit.kind === "button") {
+        // The click of the stick being pushed: a firm swirl can press it
+        const g = this.gesture;
+        if (g && g.padId === pad.id && hit.button === (g.stick === "left" ? 10 : 11)) continue;
+        this.gesture = null;
+        return hit;
+      }
+      if (this.gesture || hit.kind !== "axis") continue;
+      const stick = hit.axis < 2 ? "left" : "right";
+      if (this.spent && this.spent.padId === pad.id && this.spent.stick === stick) continue;
+      const { x, y, push } = stickAt(pad, stick);
+      const angle = Math.atan2(y, x);
+      this.gesture = { padId: pad.id, stick, angle, turn: 0, peak: push, peakX: x, peakY: y, heldAngle: angle, heldSinceMs: nowMs };
+    }
+
+    const g = this.gesture;
+    if (!g) return null;
+    const pad = pads.find((p) => p.id === g.padId);
+    if (!pad) {
+      this.gesture = null;
+      return null;
+    }
+    const { x, y, push } = stickAt(pad, g.stick);
+    const done = (source: PadPedalSource) => {
+      this.gesture = null;
+      this.spent = push < PAD_PEDAL_AXIS_RELEASE ? null : { padId: g.padId, stick: g.stick };
+      return source;
+    };
+    if (push < PAD_PEDAL_AXIS_RELEASE) return done(stickHalf(g.stick, g.peakX, g.peakY));
+    const angle = Math.atan2(y, x);
+    const between = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    const turned = between(angle, g.angle);
+    if (Math.abs(turned) < PAD_SWIRL_JUMP) g.turn += turned;
+    g.angle = angle;
+    if (Math.abs(g.turn) >= PAD_SWIRL_TURN) return done({ kind: "stick", stick: g.stick });
+    if (push > g.peak) {
+      g.peak = push;
+      g.peakX = x;
+      g.peakY = y;
+    }
+    if (push < PAD_PEDAL_AXIS_CAPTURE || Math.abs(between(angle, g.heldAngle)) > PAD_PUSH_HOLD_ANGLE) {
+      g.heldAngle = angle;
+      g.heldSinceMs = nowMs;
+    } else if (nowMs - g.heldSinceMs >= PAD_PUSH_HOLD_MS) {
+      return done(stickHalf(g.stick, x, y));
+    }
+    return null;
+  }
 }

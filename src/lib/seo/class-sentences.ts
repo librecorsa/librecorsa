@@ -23,8 +23,8 @@ export const CLASS_SENTENCES: Record<CarClassId, { cars: readonly CarId[]; text:
     text: "The Oreca 07, Ligier JS P4, MTRacing 496R and Pagani Zonda C12R.",
   },
   stock: {
-    cars: ["euronascar", "copa-montana"],
-    text: "A Euro NASCAR and a Chevrolet Copa Montana, both rear-wheel drive.",
+    cars: ["euronascar", "copa-montana", "legends-car"],
+    text: "A Euro NASCAR, a Chevrolet Copa Montana and a Legends car, all rear-wheel drive.",
   },
   classic: {
     cars: ["chaparral-2d", "chaparral-2d-67", "porsche-934-rsr", "bmw-m1-procar", "nissan-r32-jtcc", "nissan-r33-jgtc"],

@@ -17,7 +17,7 @@ use crate::tyre_aux::{DirtSurface, advance_tread_dirt, wear_grip_multiplier};
 use crate::tyre_flash_thermal::step_band_flash_temps;
 use crate::tyre_pressure::tyre_gauge_pressure_of_gas;
 use crate::v4::PhysicsModel;
-use crate::v4::thermal_v4::{ThermalV4Input, ThermalV4Params, held_patch_heat, step_thermal_v4};
+use crate::v4::thermal_v4::{ThermalV4Input, ThermalV4Params, step_thermal_v4};
 use crate::wet_tyres::{
     SLICK_TRAITS, rim_wet_environment_cooling_wk, wet_external_gas_cooling_wk, wet_heat_scale, wet_road_cooling_wk, wet_wear_scale,
 };
@@ -183,7 +183,10 @@ impl VehiclePhysics {
                 bands[2] += d12;
             }
             w.surface_temp_c = shares[0] * w.band_temps_c[0] + shares[1] * w.band_temps_c[1] + shares[2] * w.band_temps_c[2];
-            w.flash_temp_c = step_band_flash_temps(&mut w.band_flash_c, &shares, fric_in, w.combined_slip, v, w_wetness, size, dt);
+            // The second skin node is V3's: V4's tread takes each joule once
+            if self.model != PhysicsModel::V4 {
+                w.flash_temp_c = step_band_flash_temps(&mut w.band_flash_c, &shares, fric_in, w.combined_slip, v, w_wetness, size, dt);
+            }
             let liner_mean_c = (w.band_core_temps_c[0] + w.band_core_temps_c[1] + w.band_core_temps_c[2]) / 3.0;
             w.core_temp_c = (sub_cap * (w.band_carcass_temps_c[0] + w.band_carcass_temps_c[1] + w.band_carcass_temps_c[2]) / 3.0
                 + core_cap * liner_mean_c)
@@ -329,25 +332,15 @@ impl VehiclePhysics {
                 strip_power_w[s] = self.v4.strip_energy_j[i][s] / span;
             }
         }
-        let rubbing_w = strip_power_w[0] + strip_power_w[1] + strip_power_w[2];
-        let tread_width_m = if w.is_front { td.front.width } else { td.rear.width };
-        // The compound's sliding-heat settings, as V3 reads them: heat at the peak force rather than the force the
-        // tyre makes (`slipHeatAtPeak`), and less of it the further over its optimum the tyre's pressure is
-        // (`pressureHeat.slipGain`, more under it)
-        let mut slide_scale = 1.0;
-        if th.slip_heat_at_peak == Some(true) && w.fz > 0.0 {
-            let made = (w.fx * w.slip_vel_x).abs() + (w.fy * w.vy).abs();
-            let at_peak = w.mu_y * w.fz * js::hypot(w.slip_vel_x, w.vy);
-            if made > 1e-9 {
-                slide_scale = at_peak / made;
-            }
-        }
+        // The sliding heat is the friction work of the force the tyre makes (V3's `slipHeatAtPeak`, heat at the force it
+        // could give, is not read), less of it the further over its optimum the tyre's pressure is, more under it
+        // (`pressureHeat.slipGain`)
         if let Some(ph) = &th.pressure_heat {
             let p_rel = w.pressure_psi / td.pressure_data.optimal_psi - 1.0;
-            slide_scale *= js::max(0.0, 1.0 - ph.slip_gain * p_rel);
-        }
-        for p in &mut strip_power_w {
-            *p *= slide_scale;
+            let slide_scale = js::max(0.0, 1.0 - ph.slip_gain * p_rel);
+            for p in &mut strip_power_w {
+                *p *= slide_scale;
+            }
         }
         self.v4.strip_energy_j[i] = [0.0; 3];
         self.v4.strip_time_s[i] = 0.0;
@@ -394,9 +387,6 @@ impl VehiclePhysics {
 
         let p = ThermalV4Params::from_runtime(rt, w.cold_pressure_psi, self.brake_compound);
         let c = &mut self.v4_heat.corners[i];
-        let rim_ms = w.omega * w.rolling_radius;
-        let held = held_patch_heat(rubbing_w * heat_scale, js::hypot(w.slip_vel_x, w.vy), rim_ms, w.fz, w.pressure_psi, tread_width_m);
-        c.step_held_patch(held, dt);
         // The wheel state is the store for the nodes V3 shares (a blanket, a setup or a pit stop may have set them)
         c.t_surf = w.band_temps_c;
         c.t_bulk = w.band_carcass_temps_c;
@@ -444,8 +434,6 @@ impl VehiclePhysics {
         // The pad's friction is the disc step's, by the disc's surface temperature, as in V3: the pad curves are
         // written against that temperature, so the V4 pad node (its own heat) does not set it
 
-        let fric_in = th.slip_heat_share * (strip_power_w[0] + strip_power_w[1] + strip_power_w[2]) * heat_scale;
-        w.flash_temp_c = step_band_flash_temps(&mut w.band_flash_c, &shares, fric_in, w.combined_slip, v, w_wetness, size, dt);
         let slip_power = ((w.fx * w.slip_vel_x).abs() + (w.fy * w.vy).abs()) * heat_scale;
         let _ = advance_wear(w, rt, slip_power, self.realism.tyre_wear_scale, wet_wear_scale(traits, w_wetness), self.in_race, dt);
 

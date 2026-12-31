@@ -95,7 +95,9 @@ export interface Env {
   ONLINE_BOARD?: string;
   /** The career board (career-board.ts): "on" with ONLINE_BOARD; anything else is off (the default) */
   ONLINE_CAREERS?: string;
-  /** Seconds between scheduled races (default 1200) */
+  /** Race A, B and C (src/lib/net/race-series.ts) instead of one race a slot: "on", or the UTC day they begin ("2027-01-04") */
+  RACE_SERIES?: string;
+  /** Seconds between scheduled races while RACE_SERIES is off (default 900) */
   RACE_SLOT_S?: string;
   /** Cloudflare TURN key (secrets); without them rooms connect directly only */
   TURN_KEY_ID?: string;

@@ -17,9 +17,13 @@ const NAMEPLATE_BADGE_SHORT: Record<BadgeType, string> = {
   weekly_gold: "G",
   weekly_silver: "S",
   weekly_bronze: "B",
+  cup_gold: "CUP P1",
+  cup_silver: "CUP P2",
+  cup_bronze: "CUP P3",
   track_record: "FL",
   og: "OG",
   bulb: "IDEA",
+  circuit_creator: "TRACK",
   goat: "GOAT",
   stig: "S.T.I.G.",
   // Never shown: a room's names are unchecked, so the cache below drops the Creator (awards.ts roomNameBadges)

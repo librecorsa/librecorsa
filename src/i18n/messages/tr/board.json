@@ -106,7 +106,9 @@
       "bronze": "B",
       "og": "OG",
       "goat": "GOAT",
-      "stig": "S.T.I.G."
+      "circuitCreator": "PİST",
+      "stig": "S.T.I.G.",
+      "cup": "CUP P{place}"
     },
     "flCompact": "{count, plural, =1 {FL} other {FL×#}}",
     "flClassCompact": "{count, plural, =1 {FL·{class}} other {FL·{class}×#}}",
@@ -133,10 +135,14 @@
     "legend": {
       "key": "Rozet açıklamaları",
       "weekly": "{medals, select, gold {Haftalık 1.} silver {Haftalık 2.} bronze {Haftalık 3.} goldSilver {Haftalık 1.–2.} silverBronze {Haftalık 2.–3.} goldBronze {Haftalık 1., 3.} other {Haftalık 1.–3.}}",
+      "cupGold": "Haftalık şampiyona 1.",
+      "cupSilver": "Haftalık şampiyona 2.",
+      "cupBronze": "Haftalık şampiyona 3.",
       "trackRecord": "En hızlı tur",
       "og": "Fizik V1",
       "bulb": "Oyun fikri",
       "creator": "Oyunu yaptı",
+      "circuitCreator": "Oyundaki bir pisti yaptı",
       "goat": "En çok madalyalı pilot",
       "stig": "Middle Gear Lap Board P1",
       "supporter": "Oyunu destekliyor"
@@ -177,12 +183,13 @@
     "report": "Turu bildir",
     "reportLabel": "{name} sürücüsünün {circuit} ({car}) turunu bildir",
     "colReport": "Bildir",
+    "finished": "Bitirilen yarışlar: %{percent} ({finishes}/{starts})",
     "safety": "Güvenlik puanı {grade} · 100 üzerinden {rating}, {count, plural, one {# yarış} other {# yarış}}",
     "safetyTitle": "Temiz sürüşle, özellikle diğer araçlara yakın yarışırken artar; temas ve yarış yönetimi kararlarıyla düşer"
   },
   "kinds": {
     "lapTimes": "Bu pistte her araçla ve her araç ayarıyla gönderilen tüm turlar. En hızlı turun tabloda kalır.",
-    "timeTrials": "Herkes için aynı kurallarla belirli bir pist ve araç: her hafta yenisi, artı kalıcı Middle Gear tablosu. Haftanın en hızlıları madalya alır.",
+    "timeTrials": "Herkes için aynı pist, araç ve kurallar. Her pazartesi yeni zamana karşı etkinlikleri; Middle Gear Lap Board hiç kapanmaz. Haftanın ilk 3 pilotu madalya kazanır.",
     "hallOfFame": "Her kalabalık tabloda en hızlı turu elinde tutanlar ve biten her Zamana karşı haftasının madalyaları."
   },
   "career": {

@@ -47,10 +47,17 @@ export const RaceRulesBadges: React.FC<{ rules: RaceRulesSummary; className?: st
           </Badge>
         </li>
       ) : null}
+      {rules.pitStops ? (
+        <li>
+          <Badge tone="info" variant="soft">
+            {tx("pitStops", { count: rules.pitStops })}
+          </Badge>
+        </li>
+      ) : null}
       {rules.timeOfDay ? (
         <li>
           <Badge tone="neutral" variant="soft">
-            {tx("timeOfDay", { time: rules.timeOfDay })}
+            {rules.timeOfDayEnd ? tx("movingTime", { span: `${rules.timeOfDay}_${rules.timeOfDayEnd}` }) : tx("timeOfDay", { time: rules.timeOfDay })}
           </Badge>
         </li>
       ) : null}

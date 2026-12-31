@@ -400,6 +400,61 @@ fn the_same_run_twice_gives_the_same_digest_with_the_aids_on() {
     report("the_same_run_twice_gives_the_same_digest_with_the_aids_on", &fails);
 }
 
+/// How far (rad) the raw car swings with the wheel held where it corners at four fifths of its best at `kmh`, on 30 % of
+/// the brake for 1.5 s. `None`: it can't hold the speed, or spins before the brake.
+fn brake_in_a_corner(id: &str, json: &str, kmh: f64) -> Option<f64> {
+    let v = kmh / 3.6;
+    let run = |w: &mut SimWorld, steer: f64, brake: f64| {
+        let speed = fwd(&w.cars()[0].vehicle);
+        let throttle = if brake > 0.0 { 0.0 } else { (0.8 * (v - speed)).clamp(0.0, 1.0) };
+        w.step_500hz(&[VehicleInputs { throttle, brake, steer, ..VehicleInputs::default() }; lc_ai::MAX_GRID_CARS]);
+        let c = &w.cars()[0].vehicle;
+        (c.angular_velocity.y.abs() * fwd(c), beta(c).abs())
+    };
+    // The wheel wound on over 12 s: its best cornering, and where it first reaches four fifths of that
+    let mut w = world(PhysicsModel::V4, id, json, v, None);
+    let mut turned: Vec<(f64, f64)> = Vec::new();
+    let mut corner = 0.0;
+    for k in 0..steps(12.0) {
+        let steer = f64::from(k) / f64::from(steps(12.0));
+        let (ay, slide) = run(&mut w, steer, 0.0);
+        corner += 0.02 * (ay - corner);
+        if slide > 0.2 {
+            break;
+        }
+        turned.push((steer, corner));
+    }
+    let best = turned.iter().fold(0.0, |a: f64, t| a.max(t.1));
+    let steer = turned.iter().find(|t| t.1 >= 0.8 * best)?.0;
+    let mut w = world(PhysicsModel::V4, id, json, v, None);
+    for _ in 0..steps(4.0) {
+        let (_, slide) = run(&mut w, steer, 0.0);
+        if slide > 0.2 {
+            return None;
+        }
+    }
+    Some((0..steps(1.5)).map(|_| run(&mut w, steer, 0.3).1).fold(0.0, f64::max))
+}
+
+/// The cars that swung round on a light brake in a corner, no aids, and at what speed (km/h).
+const BRAKED_IN_A_CORNER: &[(&str, f64)] = &[("euronascar", 140.0)];
+
+#[test]
+fn a_light_brake_in_a_corner_does_not_swing_the_raw_car_round() {
+    let Some(cars) = fleet() else { return };
+    let mut fails = Vec::new();
+    for &(id, kmh) in BRAKED_IN_A_CORNER {
+        let Some((_, json)) = cars.iter().find(|(c, _)| c == id) else {
+            assert!(std::env::var_os("LC_SIM_REQUIRE_FLEET").is_none(), "{id} is not in the fleet");
+            continue;
+        };
+        let swing = brake_in_a_corner(id, json, kmh);
+        println!("{id:<18} {kmh} km/h, 30 % brake at four fifths of its cornering: {swing:.3?} rad");
+        check!(fails, swing.is_some_and(|b| b < 0.14), "{id} at {kmh} km/h: {swing:?} rad");
+    }
+    report("a_light_brake_in_a_corner_does_not_swing_the_raw_car_round", &fails);
+}
+
 /// The lowest throttle at which the raw car, tyres warm, spins (|β| > 0.35 rad) out of a half-lock corner entered at
 /// 80 km/h within 2.6 s; `None` when it holds on at full throttle.
 fn power_on_limit(cfg: &CarPhysicsConfig, model: PhysicsModel) -> Option<f64> {

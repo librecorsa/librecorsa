@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { getActiveTrackData, setActiveTrack, type RawTrackJson, type BuiltTrackData } from '../../src/lib/track-data';
 import { TrackWallQuery, createGroundHit, type GroundHit, type WallQuery } from '../../src/lib/sim/f12026-car/TrackColliderQuery';
 import type { VehiclePhysics } from '../../src/lib/sim/f12026-car/VehiclePhysics';
+import { DEFAULT_SURFACE_TABLE } from '../../src/lib/sim/track-surfaces';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
 import { createLc26Sim } from '../../src/lib/sim/f12026-car/Lc26Sim';
@@ -255,6 +256,10 @@ interface HeadOnResult {
   lost: number;
   /** Starts left out: a barrier through the car where it was placed (a prop set just behind one), not a head-on run */
   skipped: number;
+  /** Starts (run or left out) the car was not put down for: a speed or a position that is not a number */
+  unset: number;
+  /** Runs the post's footprint came within 0.2 m of the car's outline, or went inside it */
+  reached: number;
   /**
    * Runs lost after the car rolled past 60°: a car on its side can blow up into the air on any surface, old physics or
    * new (a separate fault from barrier contact), so these are reported here, not failed
@@ -267,7 +272,7 @@ interface HeadOnResult {
 }
 
 /**
- * Head-on at a post whose footprint is `foot` (world XZ points), on the line `t` (unit, the car's heading) with the car's
+ * Head-on at a post whose footprint is `foot` (world XZ points), from `runUpM` before it on the line `t` (unit, the car's heading) with the car's
  * centreline `d` m to the side of the post's centre (sign `side`): 8 offsets × 15 / 42 / 60 m/s × 4 start phases.
  * Through = the footprint got more than 0.2 m inside the outline.
  */
@@ -277,19 +282,21 @@ function headOnGrid(
   foot: Pt[],
   t: Pt,
   side: number,
-  sOf: (x: number, z: number) => number
+  sOf: (x: number, z: number) => number,
+  runUpM = 9
 ): HeadOnResult {
   const v = car.vehicle;
   const lat: Pt = [-t[1], t[0]];
   const yaw = Math.atan2(t[0], t[1]);
-  const res: HeadOnResult = { runs: 0, through: 0, lost: 0, skipped: 0, rolledLost: 0, bySpeed: new Map(), deepest: -Infinity, detail: [] };
+  const res: HeadOnResult = { runs: 0, through: 0, lost: 0, skipped: 0, unset: 0, reached: 0, rolledLost: 0, bySpeed: new Map(), deepest: -Infinity, detail: [] };
   for (const d of [0, 0.25, 0.5, 0.68, 0.8, 0.9, 0.95, 1.0]) {
     for (const speed of [15, 42, 60]) {
       for (const ph of [0, 0.25, 0.5, 0.75]) {
-        const back = 9 + ph * speed * DT;
+        const back = runUpM + ph * speed * DT;
         const x0 = centre[0] + lat[0] * side * d - t[0] * back;
         const z0 = centre[1] + lat[1] * side * d - t[1] * back;
         car.restorePose({ x: x0, z: z0, yawRad: yaw, speedMs: speed, s: sOf(x0, z0) });
+        if (!Number.isFinite(v.speedMs + v.position.x + v.position.y + v.position.z)) res.unset++;
         if (placedInBarrier(car)) {
           res.skipped++;
           continue;
@@ -327,6 +334,7 @@ function headOnGrid(
           if (along > 6 || (k > 30 && v.speedMs < 0.3)) break;
         }
         res.runs++;
+        if (deepest > -0.2) res.reached++;
         if (lost && rolled) {
           res.rolledLost++;
           res.detail.push(`d ${d} ${speed} m/s ph ${ph}: rolled over, then blew up`);
@@ -653,14 +661,46 @@ function roadFrame(track: BuiltTrackData, x: number, z: number, onRun: (s: numbe
   return { t, roadSide: (sm.position.x - x) * lat[0] + (sm.position.z - z) * lat[1] > 0 ? 1 : -1, s: bestS };
 }
 
+type GroundLike = { smooth: boolean; stateless: boolean; query(x: number, z: number, y: number, out: GroundHit): boolean };
+/**
+ * A prop past the edge of the circuit's ground (Borgloh's Zaunpfosten_001) gets level ground at its barrier's foot:
+ * without it the car is put down over nothing and falls, and the run says nothing about the post
+ */
+function groundUnder(car: F12026CarSim, circuit: GroundLike, centre: Pt): GroundLike {
+  const walls = wallOf(car);
+  if (!walls || circuit.query(centre[0], centre[1], 1e4, groundHit)) return circuit;
+  const k = walls.near(centre[0], centre[1], 1, wallIds);
+  let footY = Infinity;
+  for (let i = 0; i < k; i++) footY = Math.min(footY, walls.segments[wallIds[i] * 6 + 4]);
+  if (!Number.isFinite(footY)) return circuit;
+  return {
+    smooth: circuit.smooth,
+    stateless: false,
+    query: (x, z, probeY, out) => {
+      if (circuit.query(x, z, probeY, out)) return true;
+      if (Math.hypot(x - centre[0], z - centre[1]) > 40) return false;
+      out.height = footY;
+      out.nx = 0;
+      out.ny = 1;
+      out.nz = 0;
+      out.surface = 'road';
+      out.grip = DEFAULT_SURFACE_TABLE.road.friction;
+      out.props = DEFAULT_SURFACE_TABLE.road;
+      return true;
+    },
+  };
+}
+
 console.log('\n== Borgloh: thin props head-on');
 {
   // The visible footprints at car height (x0, x1, z0, z1) of the circuit's thinnest props
-  const PROPS: { name: string; box: [number, number, number, number] }[] = [
+  const PROPS: { name: string; box: [number, number, number, number]; runUpM?: number; noHeadOn?: string }[] = [
     { name: 'BGP_Weiss_04', box: [217.715, 217.852, 156.21, 156.352] },
     { name: 'BGP_Gelb', box: [518.525, 518.66, 432.486, 432.61] },
-    { name: 'CornerSign_013', box: [-590.398, -590.217, -530.814, -530.731] },
-    { name: 'SIGN_08', box: [508.747, 508.795, 418.484, 418.529] },
+    // A second thin post stands 8.5 m before this one on the same line, where a 9 m run-up puts the car
+    { name: 'CornerSign_013', box: [-590.398, -590.217, -530.814, -530.731], runUpM: 5 },
+    // Behind a barrier: a car from the road hits that first, so it is the barrier the yawed approaches below meet
+    { name: 'SIGN_08', box: [508.747, 508.795, 418.484, 418.529], noHeadOn: 'it stands behind a barrier that a car from the road hits first' },
     { name: 'Zaunpfosten_001', box: [535.976, 536.003, 630.034, 630.062] },
   ];
   const c = loadCircuit('borgloh', 'WALL_BORGLOH_GLB');
@@ -675,9 +715,17 @@ console.log('\n== Borgloh: thin props head-on');
       let skipped = 0;
       let runs = 0;
       const per: string[] = [];
+      const own = car.vehicle as unknown as { ground: GroundLike };
+      const circuit = own.ground;
       for (const p of PROPS) {
+        if (p.noHeadOn) {
+          console.log(`      ${kind} ${p.name}: no head-on run, ${p.noHeadOn}`);
+          continue;
+        }
         const [x0, x1, z0, z1] = p.box;
         const centre: Pt = [(x0 + x1) / 2, (z0 + z1) / 2];
+        own.ground = groundUnder(car, circuit, centre);
+        if (own.ground !== circuit) console.log(`      ${kind} ${p.name}: the circuit has no ground there, driven at from level ground`);
         const foot: Pt[] = [
           [x0, z0],
           [x1, z0],
@@ -685,15 +733,22 @@ console.log('\n== Borgloh: thin props head-on');
           [x0, z1],
         ];
         const f = roadFrame(c.track, centre[0], centre[1], () => true);
-        const r = headOnGrid(car, centre, foot, f.t, f.roadSide, sOf);
+        const r = headOnGrid(car, centre, foot, f.t, f.roadSide, sOf, p.runUpM);
         through += r.through;
         lost += r.lost;
         rolledLost += r.rolledLost;
         skipped += r.skipped;
         runs += r.runs;
         per.push(`${p.name} ${r.through}${r.lost ? ` (${r.lost} lost)` : ''}${r.skipped ? ` (${r.skipped} starts in a barrier left out)` : ''}`);
+        // A run that never gets to its prop says nothing about it
+        check(
+          `${kind}: …${p.name}: every start a car, at least half of the runs reach it`,
+          r.unset === 0 && r.runs > 0 && r.reached * 2 >= r.runs,
+          `${r.reached}/${r.runs} reached it, ${r.unset} starts without a finite speed and position, ${r.skipped} placed in a barrier`
+        );
         if (!STRICT) for (const l of r.detail.slice(0, 4)) console.log(`      ${kind} ${p.name} ${l}`);
       }
+      own.ground = circuit;
       check(`${kind}: Borgloh thin props head-on, none through`, through === 0, `${through}/${runs} through (${per.join(', ')})`);
       check(`${kind}: …and the car stays in the scene on every run`, lost === 0, `${lost}/${runs} flown off or non-finite` + (rolledLost ? `; ${rolledLost} more blew up after rolling over (not failed here)` : ''));
       // A prop that stands behind a barrier leaves some starts out; the rest of its starts must still be run
@@ -721,6 +776,7 @@ console.log('\n== Borgloh: thin props head-on');
               [walls.segments[o + 2], walls.segments[o + 3]],
             ]);
           }
+          let met = 0;
           for (const along of [0, 0.5]) {
             const back = 0.4 / Math.tan((10 * Math.PI) / 180) + noseZ + along;
             const start: Pt = [centre[0] + toRoad[0] * 2.5 - f.t[0] * back, centre[1] + toRoad[1] * 2.5 - f.t[1] * back];
@@ -729,9 +785,12 @@ console.log('\n== Borgloh: thin props head-on');
             if (Number.isFinite(g)) {
               worst = Math.max(worst, g);
               contacts++;
+              met++;
             }
             if (along === 0) gaps.push(`${p.name} ${Number.isFinite(g) ? g.toFixed(3) : 'none'}`);
           }
+          // With no head-on run, its own approaches are all that is left of it here
+          if (p.noHeadOn) check(`${kind}: …${p.name}, yawed: at least half of its approaches meet the barrier in front of it`, met * 2 >= 2, `${met} of 2`);
         }
         // Some approaches end on the verge before the prop (the ground there, a fence): at least half must reach it
         check(

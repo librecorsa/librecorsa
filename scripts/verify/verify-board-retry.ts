@@ -496,7 +496,8 @@ async function main(): Promise<void> {
     const resets = CIRCUIT_BOARD_RESETS as Record<string, { physics: number; oldBoard: string; why: string }[]>;
     const waiting = onAnother('semi_pro', 'casual', 'wet');
     lb.saveBoardMiss(waiting, lb.BOARD_UNREACHABLE, 'auto');
-    resets[waiting.trackId] = [{ physics: PHYSICS_VERSION, oldBoard: 'Old kerbs', why: 'a check' }];
+    const shipped = resets[waiting.trackId];
+    resets[waiting.trackId] = [...(shipped ?? []), { physics: PHYSICS_VERSION, oldBoard: 'Old kerbs', why: 'a check' }];
     try {
       skew += 4_000;
       await readOnlineConfig({ fresh: true });
@@ -509,8 +510,25 @@ async function main(): Promise<void> {
         `${hits.post - before} upload(s), ${why.error}`
       );
     } finally {
-      delete resets[waiting.trackId];
+      if (shipped) resets[waiting.trackId] = shipped;
+      else delete resets[waiting.trackId];
     }
+
+    // And for a GT car's lap left waiting from before its new tyres (src/lib/car-board-resets.ts)
+    const gt = onAnother('assisted', 'casual', 'wet');
+    const oldTyres: Lap = { ...gt, vehicle: 'amg-gt3', conditions: { ...gt.conditions!, physicsVersion: PHYSICS_VERSION } };
+    lb.saveBoardMiss(oldTyres, lb.BOARD_UNREACHABLE, 'auto');
+    check('car restart: the GT lap from before it is waiting', lb.queuedBoardMisses().length === 1);
+    skew += 4_000;
+    await readOnlineConfig({ fresh: true });
+    const sent = hits.post;
+    await bq.flushQueuedLaps(flushOpts(() => oldTyres));
+    const refused = await lb.submitLap({ ...oldTyres, driverName: driver.name, driverCode: driver.code });
+    check(
+      'car restart: it is not sent, stops waiting, and says why',
+      hits.post === sent && lb.queuedBoardMisses().length === 0 && !refused.ok && refused.error === lb.OLDER_PHYSICS_LAP && lb.boardStatusOf(lb.lapToEntry(oldTyres, 'local')) === null,
+      `${hits.post - sent} upload(s), ${refused.error}`
+    );
   }
   {
     // The server turns the board off: off, not out of reach; nothing is uploaded or queued

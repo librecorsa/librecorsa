@@ -484,11 +484,11 @@ export async function publicStats(
             sinceMs,
           ),
           all<{ event: string; laps: number; drivers: number }>(
-            "SELECT event, SUM(laps) AS laps, SUM(drivers) AS drivers FROM board_counts WHERE event > '' GROUP BY event ORDER BY event DESC LIMIT 8",
+            "SELECT event, SUM(laps) AS laps, SUM(drivers) AS drivers FROM board_counts WHERE event > '' AND event NOT LIKE 'race-%' GROUP BY event ORDER BY event DESC LIMIT 8",
           ).catch((err) => {
             if (!missingBoardLaps(err)) throw err;
             return all<{ event: string; laps: number; drivers: number }>(
-              "SELECT event, COUNT(*) AS laps, COUNT(DISTINCT name_key) AS drivers FROM laps WHERE event != '' GROUP BY event ORDER BY event DESC LIMIT 8",
+              "SELECT event, COUNT(*) AS laps, COUNT(DISTINCT name_key) AS drivers FROM laps WHERE event != '' AND event NOT LIKE 'race-%' GROUP BY event ORDER BY event DESC LIMIT 8",
             );
           }),
         ]),

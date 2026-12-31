@@ -562,7 +562,7 @@ export type StewardCallKind =
  * Why race control called. `blue_flag`: holding up a car lapping it (blue-flag-rule.ts). `race_director`: a private
  * room's race director gave the call by hand (race-session.ts `directorCall`). `fcy`, `vsc`: too fast under a
  * full-course yellow or a virtual safety car (race-flags.ts). `unserved`: a drive-through or stop-go not served in time.
- * `mandatory_stop`: the room's required pit stops not made by the flag (mandatory-stops.ts).
+ * `mandatory_stop`: the race's required pit stops not made by the flag (mandatory-stops.ts).
  * A build from before any of them drops such a call (`sanitizeControl`), and its penalty still reaches it in the result
  */
 export type StewardReason =
@@ -638,6 +638,8 @@ export interface StewardCall {
   atS: number;
   /** A drive-through or stop-go: the laps the car has to serve it in */
   withinLaps?: number;
+  /** `mandatory_stop`: the stops not made (absent: `seconds` at a room's MISSED_STOP_S each) */
+  stops?: number;
   /** `served` or `cleared`: the number of the call it settles (absent on `cleared`: all of the car's penalties) */
   clears?: number;
   /** `message`: the race director's words */
@@ -690,6 +692,8 @@ export type ControlMessage =
   | { type: 'result'; id: string; final: boolean; rows: OfficialResultRow[] }
   /** A free-roam guest's car met one of its host's traffic (to the host, traffic-codec.ts) */
   | ({ type: 'city_hit' } & CityHit)
+  /** The player leaves the race for good, to the race server just before its socket closes: a socket that closes without it was lost */
+  | { type: 'leave'; reason: 'quit' }
   /** The driver key, once after hello on a race server's socket (never in a URL): proves the name for the results */
   | { type: 'identify'; driverKey: string }
   /** A driver's valid best lap during a private room's qualifying session (sent to host) */
@@ -1507,6 +1511,8 @@ function sanitizeStewardCall(v: unknown): StewardCall | null {
   if (inS !== null) out.inS = inS;
   const withinLaps = finite(c.withinLaps, 1, 20);
   if (withinLaps !== null) out.withinLaps = Math.round(withinLaps);
+  const stops = finite(c.stops, 1, 10);
+  if (stops !== null) out.stops = Math.round(stops);
   const clears = finite(c.clears, 1, 1e6);
   if (clears !== null && Number.isInteger(clears)) out.clears = clears;
   if (typeof c.text === 'string') {
@@ -1679,6 +1685,8 @@ export function sanitizeControl(v: unknown): ControlMessage | null {
       if (rows.some((r) => r === null)) return null;
       return { type: 'result', id: m.id.slice(0, 32), final: m.final === true, rows: rows as OfficialResultRow[] };
     }
+    case 'leave':
+      return m.reason === 'quit' ? { type: 'leave', reason: 'quit' } : null;
     case 'identify':
       return typeof m.driverKey === 'string' && DRIVER_KEY_RE.test(m.driverKey) ? { type: 'identify', driverKey: m.driverKey } : null;
     case 'quali_lap': {

@@ -43,10 +43,16 @@ const STYLE: Record<BadgeType, BadgeStyle> = {
   weekly_gold: { icon: "challenge", tone: { color: "amber" }, variant: "soft" },
   weekly_silver: { icon: "medal", tone: { color: "chalk" }, variant: "soft" },
   weekly_bronze: { icon: "medal", tone: { color: "amber" }, variant: "outline" },
+  // The championship's: a podium where the week's time trials have a cup and medals
+  cup_gold: { icon: "podium", tone: { color: "amber" }, variant: "soft" },
+  cup_silver: { icon: "podium", tone: { color: "chalk" }, variant: "soft" },
+  cup_bronze: { icon: "podium", tone: { color: "amber" }, variant: "outline" },
   track_record: { icon: "lapTimes", tone: "best", variant: "soft" },
   og: { icon: "favouriteOn", tone: { color: "cyan" }, variant: "soft" },
   bulb: { icon: "idea", tone: { color: "lemon" }, variant: "soft" },
   creator: { icon: "creator", tone: { color: "pink" }, variant: "soft" },
+  // A route's outline in azure: the only badge in that colour (a Hypercar's fastest-lap pill is filled, not outlined)
+  circuit_creator: { icon: "circuitCreator", tone: { color: "azure" }, variant: "outline" },
   // Filled, so it stands apart from the soft gold and the outlined bronze beside it
   goat: { icon: "goat", tone: { color: "amber" }, variant: "solid" },
   // Iconic white racing helmet pill for the current Middle Gear Lap Board P1 holder
@@ -58,6 +64,8 @@ const STYLE: Record<BadgeType, BadgeStyle> = {
 /** Short tag for compact board rows so every badge is told apart without relying on colour alone (none for the bulb) */
 function shortOf(type: BadgeType): string {
   switch (type) {
+    case "circuit_creator":
+      return t("board.driverBadges.short.circuitCreator");
     case "goat":
       return t("board.driverBadges.short.goat");
     case "stig":
@@ -68,6 +76,12 @@ function shortOf(type: BadgeType): string {
       return t("board.driverBadges.short.silver");
     case "weekly_bronze":
       return t("board.driverBadges.short.bronze");
+    case "cup_gold":
+      return t("board.driverBadges.short.cup", { place: 1 });
+    case "cup_silver":
+      return t("board.driverBadges.short.cup", { place: 2 });
+    case "cup_bronze":
+      return t("board.driverBadges.short.cup", { place: 3 });
     case "track_record":
       return t("board.driverBadges.flCompact", { count: 1 });
     case "og":
@@ -117,7 +131,8 @@ export interface DriverBadgesProps {
 
 function tooltipOf(b: DriverBadge): string {
   const label = badgeLabel(b);
-  if (b.type === "bulb") return label;
+  // Their label already says what they were given for
+  if (b.type === "bulb" || (b.type === "circuit_creator" && b.note)) return label;
   const detail = badgeDetail(b);
   return detail ? t("board.driverBadges.tooltip", { label, detail }) : label;
 }
@@ -419,7 +434,7 @@ function buildFlPills(b: DriverBadge, compact: boolean, context?: BadgeContext):
   return pills;
 }
 
-/** A driver's badges (the GOAT, the Creator, weekly podiums, class-colored fastest laps with tap popover, OG, Bulb) */
+/** A driver's badges (the GOAT, the Creator, the Circuit creator, weekly podiums, class-colored fastest laps with tap popover, OG, Bulb) */
 export const DriverBadges: React.FC<DriverBadgesProps> = ({
   badges,
   compact = false,
@@ -569,10 +584,14 @@ function weeklyGroup(medals: readonly WeeklyMedalType[]): string {
 }
 
 const MEANING: Record<Exclude<BadgeType, WeeklyMedalType>, MessageKey> = {
+  cup_gold: "board.driverBadges.legend.cupGold",
+  cup_silver: "board.driverBadges.legend.cupSilver",
+  cup_bronze: "board.driverBadges.legend.cupBronze",
   track_record: "board.driverBadges.legend.trackRecord",
   og: "board.driverBadges.legend.og",
   bulb: "board.driverBadges.legend.bulb",
   creator: "board.driverBadges.legend.creator",
+  circuit_creator: "board.driverBadges.legend.circuitCreator",
   goat: "board.driverBadges.legend.goat",
   stig: "board.driverBadges.legend.stig",
   supporter: "board.driverBadges.legend.supporter",

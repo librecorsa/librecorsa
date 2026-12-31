@@ -13,7 +13,9 @@ import { PromptBar } from "@/components/ui/prompts";
 import type { RaceResultEntry, RaceStatus } from "@/types/f1";
 import { dnfReasonLabel, formatLapTime, playerFinishState } from "./hud-format";
 import { placesGained, type RaceRecord } from "@/lib/sim/race-history";
-import { countdownLabel, nextRaceSlot } from "@/lib/net/race-schedule";
+import { championshipPoints } from "@/lib/net/championship";
+import { countdownLabel } from "@/lib/net/race-schedule";
+import type { RaceSeriesId } from "@/lib/net/race-series";
 import { ReportDriverDialog, type ReportProps } from "./ReportDriverDialog";
 import { ResultsExportDialog, type ResultsExporter } from "./ResultsExportDialog";
 import { SupportCard, type SupportCardOffer } from "@/components/support/SupportCard";
@@ -77,6 +79,8 @@ interface RaceResultsProps {
   history?: readonly RaceRecord[];
   /** An open race: the next one to join */
   nextRace?: NextRaceProps;
+  /** Race A, B or C: its finishers take championship points */
+  series?: RaceSeriesId;
   /** An online race: report another driver (ReportDriverDialog) */
   report?: ReportProps;
   /** An online race: export its results for a league (ResultsExportDialog) */
@@ -109,6 +113,7 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
     a.trackLimitStrikes !== b.trackLimitStrikes ||
     a.history !== b.history ||
     a.nextRace !== b.nextRace ||
+    a.series !== b.series ||
     a.report !== b.report ||
     a.exportResults !== b.exportResults ||
     a.support !== b.support ||
@@ -149,7 +154,7 @@ function sameRaceResults(a: RaceResultsProps, b: RaceResultsProps): boolean {
   return true;
 }
 
-const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, report, exportResults, support }) => {
+const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose, onRestart, onWatchReplay, onBackToLobby, backLabel, trackLimitStrikes = 0, history, nextRace, series, report, exportResults, support }) => {
   const [reporting, setReporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const reportDrivers = useMemo(() => (race.results ?? []).filter((r) => !r.isPlayer).map((r) => ({ code: r.driverCode, name: r.name })), [race.results]);
@@ -251,6 +256,8 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
   const me = ordered.find((r) => r.isPlayer);
   // Out of the race (retired, disqualified): the heading says so, never only the circuit as for a finish
   const finish = playerFinishState(race);
+  // Said once the order is final, as the race server scores it
+  const points = series && final && me && !me.dnf && !me.dq ? championshipPoints(series, me.position, ordered.length) : 0;
   const meDnfReason = finish.out ? dnfReasonLabel(finish.dnfReason, finish.dq) : null;
   const showGrid = ordered.some((r) => r.gridPosition !== undefined);
   // One main action: joining the next open race, else continuing / returning, else restarting, else replay or fallback close.
@@ -298,6 +305,11 @@ const RaceResultsView: React.FC<RaceResultsProps> = ({ race, trackName, onClose,
             {race.totalLaps ? (
               <Badge variant="outline">
                 {tx("laps", { count: race.totalLaps })}
+              </Badge>
+            ) : null}
+            {points > 0 ? (
+              <Badge tone="best" icon="podium">
+                {tx("championshipPoints", { points })}
               </Badge>
             ) : null}
             {trackLimitStrikes > 0 ? (
@@ -653,13 +665,18 @@ const LastRaces: React.FC<{ history: readonly RaceRecord[] }> = ({ history }) =>
 };
 
 export interface NextRaceProps {
-  /** Seconds between scheduled races */
-  slotS: number;
+  /** When the next one starts, on this device's clock (epoch ms); null once there is none to join any more */
+  startsAt: (nowMs: number) => number | null;
+  /**
+   * The same race's next start, of Race B and C (and Race A while it kept its car and circuit for a day): a place is
+   * taken in it, ahead of time when it is far off. Absent: the next race is another one
+   */
+  series?: RaceSeriesId;
   onJoin: () => void;
 }
 
 /** "Join the next race", with the time until its lights counting down */
-const JoinNextRace: React.FC<NextRaceProps & { primary: boolean }> = ({ slotS, onJoin, primary }) => {
+const JoinNextRace: React.FC<NextRaceProps & { primary: boolean }> = ({ startsAt, series, onJoin, primary }) => {
   const tx = useTranslations("hud.raceResults");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -667,10 +684,12 @@ const JoinNextRace: React.FC<NextRaceProps & { primary: boolean }> = ({ slotS, o
     return () => window.clearInterval(id);
   }, []);
   // Worked out every tick: past the join cut-off it rolls on to the race after
-  const startsMs = nextRaceSlot(now, slotS).startsMs;
+  const startsMs = startsAt(now);
+  if (startsMs === null) return null;
   return (
     <Button variant={primary ? "primary" : "secondary"} onClick={onJoin} data-nav-default={primary ? "" : undefined}>
-      {tx.rich("joinNext", {
+      {tx.rich(series ? "enterAgain" : "joinNext", {
+        series: series ?? "a",
         countdown: countdownLabel(startsMs, now),
         time: (chunks) => <span className="lc-mono not-italic tabular-nums opacity-80">{chunks}</span>,
       })}

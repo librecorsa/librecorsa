@@ -178,6 +178,12 @@
     "again": "Pulsa otra vez para confirmar",
     "spoken": "Mantén pulsado para confirmar o pulsa dos veces."
   },
+  "mute": {
+    "muted": "Silenciado",
+    "undo": "Silenciado, {key} para deshacer",
+    "soundOn": "Sonido activado",
+    "turnOn": "Activar el sonido"
+  },
   "holiday": {
     "holidays": "Felices fiestas",
     "christmas": "Feliz Navidad",

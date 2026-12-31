@@ -172,7 +172,7 @@ export class StewardClient {
         case 'unserved':
           return tx('game.raceControl.reasonUnserved');
         case 'mandatory_stop':
-          return tx('game.pit.stopMissed', { count: Math.max(1, Math.round((call.seconds ?? MISSED_STOP_S) / MISSED_STOP_S)) });
+          return tx('game.pit.stopMissed', { count: call.stops ?? Math.max(1, Math.round((call.seconds ?? MISSED_STOP_S) / MISSED_STOP_S)) });
         default:
           return '';
       }

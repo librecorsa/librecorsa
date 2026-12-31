@@ -1,17 +1,11 @@
 /**
  * Verifies:
- *  1. `SimRuntime.stepBy` lockstep parity: sets `car.inRace` identically to `SimRuntime.advance` for `amg-gt3` and `lc26`.
- *  2. Tier-2 LOD `planCurvature`: integrates `trackI` at the same effective rate per second as Tier-1 LOD.
+ *  Tier-2 LOD `planCurvature`: integrates `trackI` at the same effective rate per second as Tier-1 LOD.
  *
  * Usage: npx tsx scripts/verify/verify-step-parity-and-lod-tracki.ts
  */
 import '../lib/needs-rise';
-import { createVehicleSim } from '../../src/lib/cars/vehicle-models';
 import { createAmgGt3Sim } from '../../src/lib/sim/gt3/AmgGt3Sim';
-import { createSimHost, loopbackTransport } from '../../src/lib/sim/runtime/sim-host';
-import { SIM_TICK_S } from '../../src/lib/sim/runtime/sim-protocol';
-import { WorkerAiField } from '../../src/lib/sim/runtime/worker-ai-field';
-import { TrackEnvironment } from '../../src/lib/sim/track-environment';
 import { createFlatTestTrack } from '../lib/flat-track';
 
 const failures: string[] = [];
@@ -23,59 +17,7 @@ const check = (name: string, ok: boolean, detail = '') => {
 const pad = createFlatTestTrack(6000, 1200);
 
 // ---------------------------------------------------------------------------
-// 1. SimRuntime.stepBy lockstep car.inRace parity for amg-gt3 and lc26
-// ---------------------------------------------------------------------------
-for (const model of ['amg-gt3', 'lc26'] as const) {
-  const runMode = (lockstep: boolean) => {
-    const loop = loopbackTransport();
-    const host = createSimHost(loop.transport, loop.wallNowMs);
-    const twin = createVehicleSim(model, pad, null);
-    const car = host.adopt(twin, model, null);
-    host.endFrame(true);
-    const link = host.raceLink()!;
-    const env = new TrackEnvironment(pad);
-    const race = new WorkerAiField(link, env, car, 1, 80, () => null);
-    race.seed = 7;
-    race.startRace(true);
-    const simCar = loop.runtime.simulatedCar!;
-    const field = loop.runtime.raceField!;
-    let inRaceLights = false;
-    let inRaceRacing = false;
-    let sawRacing = false;
-    const dt = 2 * SIM_TICK_S;
-    for (let i = 0; i < 1200; i++) {
-      if (lockstep) {
-        loop.runtime.handle({ type: 'inputs', inputs: {}, frame: { dtS: dt, wallMs: (i + 1) * dt * 1000 } });
-      } else {
-        loop.runtime.handle({ type: 'inputs', inputs: {} });
-        loop.advance(dt);
-      }
-      if (field.phase === 'lights') inRaceLights = simCar.inRace === true;
-      if (field.phase === 'racing') {
-        if (sawRacing) {
-          inRaceRacing = simCar.inRace === true;
-          break;
-        }
-        sawRacing = true;
-      }
-    }
-    return { sawRacing, inRaceLights, inRaceRacing, rulesActive: field.raceRulesActive };
-  };
-  const adv = runMode(false);
-  const step = runMode(true);
-  check(
-    `SimRuntime.stepBy (${model}): car.inRace matches SimRuntime.advance`,
-    adv.sawRacing &&
-      step.sawRacing &&
-      adv.inRaceLights === step.inRaceLights &&
-      adv.inRaceRacing === step.inRaceRacing &&
-      step.inRaceRacing === step.rulesActive,
-    `advance=(lights:${adv.inRaceLights}, racing:${adv.inRaceRacing}) lockstep=(lights:${step.inRaceLights}, racing:${step.inRaceRacing})`
-  );
-}
-
-// ---------------------------------------------------------------------------
-// 2. Tier-2 LOD planCurvature integrates trackI at same rate/s as Tier-1 LOD
+// Tier-2 LOD planCurvature integrates trackI at same rate/s as Tier-1 LOD
 // ---------------------------------------------------------------------------
 {
   const sim1 = createAmgGt3Sim(pad);
@@ -109,4 +51,4 @@ if (failures.length > 0) {
   console.error(`\n${failures.length} check(s) failed: ${failures.join(', ')}`);
   process.exit(1);
 }
-console.log('\nAll stepBy parity and Tier-2 LOD trackI checks passed.');
+console.log('\nThe Tier-2 LOD trackI check passed.');

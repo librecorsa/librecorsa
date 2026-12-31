@@ -17,6 +17,7 @@ import { carListed } from '../../src/lib/hosted-content';
 import { RACE_PAIRS } from '../../src/lib/net/race-rotation';
 import { F12026CarSim } from '../../src/lib/sim/f12026-car/F12026CarSim';
 import { testHooksOn } from '../../src/lib/sim/test-hooks';
+import { V4FieldCar, type V4FieldPort } from '../../src/lib/sim/v4-field-car';
 import { V4_SIM_MODES, v4FieldRequested, v4PhysicsRequested } from '../../src/lib/sim/v4-realism';
 import { VEHICLE_MODEL_IDS } from '../../src/types/f1';
 import { createFlatTestTrack } from '../lib/flat-track';
@@ -53,10 +54,20 @@ check('a browser that once chose the old LC26 engine is on the same car as every
 });
 check('every car model can stand in for one of V4\'s in a race', () => {
   const track = createFlatTestTrack();
-  for (const id of VEHICLE_MODEL_IDS) assert.ok(createVehicleSim(id, track, null) instanceof F12026CarSim, id);
+  const port = { place() {}, capMs: new Float64Array(20), biasM: new Float64Array(20), pose: () => null } as unknown as V4FieldPort;
+  for (const id of VEHICLE_MODEL_IDS) {
+    const car = createVehicleSim(id, track, null);
+    // (as `buildV4Field` asks of the session's car)
+    assert.ok(car instanceof F12026CarSim, id);
+    const standIn = V4FieldCar.of(car, 3, port);
+    standIn.resetToStartGrid(false, 3, undefined, true);
+    const { x, y, z } = standIn.worldPosition;
+    assert.ok([x, y, z].every(Number.isFinite) && standIn.vehicleId === car.vehicleId, id);
+  }
 });
-check('a race is V4\'s field or none: nothing after it in `takeAiField` runs where V4 is asked for', () => {
-  has(session, /this\.takeAiField = \(\) => \{\s*if \(v4FieldWanted\) \{\s*aiFieldSpare = null;\s*return buildV4Field\(physics\);\s*\}/);
+check('a race is V4\'s field and nothing else', () => {
+  has(session, /this\.takeAiField = \(\) => buildV4Field\(physics\);/);
+  assert.doesNotMatch(session, /WorkerAiField|buildAiField|new AiOpponentField/);
   has(session, /const v4Requested = v4PhysicsRequested\(window\.location\.search\)/);
 });
 
