@@ -96,9 +96,35 @@ const LAG_S = (SMOOTHNESS - 1) / 2 / 60;
  */
 const UNEVEN = 0.2;
 
-/** The operator's hands: the tremble of the head, and how far the car wanders in the frame */
+/**
+ * The operator's hands: the tremble of a shot that never zooms in past this field of view (degrees). One that does gets
+ * less, as the longer lens shows every move that much larger: it moves the picture by at most 0.2 % of its height. A
+ * fixed tremble moved it by 2 % through the longest lens, and CamTool's wander of the aim along the road
+ * (`camera_offset_shake_strength`) swung the car across a third of the picture's height as it went by, 1.4 times a
+ * second: the cameras looked as if they bounced
+ */
 const SHAKE = 0.35;
-const WANDER = 0.2;
+const SHAKE_FOV_DEG = 30;
+
+/** What the plan gave every camera until January 2027, for the sets players made from it */
+const OLD_SHAKE = 0.35;
+const OLD_WANDER = 0.2;
+
+/** A set made from the circuit's cameras of then, its bounce taken out: a camera whose player set either value keeps both */
+export function withoutOldSway(doc: CamToolDocument): CamToolDocument {
+  for (const camera of doc.pos) {
+    if (camera.camera_shake_strength !== OLD_SHAKE || camera.camera_offset_shake_strength !== OLD_WANDER) continue;
+    const lenses = camera.keyframes.flatMap(({ interpolation: { camera_fov: fov } }) => (fov ? [fov] : []));
+    camera.camera_shake_strength = shakeFor(lenses);
+    camera.camera_offset_shake_strength = 0;
+  }
+  return doc;
+}
+
+/** The tremble of a shot with these lenses (degrees) */
+function shakeFor(fovDeg: readonly number[]): number {
+  return (SHAKE * Math.min(SHAKE_FOV_DEG, ...fovDeg)) / SHAKE_FOV_DEG;
+}
 
 interface Run {
   source: TvSource;
@@ -375,8 +401,7 @@ export class CircuitCameraPlan {
       camera_use_tracking_point: 1,
       tracking_strength_heading: 1,
       tracking_strength_pitch: 1,
-      camera_shake_strength: SHAKE,
-      camera_offset_shake_strength: WANDER,
+      camera_shake_strength: shakeFor(zoom.keys.map((i) => zoom.fovDeg[i])),
       keyframes,
     };
   }

@@ -1,6 +1,7 @@
 /** The player's own trackside cameras, one set per circuit, on this device (they are made in replay/camera-desk.ts) */
 import { loadDocument, toJson } from "./camtool/data";
 import type { CamToolDocument } from "./camtool/types";
+import { withoutOldSway } from "./circuit-cameras";
 
 const KEY = "librecorsa.tvCameras.";
 /** A drag writes the set once it has been still this long (ms) */
@@ -11,7 +12,7 @@ const waiting = new Map<string, number>();
 export function keptCameraSet(circuit: string): CamToolDocument | null {
   try {
     const text = window.localStorage.getItem(KEY + circuit);
-    return text ? loadDocument(JSON.parse(text)) : null;
+    return text ? withoutOldSway(loadDocument(JSON.parse(text))) : null;
   } catch {
     // Storage off, or something in it that is no camera set: the circuit's own cameras play
     return null;
