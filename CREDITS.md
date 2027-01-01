@@ -520,6 +520,20 @@ Made for this project by Alp Yalay from open survey data; no part of it comes fr
 
 The other textures, boards and signs are drawn by the scripts. The map's files are free to use from [librecorsa/nordschleife](https://github.com/librecorsa/nordschleife) under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), with credit to LibreCorsa and the sources above. Nürburgring and Nordschleife are names of the circuit's owner, which has no part in this.
 
+### Mount Panorama (`public/tracks/bathurst/`)
+
+Made for this project by Sandesh Saidapur, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); no part of it comes from another game or mod. It is measured from these open sources, then modelled by scripts:
+
+* Road centrelines (NSW Transport Theme, road segments): **© State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW)**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+* 2 m contours (NSW Elevation and Depth Theme): **© State of New South Wales (Spatial Services, a business unit of the Department of Customer Service NSW)**, [CC BY 3.0 AU](https://creativecommons.org/licenses/by/3.0/au/).
+* The painted edge lines, kerbs, barriers, gravel traps, pit lane and tree spots were measured on NSW aerial imagery (Spatial Services); no imagery is in the files.
+* Building footprints, byroads, power poles, marshal posts and corner names: **© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors**, ODbL.
+* The land beyond the survey area, out to the horizon: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, hosted by AWS; SRTM data by NASA / USGS, and Geoscience Australia elevation data, © Commonwealth of Australia (Geoscience Australia), CC BY 4.0).
+* Ground, rock, asphalt, concrete, roof and bark textures and their relief maps (Asphalt Pit Lane, Sparse Grass, Withered Grass, Gravelly Sand, Sandy Gravel, Rock Face 03, Concrete Wall 001, Corrugated Iron, Clay Roof Tiles, Red Brick, Bark Bluegum), recoloured and combined: [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license).
+* The products on the billboards and the tools, tyres and covered car in the garages were rendered for this circuit in Blender from Poly Haven's CC0 models, lit with its Studio Small 08 light.
+
+Kerbs, signs, adverts, facades, leaves, trees, tents and vehicles are drawn or modelled by the scripts. The adverts are lettered in Alfa Slab One, Anton, Barlow Condensed, Black Ops One, Bowlby One, DM Serif Display, Kanit, Lobster, Michroma, Pacifico, Poppins, Racing Sans One, Righteous and Titan One, the signs in Geist, Orbitron and Chakra Petch (all SIL OFL). The firms on the walls are made up. Mount Panorama is a public road owned by Bathurst Regional Council, which has no part in this.
+
 ---
 
 ## 3. Open Source Frameworks & Tools
