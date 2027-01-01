@@ -6553,6 +6553,9 @@ export class DriveSession {
     // Instant / full-race replay: session clock while driving, live pose saved while replaying, and camera target adapter
     let replayClockS = 0;
     let lastReplayPushS = -1;
+    /** The player's V4 car at the moment being recorded */
+    const replayOwnPos = new THREE.Vector3();
+    const replayOwnQuat = new THREE.Quaternion();
     /** An online race: the replay clock at the player's flag (null before it), and whether a replay has been opened since */
     let replayFlagClockS: number | null = null;
     let replayOpenedOnline = false;
@@ -11918,8 +11921,16 @@ export class DriveSession {
         replayClockS += simDtS;
         // The AI field's touch flag lasts a step: latched every frame for the next recorded one
         for (let i = 0; i < renderPeers.length; i++) if (renderPeers[i].contact) replayMoments.noteTouch(renderPeers[i].peerId);
-        if (replayClockS - lastReplayPushS >= 1 / REPLAY_HZ) {
-          lastReplayPushS = replayClockS;
+        const recV4 = v4Reads();
+        // V4's cars are recorded where they are at this frame's time, all at one moment and stamped with it: the
+        // player's as last drawn is a frame old, and the replay clock is V4's as last published (placedPose). Not while
+        // a lead-in draws the car somewhere else than V4 has it
+        const placedS = recV4 && v4Play && !(leadIn.active && leadDrive.phase === "off") ? v4Play.placedPose(replayOwnPos, replayOwnQuat) : NaN;
+        const aheadS = placedS - v4SimClock.atS;
+        const placed = Number.isFinite(aheadS);
+        const recordS = placed ? replayClockS + aheadS : replayClockS;
+        if (recordS - lastReplayPushS >= 1 / REPLAY_HZ) {
+          lastReplayPushS = recordS;
           const rows = aiField ? physics.telemetry.race?.standings : undefined;
           replayRaceLaps = physics.telemetry.race?.totalLaps ?? replayRaceLaps;
           // The AI race's rows by driver code, the player's apart (looked up once per car below)
@@ -11934,11 +11945,10 @@ export class DriveSession {
           }
           const pool = replayFramePool;
           pool.begin();
-          // V4's car while it is the one driven (its pose as last drawn, its telemetry), not the TS shadow off its line
-          const recV4 = v4Reads();
+          // V4's car while it is the one driven (its telemetry too), not the TS shadow off its line
           const t = recV4 ? v4CarTel! : physics.telemetry;
-          const recPos = recV4 ? v4Pos : physics.worldPosition;
-          const recQuat = recV4 ? v4Quat : physics.worldQuaternion;
+          const recPos = placed ? replayOwnPos : recV4 ? v4Pos : physics.worldPosition;
+          const recQuat = placed ? replayOwnQuat : recV4 ? v4Quat : physics.worldQuaternion;
           const me = pool.next("player");
           me.x = recPos.x;
           me.y = recPos.y;
@@ -12017,7 +12027,7 @@ export class DriveSession {
             if (p.offTrack) c.offTrack = true;
             c.wheelFx = p.wheelFx;
           }
-          rp.buffer.push(replayClockS, pool.cars, pool.count);
+          rp.buffer.push(recordS, pool.cars, pool.count);
           replayWheels.mark.fill(0);
           replaySparked = false;
           if (mpRace) replayHoldsOnlineRace = true;

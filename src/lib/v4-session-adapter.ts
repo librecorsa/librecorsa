@@ -1132,18 +1132,57 @@ export class V4PlaySession {
     this.goodPlace.z = p.pos[2];
     const v = p.vel;
     if (v !== undefined && Number.isFinite(v[0] + v[1] + v[2] + p.yawRate)) this.takePoseLag();
+    this.carry(p, pos, quat);
+    return true;
+  }
+
+  /**
+   * `p` carried forward by `leadS` along its own velocity and yaw rate, into `pos` and `quat`. (The lead is read from its
+   * field, not handed over: a double passed on is a heap number each frame)
+   */
+  private carry(p: CarPoseSlot, pos: Vec3Like, quat: QuatLike): void {
     const lead = this.leadS;
+    const x = p.quat[0], y = p.quat[1], z = p.quat[2], w = p.quat[3];
     if (lead === 0) {
       pos.set(p.pos[0], p.pos[1], p.pos[2]);
       quat.set(x, y, z, w);
-      return true;
+      return;
     }
-    pos.set(p.pos[0] + v![0] * lead, p.pos[1] + v![1] * lead, p.pos[2] + v![2] * lead);
+    const v = p.vel!;
+    pos.set(p.pos[0] + v[0] * lead, p.pos[1] + v[1] * lead, p.pos[2] + v[2] * lead);
     // Turned about the car's own up by its yaw rate: q ⊗ (0, sin h, 0, cos h), h half the angle
     const h = 0.5 * p.yawRate * lead;
     const s = Math.sin(h), c = Math.cos(h);
     quat.set(x * c - z * s, w * s + y * c, x * s + z * c, w * c - y * s);
-    return true;
+  }
+
+  /**
+   * Car 0 where the field's cars are put in the frame's sim step: the pose last read, carried forward to the frame's
+   * time (`polledLeadS`), into `pos` and `quat`. Returns that time on the sim's clock (s); NaN, and nothing written,
+   * without a pose. For the replay's recording: the pose last drawn is a frame old by then, and the recording was
+   * stamped with this frame's time, so after a long frame the car sat metres short of where it was, in one sample of
+   * the twenty a second, and the replay (most of all the trackside cameras' long lenses on it) lurched
+   */
+  placedPose(pos: Vec3Like, quat: QuatLike): number {
+    const p = this.followPose;
+    if (!p || (p.flags & POSE_FLAG.PLAYER) === 0) return NaN;
+    if (!Number.isFinite(p.pos[0] + p.pos[1] + p.pos[2] + p.quat[0] + p.quat[1] + p.quat[2] + p.quat[3])) return NaN;
+    const moves = p.vel !== undefined && Number.isFinite(p.vel[0] + p.vel[1] + p.vel[2] + p.yawRate);
+    const drawnPoseS = this.poseS;
+    this.poseS = NaN;
+    const lead = moves ? this.polledLeadS() : 0;
+    const readS = this.poseTimeS;
+    this.poseS = drawnPoseS;
+    const drawnLeadS = this.leadS;
+    this.leadS = lead;
+    this.carry(p, pos, quat);
+    this.leadS = drawnLeadS;
+    if (Number.isFinite(readS)) return readS + lead;
+    // The pose and the clock are not one publish's: the pose's own field frame has its time, else the frame's is counted
+    // from the time sent
+    if (this.poseAtSeq !== 0 && this.poseAtSeq === this.drive.coordinator?.bridge.poseSeq) return this.poseAtS + lead;
+    const nowS = this.simTimeS();
+    return nowS + (this.workerCarry.lag(this.sentTotalS, nowS) ? Math.min(Math.max(this.workerCarry.lagS, 0), POSE_LEAD_MAX_S) : lead);
   }
 
   /**

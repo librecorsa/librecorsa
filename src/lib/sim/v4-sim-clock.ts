@@ -57,6 +57,11 @@ export class V4SimClock {
     return out;
   }
 
+  /** V4's clock as far as the frames have been given it (s): its time at the page's own race clocks. NaN: none read */
+  get atS(): number {
+    return this.lastS - this.owedS;
+  }
+
   /** Forget the last reading (a new session; V4 gone) */
   reset(): void {
     this.lastS = NaN;
