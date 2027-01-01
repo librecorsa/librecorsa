@@ -48,6 +48,7 @@ import { CAT04_CONFIG } from './fs/Cat04Config';
 import { f12007BodyUrl } from '@/lib/cars/f1-2007-skins';
 import { VW_SCIROCCO_CONFIG } from './road/VwSciroccoConfig';
 import { DIABLO_SE30_JOTA_CONFIG } from './road/DiabloSe30JotaConfig';
+import { KOENIGSEGG_AGERA_RS_CONFIG } from './road/KoenigseggAgeraRsSim';
 import { AMG_GT3_CONFIG } from './gt3/AmgGt3Config';
 import { BMW_M6_GT3_CONFIG } from './gt3/BmwM6Gt3Config';
 import { MX5_GT4_CONFIG } from './gt3/Mx5Gt4Config';
@@ -2194,6 +2195,11 @@ const PORTED_ONLY = {
     url: '/cars/lamborghini-diablo-se30-jota/model/lamborghini-diablo-se30-jota.glb',
     config: DIABLO_SE30_JOTA_CONFIG,
     lockDeg: CAR_WHEEL_LOCKS_DEG['lamborghini-diablo-se30-jota'],
+  },
+  'koenigsegg-agera-rs': {
+    url: '/cars/koenigsegg-agera-rs/model/koenigsegg-agera-rs.glb',
+    config: KOENIGSEGG_AGERA_RS_CONFIG,
+    lockDeg: CAR_WHEEL_LOCKS_DEG['koenigsegg-agera-rs'],
   },
   'chaparral-2d': {
     url: '/cars/chaparral-2d/model/chaparral-2d.glb',

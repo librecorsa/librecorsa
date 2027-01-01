@@ -140,6 +140,7 @@ import { CAT04_CONFIG } from '@/lib/sim/fs/Cat04Config';
 import { KA100_KART_CONFIG } from '@/lib/sim/kart/Ka100Config';
 import { VW_SCIROCCO_CONFIG } from '@/lib/sim/road/VwSciroccoConfig';
 import { DIABLO_SE30_JOTA_CONFIG } from '@/lib/sim/road/DiabloSe30JotaConfig';
+import { KOENIGSEGG_AGERA_RS_CONFIG } from '@/lib/sim/road/KoenigseggAgeraRsSim';
 import { LC26_TUNED_CONFIG } from '@/lib/sim/f12026-car/Lc26Tune';
 import type { CarPhysicsConfig } from '@/lib/sim/f12026-car/F12026CarConfig';
 import { contactBoxOfConfig } from '@/lib/sim/f12026-car/body-outline';
@@ -1202,6 +1203,7 @@ export function remoteContactMass(vehicle: VehicleModelId | undefined): [number,
   if (vehicle === 'bmw-m1-procar') return [BMW_M1_PROCAR_CONFIG.chassis.totalMassKg, BMW_M1_PROCAR_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'vw-scirocco-gtx') return [VW_SCIROCCO_CONFIG.chassis.totalMassKg, VW_SCIROCCO_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'lamborghini-diablo-se30-jota') return [DIABLO_SE30_JOTA_CONFIG.chassis.totalMassKg, DIABLO_SE30_JOTA_CONFIG.chassis.inertia.yaw];
+  if (vehicle === 'koenigsegg-agera-rs') return [KOENIGSEGG_AGERA_RS_CONFIG.chassis.totalMassKg, KOENIGSEGG_AGERA_RS_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'chaparral-2d') return [CHAPARRAL_2D_CONFIG.chassis.totalMassKg, CHAPARRAL_2D_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'chaparral-2d-67') return [CHAPARRAL_2D_67_CONFIG.chassis.totalMassKg, CHAPARRAL_2D_67_CONFIG.chassis.inertia.yaw];
   if (vehicle === 'porsche-934-rsr') return [PORSCHE_934_RSR_CONFIG.chassis.totalMassKg, PORSCHE_934_RSR_CONFIG.chassis.inertia.yaw];
@@ -1244,6 +1246,7 @@ const MODEL_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   'bmw-m1-procar': BMW_M1_PROCAR_CONFIG,
   'vw-scirocco-gtx': VW_SCIROCCO_CONFIG,
   'lamborghini-diablo-se30-jota': DIABLO_SE30_JOTA_CONFIG,
+  'koenigsegg-agera-rs': KOENIGSEGG_AGERA_RS_CONFIG,
   'chaparral-2d': CHAPARRAL_2D_CONFIG,
   'chaparral-2d-67': CHAPARRAL_2D_67_CONFIG,
   'porsche-934-rsr': PORSCHE_934_RSR_CONFIG,

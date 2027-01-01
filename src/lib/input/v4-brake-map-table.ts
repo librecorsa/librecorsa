@@ -25,6 +25,7 @@ export const V4_BRAKE_WINDOWS: Readonly<Record<string, V4BrakeWindow>> = {
   "ferrari-488-gte": { free: 0.5, from: 0.856, lock: 0.957, bias: 0.65, front: 0.631, rear: 0.386 },
   "fr35-2014": { free: 0.194, from: 0.399, lock: 0.754, bias: 0.57, front: 0.313, rear: 0.242 },
   "ka100": { free: 0.789, from: 0.882, lock: 0.965, bias: 0.001, front: null, rear: 0.964 },
+  "koenigsegg-agera-rs": { free: 0.662, from: 0.813, lock: 0.939, bias: 0.6, front: 0.644, rear: 0.387 },
   "lamborghini-diablo-se30-jota": { free: 0.69, from: 0.904, lock: 0.995, bias: 0.628, front: 0.627, rear: 0.481 },
   "lc-gt3": { free: 0.453, from: 0.821, lock: 0.958, bias: 0.635, front: 0.596, rear: 0.385 },
   "lc-lmdh": { free: 0.268, from: 0.506, lock: 0.831, bias: 0.58, front: 0.371, rear: 0.32 },

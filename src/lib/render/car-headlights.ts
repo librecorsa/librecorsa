@@ -887,6 +887,17 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearFlareSizeM: 0.17,
     measured: true,
   },
+  "koenigsegg-agera-rs": {
+    halfWidthM: 0.78,
+    heightM: 0.56,
+    frontZM: 1.98,
+    rearHalfWidthM: 0.76,
+    rearHeightM: 0.7,
+    rearZM: -1.94,
+    flareSizeM: 0.22,
+    rearFlareSizeM: 0.16,
+    measured: true,
+  },
   "chaparral-2d": {
     halfWidthM: 0.58,
     heightM: 0.50,

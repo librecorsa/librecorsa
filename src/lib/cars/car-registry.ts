@@ -30,6 +30,8 @@ import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { EURO_NASCAR_SOUND } from "@/lib/sim/stock/EuroNascarSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { DIABLO_SE30_JOTA_SOUND } from "@/lib/sim/road/DiabloSe30JotaSim";
+import { KOENIGSEGG_AGERA_RS_SOUND } from "@/lib/sim/road/KoenigseggAgeraRsSim";
+import { KOENIGSEGG_AGERA_RS_SKINS } from "./koenigsegg-agera-rs-skins";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
 import { MCLAREN_MP4_13_SOUND } from "@/lib/sim/formula/McLarenMp413Sim";
@@ -169,6 +171,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "bmw-m1-procar": "modRelease",
   "vw-scirocco-gtx": "modRelease",
   "lamborghini-diablo-se30-jota": "modRelease",
+  "koenigsegg-agera-rs": "modRelease",
   "chaparral-2d": "modRelease",
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
@@ -1393,6 +1396,25 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/vw-scirocco-gtx/model/vw-scirocco-gtx.glb",
     skins: VW_SCIROCCO_SKINS,
     sound: VW_SCIROCCO_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["koenigsegg-agera-rs"],
+    classId: "road",
+    sub: "2015 · 5.0 L twin-turbo V8 · rear-wheel drive",
+    badge: "AGERA RS",
+    quality: "own",
+    // Built by AdityaJainDXB in Blender (CREDITS.md)
+    credit: {
+      title: "Koenigsegg Agera RS",
+      author: "AdityaJainDXB",
+      url: "https://github.com/AdityaJainDXB",
+      license: "CC BY-SA 4.0",
+      licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
+    },
+    year: 2015,
+    modelUrl: "/cars/koenigsegg-agera-rs/model/koenigsegg-agera-rs.glb",
+    skins: KOENIGSEGG_AGERA_RS_SKINS,
+    sound: KOENIGSEGG_AGERA_RS_SOUND,
   },
   {
     ...CAR_META_BY_ID["lamborghini-diablo-se30-jota"],

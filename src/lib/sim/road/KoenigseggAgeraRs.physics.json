@@ -1,0 +1,1005 @@
+{
+ "format": 1,
+ "profile": {
+  "turbo": true,
+  "frontCamberRange": [
+   -3,
+   0
+  ],
+  "rearCamberRange": [
+   -3,
+   0
+  ],
+  "steerRatio": 15.2,
+  "fuelLPerS1000Rpm": 0.0062,
+  "padLateralMu": 1.05,
+  "understeerRadPerMs2": 0.0045,
+  "braking": {
+   "lowG": 1.15,
+   "aeroG": 0.5,
+   "refMs": 85
+  },
+  "speedProfile": {
+   "massKg": 1445,
+   "downforceCoef": 0.9861,
+   "dragCoef": 0.3338,
+   "rearDownforceShare": 0.58,
+   "rearWeightFraction": 0.56,
+   "muLat": 1.12,
+   "muLong": 1.2,
+   "maxBrakeForceN": 24000,
+   "maxDrivePowerW": 770000,
+   "vMaxMs": 124
+  },
+  "config": {
+   "screenName": "Koenigsegg Agera RS",
+   "chassis": {
+    "totalMassKg": 1445,
+    "frontWeightFraction": 0.44,
+    "wheelbase": 2.662,
+    "trackWidthFront": 1.64,
+    "trackWidthRear": 1.62,
+    "cgHeight": 0.41,
+    "inertia": {
+     "pitch": 1850,
+     "roll": 430,
+     "yaw": 2020
+    },
+    "unsprungMassFront": 38,
+    "unsprungMassRear": 45,
+    "wheelInertiaFront": 1.25,
+    "wheelInertiaRear": 1.8,
+    "maxRoadWheelDeg": 32,
+    "steerComplianceDegPerKN": 0.2,
+    "fuelTank": {
+     "y": -0.2,
+     "z": -0.249
+    },
+    "ffbMechanicalTrailM": 0.035,
+    "ffbReferenceNm": 400,
+    "chassisTorsion": {
+     "torsionalStiffnessNmPerDeg": 10000,
+     "torsionalDampingNmsPerDeg": 125,
+     "frontRollInertiaShare": 0.4
+    }
+   },
+   "engine": {
+    "powerCurve": [
+     [
+      0,
+      0.0
+     ],
+     [
+      900,
+      31.1
+     ],
+     [
+      1500,
+      75.4
+     ],
+     [
+      2000,
+      144.51
+     ],
+     [
+      2350,
+      207.95
+     ],
+     [
+      2700,
+      282.74
+     ],
+     [
+      3050,
+      348.94
+     ],
+     [
+      3400,
+      421.92
+     ],
+     [
+      3750,
+      484.0
+     ],
+     [
+      4100,
+      549.57
+     ],
+     [
+      4500,
+      595.86
+     ],
+     [
+      5000,
+      651.88
+     ],
+     [
+      5500,
+      702.67
+     ],
+     [
+      6000,
+      750.84
+     ],
+     [
+      6500,
+      789.59
+     ],
+     [
+      7000,
+      824.67
+     ],
+     [
+      7400,
+      846.22
+     ],
+     [
+      7800,
+      865.01
+     ],
+     [
+      8250,
+      850.98
+     ],
+     [
+      8600,
+      810.53
+     ]
+    ],
+    "coastCurve": [
+     [
+      0,
+      0
+     ],
+     [
+      900,
+      0
+     ],
+     [
+      2000,
+      110
+     ],
+     [
+      5000,
+      175
+     ],
+     [
+      8600,
+      240
+     ]
+    ],
+    "idleRpm": 900,
+    "inertia": 0.16,
+    "limiterCutS": 0.025,
+    "turbo": {
+     "maxBoost": 1.3,
+     "referenceRpm": 2900,
+     "gamma": 2.4,
+     "spoolUpS": 0.4,
+     "spoolRefRpm": 3600,
+     "spoolDownS": 0.45,
+     "displayMaxBoostBar": 1.3
+    },
+    "throttleResponseCurve": [
+     [
+      0,
+      0
+     ],
+     [
+      0.1,
+      0.191
+     ],
+     [
+      0.2,
+      0.37
+     ],
+     [
+      0.3,
+      0.527
+     ],
+     [
+      0.4,
+      0.658
+     ],
+     [
+      0.5,
+      0.763
+     ],
+     [
+      0.6,
+      0.843
+     ],
+     [
+      0.7,
+      0.903
+     ],
+     [
+      0.8,
+      0.946
+     ],
+     [
+      0.9,
+      0.978
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   "gearbox": {
+    "ratios": [
+     3.333,
+     2.347,
+     1.752,
+     1.368,
+     1.104,
+     0.92,
+     0.786
+    ],
+    "reverse": 3.1,
+    "finalDrive": 3.0,
+    "shiftTimeS": 0.3,
+    "downshiftTimeS": 0.1,
+    "shiftTorqueFraction": 0.3,
+    "upshiftNeutralS": 0.25,
+    "upshiftCutS": 0.25,
+    "efficiency": 0.82,
+    "downshift": {
+     "neutralS": 0.08,
+     "clutchReleaseS": 0.05,
+     "clutchHomeS": 0.1,
+     "blip": {
+      "level": 0.5,
+      "riseS": 0.1
+     }
+    },
+    "gears": {
+     "redline_rpm": 8250,
+     "upshift_rpm": 8100,
+     "downshift_rpm": 3300,
+     "brake_downshift_rpm": 6700
+    }
+   },
+   "clutch": {
+    "maxTorqueNm": 1900,
+    "biteRpm": 2000,
+    "lockRpm": 3000
+   },
+   "differential": {
+    "settings": {
+     "power": 0.45,
+     "coast": 0.5,
+     "preload": 60
+    },
+    "halfshaft": {
+     "stiffnessNmPerRad": 11500,
+     "dampingNmsPerRad": 31
+    }
+   },
+   "brakes": {
+    "maxTorqueNm": 4300.0,
+    "front_bias": 0.6,
+    "discMaterial": "carbon-ceramic",
+    "padMuCurve": [
+     [
+      0,
+      0.84
+     ],
+     [
+      100,
+      0.93
+     ],
+     [
+      200,
+      0.98
+     ],
+     [
+      300,
+      1
+     ],
+     [
+      550,
+      1
+     ],
+     [
+      700,
+      0.98
+     ],
+     [
+      850,
+      0.92
+     ],
+     [
+      1000,
+      0.82
+     ]
+    ],
+    "handbrakeTorqueNm": 1019
+   },
+   "suspensions": {
+    "front": {
+     "springs": {
+      "wheel_rate": 58500
+     },
+     "arb": 38000,
+     "staticCamber": -1.4,
+     "camberGainKinematic": -14.2,
+     "bumpStop": {
+      "range": 0.0354,
+      "rate": 5000,
+      "progression": 1200000,
+      "hardStop": {
+       "range": 0.0634,
+       "rate": 900000
+      }
+     },
+     "droopTravel": 0.1099,
+     "rollCentreHeight": -0.006,
+     "camberComplianceDegPerKN": 0.13,
+     "hardpoints": [
+      [
+       0.29106,
+       0.1155,
+       0.1679
+      ],
+      [
+       0.28974,
+       0.09306,
+       -0.1008
+      ],
+      [
+       0.42042,
+       -0.14454,
+       0.26775
+      ],
+      [
+       0.42042,
+       -0.14454,
+       -0.07403
+      ],
+      [
+       0.08514,
+       0.12474,
+       -0.0144
+      ],
+      [
+       0.0495,
+       -0.12507,
+       0.01418
+      ],
+      [
+       0.39237,
+       -0.03069,
+       0.1134
+      ],
+      [
+       0.05775,
+       -0.00693,
+       0.13671
+      ]
+     ]
+    },
+    "rear": {
+     "springs": {
+      "wheel_rate": 82000
+     },
+     "arb": 22000,
+     "staticCamber": -1.5,
+     "camberGainKinematic": -26.7,
+     "bumpStop": {
+      "range": 0.0306,
+      "rate": 10000,
+      "progression": 3900000,
+      "hardStop": {
+       "range": 0.0546,
+       "rate": 800000
+      }
+     },
+     "droopTravel": 0.0829,
+     "rollCentreHeight": 0.103,
+     "camberComplianceDegPerKN": 0.11,
+     "latToeComplianceDegPerKN": 0.07,
+     "longToeComplianceDegPerKN": 0.06,
+     "hardpoints": [
+      [
+       0.39218,
+       0.12065,
+       0.23157
+      ],
+      [
+       0.39281,
+       0.10017,
+       -0.01178
+      ],
+      [
+       0.52794,
+       -0.07749,
+       0.32116
+      ],
+      [
+       0.52794,
+       -0.11025,
+       -0.10509
+      ],
+      [
+       0.14034,
+       0.12207,
+       -0.01162
+      ],
+      [
+       0.126,
+       -0.10364,
+       0.093
+      ],
+      [
+       0.52794,
+       -0.11025,
+       -0.10509
+      ],
+      [
+       0.126,
+       -0.11844,
+       -0.08184
+      ]
+     ]
+    },
+    "dampers_controller": {
+     "front": {
+      "base": {
+       "slow_bump": 2600,
+       "fast_bump": 1400,
+       "slow_rebound": 4600,
+       "fast_rebound": 2000
+      },
+      "fastThresholdMs": 0.208,
+      "fastReboundThresholdMs": 0.088
+     },
+     "rear": {
+      "base": {
+       "slow_bump": 3500,
+       "fast_bump": 1900,
+       "slow_rebound": 6200,
+       "fast_rebound": 2700
+      },
+      "fastThresholdMs": 0.174,
+      "fastReboundThresholdMs": 0.0734
+     }
+    }
+   },
+   "aero": {
+    "drag": 0.545,
+    "floorOffsetY": -0.302,
+    "front_target_height": 0.108,
+    "rear_target_height": 0.112,
+    "wings": [
+     {
+      "name": "FRONT_WING",
+      "area": 1,
+      "positionZ": 1.9,
+      "angleDeg": 0,
+      "heightRef": "front",
+      "lutAOA_CL": [
+       [
+        -10,
+        0.7115
+       ],
+       [
+        10,
+        0.7115
+       ]
+      ],
+      "lutAOA_CD": [
+       [
+        -10,
+        0
+       ],
+       [
+        10,
+        0
+       ]
+      ],
+      "lutGH_CL_mult": [
+       [
+        0,
+        1
+       ],
+       [
+        0.3,
+        1
+       ]
+      ],
+      "lutGH_CD_mult": [
+       [
+        0,
+        1
+       ],
+       [
+        0.3,
+        1
+       ]
+      ]
+     },
+     {
+      "name": "REAR_WING",
+      "area": 1,
+      "positionZ": -1.6,
+      "angleDeg": 0,
+      "heightRef": "rear",
+      "lutAOA_CL": [
+       [
+        0,
+        0.8985
+       ],
+       [
+        4,
+        0.9685
+       ],
+       [
+        8,
+        1.0485
+       ]
+      ],
+      "lutAOA_CD": [
+       [
+        0,
+        0
+       ],
+       [
+        4,
+        0.015
+       ],
+       [
+        8,
+        0.035
+       ]
+      ],
+      "lutGH_CL_mult": [
+       [
+        0,
+        1
+       ],
+       [
+        0.3,
+        1
+       ]
+      ],
+      "lutGH_CD_mult": [
+       [
+        0,
+        1
+       ],
+       [
+        0.3,
+        1
+       ]
+      ]
+     }
+    ],
+    "dragCentreY": 0.1
+   },
+   "ers": {
+    "torqueLut": [
+     [
+      0,
+      0
+     ],
+     [
+      10000,
+      0
+     ]
+    ],
+    "coastLut": [
+     [
+      0,
+      0
+     ],
+     [
+      10000,
+      0
+     ]
+    ]
+   },
+   "tyreCompounds": {
+    "PhysicsTyreCompound_Proto_Soft": {
+     "name": "Street",
+     "shortName": "S",
+     "wear": {
+      "curve": [
+       [
+        0,
+        100
+       ],
+       [
+        1,
+        100
+       ],
+       [
+        5,
+        99.7
+       ],
+       [
+        10,
+        99.4
+       ],
+       [
+        15,
+        98.5
+       ],
+       [
+        20,
+        97.8
+       ],
+       [
+        25,
+        97
+       ],
+       [
+        30,
+        96
+       ],
+       [
+        40,
+        93.5
+       ],
+       [
+        50,
+        90
+       ]
+      ],
+      "loadScaled": true
+     },
+     "front": {
+      "width": 0.265,
+      "radius": 0.334,
+      "rimRadius": 0.2613,
+      "verticalRateScale": 1,
+      "radiusGrowthPerRadS": 1e-05
+     },
+     "rear": {
+      "width": 0.345,
+      "radius": 0.3575,
+      "rimRadius": 0.274,
+      "verticalRateScale": 1,
+      "radiusGrowthPerRadS": 1e-05
+     },
+     "modelData": {
+      "Dy0": 1.5096,
+      "Dx0": 1.7668,
+      "lsExpY": 0.8631,
+      "lsExpX": 0.9063,
+      "Fz0": 3000,
+      "curve": "brush",
+      "friction_limit_angle": 7.25,
+      "peakSlipLoadGain": 0,
+      "peakSlipPressureGain": -0.15,
+      "curveFullness": 0,
+      "combinedExponent": 2.1,
+      "longStiffnessMult": 1.2,
+      "speedSensitivity": 0,
+      "pKy2": 4.2,
+      "slip_ratio_limit": 0.1186,
+      "new_combined": false,
+      "fx_shift_SA": 0,
+      "fx_scale_SA": 0,
+      "fy_shift_SR": 0,
+      "fy_scale_SR": 0,
+      "use_slip_falloff": true,
+      "falloff_level": 0.68,
+      "falloff_slope": 10,
+      "relaxationLengthX": 0.09,
+      "relaxationLengthY": 0.09,
+      "rollingResistance": 0.01,
+      "rollingResistanceSpeedSq": 2e-07,
+      "rollingResistanceSlipGain": 0.8,
+      "rollingResistanceSlipMax": 1,
+      "verticalDamping": 260,
+      "brakeDxMod": 0.015
+     },
+     "thermalData": {
+      "thermalPerformanceCurve": [
+       [
+        0,
+        0.7
+       ],
+       [
+        10,
+        0.755
+       ],
+       [
+        20,
+        0.81
+       ],
+       [
+        30,
+        0.865
+       ],
+       [
+        40,
+        0.915
+       ],
+       [
+        50,
+        0.953
+       ],
+       [
+        60,
+        0.979
+       ],
+       [
+        70,
+        0.993
+       ],
+       [
+        80,
+        0.999
+       ],
+       [
+        85,
+        1
+       ],
+       [
+        90,
+        0.999
+       ],
+       [
+        100,
+        0.993
+       ],
+       [
+        120,
+        0.969
+       ],
+       [
+        150,
+        0.91
+       ],
+       [
+        200,
+        0.79
+       ],
+       [
+        250,
+        0.67
+       ],
+       [
+        300,
+        0.55
+       ]
+      ],
+      "optimalTempC": [
+       80,
+       90
+      ],
+      "tread": {
+       "grainGain": 0,
+       "grainGamma": 1,
+       "blisterGain": 0,
+       "blisterGamma": 1,
+       "wearOffWithSlip": true
+      },
+      "pressureHeat": {
+       "slipGain": 0.5,
+       "crownGain": 0.05
+      },
+      "surfaceHeatCapacity": 1326,
+      "coreHeatCapacity": 7954,
+      "slipHeatShare": 0.35,
+      "hysteresis": 0.0028,
+      "surfaceToCore": 40,
+      "surfaceCooling": [
+       6.03,
+       0.72
+      ],
+      "coreCooling": [
+       4.82,
+       0.12
+      ],
+      "thermalVerticalK": -0.001,
+      "thermalVerticalRefC": 85
+     },
+     "pressureData": {
+      "optimalPsi": 40,
+      "setPsi": 33,
+      "pressureSpringCurve": [
+       [
+        15,
+        106500
+       ],
+       [
+        20,
+        150100
+       ],
+       [
+        25,
+        193700
+       ],
+       [
+        33,
+        263460
+       ],
+       [
+        40,
+        324500
+       ],
+       [
+        45,
+        368100
+       ],
+       [
+        50,
+        411700
+       ]
+      ],
+      "pressureRollingGain": 0.6,
+      "pressureGripSensitivity": 1,
+      "pressureGripLossPerPsi": 0.002,
+      "coldRefC": 25
+     },
+     "camberData": {
+      "camberGain": 0.1,
+      "contact_camber_c1": 1,
+      "contact_camber_c2": 40,
+      "dcamber0": 1.1,
+      "dcamber1": -13,
+      "dcamber0_x": 0,
+      "dcamber1_x": -7.3
+     },
+     "rearOverride": {
+      "modelData": {
+       "Dy0": 1.89,
+       "Dx0": 2.1978,
+       "lsExpY": 0.9022,
+       "lsExpX": 0.9351,
+       "Fz0": 3000,
+       "friction_limit_angle": 7,
+       "slip_ratio_limit": 0.114,
+       "relaxationLengthX": 0.085,
+       "relaxationLengthY": 0.085,
+       "verticalDamping": 370
+      },
+      "pressureData": {
+       "pressureSpringCurve": [
+        [
+         15,
+         135350
+        ],
+        [
+         20,
+         192550
+        ],
+        [
+         25,
+         249750
+        ],
+        [
+         33,
+         341270
+        ],
+        [
+         40,
+         421350
+        ],
+        [
+         45,
+         478550
+        ],
+        [
+         50,
+         535750
+        ]
+       ]
+      },
+      "camberData": {}
+     },
+     "wetTraits": {
+      "dryGrip": 1,
+      "wetGrip": 0.7,
+      "clearMm": 2.2,
+      "treadDepthMm": 8,
+      "tempShiftC": 0,
+      "dryWearScale": 1,
+      "dryHeatScale": 1,
+      "wetWearScale": 0.7
+     }
+    },
+    "PhysicsTyreCompound_Proto_Intermediate": {
+     "front": {
+      "width": 0.265,
+      "radius": 0.334,
+      "rimRadius": 0.2613
+     },
+     "rear": {
+      "width": 0.345,
+      "radius": 0.3575,
+      "rimRadius": 0.274
+     }
+    },
+    "PhysicsTyreCompound_Proto_Wet": {
+     "front": {
+      "width": 0.265,
+      "radius": 0.334,
+      "rimRadius": 0.2613
+     },
+     "rear": {
+      "width": 0.345,
+      "radius": 0.3575,
+      "rimRadius": 0.274
+     }
+    }
+   }
+  },
+  "coldPsiRange": [
+   15,
+   50
+  ],
+  "electronics": {
+   "absLevels": [
+    0.0557,
+    0.0594,
+    0.0631,
+    0.0668,
+    0.0705,
+    0.0742,
+    0.078,
+    0.0817,
+    0.0863,
+    0.0909,
+    0.1114,
+    0.1485
+   ],
+   "absRateHz": 333,
+   "tcLevels": [
+    0.048,
+    0.051,
+    0.056,
+    0.06,
+    0.066,
+    0.072,
+    0.079,
+    0.086,
+    0.092,
+    0.1,
+    0.148,
+    0.16
+   ],
+   "autopilotTcLevels": [
+    0.048,
+    0.051,
+    0.056,
+    0.06,
+    0.066,
+    0.072,
+    0.079,
+    0.086,
+    0.092,
+    0.1,
+    0.148,
+    0.16
+   ],
+   "tcDefault": 0.12,
+   "tcRateHz": 100,
+   "tcLateralTightening": {
+    "gain": 0.05,
+    "floor": 0.6
+   }
+  },
+  "aeroPackagesDeg": {
+   "high_downforce": [
+    0,
+    8
+   ]
+  },
+  "racingLine": "road",
+  "assistDials": {
+   "pro": {
+    "tcLevel": 3
+   }
+  },
+  "keyboardSteer": {
+   "lowSpeedRate": 1.3,
+   "highSpeedRate": 1,
+   "returnRate": 1.1
+  }
+ }
+}

@@ -60,6 +60,7 @@ export const VEHICLE_CODES: Readonly<Record<VehicleModelId, number>> = Object.fr
   "mx5-cup": 32,
   euronascar: 33,
   "lamborghini-diablo-se30-jota": 34,
+  "koenigsegg-agera-rs": 38,
   "legends-car": 35,
 });
 

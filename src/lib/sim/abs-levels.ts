@@ -54,6 +54,7 @@ export const OLD_ABS_LEVEL_ON_SCALE: Readonly<Record<VehicleModelId, readonly nu
   "lc-lmdh": [0, 1, 1, 1, 1, 1, 2, 2, 2, 3, 5, 7, 10],
   "nissan-r33-jgtc": [0, 1, 1, 1, 2, 2, 2, 3, 4, 6, 8, 11, 12],
   "nissan-r32-jtcc": [0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3],
+  "koenigsegg-agera-rs": [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12],
   "bmw-m1-procar": [0, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6, 8],
   "vw-scirocco-gtx": [0, 2, 3, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10],
   "lamborghini-diablo-se30-jota": [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12],

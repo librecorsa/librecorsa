@@ -956,6 +956,7 @@ export const VEHICLE_CLASS_BY_MODEL: Readonly<Record<VehicleModelId, CarClassId>
   'bmw-m1-procar': 'classic',
   'vw-scirocco-gtx': 'road',
   'lamborghini-diablo-se30-jota': 'road',
+  'koenigsegg-agera-rs': 'road',
   'chaparral-2d': 'classic',
   'chaparral-2d-67': 'classic',
   'porsche-934-rsr': 'classic',

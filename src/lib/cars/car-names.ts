@@ -32,6 +32,7 @@ export type BuiltInCarId =
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
   | "lamborghini-diablo-se30-jota"
+  | "koenigsegg-agera-rs"
   | "chaparral-2d"
   | "chaparral-2d-67"
   | "porsche-934-rsr"
@@ -84,6 +85,7 @@ export const BUILT_IN_CAR_META: readonly CarDisplayMeta[] = [
   { id: "nissan-r32-jtcc", physics: "nissan-r32-jtcc", title: "Nissan Skyline GT-R R32 JTCC" },
   { id: "bmw-m1-procar", physics: "bmw-m1-procar", title: "BMW M1 Procar" },
   { id: "vw-scirocco-gtx", physics: "vw-scirocco-gtx", title: "Volkswagen Scirocco GTX 16V" },
+  { id: "koenigsegg-agera-rs", physics: "koenigsegg-agera-rs", title: "Koenigsegg Agera RS" },
   { id: "lamborghini-diablo-se30-jota", physics: "lamborghini-diablo-se30-jota", title: "Lamborghini Diablo SE30 Jota" },
   { id: "chaparral-2d", physics: "chaparral-2d", title: "Chaparral 2D" },
   { id: "chaparral-2d-67", physics: "chaparral-2d-67", title: "Chaparral 2D 427" },

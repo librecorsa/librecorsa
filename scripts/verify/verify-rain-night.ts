@@ -65,6 +65,7 @@ const CLOSED_CARS: readonly CarId[] = [
   "bmw-m1-procar",
   "vw-scirocco-gtx",
   "lamborghini-diablo-se30-jota",
+  "koenigsegg-agera-rs",
   "chaparral-2d",
   "chaparral-2d-67",
   "porsche-934-rsr",

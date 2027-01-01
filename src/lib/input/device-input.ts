@@ -293,6 +293,7 @@ export const CAR_WHEEL_LOCKS_DEG: Readonly<Record<string, number>> = {
   "bmw-m1-procar": 720,
   "vw-scirocco-gtx": 900,
   "lamborghini-diablo-se30-jota": 1152,
+  "koenigsegg-agera-rs": 972,
   "chaparral-2d": 720,
   "chaparral-2d-67": 720,
   "porsche-934-rsr": 1080,

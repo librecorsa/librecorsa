@@ -68,6 +68,7 @@ import { MCLAREN_MP4_13_CONFIG } from "./formula/McLarenMp413Config";
 import { FR35_CONFIG } from "./formula/Fr35Config";
 import { VW_SCIROCCO_CONFIG } from "./road/VwSciroccoConfig";
 import { DIABLO_SE30_JOTA_CONFIG } from "./road/DiabloSe30JotaConfig";
+import { KOENIGSEGG_AGERA_RS_CONFIG } from "./road/KoenigseggAgeraRsSim";
 import { KA100_KART_CONFIG } from "./kart/Ka100Config";
 import { CAT04_CONFIG } from "./fs/Cat04Config";
 import { type OwnBias, ownBias, savedBias, V4_BRAKE_FRONT_SHARE } from "./v4-brake-bias";
@@ -114,6 +115,7 @@ export const SETUP_CLASS: Record<VehicleModelId, SetupClassId> = {
   liana: "road",
   "vw-scirocco-gtx": "road",
   "lamborghini-diablo-se30-jota": "road",
+  "koenigsegg-agera-rs": "road",
   ka100: "kart",
 };
 
@@ -285,6 +287,7 @@ const CONFIGS: Record<VehicleModelId, CarPhysicsConfig> = {
   "bmw-m1-procar": BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
   "vw-scirocco-gtx": VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
   "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
+  "koenigsegg-agera-rs": KOENIGSEGG_AGERA_RS_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d": CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
   "chaparral-2d-67": CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   "porsche-934-rsr": PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,
@@ -462,6 +465,7 @@ const BASELINES: Record<VehicleModelId, CarBaseline> = {
   liana: rigidBaseline(CONFIGS.liana, "liana"),
   "vw-scirocco-gtx": rigidBaseline(CONFIGS["vw-scirocco-gtx"], "vw-scirocco-gtx"),
   "lamborghini-diablo-se30-jota": rigidBaseline(CONFIGS["lamborghini-diablo-se30-jota"], "lamborghini-diablo-se30-jota"),
+  "koenigsegg-agera-rs": rigidBaseline(CONFIGS["koenigsegg-agera-rs"], "koenigsegg-agera-rs"),
   // Legends Car: no wing and no anti-roll bars, bias 60-70 % [spec setup.ini FRONT_BIAS]
   "legends-car": { ...rigidBaseline(CONFIGS["legends-car"], "legends-car"), brakeBiasRangePct: [60, 70] },
   // KA100 Senior sprint kart: no wings, rear brake only, solid live axle

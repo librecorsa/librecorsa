@@ -44,6 +44,7 @@ import { createMcLarenMp413Sim } from '../../../src/lib/sim/formula/McLarenMp413
 import { createFr35Sim } from '../../../src/lib/sim/formula/Fr35Sim';
 import { createVwSciroccoSim } from '../../../src/lib/sim/road/VwSciroccoSim';
 import { createDiabloSe30JotaSim } from '../../../src/lib/sim/road/DiabloSe30JotaSim';
+import { createKoenigseggAgeraRsSim } from '../../../src/lib/sim/road/KoenigseggAgeraRsSim';
 import type { RacingLineId, VehicleModelId } from '../../../src/types/f1';
 import { VEHICLE_MODELS } from '../../../src/lib/cars/vehicle-models';
 import { aiTrackFor } from '../../../src/lib/sim/ai/ai-track';
@@ -143,6 +144,8 @@ export function simFor(vehicle: VehicleModelId, track: BuiltTrackData, root: THR
       return createVwSciroccoSim(track, root);
     case 'lamborghini-diablo-se30-jota':
       return createDiabloSe30JotaSim(track, root);
+    case 'koenigsegg-agera-rs':
+      return createKoenigseggAgeraRsSim(track, root);
     case 'chaparral-2d':
       return createChaparral2dSim(track, root);
     case 'chaparral-2d-67':
