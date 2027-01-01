@@ -30,6 +30,8 @@ use super::config_ext::{turbo_boost_asked, turbo_steady_boost};
 const REV_MATCH_MAX_S: f64 = 0.5;
 /// How near the gear's speed the engine is when a down-shift's clutch goes home at once.
 const REV_MATCH_NEAR: f64 = 0.02;
+/// Automatic clutch bite during a burnout, as a fraction of redline [est].
+const BURNOUT_BITE: f64 = 0.85;
 
 impl VehiclePhysics {
     // -----------------------------------------------------------------------------------------------------------------
@@ -376,6 +378,10 @@ impl VehiclePhysics {
                         let pedal = clamp(inp.throttle / 0.05, 0.0, 1.0);
                         let turning = smoothstep(wheel_side_forward_rpm, 0.7 * idle_rpm, idle_rpm);
                         engage *= js::max(pedal, turning);
+                    }
+                    // With the front brakes held, let the engine build revs before the automatic clutch bites.
+                    if inp.burnout && wheel_side_forward_rpm < idle_rpm && self.clutch_engagement < 1.0 {
+                        engage = if rpm >= BURNOUT_BITE * gb.gears.redline_rpm { 1.0 } else { 0.0 };
                     }
                     if let Some(c) = inp.clutch {
                         engage = js::min(engage, clamp(1.0 - c, 0.0, 1.0));
@@ -1156,7 +1162,9 @@ impl VehiclePhysics {
             let w = &mut self.wheels[i];
             let wheel_scale = inp.brake_wheel_scale.map_or(1.0, |s| s[i]);
             let abs_modulating = wheel_scale < 0.999 && inp.brake > 0.01;
-            w.brake_pressure = step_wheel_hydraulic_pressure(w.brake_pressure, inp.brake * wheel_scale, abs_modulating, &self.brake_hydraulics, h);
+            // A line lock holds only the front circuit, without asking the motor for regenerative braking.
+            let pressure = if inp.burnout && w.is_front { 1.0 } else { inp.brake * wheel_scale };
+            w.brake_pressure = step_wheel_hydraulic_pressure(w.brake_pressure, pressure, abs_modulating, &self.brake_hydraulics, h);
             let mut demand = w.brake_pressure * br_max_torque_nm * (if w.is_front { bias } else { 1.0 - bias });
             if rear_give_nm > 0.0 && !w.is_front {
                 demand = js::max(0.0, demand - rear_give_nm);

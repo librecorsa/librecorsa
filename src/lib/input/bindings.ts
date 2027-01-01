@@ -34,6 +34,7 @@ export type KeyAction =
   | "brakeHalf"
   | "clutch"
   | "handbrake"
+  | "burnout"
   | "replay"
   | "mfdPage"
   | "mfd"
@@ -69,6 +70,7 @@ export type PadAction =
   | "shiftDown"
   | "neutral"
   | "handbrake"
+  | "burnout"
   | "camera"
   | "freeCamera"
   | "tvCamera"
@@ -132,6 +134,7 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: "clutch", get label() { return t("game.keyActions.clutch"); } },
   // Held: the rear wheels' handbrake, on the cars that have one; on any other car it does nothing
   { id: "handbrake", get label() { return t("game.keyActions.handbrake"); } },
+  { id: "burnout", get label() { return t("game.keyActions.burnout"); } },
   { id: "replay", get label() { return t("game.keyActions.replay"); } },
   { id: "mfdPage", get label() { return t("game.keyActions.mfdPage"); } },
   { id: "mfd", get label() { return t("game.keyActions.mfd"); } },
@@ -171,6 +174,7 @@ export const PAD_ACTIONS: readonly { id: PadAction; label: string }[] = [
   { id: "neutral", get label() { return t("game.padActions.neutral"); } },
   // Held: the rear wheels' handbrake, on the cars that have one
   { id: "handbrake", get label() { return t("game.padActions.handbrake"); } },
+  { id: "burnout", get label() { return t("game.padActions.burnout"); } },
   { id: "boost", get label() { return t("game.padActions.boost"); } },
   { id: "overtake", get label() { return t("game.padActions.overtake"); } },
   { id: "aero", get label() { return t("game.padActions.aero"); } },
@@ -246,6 +250,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   clutch: [],
   // Space is the boost, and every letter has a job: Tab, under the left hand beside the WASD keys, free while driving
   handbrake: ["Tab"],
+  burnout: ["Digit6"],
   replay: ["KeyT"],
   // Enter beside the arrows (I as before; Insert is not on every keyboard)
   mfdPage: ["Enter", "KeyI"],
@@ -392,6 +397,7 @@ export const BUMPER_SHIFT_BUTTONS: PadButtonBindings = {
   neutral: null,
   // Every button has a job already: a player can give the handbrake one
   handbrake: null,
+  burnout: null,
   racingLine: null,
   restart: 8, // View
   flyingLap: null,
@@ -439,6 +445,7 @@ export const GT_STYLE_BUTTONS: PadButtonBindings = {
   // Gear up and gear down pressed together are neutral too, on every layout
   neutral: null,
   handbrake: null,
+  burnout: null,
   boost: 11, // RS (R3)
   // Every button has a job: bind one, or let the assist use it (GT7 has one nitro / overtake button)
   overtake: null,
@@ -828,6 +835,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftDown: 6, // LT (L2)
       neutral: null,
       handbrake: null,
+      burnout: null,
       boost: 0, // A (✕)
       overtake: null,
       camera: 5, // RB (R1)
@@ -874,6 +882,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftDown: 2, // X (□)
       neutral: null,
       handbrake: null,
+      burnout: null,
       boost: 1, // B (○)
       overtake: 4, // LB (L1)
       aero: 3, // Y (△)
@@ -919,6 +928,7 @@ export const PAD_LAYOUTS: Record<PadLayout, { label: string; pedals: PadPedalSet
       shiftDown: 2, // X (□)
       neutral: null,
       handbrake: null,
+      burnout: null,
       boost: 0, // A (✕)
       overtake: null,
       camera: 5, // RB (R1)

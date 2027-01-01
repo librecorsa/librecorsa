@@ -517,6 +517,21 @@ impl CarSlot {
             self.vehicle.set_track_evolution_sample(Some(&self.evolution));
         }
         let mut vin = *input;
+        // Only a rear-drive player car can hold its front axle independently. Decide before TC reads the request.
+        if vin.burnout {
+            let v = &self.vehicle;
+            vin.burnout = !self.pit_limiter
+                && !self.pit.in_pit_lane()
+                && self.driver.is_none()
+                && self.control.is_none()
+                && v.model == PhysicsModel::V4
+                && v.gear == 1
+                && v.speed_ms() < lc_sim::vehicle::STANDSTILL_MS
+                && v.all_driven_wheels == [2, 3]
+                && v.config.e_axle.is_none()
+                && vin.brake <= 0.01
+                && vin.handbrake.unwrap_or(0.0) <= 0.01;
+        }
         // An autonomous driver's speed cap and skill, for its energy
         let (skill, ers_intent) = self.driver.as_ref().map_or((AiDriverConfig::default().skill, None), |d| (d.cfg.skill, d.cfg.ers_intent));
         let mut ai_energy = (self.control.is_some() || self.driver.is_some()).then_some((f64::INFINITY, skill, ers_intent));
@@ -2174,6 +2189,7 @@ fn vehicle_inputs_of(c: &InputCommand) -> VehicleInputs {
         steer: f(c.steer),
         clutch: (c.flags & input_flag::CLUTCH_BOUND != 0).then(|| f(c.clutch)),
         handbrake: (c.flags & input_flag::HANDBRAKE_BOUND != 0).then(|| f(c.handbrake)),
+        burnout: c.flags & input_flag::BURNOUT != 0,
         shift_up: held(input_flag::SHIFT_UP),
         shift_down: held(input_flag::SHIFT_DOWN),
         neutral: held(input_flag::NEUTRAL),
@@ -4261,6 +4277,69 @@ mod driver_aids_tests {
             w.state_sha256_hex()
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn burnout_heats_driven_tyres_and_releases() {
+        for code in [VEHICLE_CODE_AMG_GT3, VEHICLE_CODE_LC26] {
+            let mut w = world(code, 0.0, Some(SEMI_PRO));
+            let mut sab = vec![0u8; SAB_TOTAL_BYTES];
+            let mut cmd = InputCommand::zeroed();
+            cmd.flags = input_flag::BURNOUT;
+            cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+            let start = w.cars()[0].vehicle.wheels[2].surface_temp_c;
+            for _ in 0..10 {
+                w.step_sab_image(&mut sab, 25).unwrap();
+            }
+            let v = &w.cars()[0].vehicle;
+            assert!(v.wheels[2].surface_temp_c <= start, "holding the button alone added heat");
+            let core = v.wheels[2].core_temp_c;
+            cmd.throttle = 1.0;
+            cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+            for _ in 0..50 {
+                w.step_sab_image(&mut sab, 25).unwrap();
+                let v = &w.cars()[0].vehicle;
+                assert_eq!(v.gear, 1);
+                assert!(v.speed_ms() < 1.0, "car {code} rolled away");
+            }
+            let v = &w.cars()[0].vehicle;
+            let hud = HudFrame::read_le(&sab[abi::sab_hud_offset(0)..]);
+            for i in 0..2 {
+                let (front, rear) = (&v.wheels[i], &v.wheels[i + 2]);
+                assert!(front.omega.abs() < 1.0 && rear.omega > 30.0);
+                assert!(front.surface_temp_c <= start && rear.surface_temp_c > start + 5.0);
+                assert!(f64::from(hud.tyre_carcass_temp_c[i + 2]) > core);
+                assert!(rear.wear > front.wear);
+            }
+            cmd.flags = 0;
+            cmd.write_le(&mut sab[abi::sab_cmd_offset(0)..]);
+            for _ in 0..20 {
+                w.step_sab_image(&mut sab, 25).unwrap();
+            }
+            let v = &w.cars()[0].vehicle;
+            assert!(v.speed_ms() > 2.0 && v.wheels[0].brake_pressure < 0.01);
+            assert_eq!(w.cars()[0].aids.as_ref().unwrap().config.tc_level, 3.0);
+        }
+    }
+
+    #[test]
+    fn burnout_respects_speed_gear_brakes_and_limiter() {
+        let mut w = world(VEHICLE_CODE_AMG_GT3, 10.0, Some(SEMI_PRO));
+        let request = VehicleInputs { burnout: true, throttle: 1.0, ..VehicleInputs::default() };
+        drive(&mut w, 1, request, None);
+        assert!(!w.cars()[0].vehicle.last_inputs.burnout);
+        let mut w = world(VEHICLE_CODE_AMG_GT3, 0.0, Some(SEMI_PRO));
+        for input in [VehicleInputs { brake: 1.0, ..request }, VehicleInputs { handbrake: Some(1.0), ..request }] {
+            drive(&mut w, 1, input, None);
+            assert!(!w.cars()[0].vehicle.last_inputs.burnout);
+        }
+        w.slots[0].pit_limiter = true;
+        drive(&mut w, 1, request, None);
+        assert!(!w.cars()[0].vehicle.last_inputs.burnout);
+        w.slots[0].pit_limiter = false;
+        w.slots[0].vehicle.gear = -1;
+        drive(&mut w, 1, request, None);
+        assert!(!w.cars()[0].vehicle.last_inputs.burnout);
     }
 
     #[test]

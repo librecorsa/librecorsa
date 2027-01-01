@@ -368,6 +368,7 @@ export function inputFlagsOf(inputs: Partial<ControlInputs>): number {
   if (inputs.clutch !== undefined) f |= INPUT_FLAG.CLUTCH_BOUND;
   if (inputs.handbrake !== undefined) f |= INPUT_FLAG.HANDBRAKE_BOUND;
   if (inputs.pitLimiter) f |= INPUT_FLAG.PIT_LIMITER;
+  if (inputs.burnout) f |= INPUT_FLAG.BURNOUT;
   return f;
 }
 

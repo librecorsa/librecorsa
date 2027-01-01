@@ -513,6 +513,7 @@ export const INPUT_FLAG = {
   CLUTCH_BOUND: 1 << 9,
   HANDBRAKE_BOUND: 1 << 10,
   PIT_LIMITER: 1 << 11,
+  BURNOUT: 1 << 12,
 } as const;
 
 /** `CarPoseFrame.flags` */

@@ -991,6 +991,7 @@ pub mod input_flag {
     pub const CLUTCH_BOUND: u32 = 1 << 9;
     pub const HANDBRAKE_BOUND: u32 = 1 << 10;
     pub const PIT_LIMITER: u32 = 1 << 11;
+    pub const BURNOUT: u32 = 1 << 12;
 }
 
 /// `CarStatusEntry.flags`.
@@ -1407,6 +1408,7 @@ mod tests {
             (input_flag::CLUTCH_BOUND, 512),
             (input_flag::HANDBRAKE_BOUND, 1024),
             (input_flag::PIT_LIMITER, 2048),
+            (input_flag::BURNOUT, 4096),
         ];
         let pose = [
             (pose_flag::VALID, 1),

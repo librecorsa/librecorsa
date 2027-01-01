@@ -54,6 +54,7 @@ export interface ImmobileFrame {
   throttle: number;
   brake: number;
   handbrake: number;
+  burnout?: boolean;
   /** Clutch pedal travel (0..1, 1 pressed) */
   clutch: number;
   /** -1 reverse, 0 neutral, 1.. forward */
@@ -112,6 +113,7 @@ export class ImmobileCarDetector {
         f.throttle >= THROTTLE_ON &&
         f.brake < HOLDING &&
         f.handbrake < HOLDING &&
+        !f.burnout &&
         f.clutch < CLUTCH_HELD &&
         f.gear !== 0 &&
         !f.engineStalled &&
