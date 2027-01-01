@@ -11,6 +11,7 @@ export const V4_BRAKE_TABLE_REVISION = 10;
 
 export const V4_BRAKE_WINDOWS: Readonly<Record<string, V4BrakeWindow>> = {
   "amg-gt3": { free: 0.457, from: 0.827, lock: 0.96, bias: 0.64, front: 0.603, rear: 0.378 },
+  "amg-gt63-safety-car": { free: 1, from: 0.962, lock: null, bias: 0.66, front: null, rear: null },
   "aston-vantage-gte": { free: 0.51, from: 0.865, lock: 0.952, bias: 0.66, front: 0.643, rear: 0.417 },
   "audi-r8-hit": { free: 0.335, from: 0.728, lock: 0.938, bias: 0.61, front: 0.555, rear: 0.392 },
   "bmw-m1-procar": { free: 0.29, from: 0.752, lock: 0.958, bias: 0.66, front: 0.571, rear: 0.402 },

@@ -500,6 +500,7 @@ const races: ScheduledRace[] = racesFrom(firstIndex, (WEEKS * 7 * DAY_MS) / (S *
     liana: 'road',
     'vw-scirocco-gtx': 'road',
     'lamborghini-diablo-se30-jota': 'road',
+    'amg-gt63-safety-car': 'road',
     'porsche-934-rsr': 'road',
     'copa-montana': 'gt3',
     euronascar: 'gt3',

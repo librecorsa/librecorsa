@@ -28,6 +28,7 @@ const ALL: VehicleModelId[] = [
   'liana',
   'vw-scirocco-gtx',
   'lamborghini-diablo-se30-jota',
+  'amg-gt63-safety-car',
   'nissan-r33-jgtc',
   'nissan-r32-jtcc',
   'bmw-m1-procar',

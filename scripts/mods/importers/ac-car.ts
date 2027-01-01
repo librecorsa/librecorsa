@@ -87,6 +87,7 @@ const BASE_SOUND: Record<VehicleModelId, string> = {
   'bmw-m1-procar': 'bmw-m1-procar',
   'vw-scirocco-gtx': 'vw-scirocco-gtx',
   'lamborghini-diablo-se30-jota': 'lamborghini-diablo-se30-jota',
+  'amg-gt63-safety-car': 'amg-gt63-safety-car',
   'chaparral-2d': 'chaparral-2d',
   'chaparral-2d-67': 'chaparral-2d-67',
   'porsche-934-rsr': 'porsche-934-rsr',

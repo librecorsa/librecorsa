@@ -36,6 +36,7 @@ import { NISSAN_R32_CONFIG } from '../../src/lib/sim/classic/NissanR32Config';
 import { BMW_M1_PROCAR_CONFIG } from '../../src/lib/sim/classic/BmwM1ProcarConfig';
 import { VW_SCIROCCO_CONFIG } from '../../src/lib/sim/road/VwSciroccoConfig';
 import { DIABLO_SE30_JOTA_CONFIG } from '../../src/lib/sim/road/DiabloSe30JotaConfig';
+import { AMG_GT63_SAFETY_CAR_CONFIG } from '../../src/lib/sim/road/AmgGt63SafetyCarSim';
 import { CHAPARRAL_2D_CONFIG, CHAPARRAL_2D_67_CONFIG } from '../../src/lib/sim/classic/Chaparral2dConfig';
 import { PORSCHE_934_RSR_CONFIG } from '../../src/lib/sim/classic/Porsche934RsrConfig';
 import { COPA_MONTANA_CONFIG } from '../../src/lib/sim/stock/CopaMontanaConfig';
@@ -64,6 +65,7 @@ const CARS: Record<string, CarPhysicsConfig> = {
   'bmw-m1-procar': BMW_M1_PROCAR_CONFIG as unknown as CarPhysicsConfig,
   'vw-scirocco-gtx': VW_SCIROCCO_CONFIG as unknown as CarPhysicsConfig,
   'lamborghini-diablo-se30-jota': DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
+  'amg-gt63-safety-car': AMG_GT63_SAFETY_CAR_CONFIG as unknown as CarPhysicsConfig,
   'chaparral-2d': CHAPARRAL_2D_CONFIG as unknown as CarPhysicsConfig,
   'chaparral-2d-67': CHAPARRAL_2D_67_CONFIG as unknown as CarPhysicsConfig,
   'porsche-934-rsr': PORSCHE_934_RSR_CONFIG as unknown as CarPhysicsConfig,

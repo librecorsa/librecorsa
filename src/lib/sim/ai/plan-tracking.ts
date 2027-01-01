@@ -21,6 +21,7 @@ export const PLAN_LOOK_S: Readonly<Partial<Record<VehicleModelId, number>>> = {
   liana: 0.4,
   'vw-scirocco-gtx': 0.4,
   'lamborghini-diablo-se30-jota': 0.4,
+  'amg-gt63-safety-car': 0.4,
   'nissan-r32-jtcc': 0.4,
   'nissan-r33-jgtc': 0.4,
   'bmw-m1-procar': 0.4,

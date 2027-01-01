@@ -34,6 +34,7 @@ const GT_MODELS: ReadonlySet<string> = new Set<VehicleModelId>([
   'bmw-m1-procar',
   'vw-scirocco-gtx',
   'lamborghini-diablo-se30-jota',
+  'amg-gt63-safety-car',
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',

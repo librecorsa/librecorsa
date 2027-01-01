@@ -52,6 +52,7 @@ export const PLAIN_MODELS = [
   "tracks/carla_town13_slice/", // Town13 Downtown: the CARLA team's city, cars and people, CC BY 4.0
   "tracks/yas_marina_gp/", // Yas Marina Circuit: AdityaJainDXB, CC BY-SA 4.0
   "tracks/madring/", // Madring: AdityaJainDXB, CC BY-NC-SA 4.0
+  "cars/amg-gt63-safety-car/", // Mercedes-AMG GT 63 F1 Safety Car: AdityaJainDXB, CC BY-SA 4.0
   "tracks/mugello/", // Mugello: AHZA (Pasquale Grieco), CC BY 4.0
 ];
 

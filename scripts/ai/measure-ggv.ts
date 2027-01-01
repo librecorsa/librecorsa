@@ -41,6 +41,7 @@ import { createNissanGtrGt1Sim } from '../../src/lib/sim/gt3/NissanGtrGt1Sim';
 import { createF12007Sim } from '../../src/lib/sim/f1-2007/F12007Sim';
 import { createVwSciroccoSim } from '../../src/lib/sim/road/VwSciroccoSim';
 import { createDiabloSe30JotaSim } from '../../src/lib/sim/road/DiabloSe30JotaSim';
+import { createAmgGt63SafetyCarSim } from '../../src/lib/sim/road/AmgGt63SafetyCarSim';
 import { createKa100KartSim } from '../../src/lib/sim/kart/Ka100Sim';
 import { createCat04Sim } from '../../src/lib/sim/fs/Cat04Sim';
 import { createMcLarenMp413Sim } from '../../src/lib/sim/formula/McLarenMp413Sim';
@@ -70,6 +71,7 @@ type CarId =
   | 'bmw-m1-procar'
   | 'vw-scirocco-gtx'
   | 'lamborghini-diablo-se30-jota'
+  | 'amg-gt63-safety-car'
   | 'chaparral-2d'
   | 'chaparral-2d-67'
   | 'porsche-934-rsr'
@@ -118,6 +120,7 @@ const makers: Record<CarId, () => SimulatorCar> = {
   'bmw-m1-procar': () => createBmwM1ProcarSim(pad),
   'vw-scirocco-gtx': () => createVwSciroccoSim(pad),
   'lamborghini-diablo-se30-jota': () => createDiabloSe30JotaSim(pad),
+  'amg-gt63-safety-car': () => createAmgGt63SafetyCarSim(pad),
   'chaparral-2d': () => createChaparral2dSim(pad),
   'chaparral-2d-67': () => createChaparral2d67Sim(pad),
   'porsche-934-rsr': () => createPorsche934RsrSim(pad),

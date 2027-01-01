@@ -71,6 +71,7 @@ export const VEHICLE_CLASS_OF: Readonly<Record<VehicleModelId, VehicleClassId>> 
   liana: "road",
   "vw-scirocco-gtx": "road",
   "lamborghini-diablo-se30-jota": "road",
+  "amg-gt63-safety-car": "road",
   // A preview with no class of its own yet: the road class keeps GT sidewall branding off it. It is in no picker and
   // posts no laps (lap-types.ts OFF_BOARD_VEHICLES); a kart class needs the Worker's class list too
   ka100: "road",
@@ -113,6 +114,7 @@ export const VEHICLE_DISPLAY_NAME: Readonly<Record<VehicleModelId, string>> = {
   liana: "Suzuki Liana",
   "vw-scirocco-gtx": "VW Scirocco GTX",
   "lamborghini-diablo-se30-jota": "Lamborghini Diablo SE30 Jota",
+  "amg-gt63-safety-car": "Mercedes-AMG GT 63 F1 Safety Car",
   ka100: "KA100 Kart",
 };
 

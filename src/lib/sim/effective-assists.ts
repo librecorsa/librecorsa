@@ -42,6 +42,7 @@ export const FACTORY_PRO_DIALS: Readonly<Record<VehicleModelId, { readonly tcLev
   "lc-lmdh": { tcLevel: 4, absLevel: 0 },
   "nissan-r33-jgtc": { tcLevel: 0, absLevel: 2 },
   "nissan-r32-jtcc": { tcLevel: 0, absLevel: 0 },
+  "amg-gt63-safety-car": { tcLevel: 0, absLevel: 0 },
   "bmw-m1-procar": { tcLevel: 0, absLevel: 0 },
   "vw-scirocco-gtx": { tcLevel: 0, absLevel: 0 },
   // Its switchable traction control and no ABS, as the SE30 had

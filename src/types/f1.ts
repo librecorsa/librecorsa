@@ -1109,6 +1109,7 @@ export type VehicleModelId =
   | "lc-lmdh"
   | "nissan-r33-jgtc"
   | "nissan-r32-jtcc"
+  | "amg-gt63-safety-car"
   | "bmw-m1-procar"
   | "vw-scirocco-gtx"
   | "lamborghini-diablo-se30-jota"
@@ -1148,6 +1149,7 @@ const VEHICLE_MODEL_ID_SET: Record<VehicleModelId, true> = {
   "lc-lmdh": true,
   "nissan-r33-jgtc": true,
   "nissan-r32-jtcc": true,
+  "amg-gt63-safety-car": true,
   "bmw-m1-procar": true,
   "vw-scirocco-gtx": true,
   "lamborghini-diablo-se30-jota": true,
