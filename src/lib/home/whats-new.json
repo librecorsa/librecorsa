@@ -1,5 +1,14 @@
 [
   {
+    "date": "2027-01-02",
+    "title": "2 January: steady trackside cameras in replays",
+    "items": [
+      "In replays, the trackside cameras hold still now. They used to swing from side to side, and the cars lurched in the picture."
+    ],
+    "commits": 3,
+    "lastSha": "3ef40894578e944c2fe7e79a9ff37822a2c43c69"
+  },
+  {
     "date": "2026-12-30",
     "title": "30 December: Race A is random again, without qualifying",
     "items": [
