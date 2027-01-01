@@ -887,6 +887,17 @@ const CAR_PROFILE_OVERRIDES: Partial<Record<CarId, Partial<HeadlightProfile>>> =
     rearFlareSizeM: 0.17,
     measured: true,
   },
+  "bugatti-bolide": {
+    halfWidthM: 0.78,
+    heightM: 0.58,
+    frontZM: 2.0,
+    rearHalfWidthM: 0.62,
+    rearHeightM: 0.72,
+    rearZM: -2.0,
+    flareSizeM: 0.22,
+    rearFlareSizeM: 0.16,
+    measured: true,
+  },
   "chaparral-2d": {
     halfWidthM: 0.58,
     heightM: 0.50,

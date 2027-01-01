@@ -49,6 +49,7 @@ export const FUEL_LAP_GROUP: Record<VehicleModelId, FuelLapGroup> = {
   liana: "road",
   "vw-scirocco-gtx": "road",
   "lamborghini-diablo-se30-jota": "road",
+  "bugatti-bolide": "modern",
   "chaparral-2d": "road",
   "chaparral-2d-67": "road",
   ka100: "road",

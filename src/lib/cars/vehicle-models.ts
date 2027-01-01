@@ -74,6 +74,7 @@ import { VW_SCIROCCO_SIM_PROFILE, createVwSciroccoSim } from "@/lib/sim/road/VwS
 import { VW_SCIROCCO_CONFIG } from "@/lib/sim/road/VwSciroccoConfig";
 import { DIABLO_SE30_JOTA_SIM_PROFILE, createDiabloSe30JotaSim } from "@/lib/sim/road/DiabloSe30JotaSim";
 import { DIABLO_SE30_JOTA_CONFIG } from "@/lib/sim/road/DiabloSe30JotaConfig";
+import { BUGATTI_BOLIDE_CONFIG, BUGATTI_BOLIDE_SIM_PROFILE, createBugattiBolideSim } from "@/lib/sim/road/BugattiBolideSim";
 import { KA100_KART_SIM_PROFILE, createKa100KartSim } from "@/lib/sim/kart/Ka100Sim";
 import { KA100_KART_CONFIG } from "@/lib/sim/kart/Ka100Config";
 import { LC26_ENGINE, LC26_TYRE_SETUP_RANGES } from "@/lib/sim/lc26-data";
@@ -364,6 +365,18 @@ export const VEHICLE_MODELS: Readonly<Record<VehicleModelId, VehicleModel>> = {
     get onlyTyre() {
       return t("game.tyres.street");
     },
+  },
+  "bugatti-bolide": {
+    id: "bugatti-bolide",
+    classId: "proto",
+    createSim: (track, trackRoot) => createBugattiBolideSim(track, trackRoot),
+    limiterRpm: BUGATTI_BOLIDE_CONFIG.gearbox.gears.redline_rpm,
+    telemetryMaxRpm: 8000,
+    tyreSetupRanges: BUGATTI_BOLIDE_SIM_PROFILE,
+    simProfile: BUGATTI_BOLIDE_SIM_PROFILE,
+    rigConfig: BUGATTI_BOLIDE_CONFIG,
+    gt3Cockpit: false,
+    floorSparks: false,
   },
   // NPanic's Chaparrals: each one's only body is its ported GLB, which brings its own cameras
   "chaparral-2d": {

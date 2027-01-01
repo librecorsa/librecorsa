@@ -30,6 +30,8 @@ import { COPA_MONTANA_SOUND } from "@/lib/sim/stock/CopaMontanaSim";
 import { EURO_NASCAR_SOUND } from "@/lib/sim/stock/EuroNascarSim";
 import { VW_SCIROCCO_SOUND } from "@/lib/sim/road/VwSciroccoSim";
 import { DIABLO_SE30_JOTA_SOUND } from "@/lib/sim/road/DiabloSe30JotaSim";
+import { BUGATTI_BOLIDE_SOUND } from "@/lib/sim/road/BugattiBolideSim";
+import { BUGATTI_BOLIDE_SKINS } from "./bugatti-bolide-skins";
 import { CHAPARRAL_2D_67_SOUND, CHAPARRAL_2D_SOUND } from "@/lib/sim/classic/Chaparral2dSim";
 import { F12007_SOUND } from "@/lib/sim/f1-2007/F12007Sim";
 import { MCLAREN_MP4_13_SOUND } from "@/lib/sim/formula/McLarenMp413Sim";
@@ -169,6 +171,7 @@ const PHYSICS_CHECK_KEY: Record<VehicleModelId, PhysicsCheckKey> = {
   "bmw-m1-procar": "modRelease",
   "vw-scirocco-gtx": "modRelease",
   "lamborghini-diablo-se30-jota": "modRelease",
+  "bugatti-bolide": "modRelease",
   "chaparral-2d": "modRelease",
   "chaparral-2d-67": "modRelease",
   "porsche-934-rsr": "modRelease",
@@ -1393,6 +1396,25 @@ const BUILT_IN_CARS: readonly CarDefinition[] = [
     modelUrl: "/cars/vw-scirocco-gtx/model/vw-scirocco-gtx.glb",
     skins: VW_SCIROCCO_SKINS,
     sound: VW_SCIROCCO_SOUND,
+  },
+  {
+    ...CAR_META_BY_ID["bugatti-bolide"],
+    classId: "proto",
+    sub: "2024 · 8.0 L quad-turbo W16 · four-wheel drive",
+    badge: "BOLIDE",
+    quality: "own",
+    // Built by AdityaJainDXB in Blender (CREDITS.md)
+    credit: {
+      title: "Bugatti Bolide",
+      author: "AdityaJainDXB",
+      url: "https://github.com/AdityaJainDXB",
+      license: "CC BY-SA 4.0",
+      licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
+    },
+    year: 2024,
+    modelUrl: "/cars/bugatti-bolide/model/bugatti-bolide.glb",
+    skins: BUGATTI_BOLIDE_SKINS,
+    sound: BUGATTI_BOLIDE_SOUND,
   },
   {
     ...CAR_META_BY_ID["lamborghini-diablo-se30-jota"],

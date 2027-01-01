@@ -57,6 +57,7 @@ import { createNissanGtrGt1Sim } from "../../src/lib/sim/gt3/NissanGtrGt1Sim";
 import { createKa100KartSim } from "../../src/lib/sim/kart/Ka100Sim";
 import { createVwSciroccoSim } from "../../src/lib/sim/road/VwSciroccoSim";
 import { createDiabloSe30JotaSim } from "../../src/lib/sim/road/DiabloSe30JotaSim";
+import { createBugattiBolideSim } from "../../src/lib/sim/road/BugattiBolideSim";
 
 const failures: string[] = [];
 const check = (name: string, ok: boolean, detail: string) => {
@@ -87,6 +88,7 @@ const MAKERS: Record<VehicleModelId, (t: BuiltTrackData) => F12026CarSim> = {
   "bmw-m1-procar": (t) => createBmwM1ProcarSim(t),
   "vw-scirocco-gtx": (t) => createVwSciroccoSim(t),
   "lamborghini-diablo-se30-jota": (t) => createDiabloSe30JotaSim(t),
+  "bugatti-bolide": (t) => createBugattiBolideSim(t),
   "chaparral-2d": (t) => createChaparral2dSim(t),
   "chaparral-2d-67": (t) => createChaparral2d67Sim(t),
   "porsche-934-rsr": (t) => createPorsche934RsrSim(t),
@@ -206,6 +208,7 @@ const BASELINE: Record<VehicleModelId, { t100: number }> = {
   "bmw-m1-procar": { t100: 4.875000000000032 },
   "vw-scirocco-gtx": { t100: 7.541666666666831 },
   "lamborghini-diablo-se30-jota": { t100: 4.225 },
+  "bugatti-bolide": { t100: 2.52 },
   "chaparral-2d": { t100: 4.733333333333358 },
   "chaparral-2d-67": { t100: NaN },
   "porsche-934-rsr": { t100: 5.083333333333376 },

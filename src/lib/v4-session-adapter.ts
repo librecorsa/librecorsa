@@ -92,6 +92,7 @@ import { FR35_CONFIG } from "./sim/formula/Fr35Config";
 import { MX5_CUP_CONFIG } from "./sim/gt3/Mx5CupConfig";
 import { EURO_NASCAR_CONFIG } from "./sim/stock/EuroNascarConfig";
 import { DIABLO_SE30_JOTA_CONFIG } from "./sim/road/DiabloSe30JotaConfig";
+import { BUGATTI_BOLIDE_CONFIG } from "./sim/road/BugattiBolideSim";
 import { LEGENDS_CAR_CONFIG } from "./sim/stock/LegendsCarConfig";
 import { CAT04_CONFIG } from "./sim/fs/Cat04Config";
 import { type AcquiredSlot, FieldFrame, FIXED_DT_S, HudFrame, INPUT_FLAG, InputCommand, type InputCommandView, POSE_FLAG, type SimSharedBufferView } from "./sim/transport/abi";
@@ -158,6 +159,7 @@ const CAR_CONFIGS: Readonly<Record<VehicleModelId, CarPhysicsConfig>> = {
   "mx5-cup": MX5_CUP_CONFIG as unknown as CarPhysicsConfig,
   euronascar: EURO_NASCAR_CONFIG as unknown as CarPhysicsConfig,
   "lamborghini-diablo-se30-jota": DIABLO_SE30_JOTA_CONFIG as unknown as CarPhysicsConfig,
+  "bugatti-bolide": BUGATTI_BOLIDE_CONFIG as unknown as CarPhysicsConfig,
   "legends-car": LEGENDS_CAR_CONFIG as unknown as CarPhysicsConfig,
 };
 

@@ -275,6 +275,13 @@ export const GGV_TABLES: Record<VehicleModelId, GgvTable> = {
     accelG: [0.8, 0.5, 0.51, 0.37, 0.31, 0.22, 0.17, 0.07],
     lockKappa: Math.tan((576 / 23.49) * (Math.PI / 180)) / 2.695,
   },
+  'bugatti-bolide': {
+    speedsMs: [15, 25, 35, 45, 55, 65, 75, 85],
+    latG: [1.48, 1.66, 1.86, 1.87, 1.88, 1.91, 1.94, 1.99],
+    brakeG: [1.69, 1.88, 2.03, 2.26, 2.46, 2.72, 3.00, 3.23],
+    accelG: [0.85, 1.27, 0.93, 0.76, 0.72, 0.52, 0.36, 0.28],
+    lockKappa: Math.tan((270 / 11.5) * (Math.PI / 180)) / 2.75,
+  },
   // Measured 2026-11-18. The body lifts, so its grip falls with speed; first gear runs to ≈ 170 km/h, so the traction row
   // drops at 45 m/s where second takes over; past its ≈ 300 km/h top speed (83 m/s) it is the drag it can't beat
   'chaparral-2d': {

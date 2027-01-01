@@ -371,6 +371,17 @@ pub const GGV4_NISSAN_R32_JTCC: GgvTable = GgvTable {
     wheelbase_m: 2.62,
 };
 
+/// `bugatti-bolide` on V4.
+pub const GGV4_BUGATTI_BOLIDE: GgvTable = GgvTable {
+    speeds_ms: &[15.000, 25.000, 35.000, 45.000, 55.000, 65.000, 75.000, 85.000],
+    lat_g: &[1.470, 1.591, 1.771, 1.887, 1.887, 1.899, 1.932, 1.981],
+    brake_g: &[1.629, 1.703, 2.020, 2.309, 2.548, 2.753, 2.985, 3.222],
+    accel_g: &[1.322, 1.213, 0.902, 0.764, 0.665, 0.479, 0.329, 0.274],
+    compression_gain: 1.0,
+    lock_road_deg: 270.0 / 11.5,
+    wheelbase_m: 2.75,
+};
+
 /// `nissan-r33-jgtc` on V4, on the GT3 medium.
 pub const GGV4_NISSAN_R33_JGTC: GgvTable = GgvTable {
     speeds_ms: &[15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0],
@@ -489,6 +500,7 @@ const MEASURED_ON: &[(&str, &str)] = &[
     ("mx5-cup", "e2eba106be4f6aa2"),
     ("mx5-gt4", "01fcf1d691632b95"),
     ("nissan-gtr-gt1", "a2c7f4defeed1453"),
+    ("bugatti-bolide", "d7a0821d190e91a4"),
     ("nissan-r32-jtcc", "7af66ef4d2c8e3ee"),
     ("nissan-r33-jgtc", "c89c6033df40d704"),
     ("oreca-07", "696e177ae5257767"),
@@ -532,6 +544,7 @@ pub fn ggv_table_v4(model_id: &str) -> Option<&'static GgvTable> {
         "mx5-gt4" => &GGV4_MX5_GT4,
         "nissan-gtr-gt1" => &GGV4_NISSAN_GTR_GT1,
         "nissan-r32-jtcc" => &GGV4_NISSAN_R32_JTCC,
+        "bugatti-bolide" => &GGV4_BUGATTI_BOLIDE,
         "nissan-r33-jgtc" => &GGV4_NISSAN_R33_JGTC,
         "oreca-07" => &GGV4_ORECA_07,
         "porsche-911-rsr" => &GGV4_PORSCHE_911_RSR,

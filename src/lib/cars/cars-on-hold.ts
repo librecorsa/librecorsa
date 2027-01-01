@@ -12,6 +12,8 @@
  */
 export const CARS_ON_HOLD: ReadonlySet<string> = new Set([
   "ka100",
+  // Its physics are estimates from published figures, not measured: the maintainer's to release
+  "bugatti-bolide",
   // Off hold only once both bounds verify-lamborghini-diablo-se30-jota.ts prints as HELD pass (spin, body slip)
   "lamborghini-diablo-se30-jota",
 ]);

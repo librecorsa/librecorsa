@@ -46,6 +46,7 @@ import { MCLAREN_MP4_13_SOUND } from "../../src/lib/sim/formula/McLarenMp413Sim"
 import { FR35_SOUND } from "../../src/lib/sim/formula/Fr35Sim";
 import { VW_SCIROCCO_SOUND } from "../../src/lib/sim/road/VwSciroccoSim";
 import { DIABLO_SE30_JOTA_SOUND } from "../../src/lib/sim/road/DiabloSe30JotaSim";
+import { BUGATTI_BOLIDE_SOUND } from "../../src/lib/sim/road/BugattiBolideSim";
 import { KA100_KART_SOUND } from "../../src/lib/sim/kart/Ka100Sim";
 import { lerpTable, type Lc26AudioManifest } from "../../src/lib/sim/lc26-audio";
 import { noteSkip, REPO_CAR_IDS } from "../lib/hosted-files";
@@ -123,6 +124,7 @@ const EXPECTED_SOUNDS: Record<CarId, ExpectedSound> = {
   "bmw-m1-procar": { sound: BMW_M1_PROCAR_SOUND, maxIdleRpm: 1400 },
   "vw-scirocco-gtx": { sound: VW_SCIROCCO_SOUND, maxIdleRpm: 1000 },
   "lamborghini-diablo-se30-jota": { sound: DIABLO_SE30_JOTA_SOUND, maxIdleRpm: 1200 },
+  "bugatti-bolide": { sound: BUGATTI_BOLIDE_SOUND, maxIdleRpm: 1200 },
   "chaparral-2d": { sound: CHAPARRAL_2D_SOUND, maxIdleRpm: 1400 },
   "chaparral-2d-67": { sound: CHAPARRAL_2D_67_SOUND, maxIdleRpm: 1400 },
   "porsche-934-rsr": { sound: PORSCHE_934_RSR_SOUND, maxIdleRpm: 1400 },

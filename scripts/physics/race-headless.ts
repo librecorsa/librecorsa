@@ -56,6 +56,7 @@ const CAR_KINDS = [
   'bmw-m1-procar',
   'vw-scirocco-gtx',
   'lamborghini-diablo-se30-jota',
+  'bugatti-bolide',
   'chaparral-2d',
   'chaparral-2d-67',
   'porsche-934-rsr',
