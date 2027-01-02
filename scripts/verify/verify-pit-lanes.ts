@@ -43,7 +43,7 @@ import { trackColliders } from "../../src/lib/sim/track-colliders";
 import { createAmgGt3Sim } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { loadTrackGeometry, trackModelFiles } from "../lib/glb-geometry";
 
-const NO_PIT_LANE = new Set(["borgloh", "goodwood", "dunsfold", "spielberg_inner", "speedvegas_kart"]);
+const NO_PIT_LANE = new Set(["borgloh", "goodwood", "dunsfold", "spielberg_inner", "speedvegas_kart", "shanghai_east1", "shanghai_east2", "shanghai_east3"]);
 /**
  * The circuit's own pit speed-limit board, where it stands beside the entry line far down the entry road (world x/z,
  * track frame): the middle of the round "80" sign's face in each layout's model (Okayama's `misc.dds`, Chang's

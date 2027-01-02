@@ -53,6 +53,9 @@ export const PLAIN_MODELS = [
   "tracks/yas_marina_gp/", // Yas Marina Circuit: AdityaJainDXB, CC BY-SA 4.0
   "tracks/madring/", // Madring: AdityaJainDXB, CC BY-NC-SA 4.0
   "tracks/mugello/", // Mugello: AHZA (Pasquale Grieco), CC BY 4.0
+  // Shanghai International Circuit and its layouts, the venue's shared model with them: CC BY-NC-SA 4.0
+  "tracks/shanghai/", "tracks/shanghai_westlong/", "tracks/shanghai_moto_westlong/", "tracks/shanghai_west_short/", "tracks/shanghai_intermediate/",
+  "tracks/shanghai_moto_gp/", "tracks/shanghai_east1/", "tracks/shanghai_east2/", "tracks/shanghai_east3/",
 ];
 
 /** Whether a hosted model (its path under public/, with forward slashes) goes up plain: see PLAIN_MODELS */

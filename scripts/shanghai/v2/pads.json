@@ -1,0 +1,12 @@
+{
+ "about": "level ground under buildings, drawn by hand. box: x0, x1, y0, y1 in the main straight's axes (metres); z: height along x; fade: metres over which it runs out along x and y",
+ "origin": [
+  270.5704,
+  -134.2047
+ ],
+ "along": [
+  -0.97355943,
+  -0.22843388
+ ],
+ "pads": []
+}

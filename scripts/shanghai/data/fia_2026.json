@@ -1,0 +1,100 @@
+{
+ "about": "Facts from the FIA's 2026 Chinese Grand Prix documents (Race Director's Competition Notes V2, Document 11; Competition Notes - Circuit Map, Pit Lane Drawing ..., Document 7). Distances are as the FIA states them; the generator scales them to the built lap (circuit centreline length 5451 m).",
+ "lap_m": 5451,
+ "sectors_m": [
+  1430,
+  1569,
+  2452
+ ],
+ "intermediates": {
+  "S1": {
+   "turn": 6,
+   "before_m": 150
+  },
+  "S2": {
+   "turn": 11,
+   "before_m": 145
+  }
+ },
+ "speed_trap": {
+  "turn": 14,
+  "before_m": 240
+ },
+ "overtake": {
+  "detection": {
+   "turn": 16,
+   "at": "entry",
+   "after_m": -40
+  },
+  "activation": {
+   "turn": 16,
+   "after_m": 100
+  }
+ },
+ "straight_mode": [
+  {
+   "zone": "A1",
+   "after_turn": 16,
+   "normal_grip_m": 100,
+   "low_grip_m": 150,
+   "until_turn": 1
+  },
+  {
+   "zone": "A2",
+   "after_turn": 4,
+   "normal_grip_m": 60,
+   "low_grip_m": 100,
+   "until_turn": 6
+  },
+  {
+   "zone": "A3",
+   "after_turn": 10,
+   "normal_grip_m": 100,
+   "low_grip_m": 140,
+   "until_turn": 11
+  },
+  {
+   "zone": "A4",
+   "after_turn": 13,
+   "normal_grip_m": 60,
+   "low_grip_m": 130,
+   "until_turn": 14
+  }
+ ],
+ "zone_end_before_turn_m": 110,
+ "grid_boxes": 28,
+ "grid_exits": {
+  "gates_at_grid": [
+   5,
+   18
+  ],
+  "opening_right_at_grid": 27
+ },
+ "pit_lane": {
+  "speed_limit_kmh": 80,
+  "garages": 33,
+  "fia_garages": [
+   "A",
+   "B",
+   "C"
+  ],
+  "fia_at": "entry end",
+  "box_1": "FOM",
+  "safety_car_lines": 2,
+  "detection_line": "at Safety Car Line 1, not painted yellow"
+ },
+ "circuit_changes_2026": [
+  "Reduced height of the back of the kerb at the Turn 3 apex",
+  "Tyre barrier at Turn 7 realigned on the left-hand side",
+  "TSP 17 moved to 100 m before Turn 14"
+ ],
+ "trackside": {
+  "fire_extinguishers": "white boards with a red extinguisher on the debris fences",
+  "car_removal_points": "fluorescent orange panels/paint on the barriers",
+  "grid_panels": "right-hand side of the grid",
+  "ot_boards": "both sides of the track"
+ },
+ "pit_building_front_m": 34.5,
+ "pit_building_front_note": "Red Zone map (Document 7 page 6, to scale): the pit building's front stands a median 34.5 m from the centreline on the pit side (57 measurements along the pit straight); OSM's outline sits about 25 m further out, so the generator moves that one building in, keeping its shape.",
+ "main_straight_offset_note": "The Red Zone map draws the pit straight ~5 m right of the built centreline. Not applied: 21,201 car positions from 60 qualifying laps (OpenF1, fitted to the track at scale 0.998, median 2.4 m) all lie inside the built road on every straight (pit straight: 1.2 m left to 6.4 m right of centre, edges at 7.3 m); a 5 m shift would leave cars unused road on one side over 60 laps. Taken as drawing/fit error."
+}
