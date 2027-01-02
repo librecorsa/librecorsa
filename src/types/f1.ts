@@ -37,6 +37,8 @@ export interface ControlInputs {
   clutchBound?: boolean;
   /** Handbrake [0..1] on the rear wheels of a car that has one (`BrakesData.handbrakeTorqueNm`); a car without one ignores it */
   handbrake?: number;
+  /** Hold the front brakes for a low-speed burnout in first gear. */
+  burnout?: boolean;
   manualOverride: boolean;
   /** The pit limiter holds the car this frame (the session's `PitStopController.limiterOn`): V4's `PIT_LIMITER` bit */
   pitLimiter?: boolean;

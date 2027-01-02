@@ -347,6 +347,13 @@ check('ACC-Like list key: \' by default, keyboard only, listed under Controls, a
   // The game loop hands the press to the HUD as its own event
   assert.equal(HUD_TOGGLE_EVENT.gtSimList, 'lc:toggle-gt-sim-list');
 });
+check('Burnout is a held key, rebindable on a pad or wheel, and respects existing bindings', () => {
+  assert.equal(buildKeyLookup(DEFAULT_KEY_BINDINGS).get('Digit6'), 'burnout');
+  assert.equal(HELD_KEYS.burnout, 'burnout');
+  assert.ok(PAD_ACTIONS.some(({ id }) => id === 'burnout'));
+  assert.equal(DEFAULT_PAD_BUTTONS.burnout, null);
+  assert.deepEqual(parsePlayerSettings({ keys: { camera: ['Digit6'] } }).keys.burnout, []);
+});
 // #561: the key map every save held before the MFD's dials were bindings (the MFD read − = , . itself, by the character)
 const KEYS_BEFORE_561: Record<string, string[]> = {
   throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], steerLeft: ['KeyA', 'ArrowLeft'], steerRight: ['KeyD', 'ArrowRight'],

@@ -1992,7 +1992,7 @@ impl DriverAids {
         } else {
             self.turn_rim(want, self.rim_lock_deg(v), h)
         };
-        let (throttle, ignition_cut, brake_scale) = self.electronic_aids(v, raw.throttle, raw.brake, last_steer, h);
+        let (throttle, ignition_cut, brake_scale) = self.electronic_aids(v, raw, last_steer, h);
         let steer = if steer.is_finite() { steer } else { 0.0 };
         self.steer_cmd = steer;
         VehicleInputs {
@@ -2026,7 +2026,8 @@ impl DriverAids {
 
     /// `electronicAids` at the driver's dials: the throttle, the ignition cut and the four brake pressure shares.
     #[allow(clippy::too_many_lines)]
-    fn electronic_aids(&mut self, v: &VehiclePhysics, throttle_in: f64, brake: f64, last_steer: f64, h: f64) -> (f64, f64, [f64; 4]) {
+    fn electronic_aids(&mut self, v: &VehiclePhysics, raw: &VehicleInputs, last_steer: f64, h: f64) -> (f64, f64, [f64; 4]) {
+        let (throttle_in, brake) = (raw.throttle, raw.brake);
         let cfg = &self.config;
         let elec = &cfg.electronics;
         let ctl = &elec.control;
@@ -2036,7 +2037,7 @@ impl DriverAids {
         let mut ignition_cut = 1.0;
 
         // ---- 130 Hz two-stage TC
-        let tc_lv = cfg.tc_level;
+        let tc_lv = if raw.burnout { 0.0 } else { cfg.tc_level };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let tc_base_target = if tc_lv > 0.0 { self.tc_target(v, tc_lv as usize) } else { 0.0 };
         if tc_base_target > 0.0 {
@@ -3381,7 +3382,7 @@ mod tests {
         }
         let mut aids = DriverAids::new(DriverAidsConfig { tc_level: 3.0, ..web_aids("") }, &mut v);
         let mut step = |car: &VehiclePhysics| {
-            aids.electronic_aids(car, 1.0, 0.0, 0.0, 0.002);
+            aids.electronic_aids(car, &VehicleInputs { throttle: 1.0, ..VehicleInputs::default() }, 0.0, 0.002);
             aids.tc_trim
         };
         let held = step(&v);

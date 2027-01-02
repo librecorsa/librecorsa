@@ -17,6 +17,7 @@ export const HELD_KEYS = {
   brakeHalf: "halfBrake",
   clutch: "clutch",
   handbrake: "handbrake",
+  burnout: "burnout",
   boostHold: "boostHold",
   headlightFlash: "headlightFlash",
 } as const satisfies Partial<Record<KeyAction, string>>;

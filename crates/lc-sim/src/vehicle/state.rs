@@ -70,6 +70,8 @@ pub struct VehicleInputs {
     pub steer: f64,
     pub clutch: Option<f64>,
     pub handbrake: Option<f64>,
+    /// Hold the front brakes independently of the service pedal.
+    pub burnout: bool,
     pub shift_up: Option<bool>,
     pub shift_down: Option<bool>,
     pub neutral: Option<bool>,

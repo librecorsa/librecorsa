@@ -1082,6 +1082,7 @@ export interface DriveKeys {
   clutch: boolean;
   /** The handbrake key: pulled while it is held */
   handbrake: boolean;
+  burnout: boolean;
   neutral: boolean;
   /** The Gear up key is down (it is one-shot, but a manual start holds it as the clutch) */
   gearUpHeld: boolean;
@@ -1757,6 +1758,7 @@ export class DriveSession {
       halfBrake: false,
       clutch: false,
       handbrake: false,
+      burnout: false,
       neutral: false,
       gearUpHeld: false,
       headlightFlash: false,
@@ -9801,9 +9803,9 @@ export class DriveSession {
             lightsPressed = true;
             continue;
           }
-          // Boost, flash, the handbrake and MFD dial controls act via held / repeat handlers below; the MFD and HUD toggles
+          // Boost, flash, the handbrake, burnout and MFD dial controls act via held / repeat handlers below; the MFD and HUD toggles
           // go to the HUD
-          if (action !== "boost" && action !== "headlightFlash" && action !== "handbrake" && !isMfdDialAction(action)) runAction(action);
+          if (action !== "boost" && action !== "headlightFlash" && action !== "handbrake" && action !== "burnout" && !isMfdDialAction(action)) runAction(action);
         }
 
         if (padRestartHeldSinceMs !== null && (!driving || !device.held?.has("restart"))) {
@@ -10099,6 +10101,7 @@ export class DriveSession {
       // Set, never spread: `...(cond ? { x } : {})` built an empty object every frame for each of them
       if (clutchPedal > 0) inputs.clutch = clutchPedal;
       if (handbrake > 0) inputs.handbrake = handbrake;
+      if (driving && !freeCamControl && (keys.burnout || device.held?.has("burnout"))) inputs.burnout = true;
       heldKeys.toggleX = false;
       heldKeys.overtake = false;
       heldKeys.shiftUp = false;
@@ -10859,6 +10862,7 @@ export class DriveSession {
           brake: driverPedals.brake,
           clutch: driverPedals.clutch,
           handbrake: driverPedals.handbrake,
+          burnout: inputs.burnout,
           gear: drawnTel.gear,
           engineStalled: drawnTel.engineStalled === true,
           // An online race's damage (V4's while it drives): an AI race ends on the player's, practice repairs its own

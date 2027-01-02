@@ -42,6 +42,7 @@ impl VehiclePhysics {
                 .map(|s| [c(s[0], 0.0, 1.0), c(s[1], 0.0, 1.0), c(s[2], 0.0, 1.0), c(s[3], 0.0, 1.0)]),
             clutch: i.clutch.map(|v| c(v, 0.0, 1.0)),
             handbrake: i.handbrake.map(|v| c(v, 0.0, 1.0)),
+            burnout: i.burnout,
             shift_up: Some(i.shift_up == Some(true)),
             shift_down: Some(i.shift_down == Some(true)),
             neutral: Some(i.neutral == Some(true)),

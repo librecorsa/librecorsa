@@ -81,7 +81,7 @@ export const FreeRoamQuickMenu: React.FC<FreeRoamQuickMenuProps> = (props) => {
 /** A time or weather change is applied this long after the last press: each one restarts the sky (ms) */
 const CONDITIONS_APPLY_MS = 600;
 /** Keys that drive: while the menu is up they keep driving */
-const DRIVING_KEYS: readonly KeyAction[] = ["throttle", "brake", "steerLeft", "steerRight", "throttleHalf", "brakeHalf", "handbrake", "clutch", "shiftUp", "shiftDown", "boostHold"];
+const DRIVING_KEYS: readonly KeyAction[] = ["throttle", "brake", "steerLeft", "steerRight", "throttleHalf", "brakeHalf", "handbrake", "burnout", "clutch", "shiftUp", "shiftDown", "boostHold"];
 const DIAL_KEY: Record<(typeof MFD_DIAL_KEYS)[number], QuickMenuKey> = { mfdUp: "up", mfdDown: "down", mfdPrev: "left", mfdNext: "right" };
 
 /** The menu's key for a keyboard press, null for one it leaves to the drive */

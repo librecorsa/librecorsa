@@ -65,6 +65,7 @@ console.log("\n== Stuck");
   for (const [name, f] of [
     ["the brake held with it", { brake: 1 }],
     ["the handbrake on", { handbrake: 1 }],
+    ["the burnout control held", { burnout: true }],
     ["the clutch held in", { clutch: 1 }],
     ["in neutral", { gear: 0 }],
     ["a limiter holding the car", { limiterHolds: true }],

@@ -84,7 +84,10 @@ impl VehiclePhysics {
             self.pending_shift = 0;
             self.paddle_shift(dir, inp);
         }
-        self.auto_shift_for(inp.throttle, inp.brake);
+        // Wheelspin alone should not take the car out of first during a burnout.
+        if !inp.burnout {
+            self.auto_shift_for(inp.throttle, inp.brake);
+        }
         self.prev_velocity = self.velocity;
         let substeps = self.active_substeps();
         let h = dt / substeps as f64;
